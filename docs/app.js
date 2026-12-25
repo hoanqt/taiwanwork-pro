@@ -254,9 +254,15 @@ function renderSpotlight() {
   const urgentList = active.filter(o => o.status === "urgent");
   const lowFeeList = active.filter(o => o.is_low_fee);
   const fastList = active.filter(o => o.is_fast_flight);
-  const allTop = active
+
+  const flaggedTop = active
     .filter(o => o.status === "urgent" || o.is_low_fee || o.is_fast_flight)
     .sort((a, b) => getSpotlightScore(b) - getSpotlightScore(a));
+  const flaggedIds = new Set(flaggedTop.map(o => o.id));
+  const fallbackTop = active
+    .filter(o => !flaggedIds.has(o.id))
+    .sort((a, b) => getSpotlightScore(b) - getSpotlightScore(a));
+  const allTop = flaggedTop.concat(fallbackTop).slice(0, 10);
 
   document.getElementById("spot-cnt-all").textContent = allTop.length;
   document.getElementById("spot-cnt-urgent").textContent = urgentList.length;
@@ -268,7 +274,7 @@ function renderSpotlight() {
   else if (SPOTLIGHT_TAB === "low_fee") chosen = lowFeeList.slice().sort((a, b) => getSpotlightScore(b) - getSpotlightScore(a));
   else if (SPOTLIGHT_TAB === "fast_flight") chosen = fastList.slice().sort((a, b) => getSpotlightScore(b) - getSpotlightScore(a));
 
-  const topItems = chosen.slice(0, 6);
+  const topItems = chosen.slice(0, 10);
   if (topItems.length === 0) {
     grid.innerHTML = `<div style="grid-column:1/-1;font-size:13px;color:var(--text-muted);padding:12px 0;">Chưa có đơn hàng nào trong nhóm này.</div>`;
     return;
@@ -276,33 +282,31 @@ function renderSpotlight() {
 
   grid.innerHTML = topItems.map((o, idx) => {
     const off = o.officer || findOfficer(o.officer_id);
+    const isTop3 = idx < 3;
     return `
-      <article class="spot-card">
-        <div style="display:flex;flex-direction:column;gap:8px;">
+      <article class="spot-card${isTop3 ? " spot-card-top3" : ""}">
+        <div style="display:flex;flex-direction:column;gap:7px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span class="rank-badge">TOP ${idx + 1}</span>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="rank-badge${isTop3 ? "" : " rank-badge-std"}">TOP ${idx + 1}</span>
               <span class="order-code">${esc(o.id)}</span>
+              ${o.status === "urgent" ? `<span class="badge b-urgent">⚡ Tuyển gấp</span>` : ""}
+              ${o.is_low_fee ? `<span class="badge b-open">💰 Phí thấp</span>` : ""}
+              ${o.is_fast_flight ? `<span class="badge b-short">✈️ ${esc(o.fast_visa_tag || "Bay nhanh")}</span>` : ""}
             </div>
-            <span style="font-size:11.5px;font-weight:700;color:var(--brand);">${esc(o.county)}</span>
+            <span style="font-size:11.5px;font-weight:700;color:var(--brand);white-space:nowrap;">📍 ${esc(o.county)}</span>
           </div>
 
           <h3 class="spot-title" onclick="openDetail('${esc(o.id)}')">${esc(o.title)}</h3>
 
-          <div style="display:flex;flex-wrap:wrap;gap:5px;">
-            ${o.status === "urgent" ? `<span class="badge b-urgent">⚡ Tuyển gấp</span>` : ""}
-            ${o.is_low_fee ? `<span class="badge b-open">💰 Phí thấp</span>` : ""}
-            ${o.is_fast_flight ? `<span class="badge b-short">✈️ ${esc(o.fast_visa_tag || "Bay nhanh")}</span>` : ""}
-          </div>
-
           <div class="spot-metrics">
             <div>
-              <div style="font-size:10.5px;color:var(--text-muted);">Lương cơ bản</div>
-              <div style="font-size:14px;font-weight:800;" class="tabular">${moneyPrimary(o.base_salary_ntd)}</div>
+              <span style="font-size:11px;color:var(--text-muted);">Lương CB: </span>
+              <strong style="font-size:13.5px;" class="tabular">${moneyPrimary(o.base_salary_ntd)}</strong>
             </div>
             <div style="text-align:right;">
-              <div style="font-size:10.5px;color:var(--text-muted);">Tổng thu nhập</div>
-              <div style="font-size:14px;font-weight:800;color:var(--emerald);" class="tabular">${rangePrimary(o.total_income_min_ntd, o.total_income_max_ntd)}</div>
+              <span style="font-size:11px;color:var(--text-muted);">Tổng TN: </span>
+              <strong style="font-size:13.5px;color:var(--emerald);" class="tabular">${rangePrimary(o.total_income_min_ntd, o.total_income_max_ntd)}</strong>
             </div>
           </div>
 
@@ -314,9 +318,9 @@ function renderSpotlight() {
         <div class="spot-foot">
           <span style="font-size:11.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" class="tabular">${esc(off.name.split(" ").slice(-2).join(" "))} • ${esc(off.phone_masked)}</span>
           <div style="display:flex;gap:5px;flex-shrink:0;">
-            <button class="btn btn-call btn-sm" style="padding:4px 8px;" onclick="handleCallOfficer('${esc(off.id)}')">Gọi</button>
-            <button class="btn btn-zalo btn-sm" style="padding:4px 8px;" onclick="openZalo('${esc(off.id)}')">Zalo</button>
-            <button class="btn btn-brand btn-sm" style="padding:4px 8px;" onclick="openDetail('${esc(o.id)}')">Xem</button>
+            <button class="btn btn-call btn-sm" style="padding:4px 9px;" onclick="handleCallOfficer('${esc(off.id)}')">Gọi</button>
+            <button class="btn btn-zalo btn-sm" style="padding:4px 9px;" onclick="openZalo('${esc(off.id)}')">Zalo</button>
+            <button class="btn btn-brand btn-sm" style="padding:4px 9px;" onclick="openDetail('${esc(o.id)}')">Xem</button>
           </div>
         </div>
       </article>
