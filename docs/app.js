@@ -192,6 +192,7 @@ async function boot() {
   if (CURRENT_USER) {
     await refreshPendingBadge();
     await loadWatchSources();
+    await loadZaloConnection();
   }
 }
 
@@ -203,12 +204,16 @@ function syncAuthUI() {
   document.getElementById("nav-admin").classList.toggle("hidden", !loggedIn);
   const mAdmin = document.getElementById("mnav-admin");
   if (mAdmin) mAdmin.classList.toggle("hidden", !loggedIn);
+  const mPost = document.getElementById("mnav-post");
+  if (mPost) mPost.classList.toggle("hidden", !loggedIn);
+  const staffBar = document.getElementById("staff-quick-bar");
+  if (staffBar) staffBar.classList.toggle("hidden", !loggedIn);
   if (loggedIn) {
     document.getElementById("user-pill-name").textContent = `${CURRENT_USER.role === "admin" ? "Admin" : "Cán bộ"}: ${CURRENT_USER.name}`;
     document.getElementById("btn-add-officer").classList.toggle("hidden", CURRENT_USER.role !== "admin");
     document.getElementById("admin-role-desc").textContent = CURRENT_USER.role === "admin"
-      ? "Bạn đang đăng nhập quyền Quản trị viên (Admin): duyệt đơn từ Agent A/B, chỉnh sửa toàn bộ đơn và tạo tài khoản cán bộ."
-      : `Bạn đang đăng nhập quyền Cán bộ tuyển dụng (${CURRENT_USER.name}): đăng đơn gắn thông tin liên hệ của bạn và cập nhật hồ sơ.`;
+      ? "Bạn đang đăng nhập quyền Quản trị viên (Admin): kết nối nhóm Zalo, duyệt đơn từ Agent và tra cứu toàn bộ lịch sử nguồn đơn."
+      : `Bạn đang đăng nhập quyền Cán bộ tuyển dụng (${CURRENT_USER.name}): kết nối nhóm Zalo, đăng đơn và tra nhanh lịch sử nguồn đơn của bạn.`;
   }
 }
 
@@ -725,6 +730,12 @@ function renderOrders(list) {
             <div>🏠 <strong>Ăn ở:</strong> ${esc(o.housing_benefit)}</div>
             <div>💼 <strong>Phí xuất cảnh:</strong> ${esc(o.exit_fee_text)}</div>
           </div>
+          ${CURRENT_USER && (o.source_group_name || o.source_sender_name) ? `
+            <div class="internal-prov-strip">
+              <span>🔒 <strong>Nguồn:</strong> ${esc(o.source_group_name || o.source_ref || "Nội bộ")}${o.source_sender_name ? ` • 👤 <strong>${esc(o.source_sender_name)}</strong>` : ""}</span>
+              <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;" onclick="openHistoryForOrder('${esc(o.id)}')">📜 Tra lịch sử</button>
+            </div>
+          ` : ""}
         </div>
 
         <div class="officer-strip">
@@ -773,6 +784,14 @@ function openDetail(orderId) {
   `;
 
   document.getElementById("detail-body").innerHTML = `
+    ${CURRENT_USER && (o.source_group_name || o.source_sender_name) ? `
+      <div class="history-prov-box" style="margin-bottom:2px;">
+        <div style="width:100%;font-size:11.5px;font-weight:800;color:#4c1d95;">🔒 THÔNG TIN NGUỒN ĐƠN NỘI BỘ (CHỈ CÁN BỘ / ADMIN THẤY)</div>
+        <div>💬 <strong>Nhóm Zalo / Nguồn:</strong> ${esc(o.source_group_name || o.source_ref || "Nội bộ")}</div>
+        <div>👤 <strong>Người đăng trong nhóm:</strong> ${esc(o.source_sender_name || off.name)}${o.source_sender_zalo ? ` (${esc(o.source_sender_zalo)})` : ""}</div>
+      </div>
+    ` : ""}
+
     <div class="salary-strip">
       <div class="salary-col">
         <div class="salary-k">Lương cơ bản</div>
@@ -926,8 +945,10 @@ async function handleLogin(e) {
     closeModal("login-modal");
     syncAuthUI();
     await loadOfficers();
+    await loadOrders();
     await refreshPendingBadge();
     await loadWatchSources();
+    await loadZaloConnection();
     showToast(`Chào mừng ${CURRENT_USER.name}!`);
   } catch (err) {
     errEl.textContent = err.message;
@@ -941,6 +962,7 @@ function logout() {
   localStorage.removeItem("twpro_token");
   syncAuthUI();
   switchView("orders");
+  loadOrders();
   showToast("Đã đăng xuất");
 }
 
@@ -957,6 +979,7 @@ let NEXT_SCAN_AT = Date.now() + 30 * 60 * 1000;
 let SCAN_TICKER_ID = null;
 const BROWSER_DIR_HANDLES = new Map();
 let PENDING_UPLOAD_FILES = [];
+let HIST_DEBOUNCE = null;
 
 function formatCountdown(ms) {
   const sec = Math.max(0, Math.floor(ms / 1000));
@@ -968,9 +991,12 @@ function formatCountdown(ms) {
 function startClientAutoScanTicker() {
   if (SCAN_TICKER_ID) return;
   SCAN_TICKER_ID = setInterval(() => {
-    const el = document.getElementById("autoscan-countdown");
     const remain = NEXT_SCAN_AT - Date.now();
-    if (el) el.textContent = `Quét tự động sau: ${formatCountdown(remain)}`;
+    const txt = formatCountdown(remain);
+    const el = document.getElementById("autoscan-countdown");
+    if (el) el.textContent = `Quét tự động sau: ${txt}`;
+    const sp = document.getElementById("staff-autoscan-pill");
+    if (sp) sp.textContent = `🤖 Quét 30p: ${txt}`;
     if (remain <= 0) {
       NEXT_SCAN_AT = Date.now() + 30 * 60 * 1000;
       if (CURRENT_USER) {
@@ -978,6 +1004,173 @@ function startClientAutoScanTicker() {
       }
     }
   }, 1000);
+}
+
+async function loadZaloConnection() {
+  if (!CURRENT_USER) return;
+  try {
+    const res = await api("/api/zalo-connection");
+    const c = res.connection || {};
+    const nameEl = document.getElementById("zc-name");
+    const phoneEl = document.getElementById("zc-phone");
+    const autoEl = document.getElementById("zc-auto30");
+    const dedupEl = document.getElementById("zc-dedup");
+    if (nameEl) nameEl.value = c.zalo_name || CURRENT_USER.name || "";
+    if (phoneEl) phoneEl.value = c.zalo_phone || CURRENT_USER.phone_raw || "";
+    if (autoEl) autoEl.checked = c.auto_scan_30m !== false;
+    if (dedupEl) dedupEl.checked = c.ai_dedup !== false;
+
+    const badge = document.getElementById("zalo-conn-badge");
+    const pill = document.getElementById("staff-zalo-status-pill");
+    const activeZaloCount = WATCH_SOURCES_CACHE.filter(s => s.source_type === "zalo" && s.enabled).length;
+    if (badge) {
+      badge.className = `badge ${c.connected ? "b-open" : "b-closed"}`;
+      badge.textContent = c.connected ? `🟢 Đã kết nối (${activeZaloCount} nhóm bật)` : "⚪ Chưa kết nối";
+    }
+    if (pill) {
+      pill.className = `badge ${c.connected ? "b-open" : "b-closed"}`;
+      pill.textContent = c.connected ? `💬 Zalo: Đã kết nối (${activeZaloCount} nhóm)` : "💬 Zalo: Chưa kết nối";
+    }
+  } catch {}
+}
+
+async function saveZaloConnectionUI() {
+  if (!CURRENT_USER) return showToast("Vui lòng đăng nhập trước!");
+  try {
+    await api("/api/zalo-connection", {
+      method: "POST",
+      body: JSON.stringify({
+        zalo_name: document.getElementById("zc-name")?.value || CURRENT_USER.name,
+        zalo_phone: document.getElementById("zc-phone")?.value || "",
+        connected: true,
+        auto_scan_30m: document.getElementById("zc-auto30")?.checked !== false,
+        ai_dedup: document.getElementById("zc-dedup")?.checked !== false
+      })
+    });
+    await loadZaloConnection();
+    showToast("✅ Đã lưu kết nối tài khoản Zalo & bật AI lọc trùng 30 phút!");
+  } catch (err) {
+    showToast("Lỗi kết nối Zalo: " + err.message);
+  }
+}
+
+function renderZaloChecklist(zaloSources) {
+  if (!zaloSources.length) {
+    return `<div style="grid-column:1/-1;font-size:13px;color:var(--text-muted);padding:8px 0;">Chưa có nhóm Zalo nào. Hãy thêm nhóm Zalo ở khung bên dưới!</div>`;
+  }
+  return zaloSources.map(s => `
+    <label class="zalo-group-item${s.enabled ? " checked" : ""}">
+      <input type="checkbox" ${s.enabled ? "checked" : ""} onchange="toggleWatchSource('${esc(s.id)}', this.checked)" />
+      <div style="flex:1;min-width:0;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <strong style="font-size:13.5px;color:var(--text);">💬 ${esc(s.name)}</strong>
+          <span class="badge ${s.enabled ? "b-open" : "b-closed"}">${s.enabled ? "Đang quét 30p" : "Đã tắt"}</span>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">
+          ID/Link: <code>${esc(s.target)}</code> • Chế độ: <strong>${s.default_status === "pending" ? "Chờ duyệt" : (s.default_status === "urgent" ? "Tuyển gấp" : "Đăng ngay")}</strong>
+        </div>
+        ${s.last_result ? `<div style="font-size:11.5px;color:#0052cc;margin-top:4px;">${esc(s.last_result)}</div>` : ""}
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <button type="button" class="btn btn-agent btn-sm" style="padding:3px 9px;font-size:11.5px;" onclick="event.preventDefault();triggerAutoScanNow('${esc(s.id)}')">🔄 Quét nhóm này</button>
+          <button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px;" onclick="event.preventDefault();openHistoryForGroup('${esc(s.name)}')">📜 Xem đơn nhóm này</button>
+          <button type="button" class="btn btn-danger btn-sm" style="padding:3px 8px;font-size:11.5px;" onclick="event.preventDefault();deleteWatchSourceItem('${esc(s.id)}')">Xóa</button>
+        </div>
+      </div>
+    </label>
+  `).join("");
+}
+
+function debouncedLoadHistory() {
+  clearTimeout(HIST_DEBOUNCE);
+  HIST_DEBOUNCE = setTimeout(loadPostingHistory, 180);
+}
+
+function openHistoryForOrder(orderId) {
+  openAgentModal("history").then(() => {
+    const inp = document.getElementById("hist-q");
+    if (inp) inp.value = orderId;
+    const grp = document.getElementById("hist-group");
+    if (grp) grp.value = "all";
+    const st = document.getElementById("hist-status");
+    if (st) st.value = "all";
+    loadPostingHistory();
+  });
+}
+
+function openHistoryForGroup(groupName) {
+  switchAgentTab("history");
+  const inp = document.getElementById("hist-q");
+  if (inp) inp.value = "";
+  const grp = document.getElementById("hist-group");
+  if (grp) {
+    const opt = Array.from(grp.options).find(o => o.value === groupName);
+    grp.value = opt ? groupName : "all";
+    if (!opt && inp) inp.value = groupName;
+  }
+  loadPostingHistory();
+}
+
+function copyHistoryRef(orderId, groupName, senderName, senderZalo) {
+  const txt = `Tra cứu nguồn đơn ${orderId}\n- Nhóm Zalo / Nguồn: ${groupName || "Không rõ"}\n- Người đăng trong nhóm: ${senderName || "Không rõ"}${senderZalo ? `\n- SĐT/Zalo đầu mối: ${senderZalo}` : ""}`;
+  navigator.clipboard?.writeText(txt).then(() => showToast(`Đã copy thông tin nguồn đơn ${orderId}!`)).catch(() => showToast(txt));
+}
+
+async function loadPostingHistory() {
+  if (!CURRENT_USER) return;
+  const q = document.getElementById("hist-q")?.value.trim() || "";
+  const group = document.getElementById("hist-group")?.value || "all";
+  const status = document.getElementById("hist-status")?.value || "all";
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (group && group !== "all") params.set("group", group);
+  if (status && status !== "all") params.set("status", status);
+
+  try {
+    const res = await api(`/api/posting-history?${params.toString()}`);
+    const list = res.history || [];
+    const lbl = document.getElementById("hist-count-label");
+    if (lbl) lbl.textContent = `Tìm thấy ${list.length} bản ghi lịch sử đăng đơn & nguồn Zalo`;
+    const box = document.getElementById("posting-history-list");
+    if (!box) return;
+    if (!list.length) {
+      box.innerHTML = `<div style="text-align:center;padding:24px;color:var(--text-muted);font-size:13px;">Không tìm thấy lịch sử khớp từ khóa "${esc(q)}". Thử xóa ô tìm kiếm để xem toàn bộ.</div>`;
+      return;
+    }
+    const stBadge = st => {
+      if (st === "skipped_duplicate") return `<span class="badge b-dedup">🛡️ AI chặn trùng</span>`;
+      if (st === "urgent") return `<span class="badge b-urgent">⚡ Tuyển gấp</span>`;
+      if (st === "pending") return `<span class="badge b-pending">⏳ Chờ duyệt</span>`;
+      if (st === "updated") return `<span class="badge b-short">♻️ Cập nhật</span>`;
+      if (st === "closed") return `<span class="badge b-closed">Đã đóng</span>`;
+      return `<span class="badge b-open">✅ Đã đăng</span>`;
+    };
+    box.innerHTML = list.map(it => `
+      <div class="history-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${it.order_id ? `<span class="order-code">${esc(it.order_id)}</span>` : ""}
+            ${stBadge(it.status)}
+            ${it.county ? `<span style="font-size:11.5px;font-weight:700;color:var(--brand);">📍 ${esc(it.county)}</span>` : ""}
+          </div>
+          <span style="font-size:11px;color:var(--text-muted);" class="tabular">🕒 ${new Date(it.created_at).toLocaleString("vi-VN")}</span>
+        </div>
+        <div style="font-weight:700;font-size:13.5px;color:var(--text);">${esc(it.title)}</div>
+        <div class="history-prov-box">
+          <div>💬 <strong>Nhóm Zalo / Nguồn:</strong> <span style="color:#0052cc;font-weight:700;">${esc(it.source_group_name || it.source_ref || "Đăng trực tiếp")}</span></div>
+          <div>👤 <strong>Người đăng trong nhóm:</strong> <span style="color:#0f172a;font-weight:700;">${esc(it.source_sender_name || it.officer_name || "Không ghi nhận")}</span>${it.source_sender_zalo ? ` <span style="color:var(--text-muted);">(${esc(it.source_sender_zalo)})</span>` : ""}</div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:11.5px;color:var(--text-muted);">${it.base_salary_ntd ? `Lương CB: ${fmtNtd(it.base_salary_ntd)}` : esc(it.message)}</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="copyHistoryRef('${esc(it.order_id)}','${esc(it.source_group_name || it.source_ref)}','${esc(it.source_sender_name || it.officer_name)}','${esc(it.source_sender_zalo || "")}')">📋 Copy nguồn</button>
+            ${it.order_id ? `<button type="button" class="btn btn-brand btn-sm" onclick="closeModal('agent-modal');openOrderFromChat('${esc(it.order_id)}')">Xem đơn →</button>` : ""}
+          </div>
+        </div>
+      </div>
+    `).join("");
+  } catch (err) {
+    showToast("Lỗi tải lịch sử: " + err.message);
+  }
 }
 
 function renderSourceCards(list) {
@@ -1015,11 +1208,19 @@ function renderSourceCards(list) {
 
 function populateSourceDropdown() {
   const sel = document.getElementById("agent-target-source");
-  if (!sel) return;
-  const cur = sel.value;
-  sel.innerHTML = `<option value="">Đăng trực tiếp lên Website</option>` +
-    WATCH_SOURCES_CACHE.map(s => `<option value="${esc(s.id)}">${s.source_type === "zalo" ? "💬 Nhóm Zalo:" : "📁 Thư mục:"} ${esc(s.name)}</option>`).join("");
-  if (cur) sel.value = cur;
+  if (sel) {
+    const cur = sel.value;
+    sel.innerHTML = `<option value="">Đăng trực tiếp lên Website</option>` +
+      WATCH_SOURCES_CACHE.map(s => `<option value="${esc(s.id)}">${s.source_type === "zalo" ? "💬 Nhóm Zalo:" : "📁 Thư mục:"} ${esc(s.name)}</option>`).join("");
+    if (cur) sel.value = cur;
+  }
+  const hGrp = document.getElementById("hist-group");
+  if (hGrp) {
+    const cur = hGrp.value;
+    hGrp.innerHTML = `<option value="all">Tất cả Nhóm Zalo &amp; Nguồn</option>` +
+      WATCH_SOURCES_CACHE.map(s => `<option value="${esc(s.name)}">${s.source_type === "zalo" ? "💬" : "📁"} ${esc(s.name)}</option>`).join("");
+    if (cur) hGrp.value = cur;
+  }
 }
 
 async function loadWatchSources() {
@@ -1036,9 +1237,10 @@ async function loadWatchSources() {
     if (adminGrid) adminGrid.innerHTML = renderSourceCards(WATCH_SOURCES_CACHE);
     const folderGrid = document.getElementById("modal-folder-list");
     if (folderGrid) folderGrid.innerHTML = renderSourceCards(WATCH_SOURCES_CACHE.filter(s => s.source_type === "folder"));
-    const zaloGrid = document.getElementById("modal-zalo-list");
-    if (zaloGrid) zaloGrid.innerHTML = renderSourceCards(WATCH_SOURCES_CACHE.filter(s => s.source_type === "zalo"));
+    const zaloChecklist = document.getElementById("zalo-group-checklist");
+    if (zaloChecklist) zaloChecklist.innerHTML = renderZaloChecklist(WATCH_SOURCES_CACHE.filter(s => s.source_type === "zalo"));
     populateSourceDropdown();
+    await loadZaloConnection();
   } catch (err) {
     console.warn("loadWatchSources:", err.message);
   }
@@ -1299,21 +1501,23 @@ async function removeOrder(id) {
 }
 
 function switchAgentTab(tab) {
-  ["paste", "folder", "zalo"].forEach(t => {
+  ["zalo", "paste", "history", "folder"].forEach(t => {
     const pane = document.getElementById(`atab-${t}`);
     if (pane) pane.classList.toggle("hidden", t !== tab);
   });
   document.querySelectorAll(".mtab-btn").forEach(b => b.classList.toggle("active", b.dataset.mtab === tab));
+  if (tab === "history") loadPostingHistory();
+  if (tab === "zalo") loadZaloConnection();
 }
 
-async function openAgentModal(initialTab = "paste") {
+async function openAgentModal(initialTab = "zalo") {
   document.getElementById("agent-result-preview").classList.add("hidden");
   PENDING_UPLOAD_FILES = [];
   const fInput = document.getElementById("agent-file-input");
   if (fInput) fInput.value = "";
-  switchAgentTab(initialTab);
   openModal("agent-modal");
   await loadWatchSources();
+  switchAgentTab(initialTab);
 }
 
 function loadSampleHangDieu() {
@@ -1333,6 +1537,8 @@ Hình thức tuyển dụng form + pv line`;
 
 function loadSampleNewOrder() {
   const num = Math.floor(200 + Math.random() * 750);
+  const snd = document.getElementById("agent-sender-name");
+  if (snd && !snd.value.trim()) snd.value = "Chị Hạnh (CTV Đài Nam)";
   document.getElementById("agent-raw").value = `MS 0${num} – ĐƠN MỚI CẬP NHẬT BAY NHANH PHÍ THẤP
 CÔNG TY : ĐẠI THÀNH LINH KIỆN NHỰA (大成塑膠工業)
 Địa điểm: KHU VĨNH KHANG , ĐÀI NAM (台南市永康區)
@@ -1352,6 +1558,10 @@ async function submitAgentIngest(forcePublish = false) {
   const selectedSourceId = document.getElementById("agent-target-source")?.value || "";
   const selectedSource = WATCH_SOURCES_CACHE.find(s => s.id === selectedSourceId);
   const sourceType = selectedSource ? (selectedSource.source_type === "zalo" ? "agent_zalo" : "agent_local") : "web_agent_paste";
+  const sourceGroupName = selectedSource ? selectedSource.name : "Đăng trực tiếp trên Web";
+  const sourceGroupId = selectedSource ? selectedSource.target : "";
+  const sourceSenderName = document.getElementById("agent-sender-name")?.value.trim() || (CURRENT_USER ? CURRENT_USER.name : "");
+  const sourceSenderZalo = document.getElementById("agent-sender-zalo")?.value.trim() || "";
   const sourceRef = selectedSource ? `${selectedSource.source_type === "zalo" ? "Zalo:" : "Thư mục:"}${selectedSource.name}` : "Đăng trực tiếp trên Web";
   const box = document.getElementById("agent-result-preview");
 
@@ -1369,6 +1579,10 @@ async function submitAgentIngest(forcePublish = false) {
           status,
           source: sourceType,
           source_ref: `${sourceRef}/${file.name}`,
+          source_group_name: sourceGroupName,
+          source_group_id: sourceGroupId,
+          source_sender_name: sourceSenderName,
+          source_sender_zalo: sourceSenderZalo,
           force_publish: forcePublish || !aiDedupOn
         })
       });
@@ -1400,6 +1614,10 @@ async function submitAgentIngest(forcePublish = false) {
         status,
         source: sourceType,
         source_ref: sourceRef,
+        source_group_name: sourceGroupName,
+        source_group_id: sourceGroupId,
+        source_sender_name: sourceSenderName,
+        source_sender_zalo: sourceSenderZalo,
         force_publish: forcePublish || !aiDedupOn
       })
     });

@@ -66,7 +66,21 @@ async function extractLocalFile(filePath) {
   return null;
 }
 
-async function ingestWithAIDedup({ rawText, structuredBody, source, sourceRef, officerId, defaultStatus, imageBase64, imageMimeType, skipDedup = false }) {
+async function ingestWithAIDedup({
+  rawText,
+  structuredBody,
+  source,
+  sourceRef,
+  sourceGroupName = "",
+  sourceGroupId = "",
+  sourceSenderName = "",
+  sourceSenderZalo = "",
+  officerId,
+  defaultStatus,
+  imageBase64,
+  imageMimeType,
+  skipDedup = false
+}) {
   let structured = null;
   if (rawText && (!structuredBody || !structuredBody.title)) {
     structured = await parseOrderSmart(rawText, {
@@ -85,6 +99,11 @@ async function ingestWithAIDedup({ rawText, structuredBody, source, sourceRef, o
     };
   }
 
+  const grpName = sourceGroupName || structuredBody?.source_group_name || "";
+  const grpId = sourceGroupId || structuredBody?.source_group_id || "";
+  const sndName = sourceSenderName || structuredBody?.source_sender_name || "";
+  const sndZalo = sourceSenderZalo || structuredBody?.source_sender_zalo || "";
+
   const existingOrders = db.queryOrders({ includePending: true });
   if (!skipDedup) {
     const dedup = await detectDuplicateOrder(structured, existingOrders, { rawText: rawText || "" });
@@ -92,6 +111,8 @@ async function ingestWithAIDedup({ rawText, structuredBody, source, sourceRef, o
       db.logIngest({
         agent_type: source,
         source_ref: sourceRef,
+        source_group_name: grpName,
+        source_sender_name: sndName,
         order_id: dedup.matchedOrder?.id || "",
         status: "skipped_duplicate",
         message: `🛡️ AI chặn đơn trùng (${dedup.similarity}%): ${dedup.reason}`
@@ -114,6 +135,8 @@ async function ingestWithAIDedup({ rawText, structuredBody, source, sourceRef, o
       db.logIngest({
         agent_type: source,
         source_ref: sourceRef,
+        source_group_name: grpName,
+        source_sender_name: sndName,
         order_id: updated.id,
         status: "updated",
         message: `♻️ AI phát hiện đơn ${updated.id} có cập nhật mới → Đã cập nhật thông tin thay vì đăng trùng`
@@ -131,15 +154,21 @@ async function ingestWithAIDedup({ rawText, structuredBody, source, sourceRef, o
   const created = db.createOrder({
     ...structured,
     source,
-    source_ref: sourceRef
+    source_ref: sourceRef,
+    source_group_name: grpName,
+    source_group_id: grpId,
+    source_sender_name: sndName,
+    source_sender_zalo: sndZalo
   });
 
   db.logIngest({
     agent_type: source,
     source_ref: sourceRef,
+    source_group_name: grpName,
+    source_sender_name: sndName,
     order_id: created.id,
     status: created.status,
-    message: `✅ AI xác nhận đơn mới → Đã đăng ${created.id} (${created.county}) qua ${structured._parser || "agent"}`
+    message: `✅ AI xác nhận đơn mới → Đã đăng ${created.id} (${created.county})${grpName ? ` • Nhóm: ${grpName}` : ""}${sndName ? ` • Người đăng: ${sndName}` : ""}`
   });
 
   return {

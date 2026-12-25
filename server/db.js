@@ -174,7 +174,28 @@ async function initDb() {
       last_result TEXT DEFAULT '',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS zalo_connections (
+      officer_id TEXT PRIMARY KEY,
+      zalo_name TEXT DEFAULT '',
+      zalo_phone TEXT DEFAULT '',
+      mode TEXT DEFAULT 'zalo_web_bridge',
+      connected INTEGER NOT NULL DEFAULT 0,
+      auto_scan_30m INTEGER NOT NULL DEFAULT 1,
+      ai_dedup INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL
+    );
   `);
+
+  // Safe schema migrations for existing SQLite files
+  [
+    "ALTER TABLE orders ADD COLUMN source_group_name TEXT DEFAULT ''",
+    "ALTER TABLE orders ADD COLUMN source_group_id TEXT DEFAULT ''",
+    "ALTER TABLE orders ADD COLUMN source_sender_name TEXT DEFAULT ''",
+    "ALTER TABLE orders ADD COLUMN source_sender_zalo TEXT DEFAULT ''",
+    "ALTER TABLE ingest_logs ADD COLUMN source_group_name TEXT DEFAULT ''",
+    "ALTER TABLE ingest_logs ADD COLUMN source_sender_name TEXT DEFAULT ''"
+  ].forEach(sql => { try { dbInstance.run(sql); } catch {} });
 
   const userCount = oneRow("SELECT COUNT(*) AS c FROM users");
   if (!userCount || userCount.c === 0) {
@@ -851,6 +872,10 @@ function formatOrderRow(row, officerMap) {
     officer,
     source: row.source,
     source_ref: row.source_ref,
+    source_group_name: row.source_group_name || "",
+    source_group_id: row.source_group_id || "",
+    source_sender_name: row.source_sender_name || "",
+    source_sender_zalo: row.source_sender_zalo || "",
     created_at: row.created_at,
     updated_at: row.updated_at
   };
@@ -1011,8 +1036,9 @@ function queryOrders(filters = {}) {
   if (filters.q && String(filters.q).trim()) {
     const q = normalizeVi(filters.q.trim());
     list = list.filter(o => {
+      const priv = filters.includePending ? ` ${o.source_group_name || ""} ${o.source_sender_name || ""} ${o.source_ref || ""}` : "";
       const hay = normalizeVi(
-        `${o.id} ${o.company_name} ${o.title} ${o.region} ${o.county} ${o.location_detail} ${o.industry} ${o.summary} ${o.housing_benefit} ${o.officer ? o.officer.name : ""}`
+        `${o.id} ${o.company_name} ${o.title} ${o.region} ${o.county} ${o.location_detail} ${o.industry} ${o.summary} ${o.housing_benefit} ${o.officer ? o.officer.name : ""}${priv}`
       );
       return hay.includes(q);
     });
@@ -1068,8 +1094,8 @@ function createOrder(data) {
       couple_friendly, accepts_returnee, experience_required, experience_note,
       base_salary_ntd, total_income_min_ntd, total_income_max_ntd, overtime_hours, overtime_text,
       exit_fee_text, housing_benefit, interview_type, fast_visa_tag, requirements_json, summary,
-      officer_id, source, source_ref, created_at, updated_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      officer_id, source, source_ref, source_group_name, source_group_id, source_sender_name, source_sender_zalo, created_at, updated_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       id,
       data.company_name || "",
@@ -1111,6 +1137,10 @@ function createOrder(data) {
       officerId,
       data.source || "web",
       data.source_ref || "",
+      data.source_group_name || "",
+      data.source_group_id || "",
+      data.source_sender_name || "",
+      data.source_sender_zalo || "",
       now,
       now
     ]
@@ -1318,15 +1348,135 @@ function deleteWatchSource(id) {
   return true;
 }
 
-function logIngest({ agent_type, source_ref, order_id, status, message }) {
+function getZaloConnection(officerId) {
+  const row = oneRow("SELECT * FROM zalo_connections WHERE officer_id = ?", [officerId]);
+  if (!row) {
+    return {
+      officer_id: officerId,
+      zalo_name: "",
+      zalo_phone: "",
+      mode: "zalo_web_bridge",
+      connected: false,
+      auto_scan_30m: true,
+      ai_dedup: true,
+      updated_at: ""
+    };
+  }
+  return {
+    officer_id: row.officer_id,
+    zalo_name: row.zalo_name || "",
+    zalo_phone: row.zalo_phone || "",
+    mode: row.mode || "zalo_web_bridge",
+    connected: Boolean(row.connected),
+    auto_scan_30m: Boolean(row.auto_scan_30m),
+    ai_dedup: Boolean(row.ai_dedup),
+    updated_at: row.updated_at || ""
+  };
+}
+
+function saveZaloConnection(officerId, data = {}) {
+  const cur = getZaloConnection(officerId);
+  const now = new Date().toISOString();
+  const next = {
+    zalo_name: data.zalo_name !== undefined ? String(data.zalo_name).trim() : cur.zalo_name,
+    zalo_phone: data.zalo_phone !== undefined ? String(data.zalo_phone).trim() : cur.zalo_phone,
+    mode: data.mode !== undefined ? String(data.mode) : cur.mode,
+    connected: data.connected !== undefined ? (data.connected ? 1 : 0) : (cur.connected ? 1 : 0),
+    auto_scan_30m: data.auto_scan_30m !== undefined ? (data.auto_scan_30m ? 1 : 0) : (cur.auto_scan_30m ? 1 : 0),
+    ai_dedup: data.ai_dedup !== undefined ? (data.ai_dedup ? 1 : 0) : (cur.ai_dedup ? 1 : 0)
+  };
   runSql(
-    `INSERT INTO ingest_logs (agent_type, source_ref, order_id, status, message, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-    [agent_type || "agent", source_ref || "", order_id || "", status || "ok", message || "", new Date().toISOString()]
+    `INSERT OR REPLACE INTO zalo_connections (officer_id, zalo_name, zalo_phone, mode, connected, auto_scan_30m, ai_dedup, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [officerId, next.zalo_name, next.zalo_phone, next.mode, next.connected, next.auto_scan_30m, next.ai_dedup, now]
+  );
+  return getZaloConnection(officerId);
+}
+
+function logIngest({ agent_type, source_ref, source_group_name, source_sender_name, order_id, status, message }) {
+  runSql(
+    `INSERT INTO ingest_logs (agent_type, source_ref, source_group_name, source_sender_name, order_id, status, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [agent_type || "agent", source_ref || "", source_group_name || "", source_sender_name || "", order_id || "", status || "ok", message || "", new Date().toISOString()]
   );
 }
 
-function listIngestLogs(limit = 40) {
+function listIngestLogs(limit = 50) {
   return allRows("SELECT * FROM ingest_logs ORDER BY id DESC LIMIT ?", [limit]);
+}
+
+function queryPostingHistory({ q = "", group = "", status = "all", officerId = null } = {}) {
+  const orders = queryOrders({ includePending: true, officerId: officerId || undefined });
+  const logs = listIngestLogs(80);
+  const orderMap = Object.fromEntries(orders.map(o => [o.id, o]));
+
+  const items = [];
+  const seenOrderIds = new Set();
+
+  for (const o of orders) {
+    seenOrderIds.add(o.id);
+    items.push({
+      entry_id: `ord-${o.id}`,
+      order_id: o.id,
+      title: o.title,
+      company_name: o.company_name,
+      region: o.region,
+      county: o.county,
+      base_salary_ntd: o.base_salary_ntd,
+      status: o.status,
+      source: o.source,
+      source_group_name: o.source_group_name || (o.source === "agent_zalo" ? o.source_ref : ""),
+      source_group_id: o.source_group_id || "",
+      source_sender_name: o.source_sender_name || (o.officer ? o.officer.name : ""),
+      source_sender_zalo: o.source_sender_zalo || "",
+      source_ref: o.source_ref || "",
+      officer_name: o.officer ? o.officer.name : "",
+      message: `Đơn ${o.id} • ${o.county} (${o.region})`,
+      created_at: o.created_at
+    });
+  }
+
+  for (const l of logs) {
+    if (l.status === "skipped_duplicate" || !seenOrderIds.has(l.order_id)) {
+      const refOrder = orderMap[l.order_id];
+      items.push({
+        entry_id: `log-${l.id}`,
+        order_id: l.order_id || "",
+        title: refOrder ? refOrder.title : l.message,
+        company_name: refOrder ? refOrder.company_name : "",
+        region: refOrder ? refOrder.region : "",
+        county: refOrder ? refOrder.county : "",
+        base_salary_ntd: refOrder ? refOrder.base_salary_ntd : 0,
+        status: l.status,
+        source: l.agent_type,
+        source_group_name: l.source_group_name || l.source_ref || "",
+        source_group_id: "",
+        source_sender_name: l.source_sender_name || "",
+        source_sender_zalo: "",
+        source_ref: l.source_ref || "",
+        officer_name: refOrder?.officer?.name || "",
+        message: l.message,
+        created_at: l.created_at
+      });
+    }
+  }
+
+  items.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+
+  let filtered = items;
+  if (status && status !== "all") {
+    filtered = filtered.filter(it => it.status === status);
+  }
+  if (group && group !== "all") {
+    const ng = normalizeVi(group);
+    filtered = filtered.filter(it => normalizeVi(`${it.source_group_name} ${it.source_group_id} ${it.source_ref}`).includes(ng));
+  }
+  if (q && String(q).trim()) {
+    const nq = normalizeVi(q.trim());
+    filtered = filtered.filter(it =>
+      normalizeVi(`${it.order_id} ${it.title} ${it.company_name} ${it.county} ${it.source_group_name} ${it.source_sender_name} ${it.source_sender_zalo} ${it.source_ref} ${it.message}`).includes(nq)
+    );
+  }
+  return filtered;
 }
 
 module.exports = {
@@ -1349,6 +1499,9 @@ module.exports = {
   createWatchSource,
   updateWatchSource,
   deleteWatchSource,
+  getZaloConnection,
+  saveZaloConnection,
   logIngest,
-  listIngestLogs
+  listIngestLogs,
+  queryPostingHistory
 };

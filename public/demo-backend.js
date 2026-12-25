@@ -10,6 +10,7 @@
   const LS_LOGS = "twpro_static_logs_v1";
   const LS_SOURCES = "twpro_static_sources_v1";
   const LS_SCAN_META = "twpro_static_scan_meta_v1";
+  const LS_ZALO_CONN = "twpro_static_zalo_conn_v1";
 
   const REGIONS = {
     "Đài Bắc": ["TP. Đài Bắc", "Tân Bắc", "Đào Viên", "Tân Trúc", "Cơ Long", "Nghi Lan", "Miêu Lật"],
@@ -70,29 +71,31 @@
   ];
 
   const SEED_ORDERS = [
-    { id: "MS 0053", company_name: "HẰNG DIỆU (恒耀工業股份有限公司)", title: "Công ty Hằng Diệu (恒耀工業股份有限公司) — Sản xuất ốc vít, thao tác máy & đóng gói", region: "Đài Nam", county: "TP. Đài Nam", location_detail: "Khu Nhân Đức, Đài Nam (台南市仁德區)", industry: "Công xưởng", status: "urgent", gender: "Nam", total_slots: 5, remaining_slots: 5, age_min: 20, age_max: 35, height_male: 165, height_female: null, weight_male: null, weight_female: null, weight_note: "Tương đối", accepts_tattoo: false, tattoo_note: "Không nhận xăm lộ", accepts_short: false, short_note: "Nam ≥ 165cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, có đào tạo thao tác máy", base_salary_ntd: 30900, total_income_min_ntd: 45000, total_income_max_ntd: 52000, overtime_hours: 85, overtime_text: "Hiện tăng ca 3 – 4 giờ/ngày (~75 – 95h/tháng) • Xưởng có nhiều người Việt", exit_fee_text: "Phí công khai theo quy định, hỗ trợ hồ sơ trọn gói (đóng Visa luôn)", housing_benefit: "Phí ăn ở 2.500 Đài tệ/tháng (Cung cấp 3 bữa) • Có xe công ty đưa đón đi làm", interview_type: "Form + PV Line", fast_visa_tag: "Đầy đủ giấy tờ, đóng Visa luôn", requirements: ["Không cận thị, có thể lực tốt, chăm chỉ, chịu khó, nhanh nhẹn, phối hợp tốt", "Nam 20 – 35 tuổi, chiều cao 165 cm trở lên, cân nặng tương đối", "Đầy đủ giấy tờ, đóng Visa luôn"], summary: "Sản xuất các loại ốc vít (cung cấp cho ngành hàng không, điện tử, cơ khí): lên xuống nguyên liệu, thao tác máy, kiểm tra sản phẩm, đóng gói và các công việc khác theo sắp xếp của chủ.", officer_id: "off-quocbao", source: "web", source_ref: "seed" },
-    { id: "MS 0088", company_name: "QUANG VINH CNC (光榮精密機械)", title: "Công ty QUANG VINH CNC (光榮精密機械) — Vận hành máy phay tiện CNC linh kiện kim loại", region: "Đài Bắc", county: "Đào Viên", location_detail: "Khu Trung Lịch, Đào Viên, Đài Bắc (桃園市中壢區)", industry: "CNC", status: "urgent", gender: "Nam", total_slots: 8, remaining_slots: 8, age_min: 20, age_max: 38, height_male: 158, height_female: null, weight_male: 48, weight_female: null, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy hình xăm kín", accepts_short: true, short_note: "Nhận thấp bé từ 158cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, nhận đi về rồi", base_salary_ntd: 29200, total_income_min_ntd: 43000, total_income_max_ntd: 50000, overtime_hours: 84, overtime_text: "Hiện tăng ca 3 – 4 giờ/ngày (~72 – 96h/tháng) • Xưởng nhiều người Việt", exit_fee_text: "Phí công xưởng chuẩn, hỗ trợ vay ngân hàng", housing_benefit: "Phí ăn ở: 2.500 Đài tệ/tháng (bao bữa trưa & bữa tăng ca)", interview_type: "Form + PV Line", fast_visa_tag: "Đầy đủ giấy tờ, bay nhanh", requirements: ["Không yêu cầu kinh nghiệm, chăm chỉ, chịu khó, nhận đi Đài Loan về rồi", "Lấy hình xăm kín, nhận thấp bé"], summary: "Vận hành máy phay tiện CNC linh kiện kim loại, kiểm tra sản phẩm và đóng gói tại Trung Lịch, Đào Viên.", officer_id: "off-hung", source: "agent_local", source_ref: "MS0088_QuangVinh_CNC_DaoVien.txt" },
-    { id: "MS 0099", company_name: "TÂN PHÁT DỆT MAY (新發紡織)", title: "Công ty TÂN PHÁT DỆT MAY (新發紡織) — Vận hành máy dệt vải tự động & kiểm cuộn", region: "Đài Trung", county: "Chương Hóa", location_detail: "Chương Hóa, Đài Trung (彰化縣)", industry: "Dệt may", status: "pending", gender: "Nam / Nữ", total_slots: 6, remaining_slots: 6, age_min: 20, age_max: 44, height_male: 156, height_female: 146, weight_male: 50, weight_female: 42, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy hình xăm kín", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 39000, total_income_max_ntd: 45000, overtime_hours: 72, overtime_text: "Hiện tăng ca 3 giờ/ngày (~72 giờ/tháng)", exit_fee_text: "Phí thấp, hỗ trợ cặp vợ chồng", housing_benefit: "Phí ăn ở: 2.500 Đài tệ/tháng (bao ăn 2 bữa)", interview_type: "Tuyển Form + PV Line", fast_visa_tag: "", requirements: ["Nhận cặp vợ chồng, lấy hình xăm kín, nhận thấp bé, không yêu cầu kinh nghiệm"], summary: "Vận hành máy dệt vải tự động, kiểm tra cuộn vải tại Chương Hóa (Đài Trung). Đồng bộ tự động từ nhóm Zalo chờ Admin duyệt.", officer_id: "off-maianh", source: "agent_zalo", source_ref: "Zalo:Nhóm Chủ Xưởng Đài Trung - Đài Nam (CTV Minh Đức)" },
-    { id: "TW-DT-2603", company_name: "THỰC PHẨM ĐẠI PHÁT (大發食品)", title: "Công xưởng Thực phẩm Đại Phát — Đóng gói bánh kẹo & chế biến suất ăn", region: "Đài Trung", county: "TP. Đài Trung", location_detail: "Khu Đại Lý, TP. Đài Trung (台中市大里區)", industry: "Công xưởng", status: "open", gender: "Nam / Nữ", total_slots: 20, remaining_slots: 9, age_min: 19, age_max: 42, height_male: 156, height_female: 147, weight_male: 46, weight_female: 40, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm kín", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Lao động phổ thông, KHÔNG yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 37000, total_income_max_ntd: 44000, overtime_hours: 65, overtime_text: "Tăng ca 55 – 75 giờ/tháng, mùa lễ Tết lên 90h", exit_fee_text: "Chi phí công xưởng tiêu chuẩn, minh bạch", housing_benefit: "Trừ ăn ở 2.500 NT$/tháng, bao ăn 2 bữa tại xưởng", interview_type: "Tuyển Form lấy nhanh", fast_visa_tag: "", requirements: ["Không yêu cầu kinh nghiệm, nhận Nam/Nữ 19–42 tuổi", "Nhận cặp vợ chồng, lấy hình xăm kín, nhận thấp bé"], summary: "Đóng gói bánh ngọt, mì tươi và đồ ăn siêu thị tại TP. Đài Trung. Xưởng sạch sẽ, chủ thân thiện.", officer_id: "off-maianh", source: "web", source_ref: "seed" },
-    { id: "TW-DT-2604", company_name: "DỆT MAY KIM LONG (金龍紡織)", title: "Nhà máy Dệt May Kim Long — Đứng máy dệt tự động & đóng cuộn vải", region: "Đài Trung", county: "Chương Hóa", location_detail: "Huyện Chương Hóa, Đài Trung (彰化縣)", industry: "Dệt may", status: "open", gender: "Nam / Nữ", total_slots: 18, remaining_slots: 8, age_min: 20, age_max: 45, height_male: 155, height_female: 146, weight_male: 45, weight_female: 39, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy xăm tự do", accepts_short: true, short_note: "Nhận thấp bé thoải mái", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, đào tạo từ đầu", base_salary_ntd: 28590, total_income_min_ntd: 38500, total_income_max_ntd: 45500, overtime_hours: 72, overtime_text: "Tăng ca 65 – 80 giờ/tháng + phụ cấp ca đêm", exit_fee_text: "Phí thấp, hỗ trợ hồ sơ cho cặp vợ chồng", housing_benefit: "Ký túc xá ngay trong xưởng, trừ 2.000 NT$/tháng", interview_type: "Gửi Form + Video giới thiệu", fast_visa_tag: "", requirements: ["Không yêu cầu kinh nghiệm, tuổi đến 45, lấy hình xăm, nhận thấp bé & cặp VC"], summary: "Vận hành máy dệt tự động, nối sợi, kiểm lỗi và đóng gói cuộn vải thể thao xuất khẩu tại Chương Hóa.", officer_id: "off-maianh", source: "web", source_ref: "seed" },
-    { id: "TW-DT-2606", company_name: "NÔNG TRẠI XANH VÂN LÂM", title: "Nông trại Nông nghiệp Công nghệ cao — Trồng rau & hoa lan nhà kính", region: "Đài Trung", county: "Vân Lâm", location_detail: "Huyện Vân Lâm, Đài Trung (雲林縣)", industry: "Nông nghiệp", status: "open", gender: "Nam / Nữ", total_slots: 14, remaining_slots: 7, age_min: 20, age_max: 48, height_male: 155, height_female: 145, weight_male: 45, weight_female: 39, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm thoải mái", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 36000, total_income_max_ntd: 42000, overtime_hours: 55, overtime_text: "Tăng ca 45 – 65 giờ/tháng + thưởng thu hoạch", exit_fee_text: "Chi phí nông nghiệp ưu đãi", housing_benefit: "Chủ bao chỗ ở sạch sẽ (phòng riêng cặp VC) & miễn phí rau củ", interview_type: "Phỏng vấn Line thân thiện", fast_visa_tag: "", requirements: ["Không cần kinh nghiệm, nhận cặp VC, lấy hình xăm, thấp bé, tuổi đến 48"], summary: "Hợp tác xã nông nghiệp hiện đại tại huyện Vân Lâm (Đài Trung). Nhà kính mát mẻ, chi phí sinh hoạt thấp.", officer_id: "off-maianh", source: "web", source_ref: "seed" },
-    { id: "TW-DT-2607", company_name: "TRANG TRẠI BÒ SỮA NAM ĐẦU", title: "Trang trại Chăn nuôi Bò sữa — Vắt sữa tự động & chăm sóc đàn", region: "Đài Trung", county: "Nam Đầu", location_detail: "Huyện Nam Đầu, Đài Trung (南投縣)", industry: "Chăn nuôi", status: "open", gender: "Nam / Nữ", total_slots: 10, remaining_slots: 5, age_min: 20, age_max: 46, height_male: 156, height_female: 148, weight_male: 47, weight_female: 41, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm tự do", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 38000, total_income_max_ntd: 45000, overtime_hours: 65, overtime_text: "Tăng ca đều 60 – 75 giờ/tháng", exit_fee_text: "Chi phí thấp, bao ở miễn phí", housing_benefit: "MIỄN PHÍ 100% CHỖ Ở + trợ cấp ăn 2.500 NT$/tháng", interview_type: "Tuyển Form nhanh", fast_visa_tag: "", requirements: ["Không yêu cầu kinh nghiệm, nhận cặp VC, lấy hình xăm & thấp bé"], summary: "Trang trại bò sữa quy mô 800 con sạch đẹp tại Nam Đầu (Đài Trung). Vắt sữa máy tự động.", officer_id: "off-maianh", source: "web", source_ref: "seed" },
-    { id: "TW-DB-2602", company_name: "ĐIỆN TỬ KHẢI MINH (啟明電子)", title: "Tập đoàn Điện tử Khải Minh — Lắp ráp & kiểm tra bo mạch phòng sạch", region: "Đài Bắc", county: "Tân Trúc", location_detail: "Khu công nghệ cao Tân Trúc (新竹科學園區)", industry: "Điện tử", status: "open", gender: "Nam / Nữ", total_slots: 25, remaining_slots: 11, age_min: 18, age_max: 36, height_male: 158, height_female: 148, weight_male: 48, weight_female: 40, weight_note: "", accepts_tattoo: false, tattoo_note: "Không xăm lộ", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, biết chữ cái A-Z", base_salary_ntd: 28590, total_income_min_ntd: 38000, total_income_max_ntd: 45000, overtime_hours: 65, overtime_text: "Tăng ca 55 – 75 giờ/tháng + thưởng chuyên cần 3.000 NT$", exit_fee_text: "Phí ưu đãi tập đoàn lớn", housing_benefit: "Ký túc xá điều hòa sạch đẹp, trừ 2.500 NT$/tháng", interview_type: "Tuyển Form + PV Online", fast_visa_tag: "", requirements: ["Ngồi làm phòng sạch điều hòa, nhận cặp vợ chồng & thấp bé"], summary: "Lắp ráp linh kiện điện tử, kiểm hàng QC và đóng gói tại Khu công nghệ cao Tân Trúc.", officer_id: "off-hung", source: "web", source_ref: "seed" },
-    { id: "TW-DN-2605", company_name: "XÂY DỰNG HẠ TẦNG CAO HÙNG", title: "Công trình Xây dựng Cầu đường — Cốp pha, buộc sắt, đổ bê tông", region: "Đài Nam", county: "TP. Cao Hùng", location_detail: "TP. Cao Hùng (高雄市)", industry: "Xây dựng", status: "urgent", gender: "Nam", total_slots: 20, remaining_slots: 6, age_min: 22, age_max: 46, height_male: 162, height_female: null, weight_male: 54, weight_female: null, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy xăm lớn tự do", accepts_short: false, short_note: "Nam thể lực tốt ≥162cm", couple_friendly: false, accepts_returnee: true, experience_required: true, experience_note: "Ưu tiên biết cốp pha / buộc sắt", base_salary_ntd: 31000, total_income_min_ntd: 48000, total_income_max_ntd: 58000, overtime_hours: 90, overtime_text: "Tăng ca đều + phụ cấp công trình 300 NT$/ngày", exit_fee_text: "Phí xây dựng thấp, nhanh hoàn vốn", housing_benefit: "MIỄN PHÍ 100% chỗ ở & hỗ trợ ăn 3 bữa tại công trình", interview_type: "Tuyển Form + Test thể lực", fast_visa_tag: "Lương cao", requirements: ["Nam 22 – 46 tuổi khỏe mạnh, lấy hình xăm tự do, nhận đi về rồi"], summary: "Thi công dự án hạ tầng & khu đô thị mới tại Cao Hùng. Không trừ tiền ở, thu nhập đứng top đầu Đài Loan.", officer_id: "off-quocbao", source: "web", source_ref: "seed" },
-    { id: "TW-DB-2609", company_name: "VIỆN DƯỠNG LÃO PHÚC AN", title: "Viện Dưỡng Lão Phúc An — Hộ lý chăm sóc người cao tuổi", region: "Đài Bắc", county: "Tân Bắc", location_detail: "TP. Tân Bắc, Đài Bắc (新北市)", industry: "Hộ lý", status: "open", gender: "Nữ", total_slots: 15, remaining_slots: 7, age_min: 22, age_max: 48, height_male: null, height_female: 147, weight_male: null, weight_female: 41, weight_note: "", accepts_tattoo: false, tattoo_note: "Không xăm lộ", accepts_short: true, short_note: "Nhận Nữ thấp bé từ 147cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không cần bằng y tá, đào tạo miễn phí", base_salary_ntd: 28590, total_income_min_ntd: 36000, total_income_max_ntd: 42000, overtime_hours: 50, overtime_text: "Phụ cấp ca đêm + tăng ca ngày lễ 200%", exit_fee_text: "Phí hộ lý ưu đãi", housing_benefit: "Ký túc xá ngay cạnh viện, trừ 2.500 NT$ bao ăn 3 bữa", interview_type: "Phỏng vấn Line trực tiếp", fast_visa_tag: "", requirements: ["Nữ 22 – 48 tuổi, hiền lành, kiên nhẫn, nhận thấp bé"], summary: "Chăm sóc sinh hoạt người cao tuổi tại viện dưỡng lão hiện đại ở Tân Bắc, bảo hiểm đầy đủ như công xưởng.", officer_id: "off-thanhthao", source: "web", source_ref: "seed" },
-    { id: "TW-DN-2610", company_name: "GIA ĐÌNH CHỦ NHÀ ĐÀI NAM", title: "Giúp việc gia đình (Khán hộ công) — Chăm bà cụ & việc nhà cơ bản", region: "Đài Nam", county: "TP. Đài Nam", location_detail: "TP. Đài Nam (台南市)", industry: "Giúp việc gia đình", status: "open", gender: "Nữ", total_slots: 10, remaining_slots: 6, age_min: 24, age_max: 50, height_male: null, height_female: 145, weight_male: null, weight_female: 38, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm nhỏ kín", accepts_short: true, short_note: "Nhận thấp bé tự do từ 145cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không cần kinh nghiệm, đào tạo tiếng 1 tháng", base_salary_ntd: 20000, total_income_min_ntd: 24000, total_income_max_ntd: 27000, overtime_hours: 32, overtime_text: "Làm 4 Chủ nhật (+2.668 NT$) + thưởng lễ", exit_fee_text: "Phí siêu thấp, hỗ trợ trả góp/nợ phí", housing_benefit: "BAO ĂN Ở 100% KHÔNG TRỪ ĐỒNG NÀO (phòng riêng điều hòa)", interview_type: "Phỏng vấn Line với gia đình chủ", fast_visa_tag: "", requirements: ["Nữ 24 – 50 tuổi, nhận thấp bé, thật thà biết nấu cơm gia đình"], summary: "Chăm bà cụ 78 tuổi còn minh mẫn và nấu cơm dọn dẹp nhà cửa tại TP. Đài Nam. Bao ăn ở miễn phí 100%.", officer_id: "off-thanhthao", source: "web", source_ref: "seed" }
+    { id: "MS 0053", company_name: "HẰNG DIỆU (恒耀工業股份有限公司)", title: "Công ty Hằng Diệu (恒耀工業股份有限公司) — Sản xuất ốc vít, thao tác máy & đóng gói", region: "Đài Nam", county: "TP. Đài Nam", location_detail: "Khu Nhân Đức, Đài Nam (台南市仁德區)", industry: "Công xưởng", status: "urgent", gender: "Nam", total_slots: 5, remaining_slots: 5, age_min: 20, age_max: 35, height_male: 165, height_female: null, weight_male: null, weight_female: null, weight_note: "Tương đối", accepts_tattoo: false, tattoo_note: "Không nhận xăm lộ", accepts_short: false, short_note: "Nam ≥ 165cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, có đào tạo thao tác máy", base_salary_ntd: 30900, total_income_min_ntd: 45000, total_income_max_ntd: 52000, overtime_hours: 85, overtime_text: "Hiện tăng ca 3 – 4 giờ/ngày (~75 – 95h/tháng) • Xưởng có nhiều người Việt", exit_fee_text: "Phí công khai theo quy định, hỗ trợ hồ sơ trọn gói (đóng Visa luôn)", housing_benefit: "Phí ăn ở 2.500 Đài tệ/tháng (Cung cấp 3 bữa) • Có xe công ty đưa đón đi làm", interview_type: "Form + PV Line", fast_visa_tag: "Đầy đủ giấy tờ, đóng Visa luôn", requirements: ["Không cận thị, có thể lực tốt, chăm chỉ, chịu khó, nhanh nhẹn, phối hợp tốt", "Nam 20 – 35 tuổi, chiều cao 165 cm trở lên, cân nặng tương đối", "Đầy đủ giấy tờ, đóng Visa luôn"], summary: "Sản xuất các loại ốc vít (cung cấp cho ngành hàng không, điện tử, cơ khí): lên xuống nguyên liệu, thao tác máy, kiểm tra sản phẩm, đóng gói và các công việc khác theo sắp xếp của chủ.", officer_id: "off-quocbao", source: "agent_zalo", source_ref: "Zalo:Nhóm Chủ Xưởng Đài Nam - Cao Hùng", source_group_name: "Nhóm Chủ Xưởng Đài Nam - Cao Hùng", source_group_id: "zalo-group-003", source_sender_name: "Chị Lan (Đầu mối Đài Nam)", source_sender_zalo: "0912345678", created_at: new Date(Date.now() - 3600000).toISOString() },
+    { id: "MS 0088", company_name: "QUANG VINH CNC (光榮精密機械)", title: "Công ty QUANG VINH CNC (光榮精密機械) — Vận hành máy phay tiện CNC linh kiện kim loại", region: "Đài Bắc", county: "Đào Viên", location_detail: "Khu Trung Lịch, Đào Viên, Đài Bắc (桃園市中壢區)", industry: "CNC", status: "urgent", gender: "Nam", total_slots: 8, remaining_slots: 8, age_min: 20, age_max: 38, height_male: 158, height_female: null, weight_male: 48, weight_female: null, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy hình xăm kín", accepts_short: true, short_note: "Nhận thấp bé từ 158cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, nhận đi về rồi", base_salary_ntd: 29200, total_income_min_ntd: 43000, total_income_max_ntd: 50000, overtime_hours: 84, overtime_text: "Hiện tăng ca 3 – 4 giờ/ngày (~72 – 96h/tháng) • Xưởng nhiều người Việt", exit_fee_text: "Phí công xưởng chuẩn, hỗ trợ vay ngân hàng", housing_benefit: "Phí ăn ở: 2.500 Đài tệ/tháng (bao bữa trưa & bữa tăng ca)", interview_type: "Form + PV Line", fast_visa_tag: "Đầy đủ giấy tờ, bay nhanh", requirements: ["Không yêu cầu kinh nghiệm, chăm chỉ, chịu khó, nhận đi Đài Loan về rồi", "Lấy hình xăm kín, nhận thấp bé"], summary: "Vận hành máy phay tiện CNC linh kiện kim loại, kiểm tra sản phẩm và đóng gói tại Trung Lịch, Đào Viên.", officer_id: "off-hung", source: "agent_zalo", source_ref: "Zalo:Nhóm Zalo Kho Đơn Đài Bắc - CTV", source_group_name: "Nhóm Zalo Kho Đơn Đài Bắc - CTV", source_group_id: "zalo-group-001", source_sender_name: "Anh Tuấn (Xưởng Đào Viên)", source_sender_zalo: "0987112233", created_at: new Date(Date.now() - 5400000).toISOString() },
+    { id: "MS 0099", company_name: "TÂN PHÁT DỆT MAY (新發紡織)", title: "Công ty TÂN PHÁT DỆT MAY (新發紡織) — Vận hành máy dệt vải tự động & kiểm cuộn", region: "Đài Trung", county: "Chương Hóa", location_detail: "Chương Hóa, Đài Trung (彰化縣)", industry: "Dệt may", status: "pending", gender: "Nam / Nữ", total_slots: 6, remaining_slots: 6, age_min: 20, age_max: 44, height_male: 156, height_female: 146, weight_male: 50, weight_female: 42, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy hình xăm kín", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 39000, total_income_max_ntd: 45000, overtime_hours: 72, overtime_text: "Hiện tăng ca 3 giờ/ngày (~72 giờ/tháng)", exit_fee_text: "Phí thấp, hỗ trợ cặp vợ chồng", housing_benefit: "Phí ăn ở: 2.500 Đài tệ/tháng (bao ăn 2 bữa)", interview_type: "Tuyển Form + PV Line", fast_visa_tag: "", requirements: ["Nhận cặp vợ chồng, lấy hình xăm kín, nhận thấp bé, không yêu cầu kinh nghiệm"], summary: "Vận hành máy dệt vải tự động, kiểm tra cuộn vải tại Chương Hóa (Đài Trung). Đồng bộ tự động từ nhóm Zalo chờ Admin duyệt.", officer_id: "off-maianh", source: "agent_zalo", source_ref: "Zalo:Nhóm Chủ Xưởng Đài Trung - Đài Nam (CTV Minh Đức)", source_group_name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", source_group_id: "zalo-group-002", source_sender_name: "CTV Minh Đức", source_sender_zalo: "0977665544", created_at: new Date(Date.now() - 1800000).toISOString() },
+    { id: "TW-DT-2603", company_name: "THỰC PHẨM ĐẠI PHÁT (大發食品)", title: "Công xưởng Thực phẩm Đại Phát — Đóng gói bánh kẹo & chế biến suất ăn", region: "Đài Trung", county: "TP. Đài Trung", location_detail: "Khu Đại Lý, TP. Đài Trung (台中市大里區)", industry: "Công xưởng", status: "open", gender: "Nam / Nữ", total_slots: 20, remaining_slots: 9, age_min: 19, age_max: 42, height_male: 156, height_female: 147, weight_male: 46, weight_female: 40, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm kín", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Lao động phổ thông, KHÔNG yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 37000, total_income_max_ntd: 44000, overtime_hours: 65, overtime_text: "Tăng ca 55 – 75 giờ/tháng, mùa lễ Tết lên 90h", exit_fee_text: "Chi phí công xưởng tiêu chuẩn, minh bạch", housing_benefit: "Trừ ăn ở 2.500 NT$/tháng, bao ăn 2 bữa tại xưởng", interview_type: "Tuyển Form lấy nhanh", fast_visa_tag: "", requirements: ["Không yêu cầu kinh nghiệm, nhận Nam/Nữ 19–42 tuổi", "Nhận cặp vợ chồng, lấy hình xăm kín, nhận thấp bé"], summary: "Đóng gói bánh ngọt, mì tươi và đồ ăn siêu thị tại TP. Đài Trung. Xưởng sạch sẽ, chủ thân thiện.", officer_id: "off-maianh", source: "agent_zalo", source_ref: "Zalo:Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", source_group_name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", source_group_id: "zalo-group-002", source_sender_name: "Chị Hương (Đối tác Đài Trung)", source_sender_zalo: "0963118899", created_at: new Date(Date.now() - 7200000).toISOString() },
+    { id: "TW-DT-2604", company_name: "DỆT MAY KIM LONG (金龍紡織)", title: "Nhà máy Dệt May Kim Long — Đứng máy dệt tự động & đóng cuộn vải", region: "Đài Trung", county: "Chương Hóa", location_detail: "Huyện Chương Hóa, Đài Trung (彰化縣)", industry: "Dệt may", status: "open", gender: "Nam / Nữ", total_slots: 18, remaining_slots: 8, age_min: 20, age_max: 45, height_male: 155, height_female: 146, weight_male: 45, weight_female: 39, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy xăm tự do", accepts_short: true, short_note: "Nhận thấp bé thoải mái", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, đào tạo từ đầu", base_salary_ntd: 28590, total_income_min_ntd: 38500, total_income_max_ntd: 45500, overtime_hours: 72, overtime_text: "Tăng ca 65 – 80 giờ/tháng + phụ cấp ca đêm", exit_fee_text: "Phí thấp, hỗ trợ hồ sơ cho cặp vợ chồng", housing_benefit: "Ký túc xá ngay trong xưởng, trừ 2.000 NT$/tháng", interview_type: "Gửi Form + Video giới thiệu", fast_visa_tag: "", requirements: ["Không yêu cầu kinh nghiệm, tuổi đến 45, lấy hình xăm, nhận thấp bé & cặp VC"], summary: "Vận hành máy dệt tự động, nối sợi, kiểm lỗi và đóng gói cuộn vải thể thao xuất khẩu tại Chương Hóa.", officer_id: "off-maianh", source: "agent_zalo", source_ref: "Zalo:Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", source_group_name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", source_group_id: "zalo-group-002", source_sender_name: "CTV Minh Đức", source_sender_zalo: "0977665544", created_at: new Date(Date.now() - 9000000).toISOString() },
+    { id: "TW-DT-2606", company_name: "NÔNG TRẠI XANH VÂN LÂM", title: "Nông trại Nông nghiệp Công nghệ cao — Trồng rau & hoa lan nhà kính", region: "Đài Trung", county: "Vân Lâm", location_detail: "Huyện Vân Lâm, Đài Trung (雲林縣)", industry: "Nông nghiệp", status: "open", gender: "Nam / Nữ", total_slots: 14, remaining_slots: 7, age_min: 20, age_max: 48, height_male: 155, height_female: 145, weight_male: 45, weight_female: 39, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm thoải mái", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 36000, total_income_max_ntd: 42000, overtime_hours: 55, overtime_text: "Tăng ca 45 – 65 giờ/tháng + thưởng thu hoạch", exit_fee_text: "Chi phí nông nghiệp ưu đãi", housing_benefit: "Chủ bao chỗ ở sạch sẽ (phòng riêng cặp VC) & miễn phí rau củ", interview_type: "Phỏng vấn Line thân thiện", fast_visa_tag: "", requirements: ["Không cần kinh nghiệm, nhận cặp VC, lấy hình xăm, thấp bé, tuổi đến 48"], summary: "Hợp tác xã nông nghiệp hiện đại tại huyện Vân Lâm (Đài Trung). Nhà kính mát mẻ, chi phí sinh hoạt thấp.", officer_id: "off-maianh", source: "agent_zalo", source_ref: "Zalo:Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", source_group_name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", source_group_id: "zalo-group-002", source_sender_name: "Anh Nam (Nông nghiệp Đài Trung)", source_sender_zalo: "0934556677", created_at: new Date(Date.now() - 10800000).toISOString() },
+    { id: "TW-DT-2607", company_name: "TRANG TRẠI BÒ SỮA NAM ĐẦU", title: "Trang trại Chăn nuôi Bò sữa — Vắt sữa tự động & chăm sóc đàn", region: "Đài Trung", county: "Nam Đầu", location_detail: "Huyện Nam Đầu, Đài Trung (南投縣)", industry: "Chăn nuôi", status: "open", gender: "Nam / Nữ", total_slots: 10, remaining_slots: 5, age_min: 20, age_max: 46, height_male: 156, height_female: 148, weight_male: 47, weight_female: 41, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm tự do", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 38000, total_income_max_ntd: 45000, overtime_hours: 65, overtime_text: "Tăng ca đều 60 – 75 giờ/tháng", exit_fee_text: "Chi phí thấp, bao ở miễn phí", housing_benefit: "MIỄN PHÍ 100% CHỖ Ở + trợ cấp ăn 2.500 NT$/tháng", interview_type: "Tuyển Form nhanh", fast_visa_tag: "", requirements: ["Không yêu cầu kinh nghiệm, nhận cặp VC, lấy hình xăm & thấp bé"], summary: "Trang trại bò sữa quy mô 800 con sạch đẹp tại Nam Đầu (Đài Trung). Vắt sữa máy tự động.", officer_id: "off-maianh", source: "agent_local", source_ref: "Thư mục Đơn Công Xưởng/BoSua_NamDau.docx", source_group_name: "Thư mục Đơn Công Xưởng & CNC (Word/PDF/Ảnh)", source_group_id: "src-folder-1", source_sender_name: "Lê Thị Mai Anh", source_sender_zalo: "", created_at: new Date(Date.now() - 12600000).toISOString() },
+    { id: "TW-DB-2602", company_name: "ĐIỆN TỬ KHẢI MINH (啟明電子)", title: "Tập đoàn Điện tử Khải Minh — Lắp ráp & kiểm tra bo mạch phòng sạch", region: "Đài Bắc", county: "Tân Trúc", location_detail: "Khu công nghệ cao Tân Trúc (新竹科學園區)", industry: "Điện tử", status: "open", gender: "Nam / Nữ", total_slots: 25, remaining_slots: 11, age_min: 18, age_max: 36, height_male: 158, height_female: 148, weight_male: 48, weight_female: 40, weight_note: "", accepts_tattoo: false, tattoo_note: "Không xăm lộ", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, biết chữ cái A-Z", base_salary_ntd: 28590, total_income_min_ntd: 38000, total_income_max_ntd: 45000, overtime_hours: 65, overtime_text: "Tăng ca 55 – 75 giờ/tháng + thưởng chuyên cần 3.000 NT$", exit_fee_text: "Phí ưu đãi tập đoàn lớn", housing_benefit: "Ký túc xá điều hòa sạch đẹp, trừ 2.500 NT$/tháng", interview_type: "Tuyển Form + PV Online", fast_visa_tag: "", requirements: ["Ngồi làm phòng sạch điều hòa, nhận cặp vợ chồng & thấp bé"], summary: "Lắp ráp linh kiện điện tử, kiểm hàng QC và đóng gói tại Khu công nghệ cao Tân Trúc.", officer_id: "off-hung", source: "agent_zalo", source_ref: "Zalo:Nhóm Zalo Kho Đơn Đài Bắc - CTV", source_group_name: "Nhóm Zalo Kho Đơn Đài Bắc - CTV", source_group_id: "zalo-group-001", source_sender_name: "Chị Trang (Môi giới Tân Trúc)", source_sender_zalo: "0981223344", created_at: new Date(Date.now() - 14400000).toISOString() },
+    { id: "TW-DN-2605", company_name: "XÂY DỰNG HẠ TẦNG CAO HÙNG", title: "Công trình Xây dựng Cầu đường — Cốp pha, buộc sắt, đổ bê tông", region: "Đài Nam", county: "TP. Cao Hùng", location_detail: "TP. Cao Hùng (高雄市)", industry: "Xây dựng", status: "urgent", gender: "Nam", total_slots: 20, remaining_slots: 6, age_min: 22, age_max: 46, height_male: 162, height_female: null, weight_male: 54, weight_female: null, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy xăm lớn tự do", accepts_short: false, short_note: "Nam thể lực tốt ≥162cm", couple_friendly: false, accepts_returnee: true, experience_required: true, experience_note: "Ưu tiên biết cốp pha / buộc sắt", base_salary_ntd: 31000, total_income_min_ntd: 48000, total_income_max_ntd: 58000, overtime_hours: 90, overtime_text: "Tăng ca đều + phụ cấp công trình 300 NT$/ngày", exit_fee_text: "Phí xây dựng thấp, nhanh hoàn vốn", housing_benefit: "MIỄN PHÍ 100% chỗ ở & hỗ trợ ăn 3 bữa tại công trình", interview_type: "Tuyển Form + Test thể lực", fast_visa_tag: "Lương cao", requirements: ["Nam 22 – 46 tuổi khỏe mạnh, lấy hình xăm tự do, nhận đi về rồi"], summary: "Thi công dự án hạ tầng & khu đô thị mới tại Cao Hùng. Không trừ tiền ở, thu nhập đứng top đầu Đài Loan.", officer_id: "off-quocbao", source: "agent_zalo", source_ref: "Zalo:Nhóm Chủ Xưởng Đài Nam - Cao Hùng", source_group_name: "Nhóm Chủ Xưởng Đài Nam - Cao Hùng", source_group_id: "zalo-group-003", source_sender_name: "Anh Dũng (Thầu Xây Dựng Cao Hùng)", source_sender_zalo: "0919887766", created_at: new Date(Date.now() - 16200000).toISOString() },
+    { id: "TW-DB-2609", company_name: "VIỆN DƯỠNG LÃO PHÚC AN", title: "Viện Dưỡng Lão Phúc An — Hộ lý chăm sóc người cao tuổi", region: "Đài Bắc", county: "Tân Bắc", location_detail: "TP. Tân Bắc, Đài Bắc (新北市)", industry: "Hộ lý", status: "open", gender: "Nữ", total_slots: 15, remaining_slots: 7, age_min: 22, age_max: 48, height_male: null, height_female: 147, weight_male: null, weight_female: 41, weight_note: "", accepts_tattoo: false, tattoo_note: "Không xăm lộ", accepts_short: true, short_note: "Nhận Nữ thấp bé từ 147cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không cần bằng y tá, đào tạo miễn phí", base_salary_ntd: 28590, total_income_min_ntd: 36000, total_income_max_ntd: 42000, overtime_hours: 50, overtime_text: "Phụ cấp ca đêm + tăng ca ngày lễ 200%", exit_fee_text: "Phí hộ lý ưu đãi", housing_benefit: "Ký túc xá ngay cạnh viện, trừ 2.500 NT$ bao ăn 3 bữa", interview_type: "Phỏng vấn Line trực tiếp", fast_visa_tag: "", requirements: ["Nữ 22 – 48 tuổi, hiền lành, kiên nhẫn, nhận thấp bé"], summary: "Chăm sóc sinh hoạt người cao tuổi tại viện dưỡng lão hiện đại ở Tân Bắc, bảo hiểm đầy đủ như công xưởng.", officer_id: "off-thanhthao", source: "agent_zalo", source_ref: "Zalo:Nhóm Hộ Lý & Giúp Việc Đài Loan", source_group_name: "Nhóm Hộ Lý & Giúp Việc Đài Loan", source_group_id: "zalo-group-004", source_sender_name: "Chị Phương (Trưởng nhóm Hộ lý)", source_sender_zalo: "0966554433", created_at: new Date(Date.now() - 18000000).toISOString() },
+    { id: "TW-DN-2610", company_name: "GIA ĐÌNH CHỦ NHÀ ĐÀI NAM", title: "Giúp việc gia đình (Khán hộ công) — Chăm bà cụ & việc nhà cơ bản", region: "Đài Nam", county: "TP. Đài Nam", location_detail: "TP. Đài Nam (台南市)", industry: "Giúp việc gia đình", status: "open", gender: "Nữ", total_slots: 10, remaining_slots: 6, age_min: 24, age_max: 50, height_male: null, height_female: 145, weight_male: null, weight_female: 38, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm nhỏ kín", accepts_short: true, short_note: "Nhận thấp bé tự do từ 145cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không cần kinh nghiệm, đào tạo tiếng 1 tháng", base_salary_ntd: 20000, total_income_min_ntd: 24000, total_income_max_ntd: 27000, overtime_hours: 32, overtime_text: "Làm 4 Chủ nhật (+2.668 NT$) + thưởng lễ", exit_fee_text: "Phí siêu thấp, hỗ trợ trả góp/nợ phí", housing_benefit: "BAO ĂN Ở 100% KHÔNG TRỪ ĐỒNG NÀO (phòng riêng điều hòa)", interview_type: "Phỏng vấn Line với gia đình chủ", fast_visa_tag: "", requirements: ["Nữ 24 – 50 tuổi, nhận thấp bé, thật thà biết nấu cơm gia đình"], summary: "Chăm bà cụ 78 tuổi còn minh mẫn và nấu cơm dọn dẹp nhà cửa tại TP. Đài Nam. Bao ăn ở miễn phí 100%.", officer_id: "off-thanhthao", source: "agent_zalo", source_ref: "Zalo:Nhóm Hộ Lý & Giúp Việc Đài Loan", source_group_name: "Nhóm Hộ Lý & Giúp Việc Đài Loan", source_group_id: "zalo-group-004", source_sender_name: "Chị Phương (Trưởng nhóm Hộ lý)", source_sender_zalo: "0966554433", created_at: new Date(Date.now() - 19800000).toISOString() }
   ];
 
   const SEED_LOGS = [
-    { id: 3, agent_type: "ai_dedup", source_ref: "Thư mục Đơn Công Xưởng/MS0053_HangDieu_Copy.pdf", order_id: "MS 0053", status: "skipped_duplicate", message: "🛡️ AI chặn đơn trùng (99%): Trùng mã đơn MS 0053 đã có trên website (không đăng lại)", created_at: new Date(Date.now() - 180000).toISOString() },
-    { id: 2, agent_type: "agent_zalo", source_ref: "Zalo:Nhóm Chủ Xưởng Đài Trung - Đài Nam", order_id: "MS 0099", status: "pending", message: "✅ AI xác nhận đơn mới từ nhóm Zalo → MS 0099 (Chương Hóa) Chờ duyệt", created_at: new Date(Date.now() - 300000).toISOString() },
-    { id: 1, agent_type: "agent_local", source_ref: "Thư mục Đơn Công Xưởng/MS0088_QuangVinh_CNC.docx", order_id: "MS 0088", status: "urgent", message: "✅ AI xác nhận đơn mới từ file Word → Đơn MS 0088 (Đào Viên)", created_at: new Date(Date.now() - 900000).toISOString() }
+    { id: 3, agent_type: "agent_zalo", source_ref: "Zalo:Nhóm Chủ Xưởng Đài Nam - Cao Hùng", source_group_name: "Nhóm Chủ Xưởng Đài Nam - Cao Hùng", source_sender_name: "CTV Hoàng Nam", order_id: "MS 0053", status: "skipped_duplicate", message: "🛡️ AI chặn đơn trùng (99%): Trùng mã đơn MS 0053 đã đăng trước đó (Chị Lan)", created_at: new Date(Date.now() - 180000).toISOString() },
+    { id: 2, agent_type: "agent_zalo", source_ref: "Zalo:Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", source_group_name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", source_sender_name: "CTV Minh Đức", order_id: "MS 0099", status: "pending", message: "✅ AI xác nhận đơn mới từ nhóm Zalo → MS 0099 (Chương Hóa) Chờ duyệt", created_at: new Date(Date.now() - 300000).toISOString() },
+    { id: 1, agent_type: "agent_zalo", source_ref: "Zalo:Nhóm Zalo Kho Đơn Đài Bắc - CTV", source_group_name: "Nhóm Zalo Kho Đơn Đài Bắc - CTV", source_sender_name: "Anh Tuấn (Xưởng Đào Viên)", order_id: "MS 0088", status: "urgent", message: "✅ AI xác nhận đơn mới từ nhóm Zalo → Đơn MS 0088 (Đào Viên)", created_at: new Date(Date.now() - 900000).toISOString() }
   ];
 
   const SEED_SOURCES = [
-    { id: "src-folder-1", officer_id: "off-hung", source_type: "folder", name: "Thư mục Đơn Công Xưởng & CNC (Word/PDF/Ảnh)", target: "D:\\DonHangDaiLoan\\CongXuong_Moi", file_types: ["word", "pdf", "image", "txt"], default_status: "open", interval_minutes: 30, enabled: true, ai_dedup: true, last_scanned_at: new Date(Date.now() - 420000).toISOString(), last_result: "Quét 4 file (Word/PDF/Ảnh) → Mới: 1 | Chặn trùng: 3", created_at: new Date(Date.now() - 86400000).toISOString() },
-    { id: "src-zalo-1", officer_id: "off-hung", source_type: "zalo", name: "Nhóm Zalo Kho Đơn Đài Bắc - CTV", target: "zalo-group-001", file_types: ["text", "image", "word", "pdf"], default_status: "open", interval_minutes: 30, enabled: true, ai_dedup: true, last_scanned_at: new Date(Date.now() - 420000).toISOString(), last_result: "Quét 6 tin nhóm → Mới: 0 | Chặn trùng: 2", created_at: new Date(Date.now() - 86400000).toISOString() },
-    { id: "src-zalo-2", officer_id: "off-maianh", source_type: "zalo", name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", target: "zalo-group-002", file_types: ["text", "image", "word", "pdf"], default_status: "pending", interval_minutes: 30, enabled: true, ai_dedup: true, last_scanned_at: new Date(Date.now() - 420000).toISOString(), last_result: "Quét 5 tin nhóm → Mới: 1 (MS 0099) | Chặn trùng: 1", created_at: new Date(Date.now() - 86400000).toISOString() }
+    { id: "src-zalo-1", officer_id: "off-hung", source_type: "zalo", name: "Nhóm Zalo Kho Đơn Đài Bắc - CTV", target: "zalo-group-001", file_types: ["text", "image", "word", "pdf"], default_status: "open", interval_minutes: 30, enabled: true, ai_dedup: true, last_scanned_at: new Date(Date.now() - 420000).toISOString(), last_result: "Quét 6 tin nhóm → Mới: 1 | 🛡️ Chặn trùng: 2", created_at: new Date(Date.now() - 86400000).toISOString() },
+    { id: "src-zalo-2", officer_id: "off-maianh", source_type: "zalo", name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", target: "zalo-group-002", file_types: ["text", "image", "word", "pdf"], default_status: "pending", interval_minutes: 30, enabled: true, ai_dedup: true, last_scanned_at: new Date(Date.now() - 420000).toISOString(), last_result: "Quét 5 tin nhóm → Mới: 1 (MS 0099) | 🛡️ Chặn trùng: 1", created_at: new Date(Date.now() - 86400000).toISOString() },
+    { id: "src-zalo-3", officer_id: "off-quocbao", source_type: "zalo", name: "Nhóm Chủ Xưởng Đài Nam - Cao Hùng", target: "zalo-group-003", file_types: ["text", "image", "word", "pdf"], default_status: "open", interval_minutes: 30, enabled: true, ai_dedup: true, last_scanned_at: new Date(Date.now() - 420000).toISOString(), last_result: "Quét 4 tin nhóm → Mới: 1 (MS 0053) | 🛡️ Chặn trùng: 2", created_at: new Date(Date.now() - 86400000).toISOString() },
+    { id: "src-zalo-4", officer_id: "off-thanhthao", source_type: "zalo", name: "Nhóm Hộ Lý & Giúp Việc Đài Loan", target: "zalo-group-004", file_types: ["text", "image", "word", "pdf"], default_status: "open", interval_minutes: 30, enabled: false, ai_dedup: true, last_scanned_at: new Date(Date.now() - 1200000).toISOString(), last_result: "Sẵn sàng quét khi cán bộ tích chọn", created_at: new Date(Date.now() - 86400000).toISOString() },
+    { id: "src-folder-1", officer_id: "off-hung", source_type: "folder", name: "Thư mục Đơn Công Xưởng & CNC (Word/PDF/Ảnh)", target: "D:\\DonHangDaiLoan\\CongXuong_Moi", file_types: ["word", "pdf", "image", "txt"], default_status: "open", interval_minutes: 30, enabled: true, ai_dedup: true, last_scanned_at: new Date(Date.now() - 420000).toISOString(), last_result: "Quét 4 file (Word/PDF/Ảnh) → Mới: 1 | 🛡️ Chặn trùng: 3", created_at: new Date(Date.now() - 86400000).toISOString() }
   ];
 
   function tokenizeDedup(text) {
@@ -324,7 +327,10 @@
     if (Number(q.minTotalIncome) > 0) list = list.filter(o => o.total_income_max_ntd >= Number(q.minTotalIncome));
     if (q.q && String(q.q).trim()) {
       const kw = normVi(q.q);
-      list = list.filter(o => normVi(`${o.id} ${o.company_name} ${o.title} ${o.region} ${o.county} ${o.industry} ${o.summary} ${o.officer?.name}`).includes(kw));
+      list = list.filter(o => {
+        const priv = q._authed ? ` ${o.source_group_name || ""} ${o.source_sender_name || ""} ${o.source_ref || ""}` : "";
+        return normVi(`${o.id} ${o.company_name} ${o.title} ${o.region} ${o.county} ${o.industry} ${o.summary} ${o.officer?.name}${priv}`).includes(kw);
+      });
     }
     const wMap = { pending: -1, urgent: 0, open: 1, closed: 2 };
     list.sort((a, b) => {
@@ -391,6 +397,22 @@
     const orders = loadStore(LS_ORDERS, SEED_ORDERS);
     const logs = loadStore(LS_LOGS, SEED_LOGS);
 
+    // Backfill Zalo group & sender provenance onto older cached localStorage orders seamlessly
+    let ordersPatched = false;
+    const seedOrderMap = Object.fromEntries(SEED_ORDERS.map(o => [o.id, o]));
+    for (const o of orders) {
+      const s = seedOrderMap[o.id];
+      if (s && !o.source_group_name) {
+        o.source_group_name = s.source_group_name || "";
+        o.source_group_id = s.source_group_id || "";
+        o.source_sender_name = s.source_sender_name || "";
+        o.source_sender_zalo = s.source_sender_zalo || "";
+        if (!o.created_at) o.created_at = s.created_at;
+        ordersPatched = true;
+      }
+    }
+    if (ordersPatched) saveStore(LS_ORDERS, orders);
+
     const parsedUrl = new URL(url, window.location.origin);
     const p = parsedUrl.pathname;
     const method = (options.method || "GET").toUpperCase();
@@ -442,14 +464,25 @@
     }
     if (p === "/api/orders" && method === "GET") {
       const q = Object.fromEntries(parsedUrl.searchParams.entries());
-      const list = filterOrdersList(orders, users, q);
+      q._authed = Boolean(currentUser);
+      const rawList = filterOrdersList(orders, users, q);
+      const list = currentUser
+        ? rawList
+        : rawList.map(({ source_group_name, source_group_id, source_sender_name, source_sender_zalo, ...pub }) => pub);
       return { count: list.length, orders: list };
     }
+
     const sources = loadStore(LS_SOURCES, SEED_SOURCES);
     const scanMeta = loadStore(LS_SCAN_META, { intervalMinutes: 30, lastRunAt: "", nextRunAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() });
+    const zaloConns = loadStore(LS_ZALO_CONN, {});
 
-    function ingestOneInDemo({ rawText, source, sourceRef, status, officerId, skipDedup }) {
+    function ingestOneInDemo({ rawText, source, sourceRef, sourceGroupName, sourceGroupId, sourceSenderName, sourceSenderZalo, status, officerId, skipDedup }) {
       const parsed = parseRawText(rawText || "", status, officerId || currentUser?.id);
+      const grpName = sourceGroupName || "";
+      const grpId = sourceGroupId || "";
+      const sndName = sourceSenderName || currentUser?.name || "";
+      const sndZalo = sourceSenderZalo || "";
+
       if (!skipDedup) {
         const dedup = detectDuplicateBrowser(parsed, orders, rawText || "");
         if (dedup.isDuplicate && !dedup.isUpdate) {
@@ -457,44 +490,68 @@
             id: Date.now() + Math.floor(Math.random() * 999),
             agent_type: source || "ai_dedup",
             source_ref: sourceRef || "AI Auto-Scan",
+            source_group_name: grpName,
+            source_sender_name: sndName,
             order_id: dedup.matchedOrder?.id || "",
             status: "skipped_duplicate",
             message: `🛡️ AI chặn đơn trùng (${dedup.similarity}%): ${dedup.reason}`,
             created_at: new Date().toISOString()
           });
-          saveStore(LS_LOGS, logs.slice(0, 60));
+          saveStore(LS_LOGS, logs.slice(0, 80));
           return { ok: true, duplicate: true, updated: false, matched_order_id: dedup.matchedOrder?.id || "", similarity: dedup.similarity, reason: dedup.reason };
         }
         if (dedup.isDuplicate && dedup.isUpdate && dedup.matchedOrder) {
-          Object.assign(dedup.matchedOrder, { ...parsed, id: dedup.matchedOrder.id, source: source || dedup.matchedOrder.source, source_ref: sourceRef || dedup.matchedOrder.source_ref });
+          Object.assign(dedup.matchedOrder, {
+            ...parsed,
+            id: dedup.matchedOrder.id,
+            source: source || dedup.matchedOrder.source,
+            source_ref: sourceRef || dedup.matchedOrder.source_ref,
+            source_group_name: grpName || dedup.matchedOrder.source_group_name || "",
+            source_group_id: grpId || dedup.matchedOrder.source_group_id || "",
+            source_sender_name: sndName || dedup.matchedOrder.source_sender_name || "",
+            source_sender_zalo: sndZalo || dedup.matchedOrder.source_sender_zalo || ""
+          });
           saveStore(LS_ORDERS, orders);
           logs.unshift({
             id: Date.now() + Math.floor(Math.random() * 999),
             agent_type: source || "ai_dedup",
             source_ref: sourceRef || "AI Auto-Scan",
+            source_group_name: grpName,
+            source_sender_name: sndName,
             order_id: dedup.matchedOrder.id,
             status: "updated",
             message: `♻️ AI phát hiện đơn ${dedup.matchedOrder.id} có cập nhật mới → Đã cập nhật thay vì đăng trùng`,
             created_at: new Date().toISOString()
           });
-          saveStore(LS_LOGS, logs.slice(0, 60));
+          saveStore(LS_LOGS, logs.slice(0, 80));
           return { ok: true, duplicate: false, updated: true, order: dedup.matchedOrder, reason: dedup.reason };
         }
       }
       if (orders.some(o => o.id === parsed.id)) parsed.id = parsed.id + "-" + Math.floor(10 + Math.random() * 89);
-      const created = { ...parsed, source: source || "web_agent_paste", source_ref: sourceRef || "Copy-Paste" };
+      const created = {
+        ...parsed,
+        source: source || "web_agent_paste",
+        source_ref: sourceRef || "Copy-Paste",
+        source_group_name: grpName,
+        source_group_id: grpId,
+        source_sender_name: sndName,
+        source_sender_zalo: sndZalo,
+        created_at: new Date().toISOString()
+      };
       orders.unshift(created);
       saveStore(LS_ORDERS, orders);
       logs.unshift({
         id: Date.now() + Math.floor(Math.random() * 999),
         agent_type: created.source,
         source_ref: created.source_ref,
+        source_group_name: grpName,
+        source_sender_name: sndName,
         order_id: created.id,
         status: created.status,
-        message: `✅ AI xác nhận đơn mới → Đã đăng ${created.id} (${created.county})`,
+        message: `✅ AI xác nhận đơn mới → Đã đăng ${created.id} (${created.county})${grpName ? ` • Nhóm: ${grpName}` : ""}${sndName ? ` • Người đăng: ${sndName}` : ""}`,
         created_at: new Date().toISOString()
       });
-      saveStore(LS_LOGS, logs.slice(0, 60));
+      saveStore(LS_LOGS, logs.slice(0, 80));
       return { ok: true, duplicate: false, updated: false, order: created, parser: "browser-nlp" };
     }
 
@@ -503,15 +560,129 @@
         rawText: body.raw_text || "",
         source: body.source || "web_agent_paste",
         sourceRef: body.source_ref || "Copy-Paste",
+        sourceGroupName: body.source_group_name || "",
+        sourceGroupId: body.source_group_id || "",
+        sourceSenderName: body.source_sender_name || currentUser?.name || "",
+        sourceSenderZalo: body.source_sender_zalo || "",
         status: body.status,
         officerId: body.officer_id || currentUser?.id,
         skipDedup: Boolean(body.force_publish)
       });
     }
 
+    if (p === "/api/zalo-connection" && method === "GET") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const conn = zaloConns[currentUser.id] || {
+        officer_id: currentUser.id,
+        zalo_name: currentUser.name,
+        zalo_phone: currentUser.phone_raw || "",
+        mode: "zalo_web_bridge",
+        connected: true,
+        auto_scan_30m: true,
+        ai_dedup: true,
+        updated_at: new Date().toISOString()
+      };
+      return { connection: conn };
+    }
+
+    if (p === "/api/zalo-connection" && method === "POST") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const cur = zaloConns[currentUser.id] || { officer_id: currentUser.id, mode: "zalo_web_bridge", auto_scan_30m: true, ai_dedup: true };
+      const next = {
+        ...cur,
+        zalo_name: body.zalo_name !== undefined ? String(body.zalo_name).trim() : (cur.zalo_name || currentUser.name),
+        zalo_phone: body.zalo_phone !== undefined ? String(body.zalo_phone).trim() : (cur.zalo_phone || currentUser.phone_raw || ""),
+        mode: body.mode || cur.mode || "zalo_web_bridge",
+        connected: body.connected !== undefined ? Boolean(body.connected) : true,
+        auto_scan_30m: body.auto_scan_30m !== undefined ? Boolean(body.auto_scan_30m) : true,
+        ai_dedup: body.ai_dedup !== undefined ? Boolean(body.ai_dedup) : true,
+        updated_at: new Date().toISOString()
+      };
+      zaloConns[currentUser.id] = next;
+      saveStore(LS_ZALO_CONN, zaloConns);
+      return { ok: true, connection: next };
+    }
+
+    if (p === "/api/posting-history" && method === "GET") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const q = parsedUrl.searchParams.get("q") || "";
+      const group = parsedUrl.searchParams.get("group") || "";
+      const status = parsedUrl.searchParams.get("status") || "all";
+
+      const offMap = Object.fromEntries(users.map(u => [u.id, formatOfficer(u)]));
+      const visibleOrders = currentUser.role === "admin" ? orders : orders.filter(o => o.officer_id === currentUser.id || o.source === "agent_zalo");
+      const orderMap = Object.fromEntries(orders.map(o => [o.id, o]));
+      const items = [];
+      const seen = new Set();
+
+      for (const o of visibleOrders) {
+        seen.add(o.id);
+        const off = offMap[o.officer_id];
+        items.push({
+          entry_id: `ord-${o.id}`,
+          order_id: o.id,
+          title: o.title,
+          company_name: o.company_name || "",
+          region: o.region,
+          county: o.county,
+          base_salary_ntd: o.base_salary_ntd,
+          status: o.status,
+          source: o.source,
+          source_group_name: o.source_group_name || (o.source === "agent_zalo" ? o.source_ref : "Đăng trực tiếp trên Web"),
+          source_group_id: o.source_group_id || "",
+          source_sender_name: o.source_sender_name || (off ? off.name : ""),
+          source_sender_zalo: o.source_sender_zalo || "",
+          source_ref: o.source_ref || "",
+          officer_name: off ? off.name : "",
+          message: `Đơn ${o.id} • ${o.county} (${o.region})`,
+          created_at: o.created_at || new Date().toISOString()
+        });
+      }
+
+      for (const l of logs) {
+        if (l.status === "skipped_duplicate" || !seen.has(l.order_id)) {
+          const ref = orderMap[l.order_id];
+          items.push({
+            entry_id: `log-${l.id}`,
+            order_id: l.order_id || "",
+            title: ref ? ref.title : l.message,
+            company_name: ref ? ref.company_name : "",
+            region: ref ? ref.region : "",
+            county: ref ? ref.county : "",
+            base_salary_ntd: ref ? ref.base_salary_ntd : 0,
+            status: l.status,
+            source: l.agent_type,
+            source_group_name: l.source_group_name || l.source_ref || "",
+            source_group_id: "",
+            source_sender_name: l.source_sender_name || "",
+            source_sender_zalo: "",
+            source_ref: l.source_ref || "",
+            officer_name: ref && offMap[ref.officer_id] ? offMap[ref.officer_id].name : "",
+            message: l.message,
+            created_at: l.created_at
+          });
+        }
+      }
+
+      items.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      let filtered = items;
+      if (status && status !== "all") filtered = filtered.filter(it => it.status === status);
+      if (group && group !== "all") {
+        const ng = normVi(group);
+        filtered = filtered.filter(it => normVi(`${it.source_group_name} ${it.source_group_id} ${it.source_ref}`).includes(ng));
+      }
+      if (q && q.trim()) {
+        const nq = normVi(q.trim());
+        filtered = filtered.filter(it =>
+          normVi(`${it.order_id} ${it.title} ${it.company_name} ${it.county} ${it.source_group_name} ${it.source_sender_name} ${it.source_sender_zalo} ${it.source_ref} ${it.message}`).includes(nq)
+        );
+      }
+      return { count: filtered.length, history: filtered };
+    }
+
     if (p === "/api/watch-sources" && method === "GET") {
       const visible = currentUser && currentUser.role !== "admin"
-        ? sources.filter(s => s.officer_id === currentUser.id)
+        ? sources.filter(s => s.officer_id === currentUser.id || s.source_type === "zalo")
         : sources;
       return { sources: visible, scanner: { intervalMinutes: 30, running: false, lastRunAt: scanMeta.lastRunAt, nextRunAt: scanMeta.nextRunAt } };
     }
@@ -541,31 +712,40 @@
 
     if (p === "/api/watch-sources/scan" && method === "POST") {
       if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
-      const visible = currentUser.role === "admin" ? sources : sources.filter(s => s.officer_id === currentUser.id);
+      const visible = currentUser.role === "admin" ? sources : sources.filter(s => s.officer_id === currentUser.id || s.source_type === "zalo");
       const targets = (body.source_id ? visible.filter(s => s.id === body.source_id) : visible).filter(s => s.enabled);
 
-      // Sample incoming payloads for interactive live testing of 30-min scan + AI duplicate blocking
       const DEMO_INCOMING = [
         {
           type: "folder",
           file: "MS0053_HangDieu_DaiNam_BanCu.pdf",
+          sender: "File PDF cũ trên máy",
           text: "MS 0053 – ĐẦY ĐỦ GIẤY TỜ , ĐÓNG VISA LUÔN\nCÔNG TY : HẰNG DIỆU (恒耀工業股份有限公司)\nĐịa điểm: KHU NHÂN ĐỨC , ĐÀI NAM ( 台南市仁德區)\nSố Lượng: 5 NAM\nTuổi: 20-35 tuổi , chiều cao: 165 cm trở lên\nNội dung công việc: Sản xuất các loại ốc vít, thao tác máy, đóng gói\nLương cơ bản: 30.900 Đài tệ/ tháng + TĂNG CA 3-4 H"
         },
         {
           type: "folder",
           file: "MS0126_ThienPhu_DienTu_DaoVien.docx",
+          sender: "File Word mới (Đào Viên)",
           text: "MS 0126 – ĐƠN MỚI CẬP NHẬT BAY NHANH\nCÔNG TY : THIÊN PHÚ ĐIỆN TỬ (天富電子科技)\nĐịa điểm: KHU QUY SƠN, ĐÀO VIÊN, ĐÀI BẮC (桃園市龜山區)\nSố Lượng: 12 NAM / NỮ (nhận cặp vợ chồng)\nTuổi: 19-38 tuổi, chiều cao: 155 cm trở lên, nhận thấp bé, lấy hình xăm kín\nNội dung công việc: Lắp ráp linh kiện điện tử phòng sạch điều hòa, kiểm tra bo mạch và đóng gói\nLương cơ bản: 29.500 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày\nPhí ăn ở: 2.500 đài tệ/tháng (bao 2 bữa) • Phí thấp ưu đãi\nHình thức tuyển dụng: Tuyển Form + PV Line"
         },
         {
           type: "zalo",
-          file: "Tin nhắn CTV Minh Anh (Ảnh + Text)",
+          file: "Tin nhắn nhóm Zalo (trùng đơn cũ)",
+          sender: "CTV Hoàng Nam",
+          senderZalo: "0945112233",
+          text: "MS 0053 – ĐẦY ĐỦ GIẤY TỜ , ĐÓNG VISA LUÔN\nCÔNG TY : HẰNG DIỆU (恒耀工業股份有限公司)\nĐịa điểm: KHU NHÂN ĐỨC , ĐÀI NAM\nSố Lượng: 5 NAM\nLương cơ bản: 30.900 Đài tệ/ tháng + TĂNG CA 3-4 H"
+        },
+        {
+          type: "zalo",
+          file: "Tin nhắn đơn mới trên nhóm Zalo",
+          sender: "Chị Hạnh (Đối tác Đài Trung)",
+          senderZalo: "0978223344",
           text: "MS 0128 – NHÓM ZALO ĐƠN MỚI PHÍ THẤP\nCÔNG TY : PHÚC THỊNH CƠ KHÍ CNC (福盛精密)\nĐịa điểm: KHU ĐẠI LÝ, TP. ĐÀI TRUNG (台中市大里區)\nSố Lượng: 8 NAM\nTuổi: 20-40 tuổi, chiều cao: 160 cm trở lên, lấy hình xăm, không yêu cầu kinh nghiệm\nNội dung công việc: Vận hành máy phay tiện CNC linh kiện ô tô, kiểm tra sản phẩm\nLương cơ bản: 30.200 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày\nPhí ăn ở: 2.500 đài tệ/tháng • Phí thấp, bay nhanh\nHình thức tuyển dụng: Tuyển Form lấy nhanh"
         }
       ];
 
       const report = { startedAt: new Date().toISOString(), scannedSources: targets.length, scannedItems: 0, created: 0, updated: 0, duplicatesSkipped: 0, details: [] };
 
-      // If caller passed real items read from local browser Folder Picker / File Upload:
       if (Array.isArray(body.items) && body.items.length > 0) {
         const src = targets[0] || visible[0];
         for (const it of body.items) {
@@ -574,6 +754,9 @@
             rawText: it.text,
             source: src?.source_type === "zalo" ? "agent_zalo" : "agent_local",
             sourceRef: `${src?.name || "Thư mục máy tính"}/${it.fileName || "file"}`,
+            sourceGroupName: src?.name || "Thư mục máy tính",
+            sourceGroupId: src?.target || "",
+            sourceSenderName: it.sender || currentUser.name,
             status: src?.default_status || "open",
             officerId: src?.officer_id || currentUser.id,
             skipDedup: src ? !src.ai_dedup : false
@@ -584,7 +767,7 @@
         }
         if (src) {
           src.last_scanned_at = new Date().toISOString();
-          src.last_result = `Quét ${report.scannedItems} file thật → Mới: ${report.created} | Cập nhật: ${report.updated} | Chặn trùng: ${report.duplicatesSkipped}`;
+          src.last_result = `Quét ${report.scannedItems} file thật → Mới: ${report.created} | Cập nhật: ${report.updated} | 🛡️ Chặn trùng: ${report.duplicatesSkipped}`;
         }
       } else {
         for (const src of targets) {
@@ -596,6 +779,10 @@
               rawText: sample.text,
               source: src.source_type === "zalo" ? "agent_zalo" : "agent_local",
               sourceRef: `${src.source_type === "zalo" ? "Zalo:" : ""}${src.name}/${sample.file}`,
+              sourceGroupName: src.name,
+              sourceGroupId: src.target,
+              sourceSenderName: sample.sender || currentUser.name,
+              sourceSenderZalo: sample.senderZalo || "",
               status: src.default_status || (src.source_type === "zalo" ? "pending" : "open"),
               officerId: src.officer_id || currentUser.id,
               skipDedup: !src.ai_dedup
@@ -637,6 +824,10 @@
       const id = decodeURIComponent(p.replace("/api/orders/", ""));
       const o = filterOrdersList(orders, users, { includePending: "true" }).find(x => x.id === id);
       if (!o) throw new Error("Không tìm thấy đơn hàng");
+      if (!currentUser) {
+        const { source_group_name, source_group_id, source_sender_name, source_sender_zalo, ...pub } = o;
+        return { order: pub };
+      }
       return { order: o };
     }
     if (p.startsWith("/api/orders/") && method === "PATCH") {

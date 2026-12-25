@@ -90,6 +90,9 @@ async function processZaloMessage({ group_id, group_name, sender_name, text }) {
       status: targetStatus,
       source: "agent_zalo",
       source_ref: `Zalo:${matchedGroup.group_name} (${sender_name || "Thành viên"})`,
+      source_group_name: matchedGroup.group_name,
+      source_group_id: matchedGroup.group_id,
+      source_sender_name: sender_name || "Thành viên nhóm Zalo",
       officer_id: cfgB.officerId || parsed.officer_id
     })
   });

@@ -143,7 +143,10 @@ function createApp() {
       sort: req.query.sort,
       includePending: canSeePending
     });
-    res.json({ count: orders.length, orders });
+    const safeOrders = req.user
+      ? orders
+      : orders.map(({ source_group_name, source_group_id, source_sender_name, source_sender_zalo, ...pub }) => pub);
+    res.json({ count: safeOrders.length, orders: safeOrders });
   });
 
   app.get("/api/orders/:id", optionalAuth, (req, res) => {
@@ -151,6 +154,10 @@ function createApp() {
     if (!order) return res.status(404).json({ error: "Không tìm thấy đơn hàng." });
     if (order.status === "pending" && !req.user) {
       return res.status(403).json({ error: "Đơn hàng đang chờ kiểm duyệt." });
+    }
+    if (!req.user) {
+      const { source_group_name, source_group_id, source_sender_name, source_sender_zalo, ...pub } = order;
+      return res.json({ order: pub });
     }
     res.json({ order });
   });
@@ -219,6 +226,10 @@ function createApp() {
         structuredBody: body.title ? body : null,
         source,
         sourceRef,
+        sourceGroupName: body.source_group_name || "",
+        sourceGroupId: body.source_group_id || "",
+        sourceSenderName: body.source_sender_name || (req.user ? req.user.name : ""),
+        sourceSenderZalo: body.source_sender_zalo || "",
         officerId,
         defaultStatus,
         imageBase64: body.image_base64,
@@ -242,7 +253,7 @@ function createApp() {
   // Zalo Webhook Receiver (cho Extension / Zalo Bot / Agent B forward trực tiếp, có AI chống trùng)
   app.post("/api/webhooks/zalo", requireAgentOrAuth, async (req, res) => {
     try {
-      const { group_id, group_name, sender_name, text, officer_id, auto_publish } = req.body || {};
+      const { group_id, group_name, sender_name, sender_zalo, text, officer_id, auto_publish } = req.body || {};
       if (!text || String(text).trim().length < 20) {
         return res.json({ ignored: true, reason: "Tin nhắn quá ngắn, không phải đơn hàng." });
       }
@@ -258,6 +269,10 @@ function createApp() {
         rawText: text,
         source: "agent_zalo",
         sourceRef: `Zalo:${group_name || group_id || "unknown"} (${sender_name || "CTV"})`,
+        sourceGroupName: group_name || group_id || "Nhóm Zalo",
+        sourceGroupId: group_id || "",
+        sourceSenderName: sender_name || "Thành viên nhóm Zalo",
+        sourceSenderZalo: sender_zalo || "",
         officerId: officer_id,
         defaultStatus
       });
@@ -266,6 +281,29 @@ function createApp() {
     } catch (err) {
       res.status(500).json({ error: "Lỗi xử lý tin Zalo: " + err.message });
     }
+  });
+
+  // =========================================================================
+  // ZALO CONNECTION & POSTING HISTORY (TRA CỨU NHÓM ZALO & NGƯỜI ĐĂNG)
+  // =========================================================================
+  app.get("/api/zalo-connection", requireAuth, (req, res) => {
+    res.json({ connection: db.getZaloConnection(req.user.id) });
+  });
+
+  app.post("/api/zalo-connection", requireAuth, (req, res) => {
+    const conn = db.saveZaloConnection(req.user.id, req.body || {});
+    res.json({ ok: true, connection: conn });
+  });
+
+  app.get("/api/posting-history", requireAuth, (req, res) => {
+    const officerId = req.user.role === "admin" ? null : req.user.id;
+    const history = db.queryPostingHistory({
+      q: req.query.q || "",
+      group: req.query.group || "",
+      status: req.query.status || "all",
+      officerId
+    });
+    res.json({ count: history.length, history });
   });
 
   // =========================================================================

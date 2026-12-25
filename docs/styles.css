@@ -781,8 +781,142 @@ main { flex: 1; padding: 18px 0 40px; }
 .mtab-btn:hover { border-color: var(--brand); }
 .mtab-btn.active { background: var(--brand); border-color: var(--brand); color: #fff; }
 .b-dedup { background: #f5f3ff; color: #6d28d9; border: 1px solid #ddd6fe; }
+
+/* Staff Quick Bar (Public View when Officer/Admin logged in) */
+.staff-quick-bar {
+  padding: 12px 16px;
+  border-left: 4px solid var(--zalo);
+  background: linear-gradient(90deg, #eff6ff 0%, #ffffff 55%);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.staff-quick-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.staff-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Internal-only Zalo Provenance Strip on Order Cards (hidden for public visitors) */
+.internal-prov-strip {
+  margin-top: 9px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #f5f3ff;
+  border: 1px dashed #c4b5fd;
+  color: #4c1d95;
+  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* Zalo Connect & Selectable Group Checklist */
+.zalo-connect-box {
+  padding: 13px 15px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+.zalo-checklist {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.zalo-group-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 11px;
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--border);
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+.zalo-group-item.checked {
+  background: #eff6ff;
+  border-color: var(--zalo);
+}
+.zalo-group-item input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  margin-top: 2px;
+  accent-color: var(--zalo);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+/* Posting History Search & Provenance Cards */
+.history-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: 440px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.history-card {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+}
+.history-prov-box {
+  background: #fff;
+  border: 1px solid #bfdbfe;
+  border-left: 3px solid var(--zalo);
+  border-radius: 8px;
+  padding: 7px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12.5px;
+}
+.mnav-zalo {
+  background: var(--zalo);
+  color: #fff;
+}
+
 @media (max-width: 960px) {
-  .sources-grid { grid-template-columns: 1fr; }
+  .sources-grid, .zalo-checklist { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .staff-quick-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .staff-quick-actions .btn-sm { min-height: 40px; font-size: 12.5px; }
+  .modal-backdrop { padding: 0; align-items: flex-end; }
+  .mobile-sheet {
+    max-width: 100%;
+    max-height: 94vh;
+    border-radius: 18px 18px 0 0;
+  }
+  .modal-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .modal-tabs::-webkit-scrollbar { display: none; }
+  .mtab-btn { white-space: nowrap; flex-shrink: 0; padding: 9px 12px; }
+  .history-search-bar .select { width: 100% !important; }
 }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
