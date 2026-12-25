@@ -49,6 +49,7 @@ function createSystem(config, { adapter, model, log = console.error, env = proce
   const zalo = new ZaloService({ db, settings, audit, groups, adapter, secretKey, onLog: log, ...zaloOptions });
   groups.zalo = zalo;
   const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, onLog: log });
+  zalo.onPhoneDone = (actor, job) => { try { scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Bắt đầu quét để đọc các tin này.`; } };
   const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
   if (model === undefined) model = modelFromEnv(env);
   const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, log: e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); } });

@@ -42,7 +42,8 @@ Cần nhớ:
 ## Điều cần biết trước khi dùng thật
 
 - **Rủi ro Zalo:** phần đọc nhóm dùng thư viện không chính thức `zca-js`, mô phỏng Zalo Web. Zalo có thể khóa tài khoản. Không dùng số hotline của công ty. Hệ thống chỉ đọc tin, không gửi tin.
-- Zalo chỉ cho lấy lại một phần tin cũ. Tin nhận đầy đủ nhất là từ lúc kết nối trở đi, nên hãy để máy chủ chạy liên tục.
+- Zalo chỉ trả tin nhóm từ lúc quét mã QR trở đi, nên hãy để máy chủ chạy liên tục.
+- Tin đăng trước đó: vào **Quét đơn**, mục **Lấy tin cũ từ điện thoại**, chọn số ngày (1 đến 14), rồi mở Zalo trên chính điện thoại đó và bấm đồng ý. Máy chủ chỉ tải nội dung của các nhóm đang dùng, không tải chat riêng, và tự quét khi nhận xong. Đơn chỉ có ảnh, không có chữ thì không đọc được.
 - Tin chỉ có ảnh không đọc được tự động. Báo cáo quét ghi số ảnh để người xem tay.
 - Mặc định đơn quét được nằm ở **Chờ duyệt**, không tự lên web. Bật tự đăng trong Cài đặt khi đã tin kết quả.
 - Trợ lý không trả lời về chi phí, visa, hồ sơ… cho đến khi công ty duyệt nội dung (danh sách trong mục Cài đặt, tệp `server/agent/knowledge.js`).
@@ -102,6 +103,7 @@ AI chỉ được đọc dữ liệu. Nó lỗi hoặc nói số liệu không c
 | Lỡ xóa, hỏng dữ liệu | Tắt web, bấm **CUU-HO.bat**, chọn 3. Trên máy chủ: `docker compose stop web`, rồi `docker compose run --rm web node scripts/quan-tri.js khoi-phuc TEN_BAN`, rồi `docker compose start web` |
 | Trang báo **Error 1033** hoặc 502 | Web trên máy đang tắt hoặc máy đang ngủ. Bấm đúp **CHAY-NGAM.bat**, chờ nửa phút rồi tải lại trang. Vẫn lỗi thì gửi tệp `data/nhat-ky-chay-ngam.txt` cho người hỗ trợ |
 | Zalo báo hết phiên | Vào Kết nối Zalo, quét lại mã QR |
+| Quét xong mà 0 tin | Tin đăng trước lúc kết nối Zalo. Dùng **Lấy tin cũ từ điện thoại** ở trang Quét đơn |
 | "Cổng 3000 đang có chương trình khác dùng" | Web đã mở ở cửa sổ khác, dùng cửa sổ đó |
 
 Toàn bộ dữ liệu nằm trong thư mục `data/` (Docker: ổ `tw-data`). Hệ thống tự sao lưu mỗi ngày, giữ 14 bản trong `data/sao-luu`. Mỗi tuần nên tải một bản về nơi khác.

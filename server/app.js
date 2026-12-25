@@ -171,6 +171,8 @@ function createApp(s) {
   route("POST", "/admin/zalo/qr", "zalo.connect", req => zalo.startQr(req.user));
   route("POST", "/admin/zalo/qr/cancel", "zalo.connect", () => { zalo.cancelQr(); return zalo.status(); });
   route("POST", "/admin/zalo/reconnect", "zalo.connect", () => zalo.reconnect());
+  route("GET", "/admin/zalo/phone-sync", "scan.view", () => zalo.phoneStatus());
+  route("POST", "/admin/zalo/phone-sync", "groups.manage", (req, res) => { const r = zalo.syncPhone(req.user, req.body?.days); res.status(202); return r; });
   route("POST", "/admin/zalo/disconnect", "zalo.connect", req => { zalo.disconnect(req.user); return zalo.status(); });
 
   // ===== Quét đơn =====

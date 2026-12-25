@@ -8,6 +8,7 @@ const { wageWarning } = require("./agent/knowledge");
 const WINDOWS = { new: "Từ lần quét trước", "24h": "24 giờ qua", "7d": "7 ngày qua", "30d": "30 ngày qua" };
 const DAYS = { "24h": 1, "7d": 7, "30d": 30 };
 const RESULTS = ["published", "duplicate", "pending", "expired", "error"];
+const NO_MESSAGES = "Zalo không trả tin nào. Zalo chỉ cho đọc tin từ lúc web kết nối trở đi; tin cũ hơn thì bấm Lấy tin cũ từ điện thoại.";
 const zero = () => ({ messages: 0, ignored: 0, images: 0, found: 0, published: 0, duplicate: 0, pending: 0, expired: 0, error: 0 });
 const tick = () => new Promise(r => setImmediate(r));
 
@@ -84,16 +85,18 @@ class ScanService {
       if (!this.groups.isActive(g.id)) { setG(g, { status: "skipped", note: "Nhóm vừa bị tạm dừng hoặc gỡ" }); continue; }
       setG(g, { status: "fetching" });
       const since = window === "new" ? (g.last_scan_at ? Date.parse(g.last_scan_at) - 3600e3 : now - this.settings.get("first_scan_days") * 86400e3) : now - DAYS[window] * 86400e3;
-      const base = L.fetched; let note = "", failed = false;
+      const base = L.fetched; let note = "", failed = false, read = 0;
       try {
         const r = await this.zalo.fetchHistory(g.id, since, { onPage: n => { L.fetched = base + n; }, cancelled: () => L.cancel });
+        read = r.read;
         if (r.stop === "limit") note = "Nhóm có nhiều tin, chỉ đọc được phần mới nhất. Hãy quét thường xuyên hơn.";
       } catch (err) {
         this.onLog(`Tải tin nhóm ${g.name} lỗi:`, err.message); failed = true;
         note = err.status ? err.message : "Zalo không trả tin cũ của nhóm này. Chỉ xử lý được tin nhận trực tiếp từ lúc kết nối.";
       }
+      await this.zalo.fillNames(g.id);
       setG(g, { status: "fetched", note });
-      ready.push({ g, since, failed });
+      ready.push({ g, since, failed, read });
     }
     const fetchMs = Date.now() - L.phaseStarted;
     this.db.update("scans", { fetch_ms: fetchMs }, "id=?", id);
@@ -103,7 +106,7 @@ class ScanService {
       ? this.db.all("SELECT * FROM zalo_messages WHERE group_id=? AND processed_at IS NULL ORDER BY ts", r.g.id)
       : this.db.all("SELECT * FROM zalo_messages WHERE group_id=? AND ts>=? ORDER BY ts", r.g.id, r.since) }));
     Object.assign(L, { phase: "process", phaseStarted: Date.now(), toProcess: todo.reduce((t, r) => t + r.rows.length, 0) });
-    for (const [i, { g, rows, failed }] of todo.entries()) {
+    for (const [i, { g, rows, failed, read }] of todo.entries()) {
       if (L.cancel) break;
       L.index = i; L.groupName = g.name; setG(g, { status: "processing" });
       let c = { messages: 0, ignored: 0, images: 0 }, stopped = false;
@@ -116,6 +119,8 @@ class ScanService {
         await tick();
       }
       setG(g, { status: stopped ? "cancelled" : failed ? (rows.length ? "partial" : "error") : "done" });
+      // Quét mà không có tin nào thì phải nói rõ vì sao, đừng để người dùng tưởng là nhóm không có đơn.
+      if (!stopped && !failed && !rows.length && !read) setG(g, { note: NO_MESSAGES });
       if (!stopped && !failed) this.db.update("zalo_groups", { last_scan_at: new Date(now).toISOString() }, "id=?", g.id);
     }
     this.db.run("UPDATE scan_groups SET status='cancelled' WHERE scan_id=? AND status IN ('waiting','fetching','fetched','processing')", id);

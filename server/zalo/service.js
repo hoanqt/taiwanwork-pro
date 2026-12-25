@@ -10,18 +10,34 @@ const REASONS = {
   network: "Mất kết nối tới Zalo, hệ thống đang tự thử lại."
 };
 
+const LOGIN_AT = "zalo_login_at";
+const PHONE_STEPS = {
+  calling: "Đang gọi tới điện thoại đang đăng nhập Zalo...",
+  sleeping: "Điện thoại chưa mở Zalo. Mở ứng dụng Zalo trên điện thoại lên giúp tôi.",
+  confirm: "Điện thoại đang hỏi. Mở Zalo trên điện thoại và bấm đồng ý đồng bộ tin nhắn.",
+  receiving: "Điện thoại đã đồng ý, đang nhận tin..."
+};
+const PHONE_ERRORS = [
+  [/rejected/, "Yêu cầu đã bị từ chối trên điện thoại. Bấm thử lại và chọn đồng ý."], [/cancelled/, "Việc đồng bộ đã bị hủy trên điện thoại."],
+  [/busy/, "Điện thoại đang đồng bộ với một máy khác. Chờ vài phút rồi thử lại."], [/storage/, "Điện thoại sắp hết bộ nhớ nên không đồng bộ được."], [/logged out/, "Điện thoại đã đăng xuất Zalo."],
+  [/not confirmed|did not answer|did not come back/, "Điện thoại không trả lời. Mở sẵn ứng dụng Zalo trên điện thoại, để màn hình sáng, rồi thử lại."],
+  [/stopped sending/, "Điện thoại ngừng gửi giữa chừng. Giữ Zalo mở trên màn hình và thử lại, có thể chọn ít ngày hơn."],
+  [/not connected|closed/i, "Mất kết nối tới Zalo. Vào mục Kết nối Zalo kiểm tra rồi thử lại."], [/not compatible|libzproto/, "Zalo vừa đổi phiên bản web nên cách lấy tin cũ tạm chưa dùng được. Tin mới vẫn đọc bình thường."]
+];
+
 /** Giữ MỘT kết nối Zalo cho cả hệ thống. Chỉ lưu tin của nhóm đang được chọn. */
 class ZaloService {
   constructor({ db, settings, audit, groups, adapter, secretKey, sleep = ms => new Promise(r => setTimeout(r, ms)), pageDelayMs = 1200, maxPages = 20, retryMs = RETRY_MS, onLog = () => {} }) {
     Object.assign(this, { db, settings, audit, groups, adapter, secretKey, sleep, pageDelayMs, maxPages, retryMs, onLog });
     this.state = "disconnected"; this.message = ""; this.account = null; this.session = null; this.qr = null; this.groupCache = null; this.attempt = 0; this.timer = null; this.epoch = 0;
+    this.phone = { state: "idle" }; this.onPhoneDone = null;
   }
 
   get connected() { return this.state === "connected" && !!this.session; }
   hasSavedSession() { return !!this.settings.getRaw(KEY); }
 
   status({ withQr = false } = {}) {
-    return { state: this.state, message: this.message, account: this.account, has_saved_session: this.hasSavedSession(), qr: withQr ? this.qr : null };
+    return { state: this.state, message: this.message, account: this.account, has_saved_session: this.hasSavedSession(), login_at: this.settings.getRaw(LOGIN_AT), qr: withQr ? this.qr : null };
   }
 
   _save() { if (this.session) this.settings.setRaw(KEY, encrypt(this.secretKey, JSON.stringify({ credentials: this.session.currentCredentials(), account: this.account }))); }
@@ -40,6 +56,7 @@ class ZaloService {
     }).then(async session => {
       if (!mine()) { session.stop(); return; }
       await this._attach(session, epoch);
+      this.settings.setRaw(LOGIN_AT, new Date().toISOString());
       this.audit.write(actor, "Kết nối Zalo", this.account.name);
     }).catch(err => {
       if (!mine()) return;
@@ -124,6 +141,41 @@ class ZaloService {
       "INSERT OR IGNORE INTO zalo_messages (group_id,msg_id,ts,sender_uid,sender_name,kind,text,received_at) VALUES (?,?,?,?,?,?,?,?)",
       m.group_id, m.msg_id, m.ts, m.sender_uid, m.sender_name, m.kind, m.text, new Date().toISOString()
     ).changes > 0 && !!via;
+  }
+
+  /** Tin thiếu tên người đăng thì hỏi lại Zalo, để mục Nguồn lấy đơn có tên cán bộ. Lỗi thì bỏ qua, không làm hỏng lần quét. */
+  async fillNames(groupId) {
+    const uids = this.db.all("SELECT DISTINCT sender_uid FROM zalo_messages WHERE group_id=? AND sender_name='' AND sender_uid<>'' AND processed_at IS NULL LIMIT 500", groupId).map(r => r.sender_uid);
+    if (!uids.length || !this.connected) return;
+    try { for (const [uid, name] of await this.session.memberNames(uids)) if (name) this.db.run("UPDATE zalo_messages SET sender_name=? WHERE group_id=? AND sender_uid=? AND sender_name=''", name, groupId, uid); }
+    catch (err) { this.onLog("Hỏi tên người đăng lỗi:", err.message); }
+  }
+
+  phoneStatus() { return { ...this.phone, text: this.phone.step ? PHONE_STEPS[this.phone.step] : this.phone.message || "" }; }
+
+  /**
+   * Zalo chỉ trả tin nhóm kể từ lúc máy này đăng nhập. Tin cũ hơn chỉ còn trên điện thoại, nên phải xin điện thoại gửi sang.
+   * Trả về ngay, việc nhận chạy nền; xong thì gọi onPhoneDone để quét luôn.
+   */
+  syncPhone(actor, days) {
+    const n = Number(days); if (!Number.isInteger(n) || n < 1 || n > 14) throw new AppError(400, "Số ngày lấy tin cũ phải từ 1 đến 14.");
+    if (this.phone.state === "running") throw new AppError(409, "Đang lấy tin cũ từ điện thoại rồi.");
+    const session = this._need(), active = this.groups.active();
+    if (!active.length) throw new AppError(409, "Chưa có nhóm Zalo nào đang dùng. Hãy thêm nhóm trước.", "NO_GROUPS");
+    const from = Date.now() - n * 86400e3, job = this.phone = { state: "running", step: "calling", days: n, started_at: new Date().toISOString() };
+    this.audit.write(actor, "Lấy tin cũ từ điện thoại", `${n} ngày, ${active.length} nhóm`);
+    this.phonePromise = session.phoneHistory(active.map(g => g.id), from, step => { if (this.phone === job) job.step = step; }).then(r => {
+      let saved = 0; const groups = new Set();
+      for (const m of r.messages) if (m.ts >= from) { groups.add(m.group_id); if (this.receive(m, "dien_thoai")) saved++; }
+      const lost = active.filter(g => !r.groups_found.includes(g.id)).map(g => g.name);
+      Object.assign(job, { state: "done", step: null, saved, groups: groups.size, message: `Đã lấy ${saved} tin mới từ ${groups.size} nhóm.${lost.length ? ` Trong ${n} ngày qua điện thoại không có tin của: ${lost.join(", ")}.` : ""}` });
+      if (saved && this.onPhoneDone) this.onPhoneDone(actor, job);
+    }).catch(err => {
+      this.onLog("Lấy tin cũ từ điện thoại lỗi:", err.message);
+      const known = PHONE_ERRORS.find(([re]) => re.test(err.message));
+      Object.assign(job, { state: "error", step: null, message: known ? known[1] : "Chưa lấy được tin cũ từ điện thoại. Thử lại sau ít phút." });
+    });
+    return this.phoneStatus();
   }
 
   /** Đọc lùi tin cũ tới mốc sinceTs. Trả về số tin mới lưu và lý do dừng. */

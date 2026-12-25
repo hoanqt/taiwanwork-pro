@@ -302,6 +302,61 @@ test("Nguồn lấy đơn và cán bộ nguồn: lưu, sửa, tìm được, đ�
   await w.stop();
 });
 
+test("Quét Zalo: nguồn lấy đơn là tên nhóm, tên cán bộ là tên Zalo của đúng người đăng từng tin", async () => {
+  const w = await boot(); const z = w.zalo; z.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]);
+  z.names = { u9: "Bích T4 Đài Loan" };
+  z.messages = [msg("A", order({ code: "MS 9101" }), 3, { sender_uid: "u7", sender_name: "Hoa Xuân T&G" }), msg("A", order({ code: "MS 9102" }), 2, { sender_uid: "u9", sender_name: "" }), msg("A", order({ code: "MS 9103" }), 1, { sender_uid: "u0", sender_name: "" })];
+  await w.scan();
+  const got = Object.fromEntries((await w.call("GET", "/admin/orders?status=all", { token: w.tokens.super_admin })).data.orders.map(o => [o.code, [o.source_name, o.source_officer]]));
+  assert.deepEqual(got, { "MS 9101": ["Nhóm A", "Hoa Xuân T&G"], "MS 9102": ["Nhóm A", "Bích T4 Đài Loan"], "MS 9103": ["Nhóm A", ""] });
+  assert.ok(!JSON.stringify((await w.call("GET", "/public/orders")).data).includes("Hoa Xuân T&G"), "trang công khai không lộ tên người đăng");
+  await w.stop();
+});
+
+test("Tin cũ: quét thường không có thì nói rõ lý do, lấy từ điện thoại rồi tự quét ra đơn", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin, wait = ms => new Promise(r => setTimeout(r, ms));
+  assert.equal((await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 3 } })).status, 409, "chưa kết nối Zalo");
+  w.zalo.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }, { id: "B", name: "Nhóm B", member_count: 5 }]; await w.connect();
+  await w.call("POST", "/admin/groups", { token: tk, body: { ids: ["A", "B"] } });
+  const v = await w.scan(); assert.equal(v.total.messages, 0); assert.ok(v.groups.every(g => /Lấy tin cũ từ điện thoại/.test(g.note)), JSON.stringify(v.groups));
+
+  w.zalo.phoneMessages = [msg("A", order({ code: "MS 8801" }), 40), msg("A", "chào cả nhà", 30), msg("A", order({ code: "MS 8802" }), 100), msg("RIENG", order({ code: "MS 9999" }), 10)];
+  let go; w.zalo.phoneWait = new Promise(r => { go = r; });
+  assert.equal((await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 15 } })).status, 400);
+  assert.equal((await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 2 } })).status, 202); await wait(20);
+  const mid = (await w.call("GET", "/admin/zalo/phone-sync", { token: tk })).data; assert.equal(mid.state, "running"); assert.match(mid.text, /bấm đồng ý/);
+  assert.equal((await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 2 } })).status, 409, "không gọi điện thoại hai lần");
+  go(); await w.sys.zalo.phonePromise; await w.sys.scanner.promise;
+  const end = (await w.call("GET", "/admin/zalo/phone-sync", { token: tk })).data;
+  assert.equal(end.state, "done"); assert.equal(end.saved, 2, "tin quá 2 ngày bị bỏ"); assert.match(end.message, /không có tin của: Nhóm B/);
+  assert.deepEqual(w.zalo.phoneAsked.groupIds.sort(), ["A", "B"], "chỉ hỏi nhóm đang dùng"); assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM zalo_messages WHERE group_id='RIENG'").n, 0);
+  const found = (await w.call("GET", "/admin/orders?status=all", { token: tk })).data.orders; assert.deepEqual(found.map(o => o.code), ["MS 8801"], "tự quét ra đơn từ tin cũ"); assert.equal(found[0].source_officer, "Chị Đầu Mối");
+
+  w.zalo.phoneFail = "The sync request was rejected on the phone"; await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 1 } }); await w.sys.zalo.phonePromise;
+  assert.match((await w.call("GET", "/admin/zalo/phone-sync", { token: tk })).data.message, /từ chối trên điện thoại/);
+  await w.mk("recruiter", "0900000022");
+  assert.equal((await w.call("POST", "/admin/zalo/phone-sync", { token: w.tokens.recruiter, body: { days: 1 } })).status, 403);
+  await w.stop();
+});
+
+test("Cầu nối Zalo: chỉ xin điện thoại nội dung nhóm đã chọn, đọc được chữ, chú thích ảnh và tên người gửi", async () => {
+  const path = require("path"), dir = path.join(path.dirname(require.resolve("zca-js")), "sync"), asked = [];
+  const conv = [{ convId: "gA", convType: 2, lastTs: 900 }, { convId: "gB", convType: 2, lastTs: 900 }, { convId: "ban", convType: 1, lastTs: 900 }];
+  const m = (globalId, content, extra = {}) => ({ senderId: "s1", clientId: `9${globalId}`, globalId, timestamp: 500, msgType: 1, content, meta: { attachs: [], mentions: [] }, ...extra });
+  const messages = [m("1", "Đơn CNC"), m("1", "Đơn CNC"), m("0", "{ngoặc thường"), m("3", JSON.stringify({ title: "", description: "Tuyển 5 nam" }), { msgType: 32 }), m("4", "", { msgType: 32, meta: { attachs: [{ title: "Chú thích ảnh" }], mentions: [] } })];
+  const fakes = { "session.cjs": { SyncDeviceStatus: { Active: 1, Idle: 2, WaitingConfirm: 3, Confirmed: 4, BypassConfirmed: 5 }, SyncTaskPriority: { High: 0, Low: 2 }, runSyncSession: async (_c, _l, _z, _k, o) => { asked.push(o); o.onDeviceStatus(3); return { errors: [], chunks: [o.type] }; } }, "proto.cjs": { SyncConversationType: { Group: 2 }, decodeConversationChunk: () => ({ conversations: conv }), decodeMessageChunk: () => ({ partitions: [{ id: "group/gA", messages }, { id: "oneone/ban", messages }] }) }, "zproto.cjs": { loadZProto: async () => ({ generateKeyPair: () => ({}) }) } };
+  const old = {}; for (const [f, exports] of Object.entries(fakes)) { const id = path.join(dir, f); old[id] = require.cache[id]; require.cache[id] = { id, filename: id, loaded: true, exports }; }
+  try {
+    const { ZcaAdapter } = require("../server/zalo/zca-adapter"); const zca = require("zca-js"), login = zca.Zalo.prototype.login;
+    zca.Zalo.prototype.login = async () => ({ getContext: () => ({}), listener: {}, decryptGlobalID: async ids => ({ data: Object.fromEntries(ids.map(i => [i, { gA: "A", gB: "B", s1: "u77" }[i]])) }), getGroupMembersInfo: async () => ({ profiles: { u77: { displayName: "Chị Lan" } } }) });
+    const steps = [], s = await new ZcaAdapter().restore({}); zca.Zalo.prototype.login = login;
+    const r = await s.phoneHistory(["A"], 100, x => steps.push(x));
+    assert.deepEqual(asked.map(a => a.queries.map(q => q.partition)), [[""], ["group/gA"]], "không xin nhóm khác hay chat riêng"); assert.ok(steps.includes("confirm"));
+    assert.deepEqual(r.groups_found, ["A"]); assert.ok(r.messages.every(x => x.group_id === "A" && x.sender_name === "Chị Lan"));
+    assert.deepEqual(r.messages.map(x => [x.msg_id, x.kind, x.text]), [["1", "text", "Đơn CNC"], ["c90", "text", "{ngoặc thường"], ["3", "image", "Tuyển 5 nam"], ["4", "image", "Chú thích ảnh"]]);
+  } finally { for (const [id, v] of Object.entries(old)) { if (v) require.cache[id] = v; else delete require.cache[id]; } }
+});
+
 test("Kiến thức trợ lý: công ty nhập câu trả lời thì trợ lý dùng ngay, xóa đi thì lại chuyển cán bộ", async () => {
   const w = await boot(); const tk = w.tokens.super_admin, ask = async (message, persona = "lao_dong") => (await w.call("POST", "/agent", { body: { message, persona } })).data;
   assert.equal((await ask("Chi phí đi Đài Loan bao nhiêu?")).handoff.reason, "can_thong_tin");

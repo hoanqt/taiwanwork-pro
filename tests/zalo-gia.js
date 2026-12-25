@@ -11,11 +11,19 @@ class FakeSession {
     const all = this.world.messages.filter(m => m.group_id === groupId).sort((a, b) => b.ts - a.ts), at = cursor || 0;
     return { messages: all.slice(at, at + 50), next: at + 50 < all.length ? at + 50 : null };
   }
+  /** Điện thoại giả: giữ tin cũ mà fetchPage không trả. phoneFail = câu lỗi của thư viện khi điện thoại từ chối hay không trả lời. */
+  async phoneHistory(groupIds, from, onStep) {
+    this.world.phoneAsked = { groupIds, from }; onStep("confirm"); if (this.world.phoneWait) await this.world.phoneWait;
+    if (this.world.phoneFail) throw new Error(this.world.phoneFail);
+    onStep("receiving"); const messages = this.world.phoneMessages.filter(m => groupIds.includes(m.group_id));
+    return { groups_found: [...new Set(messages.map(m => m.group_id))], messages };
+  }
+  async memberNames(uids) { return new Map(uids.filter(u => this.world.names[u]).map(u => [u, this.world.names[u]])); }
   listen(h) { this.h = h; this.world.session = this; h.onConnected(); }
   stop() { this.stopped = true; }
 }
 class FakeZalo {
-  constructor() { Object.assign(this, { joined: [], messages: [], fetchCalls: [], failGroups: new Set(), delay: 0, session: null, autoLogin: true, restoreFails: false }); }
+  constructor() { Object.assign(this, { joined: [], messages: [], fetchCalls: [], failGroups: new Set(), delay: 0, phoneMessages: [], phoneFail: "", phoneWait: null, phoneAsked: null, names: {}, session: null, autoLogin: true, restoreFails: false }); }
   async loginQr({ onQr, onScanned }) { onQr("data:image/png;base64,iVBORw0KGgo="); if (!this.autoLogin) await new Promise(r => { this.finish = r; }); onScanned("Zalo Phụ Thử"); return new FakeSession(this); }
   cancelQr() {}
   async restore() { if (this.restoreFails) throw new Error("hết phiên"); return new FakeSession(this); }

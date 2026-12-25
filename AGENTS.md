@@ -11,6 +11,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 - Không ghi mật khẩu, khóa, token, số điện thoại thật vào code, tài liệu hay git. Khóa chỉ nằm trong `.env`.
 - Không để trình duyệt quyết định quyền. Mọi đường dẫn API khai báo quyền trong `route()` ở `server/app.js`, danh sách quyền ở `server/permissions.js`.
 - Không đọc, lưu tin của nhóm Zalo chưa được thêm trong mục Nhóm Zalo. Không gửi tin Zalo.
+- Lấy tin cũ từ điện thoại phải đi qua `phoneHistory()` trong `server/zalo/zca-adapter.js`. Không gọi `api.syncMessages` vì lệnh đó tải cả chat riêng. Hàm này dùng tệp nội bộ của `zca-js`, nên đổi phiên bản thư viện thì phải chạy lại kiểm thử và thử với Zalo thật.
 - Không cho trợ lý AI công cụ ghi dữ liệu. Nó chỉ đề xuất, người dùng bấm nút mới lưu.
 - Không bịa số: chưa biết thời gian còn lại thì trả `null`, thiếu thông tin đơn thì để trống và báo thiếu.
 - Không xóa cứng đơn hàng. Dùng Lưu trữ.
