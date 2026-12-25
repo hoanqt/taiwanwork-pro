@@ -14,16 +14,19 @@ jobs:
         with:
           node-version: 22
       - name: Mở và thử link
+        id: thu
         shell: pwsh
         run: |
           Start-Process cmd -ArgumentList '/c','MO-LINK-INTERNET.bat khong-mo-trinh-duyet' -RedirectStandardOutput out.txt -RedirectStandardError err.txt
           node tests/thu-link-that.js
           $code = $LASTEXITCODE
           Get-Content out.txt, err.txt -Encoding utf8
+          $ten = ([regex]'https://([a-z0-9-]+)\.trycloudflare').Match((Get-Content LINK-NHAN-VIEN.txt -Raw)).Groups[1].Value
+          "ten=$ten" >> $env:GITHUB_OUTPUT
           exit $code
       - uses: actions/upload-artifact@v4
         with:
-          name: link
+          name: link-${{ steps.thu.outputs.ten }}
           path: LINK-NHAN-VIEN.txt
       - run: Start-Sleep 330
         shell: pwsh
