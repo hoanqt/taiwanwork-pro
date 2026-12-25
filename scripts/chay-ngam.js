@@ -75,4 +75,4 @@ async function main(cmd) {
   console.log(`\nWeb đang chạy ngầm tại ${link}\nĐóng cửa sổ này được, web vẫn chạy và tự bật lại khi mở máy.\nMuốn tắt hẳn: bấm đúp DUNG-WEB.bat`);
 }
 if (require.main === module) main(process.argv[2]).catch(e => { console.error(e.message); process.exit(1); });
-module.exports = { start, stop, readPid, startupFile, startupText, PID, LOG, LINK };
+module.exports = { start, stop, healthy, readPid, startupFile, startupText, PID, LOG, LINK };

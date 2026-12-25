@@ -19,6 +19,7 @@ const TOOLS = {
   "win32-x64": ["cloudflared-windows-amd64.exe", "411b16d40c8d872243efeb52c550053d00af0a8a97fbb32e730fb8aba429eaa8"],
   "win32-arm64": ["cloudflared-windows-amd64.exe", "411b16d40c8d872243efeb52c550053d00af0a8a97fbb32e730fb8aba429eaa8"],
   "win32-ia32": ["cloudflared-windows-386.exe", "6d38146a071184959adde89c299e87132d89777ee5318dcb066e6fac861ec63c"],
+  "linux-arm64": ["cloudflared-linux-arm64", "2b7203b4fb0ba28a0c1e12f8855ce2c25f76d266a8d5edafac5540b6812acff6"],
   "linux-x64": ["cloudflared-linux-amd64", "ae5e8add7884b0531d66bbca4570d1de491ff6da51e4ebe7eb160cdf241d9e42"]
 };
 const LINK_FILE = path.join(ROOT, "LINK-NHAN-VIEN.txt");
@@ -80,6 +81,7 @@ async function main() {
   const { port, dataDir } = loadConfig(), local = `http://127.0.0.1:${port}`;
   const tunnelConfig = path.join(dataDir, "cloudflare", "config.yml"), fixed = process.env.TEN_MIEN && fs.existsSync(tunnelConfig) ? `https://${process.env.TEN_MIEN}` : "";
   let server = null, tunnel = null, stopping = false;
+  if (fs.existsSync(path.join(dataDir, "DA-CHUYEN-MAY-CHU.txt"))) { console.log("Web đã được chuyển lên máy chủ nên không chạy ở máy này nữa, để dữ liệu không bị tách làm hai.\nMuốn chạy lại ở đây: tắt máy chủ trước, rồi xóa tệp data\\DA-CHUYEN-MAY-CHU.txt"); process.exit(3); }
   fs.rmSync(LINK_FILE, { force: true });
   const stop = code => {
     if (stopping) return; stopping = true; fs.rmSync(LINK_FILE, { force: true });
