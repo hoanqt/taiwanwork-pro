@@ -169,7 +169,7 @@ class ScanService {
     const publish = !reasons.length;
     const officer = g.officer_id && this.db.get("SELECT 1 AS x FROM users WHERE id=? AND status='active'", g.officer_id) ? g.officer_id : null;
     const o = this.orders.insert({
-      ...row, content_key: key, status: publish ? "published" : "pending", source: "zalo", officer_id: officer, group_id: g.id, group_name: g.name, msg_id: m.msg_id, item_index: i, msg_ts: m.ts,
+      ...row, content_key: key, status: publish ? "published" : "pending", source: "zalo", officer_id: officer, group_id: g.id, group_name: g.name, source_name: g.name, source_officer: m.sender_name || "", msg_id: m.msg_id, item_index: i, msg_ts: m.ts,
       sender_name: m.sender_name, raw_text: text, pending_reasons_json: JSON.stringify(reasons), similar_order_id: sim ? sim.order.id : null, similar_score: sim ? sim.score : null, created_by: "Quét Zalo", published_by: publish ? "Tự động đăng" : null
     });
     return { result: publish ? "published" : "pending", title: `${o.code} – ${title}`, order_id: o.id, reason: reasons.join(". ") };

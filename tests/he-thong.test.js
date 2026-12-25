@@ -159,7 +159,7 @@ test("Quét: chỉ nhóm được thêm, đếm đúng, báo cáo từng nhóm",
   });
   await t.test("bật tự động đăng: đơn đủ và mới thì lên web, không lộ người đăng", async () => {
     await w.set({ auto_publish: true }); z.messages.push(msg("A", order({ code: "MS 5200" }), 0.1));
-    const v = await w.scan(); assert.equal(v.total.published, 1);
+    const v = await w.scan(); assert.equal(v.total.published, 1); { const x = w.sys.db.get("SELECT source_name, group_name, source_officer FROM orders WHERE source='zalo' ORDER BY id DESC LIMIT 1"); assert.equal(x.source_name, x.group_name); assert.equal(x.source_officer, "Chị Đầu Mối"); }
     const pub = JSON.stringify((await w.call("GET", "/public/orders")).data);
     assert.match(pub, /MS 5200/); assert.doesNotMatch(pub, /0988|777 ?666|chị Hoa|Đầu Mối|Nhóm A|raw_text|group_/);
   });
@@ -286,6 +286,29 @@ test("Đơn: sửa cùng lúc, trùng khi nhập tay, hết hạn tự đóng, l
   w.sys.db.run("UPDATE users SET status='locked' WHERE phone='0922222222'"); assert.equal((await pubOrder()).officer, null, "cán bộ bị khóa thì quay về hotline"); assert.equal((await w.call("POST", "/public/contact", { body: { order_id: a.id } })).data.phone, "0900000008");
   w.sys.db.run("UPDATE orders SET deadline='2020-01-01' WHERE id=?", a.id); w.sys.jobs.hourly(); assert.equal(w.sys.orders.byId(a.id).status, "closed");
   await w.stop();
+});
+
+test("Nguồn lấy đơn và cán bộ nguồn: lưu, sửa, tìm được, đơn Zalo điền sẵn, không lộ ra web", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin;
+  const body = { title: "Đơn có nguồn", company_name: "Xưởng N", industry: "CNC", region: "Đài Trung", total_slots: 3, base_salary_ntd: 30000, publish: true, source_name: "Công ty Nguồn Thử", source_officer: "Chị Hoa  0912 000 111" };
+  const o = (await w.call("POST", "/admin/orders", { token: tk, body })).data.order;
+  assert.deepEqual([o.source_name, o.source_officer], ["Công ty Nguồn Thử", "Chị Hoa 0912 000 111"], "giữ nguyên số điện thoại");
+  const pub = JSON.stringify([(await w.call("GET", "/public/orders")).data, (await w.call("GET", `/public/orders/${o.id}`)).data, (await w.call("POST", "/agent", { body: { message: `cho xem đơn ${o.code}` } })).data]);
+  assert.match(pub, /Đơn có nguồn/); assert.doesNotMatch(pub, /Nguồn Thử|Chị Hoa|0912|source_/, "khách không thấy nguồn");
+  const e = (await w.call("PATCH", `/admin/orders/${o.id}`, { token: tk, body: { version: o.version, source_officer: "Anh Nam" } })).data.order || (await w.call("GET", `/admin/orders/${o.id}`, { token: tk })).data.order;
+  assert.deepEqual([e.source_name, e.source_officer], ["Công ty Nguồn Thử", "Anh Nam"]);
+  assert.equal((await w.call("GET", `/admin/orders?status=all&q=${encodeURIComponent("anh nam")}`, { token: tk })).data.total, 1, "tìm theo cán bộ nguồn");
+  assert.deepEqual((await w.call("GET", "/admin/meta", { token: tk })).data.order_sources, { names: ["Công ty Nguồn Thử"], officers: ["Anh Nam"] });
+  await w.stop();
+});
+
+test("Nâng cấp dữ liệu cũ: đơn Zalo có sẵn nguồn là nhóm và người đăng, có bản sao trước khi nâng cấp", () => {
+  const fs = require("fs"), path = require("path"), os = require("os"), { DatabaseSync } = require("node:sqlite"), { Database } = require("../server/db");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-nc-")), f = path.join(dir, "a.sqlite"); new Database(f).close();
+  const raw = new DatabaseSync(f); raw.exec("ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; PRAGMA user_version=1");
+  raw.exec("INSERT INTO orders (code,status,title,source,group_id,group_name,msg_id,item_index,sender_name,content_key,created_at,updated_at) VALUES ('MS 1','published','A','zalo','g','Nhóm A','m',0,'Người Đăng','k1','x','x'),('TW-1','pending','B','manual',NULL,'',NULL,NULL,'','k2','x','x')"); raw.close();
+  const db = new Database(f); assert.deepEqual(db.all("SELECT code, source_name, source_officer FROM orders ORDER BY id").map(r => ({ ...r })), [{ code: "MS 1", source_name: "Nhóm A", source_officer: "Người Đăng" }, { code: "TW-1", source_name: "", source_officer: "" }]); db.close();
+  assert.ok(fs.readdirSync(dir).some(x => x.includes("truoc-nang-cap-v1"))); fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("Đăng ký cán bộ: chờ duyệt, không dò được số đã có tài khoản", async () => {

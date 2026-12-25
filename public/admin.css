@@ -52,6 +52,9 @@ table.t tr.sum td { font-weight: 800; border-top: 2px solid var(--border-strong)
 .s-published, .s-done, .s-active, .s-connected { background: #d1fae5; color: #065f46; } .s-pending, .s-partial, .s-paused, .s-running { background: #fef3c7; color: #92400e; } .s-error, .s-locked, .s-interrupted { background: #ffe4e6; color: #9f1239; }
 .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
 .form .wide { grid-column: 1 / -1; }
+.srcbox { border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px 14px; margin: 0; min-width: 0; }
+.srcbox legend { padding: 0 6px; font-weight: 700; }
+.srcbox legend .muted { font-weight: 400; }
 .f label, .f > span { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 .f .input, .f .select, .f .textarea { width: 100%; font-size: 15px; }
 .f .miss { border-color: var(--accent); background: #fffbeb; }

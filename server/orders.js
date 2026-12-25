@@ -12,8 +12,10 @@ const INTS = {
   weight_male: [35, 120, "Cân nặng nam"], weight_female: [35, 120, "Cân nặng nữ"], base_salary_ntd: [10000, 150000, "Lương cơ bản"],
   total_income_min_ntd: [10000, 250000, "Tổng thu nhập từ"], total_income_max_ntd: [10000, 250000, "Tổng thu nhập đến"], overtime_hours: [0, 200, "Giờ tăng ca/tháng"]
 };
+/** Chỉ nội bộ thấy nên giữ nguyên số điện thoại, khác với các ô hiện trên web (bị gỡ số lạ). Không thêm vào publicView. */
+const INTERNAL = { source_name: 160, source_officer: 120 };
 const TRI = ["accepts_tattoo", "accepts_short", "couple_friendly", "accepts_returnee", "experience_required"];
-const FIELDS = [...Object.keys(TEXT), ...Object.keys(INTS), ...TRI, "code", "region", "county", "industry", "gender", "deadline", "interview_date", "officer_id", "urgent", "fast_visa"];
+const FIELDS = [...Object.keys(TEXT), ...Object.keys(INTERNAL), ...Object.keys(INTS), ...TRI, "code", "region", "county", "industry", "gender", "deadline", "interview_date", "officer_id", "urgent", "fast_visa"];
 
 const vnToday = (now = Date.now()) => new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
 
@@ -21,6 +23,7 @@ function cleanInput(data, { partial = false } = {}) {
   const out = {};
   const has = k => data[k] !== undefined;
   for (const [k, max] of Object.entries(TEXT)) if (has(k)) out[k] = stripContacts(String(data[k] ?? "")).slice(0, max);
+  for (const [k, max] of Object.entries(INTERNAL)) if (has(k)) out[k] = String(data[k] ?? "").replace(/\s+/g, " ").trim().slice(0, max);
   for (const [k, [min, max, label]] of Object.entries(INTS)) if (has(k)) {
     if (data[k] === null || data[k] === "") { out[k] = null; continue; }
     const n = Number(data[k]);
@@ -211,11 +214,17 @@ class OrderService {
     return out;
   }
 
+  /** Gợi ý khi nhập nguồn: các nguồn đã dùng gần đây, để cả công ty ghi thống nhất một tên. */
+  sourceHints() {
+    const recent = col => this.db.all(`SELECT ${col} AS v FROM orders WHERE ${col}<>'' GROUP BY ${col} ORDER BY MAX(id) DESC LIMIT 60`).map(r => r.v);
+    return { names: recent("source_name"), officers: recent("source_officer") };
+  }
+
   // ---------- Danh sách cho trang quản trị ----------
   listStaff({ status = "all", q = "", group = "", page = 1, size = 20 } = {}) {
     let rows = this.db.all("SELECT * FROM orders WHERE (?='all' OR status=?) AND (?='' OR group_id=?) ORDER BY updated_at DESC, id DESC", status, status, group, group);
     const nq = normalizeVi(q).trim();
-    if (nq) rows = rows.filter(o => normalizeVi(`${o.code} #${o.id} ${o.title} ${o.company_name} ${o.region} ${o.county} ${o.group_name} ${o.sender_name} ${o.summary}`).includes(nq));
+    if (nq) rows = rows.filter(o => normalizeVi(`${o.code} #${o.id} ${o.title} ${o.company_name} ${o.region} ${o.county} ${o.group_name} ${o.sender_name} ${o.source_name} ${o.source_officer} ${o.summary}`).includes(nq));
     return { total: rows.length, page, size, orders: rows.slice((page - 1) * size, page * size).map(o => this.staffView(o)) };
   }
 

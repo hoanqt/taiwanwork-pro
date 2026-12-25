@@ -206,6 +206,12 @@ const MIGRATIONS = [
   CREATE INDEX idx_audit_at ON audit_logs(id DESC);
   CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_logs BEGIN SELECT RAISE(ABORT, 'audit_logs chỉ được thêm'); END;
   CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_logs BEGIN SELECT RAISE(ABORT, 'audit_logs chỉ được thêm'); END;
+  `,
+  // 2: nguồn lấy đơn, chỉ nội bộ thấy. Đơn quét từ Zalo lấy sẵn tên nhóm và người đăng tin.
+  `
+  ALTER TABLE orders ADD COLUMN source_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE orders ADD COLUMN source_officer TEXT NOT NULL DEFAULT '';
+  UPDATE orders SET source_name = group_name, source_officer = sender_name WHERE source = 'zalo';
   `
 ];
 
