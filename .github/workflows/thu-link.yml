@@ -32,9 +32,11 @@ jobs:
           $tuChay = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\TaiwanWork-tu-chay.bat"
           function Song { try { (Invoke-WebRequest http://127.0.0.1:3000/api/health -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { $false } }
           function Bao($ok, $viec) { if ($ok) { "ĐẠT: $viec" } else { "TRƯỢT: $viec"; Get-Content data/nhat-ky-chay-ngam.txt -Encoding utf8 -ErrorAction SilentlyContinue; exit 1 } }
-          $p = Start-Process cmd -ArgumentList '/c','CHAY-NGAM.bat khong-dung' -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput ngam.txt
+          # Không dùng Start-Process -Wait: lệnh đó đợi cả tiến trình chạy ngầm nên treo mãi.
+          $p = Start-Process cmd -ArgumentList '/c','CHAY-NGAM.bat khong-dung' -PassThru -WindowStyle Hidden -RedirectStandardOutput ngam.txt
+          $h = $p.Handle; $xong = $p.WaitForExit(200000)
           Get-Content ngam.txt -Encoding utf8
-          Bao ($p.ExitCode -eq 0) "CHAY-NGAM.bat mở được link"
+          Bao ($xong -and $p.ExitCode -eq 0) "CHAY-NGAM.bat mở được link"
           Start-Sleep 5
           Bao (Song) "cửa sổ đã đóng mà web vẫn chạy"
           $link = ([regex]'https://[a-z0-9-]+\.trycloudflare\.com').Match((Get-Content LINK-NHAN-VIEN.txt -Raw)).Value
@@ -44,7 +46,8 @@ jobs:
           Get-Process node | Where-Object { $_.CommandLine -match 'server.index' } | Stop-Process -Force
           $lai = $false; for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; if (Song) { $lai = $true; break } }
           Bao $lai "web bị tắt ngang thì tự bật lại"
-          Start-Process cmd -ArgumentList '/c','DUNG-WEB.bat khong-dung' -Wait -WindowStyle Hidden -RedirectStandardOutput dung.txt
+          $d = Start-Process cmd -ArgumentList '/c','DUNG-WEB.bat khong-dung' -PassThru -WindowStyle Hidden -RedirectStandardOutput dung.txt
+          $h = $d.Handle; [void]$d.WaitForExit(60000)
           Get-Content dung.txt -Encoding utf8
           Start-Sleep 3
           Bao (-not (Song)) "DUNG-WEB.bat tắt được web"
