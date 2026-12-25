@@ -2,6 +2,7 @@
 # Cai web len may chu Ubuntu/Debian moi. Chay bang quyen root (cloud-init hoac sudo bash). Chay lai nhieu lan van an toan.
 # Khong mo cong nao ra ngoai: web di qua duong ham Cloudflare.
 set -euo pipefail
+cd /  # thu muc dang dung co the khong cho tai khoan dich vu vao
 export DEBIAN_FRONTEND=noninteractive
 REPO="${REPO:-https://github.com/hoanqt/taiwanwork-pro.git}"; BRANCH="${BRANCH:-claude/he-thong-that}"
 APP=/opt/taiwanwork; DATA=/var/lib/taiwanwork; RESTORE="${RESTORE:-}"
