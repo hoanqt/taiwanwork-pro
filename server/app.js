@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
@@ -211,6 +212,15 @@ function createApp(s) {
   // ===== Giao diện =====
   const pub = path.join(config.root, "public");
   const csp = inline => `default-src 'self'; script-src 'self'${inline ? " 'unsafe-inline'" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+  /**
+   * Cloudflare cho trình duyệt giữ tệp .js, .css nhiều giờ dù máy chủ báo no-cache, nên khách thấy giao diện cũ sau khi cập nhật.
+   * Gắn dấu phiên bản theo nội dung vào địa chỉ tệp: tệp đổi thì địa chỉ đổi, trình duyệt phải tải bản mới.
+   */
+  const stamp = f => { try { return crypto.createHash("sha1").update(fs.readFileSync(path.join(pub, f))).digest("hex").slice(0, 10); } catch { return ""; } };
+  app.get(["/", "/index.html", "/admin.html"], (req, res) => {
+    const admin = req.path === "/admin.html", html = fs.readFileSync(path.join(pub, admin ? "admin.html" : "index.html"), "utf8");
+    res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(!admin) }).type("html").send(html.replace(/((?:src|href)="\.\/)([\w-]+\.(?:js|css))"/g, (all, head, f) => { const v = stamp(f); return v ? `${head}${f}?v=${v}"` : all; }));
+  });
   app.use(express.static(pub, { index: "index.html", setHeaders: (res, f) => { res.set("Cache-Control", "no-cache"); if (f.endsWith(".html")) res.set("Content-Security-Policy", csp(!f.endsWith("admin.html"))); } }));
   app.get("/quan-tri", (_req, res) => res.redirect("/admin.html"));
   app.use((_req, res) => res.status(404).type("text/plain; charset=utf-8").send("Không tìm thấy trang."));

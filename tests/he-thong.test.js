@@ -357,6 +357,16 @@ test("Cầu nối Zalo: chỉ xin điện thoại nội dung nhóm đã chọn, 
   } finally { for (const [id, v] of Object.entries(old)) { if (v) require.cache[id] = v; else delete require.cache[id]; } }
 });
 
+test("Trang web gắn dấu phiên bản vào tệp giao diện để khách thấy bản mới ngay", async () => {
+  const w = await boot(); const get = async p => { const r = await fetch(w.base.replace(/\/api$/, "") + p); return { r, t: await r.text() }; };
+  for (const [page, files] of [["/", ["styles.css", "config.js", "app.js"]], ["/index.html", ["app.js"]], ["/admin.html", ["styles.css", "admin.css", "admin.js"]]]) {
+    const { r, t } = await get(page); assert.equal(r.status, 200); assert.match(r.headers.get("content-type"), /text\/html/); assert.match(r.headers.get("content-security-policy"), /default-src 'self'/); assert.equal(r.headers.get("cache-control"), "no-cache");
+    for (const f of files) { const m = new RegExp(`"\\./${f.replace(".", "\\.")}\\?v=([0-9a-f]{10})"`).exec(t); assert.ok(m, `${page} thiếu dấu phiên bản của ${f}`); assert.equal((await get(`/${f}?v=${m[1]}`)).r.status, 200); }
+  }
+  assert.ok(!/unsafe-inline/.test((await get("/admin.html")).r.headers.get("content-security-policy").split("style-src")[0]), "trang quản trị vẫn cấm mã chèn trong trang");
+  await w.stop();
+});
+
 test("Kiến thức trợ lý: công ty nhập câu trả lời thì trợ lý dùng ngay, xóa đi thì lại chuyển cán bộ", async () => {
   const w = await boot(); const tk = w.tokens.super_admin, ask = async (message, persona = "lao_dong") => (await w.call("POST", "/agent", { body: { message, persona } })).data;
   assert.equal((await ask("Chi phí đi Đài Loan bao nhiêu?")).handoff.reason, "can_thong_tin");
