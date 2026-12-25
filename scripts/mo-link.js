@@ -1,0 +1,131 @@
+/**
+ * Đưa web đang chạy trên máy này ra internet qua Cloudflare Tunnel.
+ * - Chưa khai báo tên miền: dùng Quick Tunnel, không cần tài khoản, mỗi lần mở lại là một link mới.
+ * - Đã chạy KET-NOI-TEN-MIEN.bat (có TEN_MIEN và TUNNEL_TOKEN trong .env): luôn dùng đúng tên miền đó.
+ * Link chỉ sống khi cửa sổ này còn mở và máy không ngủ.
+ */
+const fs = require("fs");
+const path = require("path");
+const http = require("http");
+const https = require("https");
+const crypto = require("crypto");
+const { Resolver } = require("dns").promises;
+const { spawn } = require("child_process");
+const { loadConfig, ROOT } = require("../server/config");
+
+const VERSION = "2026.10.4";
+// Mã SHA-256 do Cloudflare công bố cùng bản phát hành. Tệp tải về sai mã thì không được chạy.
+const TOOLS = {
+  "win32-x64": ["cloudflared-windows-amd64.exe", "411b16d40c8d872243efeb52c550053d00af0a8a97fbb32e730fb8aba429eaa8"],
+  "win32-arm64": ["cloudflared-windows-amd64.exe", "411b16d40c8d872243efeb52c550053d00af0a8a97fbb32e730fb8aba429eaa8"],
+  "win32-ia32": ["cloudflared-windows-386.exe", "6d38146a071184959adde89c299e87132d89777ee5318dcb066e6fac861ec63c"],
+  "linux-x64": ["cloudflared-linux-amd64", "ae5e8add7884b0531d66bbca4570d1de491ff6da51e4ebe7eb160cdf241d9e42"]
+};
+const LINK_FILE = path.join(ROOT, "LINK-NHAN-VIEN.txt");
+const quiet = process.argv.includes("khong-mo-trinh-duyet");
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const sha256 = buf => crypto.createHash("sha256").update(buf).digest("hex");
+
+/** Lấy link từ nhật ký của cloudflared, bỏ qua địa chỉ dịch vụ của chính Cloudflare. */
+function findLink(text) {
+  const m = /https:\/\/(?!api\.)([a-z0-9]+(?:-[a-z0-9]+)+)\.trycloudflare\.com/.exec(text);
+  return m ? m[0] : "";
+}
+
+async function getTool(dir = path.join(ROOT, "cong-cu"), fetchImpl = fetch, key = `${process.platform}-${process.arch}`) {
+  const t = TOOLS[key];
+  if (!t) throw new Error("Máy này chưa được hỗ trợ mở link tự động (cần Windows hoặc Linux 64-bit).");
+  const [name, hash] = t, file = path.join(dir, `${VERSION}-${name}`);
+  if (fs.existsSync(file) && sha256(fs.readFileSync(file)) === hash) return file;
+  console.log("Đang tải công cụ mở link của Cloudflare (chỉ lần đầu, khoảng 50 MB)...");
+  const res = await fetchImpl(`https://github.com/cloudflare/cloudflared/releases/download/${VERSION}/${name}`);
+  if (!res.ok) throw new Error(`Không tải được công cụ (mã ${res.status}). Kiểm tra mạng rồi chạy lại.`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (sha256(buf) !== hash) throw new Error("Tệp tải về không đúng bản gốc của Cloudflare nên đã bị bỏ. Hãy thử mạng khác.");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, buf, { mode: 0o755 });
+  return file;
+}
+
+function get(url, { lookup } = {}) {
+  return new Promise(ok => {
+    const req = (url.startsWith("https:") ? https : http).get(url, { timeout: 8000, ...(lookup ? { lookup } : {}) }, res => {
+      let s = ""; res.setEncoding("utf8"); res.on("data", d => { s += d; }); res.on("end", () => { try { ok({ status: res.statusCode, data: JSON.parse(s) }); } catch { ok({ status: res.statusCode, data: null }); } });
+    });
+    req.on("timeout", () => req.destroy()); req.on("error", () => ok({ status: 0, data: null }));
+  });
+}
+/** Hỏi thẳng máy chủ tên miền công cộng: hỏi quá sớm qua mạng nhà dễ bị nhớ nhầm là "không tồn tại". */
+const publicDns = new Resolver({ timeout: 3000, tries: 2 }); publicDns.setServers(["1.1.1.1", "8.8.8.8"]);
+const lookup = (host, opt, cb) => publicDns.resolve4(host).then(a => (opt && opt.all ? cb(null, a.map(address => ({ address, family: 4 }))) : cb(null, a[0], 4)), cb);
+async function reachable(link) {
+  for (const o of [{ lookup }, {}]) { const r = await get(`${link}/api/health`, o); if (r.status === 200 && r.data && r.data.ok) return true; }
+  return false;
+}
+
+const messageFor = (link, fixed = false) => `Mời mọi người dùng thử web tuyển dụng Đài Loan (bản thử nghiệm):
+
+Trang cho người lao động, cộng tác viên:
+${link}
+
+Trang cho cán bộ:
+${link}/admin.html
+Chưa có tài khoản thì bấm "Đăng ký làm cán bộ", quản trị viên duyệt xong là đăng nhập được.
+
+Lưu ý: đây là bản thử${fixed ? "" : ", link có thể đổi"}. Đừng nhập số giấy tờ của khách. Thấy lỗi thì chụp màn hình gửi lại.
+`;
+
+async function main() {
+  if (fs.existsSync(path.join(ROOT, ".env"))) process.loadEnvFile(path.join(ROOT, ".env"));
+  const { port } = loadConfig(), local = `http://127.0.0.1:${port}`;
+  const token = process.env.TUNNEL_TOKEN || "", fixed = token && process.env.TEN_MIEN ? `https://${process.env.TEN_MIEN}` : "";
+  let server = null, tunnel = null, stopping = false;
+  fs.rmSync(LINK_FILE, { force: true });
+  const stop = code => {
+    if (stopping) return; stopping = true; fs.rmSync(LINK_FILE, { force: true });
+    if (tunnel) tunnel.kill(); if (server && server.exitCode === null) { server.once("exit", () => process.exit(code)); server.kill("SIGTERM"); setTimeout(() => process.exit(code), 8000); } else process.exit(code);
+  };
+  for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => stop(0));
+  const openUrl = u => { if (!quiet && process.platform === "win32") spawn("cmd", ["/c", "start", "", u], { stdio: "ignore", detached: true }).unref(); };
+  const healthy = async () => { const r = await get(`${local}/api/health`); return r.status === 200 && !!(r.data && r.data.ok); };
+
+  try {
+    if (!(await healthy())) {
+      server = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(ROOT, "server", "index.js")], { cwd: ROOT, stdio: "inherit" });
+      server.once("exit", c => { if (!stopping) { console.error("Web đã dừng nên link cũng tắt."); stop(c || 1); } });
+      for (let i = 0; !(await healthy()); i++) { if (i > 60) throw new Error("Web không khởi động được."); await wait(500); }
+    }
+    const needsSetup = async () => { const r = await get(`${local}/api/auth/state`); return !r.data || r.data.needs_setup !== false; };
+    if (await needsSetup()) {
+      console.log("\nHãy tạo tài khoản Super Admin trước (trình duyệt đang mở). Tạo xong, link sẽ tự hiện ở đây.\n");
+      openUrl(`http://localhost:${port}/admin.html`);
+      while (await needsSetup()) await wait(1500);
+    }
+    const tool = await getTool();
+
+    for (let round = 0; !stopping; round++) {
+      if (round) { console.log("\nLink cũ đã mất kết nối, đang mở link mới..."); fs.rmSync(LINK_FILE, { force: true }); await wait(Math.min(60, 5 * round) * 1000); }
+      let log = "", exited = false;
+      // Mã kết nối truyền qua biến môi trường để không lộ trong danh sách tiến trình.
+      const { TUNNEL_TOKEN, ...env } = process.env;
+      tunnel = spawn(tool, fixed ? ["tunnel", "--no-autoupdate", "run"] : ["tunnel", "--no-autoupdate", "--url", local], { stdio: ["ignore", "pipe", "pipe"], env: fixed ? { ...env, TUNNEL_TOKEN } : env });
+      tunnel.once("exit", () => { exited = true; }); tunnel.once("error", () => { exited = true; });
+      const read = d => { log = (log + d).slice(-20000); }; tunnel.stdout.on("data", read); tunnel.stderr.on("data", read);
+      console.log(fixed ? `Đang nối ${fixed} vào máy này...` : "Đang mở link ra internet...");
+      let link = fixed;
+      for (let i = 0; i < 60 && !exited && !stopping; i++) { link = link || findLink(log); if (link && /Registered tunnel connection/.test(log)) break; await wait(500); }
+      let ok = false;
+      for (let i = 0; link && i < 30 && !exited && !stopping; i++) { if ((ok = await reachable(link))) break; await wait(2000); }
+      if (!ok) { if (!stopping) console.error((fixed ? "Chưa vào được tên miền. Kiểm tra trên Cloudflare: tên miền đã Active, đường hầm trỏ về http://localhost:" + port + ".\n" : "Chưa mở được link. Kiểm tra mạng, sẽ thử lại.\n") + log.split("\n").filter(l => / ERR /.test(l)).slice(-3).join("\n")); tunnel.kill(); if (round >= 5) throw new Error("Đã thử nhiều lần không được. Mạng này có thể chặn Cloudflare, hãy thử mạng khác (ví dụ phát 4G)."); continue; }
+      round = 0;
+      fs.writeFileSync(LINK_FILE, "\ufeff" + messageFor(link, !!fixed).replace(/\n/g, "\r\n"));
+      console.log(`\n${"=".repeat(64)}\n  LINK CHO NHÂN VIÊN:  ${link}\n  LINK CHO CÁN BỘ:     ${link}/admin.html\n${"=".repeat(64)}\nTin nhắn soạn sẵn nằm trong tệp LINK-NHAN-VIEN.txt, chép gửi vào nhóm Zalo.\nGIỮ CỬA SỔ NÀY MỞ và tắt chế độ ngủ của máy. Đóng cửa sổ là link tắt.\n`);
+      if (!quiet && process.platform === "win32") spawn("notepad", [LINK_FILE], { stdio: "ignore", detached: true }).unref();
+      for (let bad = 0; !exited && !stopping && bad < 5;) { await wait(30000); if (exited || stopping) break; bad = (await reachable(link)) ? 0 : bad + 1; if (bad === 2) console.log("Link đang chập chờn, kiểm tra mạng của máy này."); }
+      if (!stopping) tunnel.kill();
+    }
+  } catch (err) { console.error("\n" + err.message); stop(1); }
+}
+
+if (require.main === module) main();
+module.exports = { findLink, getTool, messageFor, TOOLS };

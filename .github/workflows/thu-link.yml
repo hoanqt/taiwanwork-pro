@@ -1,0 +1,24 @@
+name: Thử link internet
+on:
+  push:
+    paths: [scripts/mo-link.js, scripts/chuan-bi.bat, MO-LINK-INTERNET.bat, .github/workflows/thu-link.yml]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bấm đúp MO-LINK-INTERNET.bat, tạo tài khoản, vào web qua internet
+        shell: pwsh
+        run: |
+          $p = Start-Process cmd -ArgumentList '/c','MO-LINK-INTERNET.bat khong-mo-trinh-duyet' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          node tests/thu-link-that.js
+          $code = $LASTEXITCODE
+          Get-Content out.txt, err.txt -Encoding utf8
+          taskkill /T /F /PID $p.Id
+          exit $code

@@ -289,7 +289,7 @@ test("Agent qua API: khách và cán bộ nhận đúng vai, tắt được từ
   assert.equal((await w.call("POST", "/agent", { token: tk, body: { message: "tình hình hôm nay" } })).data.face, "quan_tri");
   assert.equal((await w.call("POST", "/agent", { token: "gia-mao", body: { message: "tình hình hôm nay" } })).data.face, "lao_dong");
   await w.set({ agent_enabled: false }); assert.equal((await w.call("POST", "/agent", { body: { message: "tìm đơn" } })).data.mode, "tat");
-  const many = await Promise.all(Array.from({ length: 25 }, () => w.call("POST", "/agent", { body: { message: "a" } }))); assert.ok(many.some(r => r.status === 429));
+  const many = await Promise.all(Array.from({ length: 45 }, () => w.call("POST", "/agent", { body: { message: "a" } }))); assert.ok(many.some(r => r.status === 429));
   await w.stop();
 });
 

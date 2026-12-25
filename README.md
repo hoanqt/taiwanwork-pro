@@ -14,6 +14,26 @@ Gồm trang công khai cho người lao động và cộng tác viên, trang qu�
 
 Đóng cửa sổ đen là web dừng. Chạy trên máy tính cá nhân thì chỉ máy đó xem được. Muốn mọi người xem, cần máy chủ (phần dưới).
 
+## Đưa link cho nhân viên dùng thử qua internet
+
+Bấm đúp **MO-LINK-INTERNET.bat** (thay cho CHAY-WEB.bat). Lần đầu, tạo tài khoản Super Admin xong thì link hiện ra, kèm tệp `LINK-NHAN-VIEN.txt` soạn sẵn tin nhắn để gửi nhóm.
+
+- Không cần tài khoản, không mất phí. Link có dạng `https://ten-ngau-nhien.trycloudflare.com`.
+- Link sống khi cửa sổ còn mở. Mở lại là link mới. Tắt chế độ ngủ: Cài đặt Windows → Hệ thống → Nguồn.
+- Nhân viên bấm "Đăng ký làm cán bộ", anh duyệt trong mục Tài khoản.
+- Cloudflare ghi rõ kiểu link này chỉ để thử, không cam kết luôn chạy.
+
+## Tên miền cố định, chạy trên máy của mình
+
+1. Tạo tài khoản miễn phí tại https://dash.cloudflare.com và thêm tên miền của công ty (gói Free).
+2. Kiểm tra Cloudflare đã chép đủ bản ghi của web cũ, rồi đổi máy chủ tên miền (nameserver) tại nhà đăng ký theo hai địa chỉ Cloudflare đưa ra. Chờ trạng thái Active.
+3. Trong Cloudflare: **Networking → Tunnels → Create Tunnel**, đặt tên, chép câu lệnh có mã bắt đầu bằng `eyJ`. Mã này như mật khẩu, không gửi cho ai.
+4. Trong đường hầm vừa tạo: **Add route → Published application**, chọn tên miền phụ (ví dụ `dailoan`), Service URL điền `http://localhost:3000`.
+5. Bấm đúp **KET-NOI-TEN-MIEN.bat**, nhập tên miền và dán mã.
+6. Từ đó bấm **MO-LINK-INTERNET.bat** là web luôn chạy tại đúng tên miền.
+
+Muốn web chạy cả khi tắt máy, dùng máy chủ ở phần "Đưa lên máy chủ thật".
+
 ## Điều cần biết trước khi dùng thật
 
 - **Rủi ro Zalo:** phần đọc nhóm dùng thư viện không chính thức `zca-js`, mô phỏng Zalo Web. Zalo có thể khóa tài khoản. Không dùng số hotline của công ty. Hệ thống chỉ đọc tin, không gửi tin.
