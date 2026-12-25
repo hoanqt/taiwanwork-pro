@@ -98,7 +98,7 @@ function buildTools({ orders, db, settings, users, now }) {
     tra_kien_thuc: {
       faces: ALL, title: "Tra nội dung đã được duyệt theo chủ đề. Nếu trả về chua_duyet thì KHÔNG tự trả lời, hãy chuyển cán bộ.",
       schema: { type: "object", properties: { chu_de: { type: "string", enum: Object.keys(TOPICS) } }, required: ["chu_de"], additionalProperties: false },
-      run({ chu_de }, ctx) { const t = getTopic(chu_de, now()); if (!t) throw new AppError(400, "Không có chủ đề này."); if (t.source) ctx.sources.push({ title: t.title, url: t.source }); return t.usable ? { chu_de: t.title, noi_dung: t.text } : { chu_de: t.title, chua_duyet: true }; }
+      run({ chu_de }, ctx) { const t = getTopic(chu_de, now(), settings.get("agent_topics")); if (!t) throw new AppError(400, "Không có chủ đề này."); if (t.source) ctx.sources.push({ title: t.title, url: t.source }); return t.usable ? { chu_de: t.title, noi_dung: t.text } : { chu_de: t.title, chua_duyet: true }; }
     },
     chuyen_can_bo: {
       faces: ALL, title: "Nối với người thật. Dùng khi khiếu nại, hoàn tiền, khẩn cấp, thiếu thông tin đã duyệt, hoặc người dùng yêu cầu.",
@@ -214,6 +214,7 @@ function buildTools({ orders, db, settings, users, now }) {
       return tools[name].run(clean, ctx);
     },
     findPublic, findStaff,
+    urgent: () => orders.queryPublic({ status: "urgent" }),
     withDeadline: () => orders.queryPublic({ status: "recruiting" }).filter(o => o.deadline).sort((a, b) => a.deadline.localeCompare(b.deadline))
   };
 }

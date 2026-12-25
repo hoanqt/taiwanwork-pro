@@ -10,7 +10,7 @@ const { RateLimiter } = require("./security");
 const { splitOrders } = require("./parser");
 const { WINDOWS } = require("./scanner");
 const { scansToXlsx } = require("./export");
-const { missingTopics } = require("./agent");
+const { missingTopics, companyTopics } = require("./agent");
 
 const page = (v, max = 100000) => Math.min(max, Math.max(1, parseInt(v, 10) || 1));
 const str = v => (typeof v === "string" ? v : "");
@@ -75,7 +75,7 @@ function createApp(s) {
 
   // ===== Trang công khai =====
   route("GET", "/health", "public", () => ({ ok: true }));
-  route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name }; });
+  route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled }; });
   route("GET", "/public/orders", "public", req => { const list = orders.queryPublic(req.query); return { count: list.length, orders: list.slice(0, 300) }; });
   route("GET", "/public/orders/:id", "public", req => { const o = orders.publicById(req.params.id); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: o }; });
   route("GET", "/public/officers", "public", () => { const open = orders.queryPublic({ status: "recruiting" }); return { officers: users.listPublic().map(u => ({ ...u, open_orders: open.filter(o => o.officer && o.officer.id === u.id).length })) }; });
@@ -192,7 +192,7 @@ function createApp(s) {
   route("POST", "/admin/applications/:id/reject", "users.manage", req => { users.rejectApplication(req.user, req.params.id, str(req.body?.reason)); return { ok: true }; });
 
   // ===== Cài đặt, nhật ký, sao lưu =====
-  route("GET", "/admin/settings", "settings.manage", () => ({ settings: settings.all(), agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics() } }));
+  route("GET", "/admin/settings", "settings.manage", () => { const all = settings.all(); return { settings: all, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(all.agent_topics), topics: companyTopics(all.agent_topics) } }; });
   route("PATCH", "/admin/settings", "settings.manage", req => {
     const before = settings.all(), after = settings.update(req.body || {}), changed = Object.keys(req.body || {}).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
     if (changed.length) audit.write(req.user, "Đổi cài đặt", changed.join(", "), Object.fromEntries(changed.map(k => [k, before[k]])), Object.fromEntries(changed.map(k => [k, after[k]])));

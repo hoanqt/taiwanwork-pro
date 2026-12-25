@@ -302,6 +302,29 @@ test("Nguồn lấy đơn và cán bộ nguồn: lưu, sửa, tìm được, đ�
   await w.stop();
 });
 
+test("Kiến thức trợ lý: công ty nhập câu trả lời thì trợ lý dùng ngay, xóa đi thì lại chuyển cán bộ", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin, ask = async (message, persona = "lao_dong") => (await w.call("POST", "/agent", { body: { message, persona } })).data;
+  assert.equal((await ask("Chi phí đi Đài Loan bao nhiêu?")).handoff.reason, "can_thong_tin");
+  const st = (await w.call("GET", "/admin/settings", { token: tk })).data; assert.equal(st.agent.topics.length, 9); assert.ok(st.agent.topics.every(t => t.need && !t.text));
+  await w.set({ agent_topics: { chi_phi: "Tổng chi phí theo bảng kê số 01, đóng làm 2 đợt.", hoa_hong_ctv: "Chi trả sau khi ứng viên bay.", linh_tinh: "x", luong_toi_thieu: "bịa" } });
+  const a = await ask("Chi phí đi Đài Loan bao nhiêu?"); assert.match(a.reply, /bảng kê số 01/); assert.equal(a.handoff, null);
+  for (const q of ["hoa hồng bao nhiêu", "làm cộng tác viên thế nào"]) assert.match((await ask(q, "ctv")).reply, /sau khi ứng viên bay/, q);
+  assert.doesNotMatch((await ask("Lương tối thiểu Đài Loan bao nhiêu?")).reply, /bịa/, "không ghi đè nội dung có nguồn chính thức");
+  assert.deepEqual(Object.keys((await w.call("GET", "/admin/settings", { token: tk })).data.settings.agent_topics), ["chi_phi", "hoa_hong_ctv"]);
+  assert.equal((await w.call("PATCH", "/admin/settings", { token: tk, body: { agent_topics: { chi_phi: "a".repeat(1501) } } })).status, 400);
+  await w.set({ agent_topics: { chi_phi: " " } }); assert.equal((await ask("Chi phí đi Đài Loan bao nhiêu?")).handoff.reason, "can_thong_tin");
+  assert.ok(!JSON.stringify((await w.call("GET", "/public/meta")).data).includes("agent_topics"));
+  await w.stop();
+});
+
+test("Trợ lý: hỏi đơn gấp ra đúng đơn tuyển gấp, không nhầm với gặp cán bộ", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin, add = (title, urgent) => w.call("POST", "/admin/orders", { token: tk, body: { title, company_name: title, industry: "CNC", region: "Đài Trung", total_slots: 3, base_salary_ntd: 31000, publish: true, urgent } });
+  await add("Đơn thường", false); await add("Đơn cần ngay", true); const ask = async message => (await w.call("POST", "/agent", { body: { message } })).data;
+  const a = await ask("Đơn nào đang gấp?"); assert.deepEqual(a.orders.map(o => o.title), ["Đơn cần ngay"]);
+  assert.equal((await ask("cho tôi gặp cán bộ")).handoff.reason, "yeu_cau_gap_nguoi");
+  await w.stop();
+});
+
 test("Nâng cấp dữ liệu cũ: đơn Zalo có sẵn nguồn là nhóm và người đăng, có bản sao trước khi nâng cấp", () => {
   const fs = require("fs"), path = require("path"), os = require("os"), { DatabaseSync } = require("node:sqlite"), { Database } = require("../server/db");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-nc-")), f = path.join(dir, "a.sqlite"); new Database(f).close();

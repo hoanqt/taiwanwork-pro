@@ -125,8 +125,9 @@ async function boot() {
     $("chat-fab").classList.add("hidden");
     return;
   }
+  let m0 = {};
   try {
-    const m = await api("/api/public/meta");
+    const m = m0 = await api("/api/public/meta");
     REGIONS = m.regions; INDUSTRIES = m.industries; NTD_TO_VND = m.ntd_to_vnd;
     document.querySelectorAll(".brand-name").forEach(e => { e.textContent = m.site_name; });
     $("footer-name").textContent = m.site_name;
@@ -140,7 +141,7 @@ async function boot() {
   }
   renderRegionPills(); renderIndustryPills();
   await Promise.all([loadOfficers(), loadOrders()]);
-  if (!CHAT_READY) setPersona("lao_dong");
+  if (m0.agent_enabled === false) { $("chat-fab").classList.add("hidden"); $("mnav-voice").classList.add("hidden"); } else { if (!CHAT_READY) setPersona("lao_dong"); scheduleTeaser(); }
 }
 
 function switchView(view) {
@@ -192,7 +193,7 @@ function placeSpotlight() {
   else document.querySelector(".hero").before(band);
 }
 
-const OVERLAYS = { "call-modal": () => closeModal("call-modal"), "detail-modal": () => closeModal("detail-modal"), "filter-panel": () => closeFilterSheet(), "chat-drawer": () => toggleChatDrawer() };
+const OVERLAYS = { "call-modal": () => closeModal("call-modal"), "detail-modal": () => closeModal("detail-modal"), "filter-panel": () => closeFilterSheet(), "chat-drawer": () => closeChat() };
 const isOpen = id => (id === "filter-panel" ? $(id).classList.contains("open") : !$(id).classList.contains("hidden"));
 const topOverlay = () => Object.keys(OVERLAYS).find(isOpen);
 let IN_OVERLAY = false, SKIP_POP = false;
@@ -218,17 +219,8 @@ function setupPhone() {
 }
 
 function openVoiceFinder() {
-  const drawer = document.getElementById("chat-drawer");
-  if (drawer && drawer.classList.contains("hidden")) {
-    drawer.classList.remove("hidden");
-  }
-  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (SpeechRec && !IS_LISTENING) {
-    toggleVoiceInput();
-  } else {
-    const inp = document.getElementById("chat-input");
-    if (inp) inp.focus();
-  }
+  openChat();
+  if (!IS_LISTENING) toggleVoiceInput();
 }
 
 function toggleCurrency() {
@@ -756,47 +748,135 @@ function renderOfficersDirectory() {
 }
 
 // ===== Trợ lý =====
-let CHAT_ORDERS = [], CHAT_READY = false, CHAT_BUSY = false, CHAT_PERSONA = "lao_dong", CHAT_CONTEXT = {}, CHAT_HISTORY = [], CHAT_DRAFTS = [];
+let CHAT_ORDERS = [], CHAT_READY = false, CHAT_BUSY = false, CHAT_PERSONA = "lao_dong", CHAT_CONTEXT = {}, CHAT_HISTORY = [], CHAT_DRAFTS = [], CHAT_QUICK = [], CHAT_ROUND = 0;
+const remember = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* máy chặn lưu thì thôi */ } } };
 
-function toggleChatDrawer() { const d = $("chat-drawer"); d.classList.toggle("hidden"); if (!d.classList.contains("hidden")) $("chat-input").focus(); }
+function openChat() {
+  hideTeaser(true); $("chat-drawer").classList.remove("hidden"); $("chat-fab").classList.add("hidden");
+  if (!CHAT_READY) setPersona(CHAT_PERSONA);
+  if (!PHONE.matches) $("chat-input").focus(); // điện thoại: không bật bàn phím che mất nội dung
+}
+function closeChat() { $("chat-drawer").classList.add("hidden"); $("chat-fab").classList.remove("hidden"); if (IS_LISTENING && VOICE_RECOGNITION) VOICE_RECOGNITION.stop(); }
+function hideTeaser(forGood) { $("chat-teaser").classList.add("hidden"); if (forGood) remember.set("tw_da_chao", "1"); }
+/** Lời chào nhỏ cạnh nút trợ lý, hiện một lần cho mỗi máy. */
+function scheduleTeaser() { if (!remember.get("tw_da_chao")) setTimeout(() => { if ($("chat-drawer").classList.contains("hidden") && !topOverlay()) $("chat-teaser").classList.remove("hidden"); }, 5000); }
+
+const CHAT_MENU = {
+  lao_dong: [["🔎", "Tìm đơn hợp với tôi", "form"], ["💰", "Lương ở Đài Loan", "Lương tối thiểu Đài Loan bao nhiêu?"], ["💵", "Chi phí đi", "Chi phí đi Đài Loan bao nhiêu?"], ["📄", "Hồ sơ cần gì", "Hồ sơ cần giấy tờ gì?"], ["🛡️", "Tránh bị lừa", "Làm sao biết đơn thật?"], ["☎️", "Gặp cán bộ", "contact"]],
+  ctv: [["👤", "Tìm đơn cho ứng viên", "form"], ["✍️", "Soạn tin đăng Zalo", "post"], ["🛡️", "Khách sợ bị lừa", "Khách sợ bị lừa thì trả lời sao?"], ["💵", "Khách chê phí cao", "Khách chê phí cao thì trả lời sao?"], ["🤝", "Chính sách CTV", "Chính sách cộng tác viên thế nào?"], ["☎️", "Gặp cán bộ", "contact"]]
+};
 
 async function setPersona(p) {
-  CHAT_PERSONA = p; CHAT_CONTEXT = {}; CHAT_HISTORY = [];
-  for (const x of ["lao_dong", "ctv"]) $(`persona-${x}`).classList.toggle("active", x === p);
-  $("chat-messages").innerHTML = "";
+  const round = ++CHAT_ROUND;
+  CHAT_PERSONA = p; CHAT_CONTEXT = {}; CHAT_HISTORY = []; CHAT_BUSY = false;
+  for (const x of ["lao_dong", "ctv"]) { $(`persona-${x}`).classList.toggle("active", x === p); $(`persona-${x}`).setAttribute("aria-pressed", x === p); }
+  $("chat-messages").innerHTML = ""; suggestions([]);
   try {
-    const h = await api(`/api/agent/hello?persona=${p}`); CHAT_READY = true;
-    $("chat-title").textContent = h.name; bubble("assistant", textHtml(h.reply)); suggestions(h.quick_replies);
-  } catch (err) { bubble("assistant", esc(err.message)); }
+    const h = await api(`/api/agent/hello?persona=${p}`); if (round !== CHAT_ROUND) return;
+    CHAT_READY = true; CHAT_QUICK = h.quick_replies || []; $("chat-title").textContent = h.name;
+    bubble("assistant", p === "ctv" ? "Chào anh/chị cộng tác viên. Tôi tìm đơn cho ứng viên, soạn tin đăng và gợi ý cách trả lời khách. Anh/chị cần gì ạ?" : "Chào anh/chị. Tôi giúp tìm đơn hợp tuổi, chiều cao và trả lời câu hỏi về đi làm ở Đài Loan. Anh/chị cần gì ạ?");
+    const m = document.createElement("div"); m.className = "chat-menu";
+    m.innerHTML = CHAT_MENU[p].map(([i, t], n) => `<button type="button" onclick="chatMenu(${n})"><span aria-hidden="true">${i}</span>${esc(t)}</button>`).join("");
+    $("chat-messages").appendChild(m); $("chat-messages").scrollTop = 0;
+  } catch (err) { if (round === CHAT_ROUND) bubble("assistant", esc(err.message)); }
 }
-function suggestions(list) { $("chat-suggestions").innerHTML = (list || []).map(t => `<button type="button" class="chat-sug-btn">${esc(t)}</button>`).join(""); }
+function chatMenu(n) {
+  const [, , act] = CHAT_MENU[CHAT_PERSONA][n];
+  if (act === "contact") return openContact(null);
+  if (act === "form") return chatForm();
+  if (act === "post") return chatPickPost();
+  sendChat(act);
+}
+
+/** Phiếu hỏi nhanh: chạm và điền số, không phải gõ câu. */
+function chatForm() {
+  const ctv = CHAT_PERSONA === "ctv", id = `cf${Date.now()}`;
+  const div = bubble("assistant", `<strong>${ctv ? "Ứng viên" : "Anh/chị"} cho tôi biết vài thông tin</strong><span class="cf-note">Ô nào chưa rõ thì để trống.</span>
+    <form class="chat-form" id="${id}"><div class="cf-who" role="group" aria-label="Giới tính">${["Nam", "Nữ", "Vợ chồng"].map(g => `<label><input class="cf-in" type="radio" name="who" value="${g}"><span>${g}</span></label>`).join("")}</div>
+      <div class="cf-row"><label>Tuổi<input class="input" name="age" type="number" inputmode="numeric" min="16" max="65" placeholder="28"></label><label>Cao (cm)<input class="input" name="height" type="number" inputmode="numeric" min="130" max="210" placeholder="160"></label><label>Nặng (kg)<input class="input" name="weight" type="number" inputmode="numeric" min="30" max="150" placeholder="55"></label></div>
+      <label>Muốn làm ở<select class="select" name="region"><option value="">Khu vực nào cũng được</option>${Object.keys(REGIONS).map(r => `<option>${esc(r)}</option>`).join("")}</select></label>
+      <button class="btn btn-brand">Tìm đơn phù hợp</button></form>`);
+  div.classList.add("msg-wide");
+  $(id).onsubmit = e => {
+    e.preventDefault(); const f = e.target.elements, who = f.who.value;
+    const parts = [who === "Vợ chồng" ? "vợ chồng" : who.toLowerCase(), f.age.value && `${f.age.value} tuổi`, f.height.value && `cao ${f.height.value}cm`, f.weight.value && `nặng ${f.weight.value}kg`, f.region.value && `muốn đi ${f.region.value}`].filter(Boolean);
+    if (!parts.length) return showToast("Anh/chị chọn hoặc điền ít nhất một ô nhé.");
+    e.target.querySelectorAll("input,select,button").forEach(x => { x.disabled = true; });
+    sendChat(`${ctv ? "Ứng viên " : "Tôi là "}${parts.join(", ")}`);
+  };
+}
+/** Cộng tác viên chọn đơn để soạn tin, khỏi phải nhớ mã. */
+function chatPickPost() {
+  const list = SPOTLIGHT_ORDERS_CACHE.filter(o => o.status !== "closed").slice(0, 6);
+  if (!list.length) return bubble("assistant", "Hiện chưa có đơn nào đang tuyển để soạn tin.");
+  bubble("assistant", `Anh/chị chọn đơn cần soạn tin:<div class="chat-pick">${list.map(o => `<button type="button" onclick="askOrder(${o.id},'post')"><b>${esc(o.code)}</b> ${esc(o.title)}</button>`).join("")}</div>`).classList.add("msg-wide");
+}
+/** Hỏi về một đơn: gửi số thứ tự nội bộ (#id) để trợ lý tìm đúng đơn, màn hình thì hiện mã đơn. */
+function askOrder(id, kind) {
+  const o = findOrder(id); if (!o) return;
+  const q = { fit: ["Tôi có đủ điều kiện đơn", "không?"], post: ["Soạn tin Zalo đơn", ""], food: ["Ăn ở đơn", "thế nào?"], fee: ["Chi phí đơn", "thế nào?"], ot: ["Tăng ca đơn", "thế nào?"] }[kind];
+  sendChat(`${q[0]} #${id} ${q[1]}`.trim(), `${q[0]} ${o.code} ${q[1]}`.trim());
+}
+
+function suggestions(list) {
+  $("chat-suggestions").innerHTML = list.map((t, i) => `<button type="button" class="chat-sug-btn" data-i="${i}">${esc(Array.isArray(t) ? t[0] : t)}</button>`).join("");
+  $("chat-suggestions").onclick = e => { const b = e.target.closest("[data-i]"); if (!b) return; const t = list[b.dataset.i]; Array.isArray(t) ? t[1]() : sendChat(t); };
+  $("chat-suggestions").scrollLeft = 0;
+}
+/** Gợi ý câu hỏi tiếp theo, bám theo thứ vừa trả lời. */
+function followUps(r) {
+  const form = [CHAT_PERSONA === "ctv" ? "Tìm cho ứng viên khác" : "Tìm đơn hợp với tôi", chatForm];
+  if (r.orders.length === 1) { const id = r.orders[0].id; return [CHAT_PERSONA === "ctv" ? ["Soạn tin đăng", () => askOrder(id, "post")] : ["Tôi có đủ điều kiện không?", () => askOrder(id, "fit")], ["Ăn ở thế nào?", () => askOrder(id, "food")], ["Chi phí?", () => askOrder(id, "fee")], ["Tăng ca?", () => askOrder(id, "ot")], form].slice(r.draft ? 1 : 0); }
+  if (r.orders.length > 1) return ["So sánh các đơn này", "Đơn nào lương cao nhất?", form];
+  return [form, ...CHAT_QUICK];
+}
+
 function bubble(role, html) {
-  const box = $("chat-messages"), div = document.createElement("div");
-  div.className = `msg-bubble ${role === "user" ? "msg-user" : "msg-ai"}`; div.innerHTML = html; box.appendChild(div); box.scrollTop = box.scrollHeight; return div;
+  const box = $("chat-messages"), row = document.createElement("div"), div = document.createElement("div");
+  row.className = `msg-row ${role === "user" ? "is-user" : ""}`; div.className = `msg-bubble ${role === "user" ? "msg-user" : "msg-ai"}`; div.innerHTML = html;
+  row.appendChild(div); box.appendChild(row); box.scrollTop = box.scrollHeight; return div;
 }
 const textHtml = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
 
-function sendChatPreset(text) { $("chat-input").value = text; handleChatSubmit(new Event("submit")); }
+/** Thẻ đơn trong khung chat. Lý do phù hợp lấy từ câu trả lời của trợ lý nên không lặp lại hai lần. */
+function chatOrder(o, why) {
+  const c = contactOf(o);
+  return `<div class="chat-order"><div class="co-top"><b>${esc(o.code)}</b><span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div><div class="co-pay tabular">${known(o.base_salary_ntd) ? `${esc(moneyPrimary(o.base_salary_ntd))} <span>${esc(CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd))}</span>` : "Lương: hỏi cán bộ"}</div>${why ? `<div class="co-why">${esc(why)}</div>` : ""}
+    <div class="co-act"><button type="button" class="btn btn-outline" onclick="openDetail(${o.id})">Chi tiết</button>${c.phone ? `<a class="btn btn-call" href="tel:${esc(c.phone)}">${ICON_CALL} Gọi</a><a class="btn btn-zalo" href="https://zalo.me/${esc(c.phone)}" target="_blank" rel="noopener">Zalo</a>` : `<button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button>`}</div></div>`;
+}
+function handoffHtml(h) {
+  const o = h.order_id ? findOrder(h.order_id) : null, list = o && o.officer && o.officer.phone ? [{ name: o.officer.name, phone: o.officer.phone }] : HOTLINES.map((p, i) => ({ name: HOTLINES.length > 1 ? `Hotline ${i + 1}` : "Hotline công ty", phone: p }));
+  if (!list.length) return `<div class="co-act"><button type="button" class="btn btn-call" onclick="openContact(${h.order_id || "null"})">${ICON_CALL} Gặp cán bộ</button></div>`;
+  return `<div class="chat-hand">${list.map(c => `<div><span>${esc(c.name)}<b class="tabular">${esc(fmtPhone(c.phone))}</b></span><a class="btn btn-call" href="tel:${esc(c.phone)}" aria-label="Gọi ${esc(c.name)}">${ICON_CALL} Gọi</a><a class="btn btn-zalo" href="https://zalo.me/${esc(c.phone)}" target="_blank" rel="noopener">Zalo</a></div>`).join("")}</div>`;
+}
 
-async function handleChatSubmit(e) {
-  e.preventDefault();
-  const input = $("chat-input"), text = input.value.trim();
-  if (!text || CHAT_BUSY) return;
-  input.value = ""; CHAT_BUSY = true;
-  bubble("user", esc(text));
-  const wait = bubble("assistant", "<em>Đang tìm...</em>");
+function handleChatSubmit(e) { e.preventDefault(); const text = $("chat-input").value.trim(); if (text && !CHAT_BUSY) { $("chat-input").value = ""; sendChat(text); } }
+
+async function sendChat(text, shown = text) {
+  if (CHAT_BUSY) return;
+  if ($("chat-drawer").classList.contains("hidden")) openChat();
+  CHAT_BUSY = true; const round = CHAT_ROUND;
+  bubble("user", esc(shown)); suggestions([]);
+  const wait = bubble("assistant", '<span class="typing" role="img" aria-label="Đang trả lời"><i></i><i></i><i></i></span>');
   try {
     const r = await api("/api/agent", { method: "POST", body: JSON.stringify({ message: text, persona: CHAT_PERSONA, history: CHAT_HISTORY.slice(-8), context: CHAT_CONTEXT }) });
+    if (round !== CHAT_ROUND) return;
     CHAT_CONTEXT = r.context; CHAT_HISTORY.push({ role: "user", text }, { role: "assistant", text: r.reply });
     for (const o of r.orders) if (!findOrder(o.id)) CHAT_ORDERS.push(o);
-    let html = textHtml(r.reply);
-    if (r.draft) { CHAT_DRAFTS.push(r.draft.text); html += `<pre class="chat-draft">${esc(r.draft.text)}</pre><button class="btn btn-outline btn-sm" onclick="copyText(CHAT_DRAFTS[${CHAT_DRAFTS.length - 1}],'Đã sao chép')">Sao chép</button>`; }
-    html += r.orders.slice(0, 3).map(o => `<div class="chat-order-mini"><strong>${esc(o.code)}</strong> • ${esc(o.county || o.region || "Đài Loan")}<div style="margin:3px 0;">${esc(o.title)}</div><button class="btn btn-brand btn-sm" onclick="openDetail(${o.id})">Xem chi tiết</button> <button class="btn btn-zalo btn-sm" onclick="openContact(${o.id})">Liên hệ</button></div>`).join("");
-    if (r.handoff) html += `<div style="margin-top:8px;"><button class="btn btn-zalo btn-sm" onclick="openContact(${r.handoff.order_id || "null"})">Liên hệ cán bộ</button></div>`;
+    const why = {}, lines = r.reply.split("\n").filter(l => { const m = /^(\d)\. (.+?) \(.*?\): (.*)$/.exec(l), o = m && r.orders[m[1] - 1]; if (!o || o.code !== m[2]) return true; why[o.id] = m[3].replace(/;?\s*lương cơ bản [\d.]+ NT\$ \((.+?)\)/, ". Lưu ý: $1").replace(/;?\s*lương cơ bản [\d.]+ NT\$/, "").replace(/^đang tuyển(?=\.|$)/, "").replace(/^[.;\s]+/, ""); return false; });
+    let html = textHtml(lines.join("\n"));
+    if (r.draft) { CHAT_DRAFTS.push(r.draft.text); html += `<pre class="chat-draft">${esc(r.draft.text)}</pre><button type="button" class="btn btn-brand chat-copy" onclick="copyText(CHAT_DRAFTS[${CHAT_DRAFTS.length - 1}],'Đã sao chép, anh/chị dán vào Zalo')">Sao chép tin</button>`; }
+    else html += r.orders.slice(0, 3).map(o => chatOrder(o, why[o.id])).join("");
+    if (r.handoff) html += handoffHtml(r.handoff);
     if (r.sources.length) html += `<div class="chat-sources">Nguồn: ${r.sources.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(", ")}</div>`;
-    wait.innerHTML = html;
-  } catch (err) { wait.textContent = err.message; }
-  finally { CHAT_BUSY = false; $("chat-messages").scrollTop = $("chat-messages").scrollHeight; }
+    wait.innerHTML = html; wait.classList.toggle("msg-wide", !!(r.orders.length || r.draft || r.handoff)); suggestions(followUps(r));
+  } catch (err) {
+    if (round !== CHAT_ROUND) return;
+    wait.innerHTML = `${esc(err.message)}<div class="co-act"><button type="button" class="btn btn-outline">Gửi lại</button></div>`;
+    wait.querySelector("button").onclick = () => { wait.parentElement.remove(); sendChat(text, shown); };
+  } finally {
+    if (round === CHAT_ROUND) { CHAT_BUSY = false; const box = $("chat-messages"); box.scrollTop = Math.max(0, wait.parentElement.offsetTop - box.offsetTop - 60); }
+  }
 }
 
 function toggleVoiceInput() {
@@ -818,26 +898,24 @@ function toggleVoiceInput() {
   VOICE_RECOGNITION.onstart = () => {
     IS_LISTENING = true;
     btn.classList.add("listening");
-    showToast("Đang lắng nghe giọng nói tiếng Việt...");
+    $("chat-input").placeholder = "Đang nghe, anh/chị nói đi...";
   };
   VOICE_RECOGNITION.onresult = (event) => {
     const transcript = event.results?.[0]?.[0]?.transcript || "";
     if (transcript) {
-      document.getElementById("chat-input").value = transcript;
-      handleChatSubmit(new Event("submit"));
+      sendChat(transcript);
     }
   };
   VOICE_RECOGNITION.onerror = (ev) => {
-    showToast("Không nhận được giọng nói (" + ev.error + "). Hãy kiểm tra quyền Micro.");
+    showToast(ev.error === "not-allowed" ? "Trình duyệt chưa cho dùng micro. Anh/chị cấp quyền micro hoặc gõ câu hỏi." : ev.error === "no-speech" ? "Tôi chưa nghe thấy gì, anh/chị bấm micro nói lại nhé." : "Chưa nhận được giọng nói, anh/chị thử lại hoặc gõ câu hỏi.");
   };
   VOICE_RECOGNITION.onend = () => {
     IS_LISTENING = false;
-    btn.classList.remove("listening");
+    btn.classList.remove("listening"); $("chat-input").placeholder = "Nhắn câu hỏi...";
   };
   VOICE_RECOGNITION.start();
 }
 
-document.addEventListener("keydown", e => { if (e.key === "Escape") ["detail-modal", "call-modal"].forEach(closeModal); });
-$("chat-suggestions").addEventListener("click", e => { if (e.target.matches(".chat-sug-btn")) sendChatPreset(e.target.textContent); });
+document.addEventListener("keydown", e => { if (e.key !== "Escape") return; const id = topOverlay(); if (id) OVERLAYS[id](); });
 setupPhone();
 boot();

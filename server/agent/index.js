@@ -3,17 +3,17 @@ const path = require("path");
 const { buildTools } = require("./tools");
 const { fold, cleanProfile, extractCriteria, mergeProfile } = require("./nlu");
 const { MAX_MESSAGE, redact, classifyRisk, checkOutput } = require("./guard");
-const { getTopic, missingTopics } = require("./knowledge");
+const { getTopic, missingTopics, companyTopics } = require("./knowledge");
 const { answer, HANDOFF, GREET } = require("./offline");
 const { DailyBudget } = require("./llm");
 
 const DIR = path.join(__dirname, "chi-dan");
 const read = f => fs.readFileSync(path.join(DIR, f), "utf8");
 const INSTRUCTIONS = { lao_dong: "lao-dong.md", ctv: "cong-tac-vien.md", can_bo: "can-bo.md", quan_tri: "quan-tri.md" };
-const NAMES = { lao_dong: "Tư vấn đơn hàng", ctv: "Trợ lý cộng tác viên", can_bo: "Trợ lý cán bộ", quan_tri: "Trợ lý điều hành" };
+const NAMES = { lao_dong: "Trợ lý tư vấn", ctv: "Trợ lý cộng tác viên", can_bo: "Trợ lý cán bộ", quan_tri: "Trợ lý điều hành" };
 const QUICK = {
-  lao_dong: ["Nam 28 tuổi cao 1m65 muốn đi Đài Trung", "Tìm đơn phí thấp", "Lương tối thiểu Đài Loan bao nhiêu?", "Làm sao biết đơn thật?"],
-  ctv: ["Ứng viên nữ 32 tuổi, cao 1m52, đi Đài Nam", "Soạn tin Zalo đơn số 1", "Khách sợ bị lừa thì trả lời sao?"],
+  lao_dong: ["Tìm đơn phí thấp", "Đơn nào đang gấp?", "Lương tối thiểu Đài Loan bao nhiêu?", "Làm sao biết đơn thật?"],
+  ctv: ["Đơn nào đang gấp?", "Đơn nào sắp hết hạn?", "Khách sợ bị lừa thì trả lời sao?"],
   can_bo: ["Đơn nào chờ duyệt?", "Đơn nào thiếu thông tin?", "Đơn nào nghi trùng?", "Kết quả quét gần nhất"],
   quan_tri: ["Tình hình hôm nay", "Kết quả quét gần nhất", "Đơn nào lương thấp?", "Đơn nào sắp hết hạn?"]
 };
@@ -132,4 +132,4 @@ class Agent {
   _log(entry) { if (this.log) this.log({ at: new Date(this.now()).toISOString(), ...entry }); }
 }
 
-module.exports = { Agent, faceOf, missingTopics };
+module.exports = { Agent, faceOf, missingTopics, companyTopics };

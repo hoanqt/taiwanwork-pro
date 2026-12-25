@@ -2,7 +2,7 @@
  * Tri thức của agent. Quy tắc:
  *  - "verified": có nguồn chính thức, agent được nói.
  *  - "approved": công ty đã duyệt nội dung, agent được nói.
- *  - "needs_approval": agent KHÔNG được nói, chỉ chuyển cán bộ. Duyệt xong thì đổi status và điền answer.
+ *  - "needs_approval": agent KHÔNG được nói, chỉ chuyển cán bộ, cho đến khi công ty nhập câu trả lời trong Cài đặt → Kiến thức trợ lý (lưu ở cài đặt agent_topics).
  */
 const MIN_WAGE = [
   { from: "2026-01-01", ntd: 29500 },
@@ -66,12 +66,16 @@ const TOPICS = {
   hinh_xam_tien_an: { title: "Hình xăm, tiền án", status: "needs_approval", answer: null, need: "Quy định nhận hồ sơ có hình xăm hoặc tiền án theo từng loại đơn" }
 };
 
-function getTopic(id, now) {
+function getTopic(id, now, approved = {}) {
   const t = TOPICS[id];
   if (!t) return null;
+  const own = t.status === "needs_approval" && approved && approved[id];
+  if (own) return { id, title: t.title, usable: true, text: own, source: null, need: t.need };
   const usable = t.status === "verified" || t.status === "approved";
   return { id, title: t.title, usable, text: usable ? (typeof t.answer === "function" ? t.answer(now) : t.answer) : null, source: usable ? t.source || null : null, need: t.need || null };
 }
-const missingTopics = () => Object.entries(TOPICS).filter(([, t]) => t.status === "needs_approval").map(([id, t]) => ({ id, title: t.title, need: t.need, draft: t.draft || null }));
+/** Các chủ đề do công ty tự nhập câu trả lời. */
+const companyTopics = (approved = {}) => Object.entries(TOPICS).filter(([, t]) => t.status === "needs_approval").map(([id, t]) => ({ id, title: t.title, need: t.need, draft: t.draft || null, text: approved[id] || "" }));
+const missingTopics = (approved = {}) => companyTopics(approved).filter(t => !t.text);
 
-module.exports = { TOPICS, getTopic, missingTopics, minWage, wageWarning, nt, dmy, vnDate };
+module.exports = { TOPICS, getTopic, missingTopics, companyTopics, minWage, wageWarning, nt, dmy, vnDate };

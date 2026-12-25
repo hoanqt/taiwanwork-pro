@@ -11,7 +11,7 @@ const list = a => (a.length <= 1 ? a.join("") : `${a.slice(0, -1).join(", ")} v�
 const CODE = /\b(?:ms\s*[-:.]?\s*|don (?:hang )?(?=\d{3,}))([a-z]{0,4}\d{1,6}[a-z]?)\b|\btw-?(\d{1,6})\b|#(\d+)/;
 
 const TOPIC_RULES = [
-  ["hoa_hong_ctv", /(hoa hong|chinh sach (?:cho )?ctv|chinh sach cong tac vien|bao nhieu (?:mot|1) (?:nguoi|form)|thuong ctv)/],
+  ["hoa_hong_ctv", /(hoa k?hong|(?:lam|dang ky|tro thanh|thanh) (?:cong tac vien|ctv)|chinh sach (?:cho )?ctv|chinh sach cong tac vien|bao nhieu (?:mot|1) (?:nguoi|form)|thuong ctv)/],
   ["kiem_tra_don_that", /(lua dao|uy tin khong|co that khong|don that|don ma|so bi lua|tin duoc khong|giay phep)/],
   ["vay_von", /(vay (?:von|ngan hang|tien)|ho tro vay)/],
   ["luong_toi_thieu", /(luong toi thieu|luong co ban (?:dai loan|bao nhieu|hien nay|moi)|luong dai loan (?:bao nhieu|hien nay|nien))/],
@@ -167,7 +167,7 @@ function answer(message, ctx, tools) {
     const r = call("tra_kien_thuc", { chu_de: topic[0] });
     if (r.noi_dung) return r.noi_dung;
     call("chuyen_can_bo", { ly_do: "can_thong_tin", ...(ref.order ? { ma_don: ref.order.code } : {}) });
-    return `Về ${r.chu_de[0].toLowerCase()}${r.chu_de.slice(1)}, công ty chưa công bố nội dung chính thức ở đây nên tôi không đưa con số để tránh sai. Anh/chị bấm nút liên hệ để cán bộ gửi bảng kê bằng văn bản.`;
+    return `Về ${r.chu_de[0].toLowerCase()}${r.chu_de.slice(1)}, tôi chưa có nội dung chính thức của công ty nên không trả lời phỏng đoán. Anh/chị bấm nút liên hệ để cán bộ trả lời chính xác; nếu là khoản tiền, hãy xin bảng kê bằng văn bản.`;
   }
 
   if (!staff && /(gan het han|sap het han|sap dong|han gan)/.test(s)) {
@@ -175,6 +175,14 @@ function answer(message, ctx, tools) {
     if (!soon.length) return "Hiện chưa có đơn nào ghi hạn nộp hồ sơ. Anh/chị cho biết tuổi và khu vực để tôi tìm đơn phù hợp.";
     ctx.orders = soon;
     return ["Các đơn hết hạn sớm nhất:", ...soon.map((o, i) => `${i + 1}. ${o.code} (${o.county || o.region}): hạn ${dmy(o.deadline)}, ${salaryLine(o)}.`)].join("\n");
+  }
+
+  // Hỏi "gấp" xét trên chữ có dấu, vì bỏ dấu thì trùng với "gặp cán bộ".
+  if (!staff && /gấp/i.test(message.normalize("NFC")) && !Object.keys(crit.set).length) {
+    const hot = tools.urgent().slice(0, 3); ctx.calls.push("tim_don");
+    if (!hot.length) return "Hiện chưa có đơn nào ghi tuyển gấp. Anh/chị cho biết tuổi và khu vực để tôi tìm đơn phù hợp.";
+    ctx.orders = hot;
+    return ["Các đơn đang tuyển gấp:", ...hot.map((o, i) => `${i + 1}. ${o.code} (${o.county || o.region || "Đài Loan"}): ${salaryLine(o)}${o.deadline ? `, hạn ${dmy(o.deadline)}` : ""}.`)].join("\n");
   }
 
   // ---------- Tìm đơn ----------

@@ -1,4 +1,5 @@
 const { AppError } = require("./errors");
+const { companyTopics } = require("./agent/knowledge");
 
 const REQUIRED_CHOICES = {
   industry: "Ngành nghề", region: "Khu vực", total_slots: "Số lượng", base_salary_ntd: "Lương cơ bản",
@@ -17,7 +18,8 @@ const DEFAULTS = {
   near_duplicate_percent: 85,
   required_fields: ["industry", "region", "total_slots", "base_salary_ntd"],
   ntd_to_vnd: 800,
-  agent_enabled: true
+  agent_enabled: true,
+  agent_topics: {}
 };
 
 const VALIDATORS = {
@@ -34,7 +36,18 @@ const VALIDATORS = {
     return [...new Set(v)];
   },
   ntd_to_vnd: v => int(v, 500, 1500, "Tỷ giá Đài tệ"),
-  agent_enabled: v => v === true
+  agent_enabled: v => v === true,
+  /** Câu trả lời công ty đã duyệt cho trợ lý. Để trống một mục là trợ lý lại chuyển câu đó cho cán bộ. */
+  agent_topics: v => {
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new AppError(400, "Nội dung trợ lý không hợp lệ.");
+    const out = {};
+    for (const { id, title } of companyTopics()) {
+      const text = String(v[id] ?? "").replace(/\r/g, "").trim();
+      if (text.length > 1500) throw new AppError(400, `Câu trả lời "${title}" dài quá 1.500 ký tự.`);
+      if (text) out[id] = text;
+    }
+    return out;
+  }
 };
 
 function phone(v) {

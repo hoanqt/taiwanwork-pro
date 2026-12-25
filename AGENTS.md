@@ -35,6 +35,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 | Máy chủ 24/7, tự cập nhật | `scripts/chuyen-may-chu.js`, `scripts/may-chu/`, ca thử `tests/thu-may-chu.sh` |
 | Trang công khai | `public/index.html`, `public/app.js` |
 | Giao diện điện thoại | cuối `public/styles.css` (từ 860px trở xuống), `phoneCard`, `openFilterSheet`, `setupPhone` trong `public/app.js` |
+| Khung trợ lý trên web khách | phần "Trợ lý" trong `public/app.js`; câu trả lời của công ty nhập ở Cài đặt → Kiến thức trợ lý (`agent_topics`), không viết vào code |
 | Trang quản trị | `public/admin.html`, `public/admin.js`, `public/admin.css` |
 | Bản GitHub Pages | `docs/` chép từ `public/`, trừ `docs/config.js` và `docs/euro.html` |
 

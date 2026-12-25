@@ -111,3 +111,7 @@ table.log td:last-child { min-width: 260px; overflow-wrap: anywhere; }
   table.log tr { border-bottom: 1px solid var(--border); padding: 10px 0; }
 }
 @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+
+.kt { border-top: 1px solid var(--border); padding: 10px 0; }
+.kt summary { cursor: pointer; min-height: 32px; }
+.kt label { display: block; margin: 8px 0 6px; }
