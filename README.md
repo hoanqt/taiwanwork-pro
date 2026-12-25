@@ -37,7 +37,7 @@ Cần nhớ:
 - Tên miền hết hạn ngày **25/12/2027**. Gia hạn miễn phí trong trang DigitalPlat khi còn dưới 120 ngày (từ khoảng 27/8/2027).
 - Nhà cung cấp không cam kết giữ tên miền này lâu dài và khuyên không dùng làm địa chỉ chính thức duy nhất. Khi có khách thật, nên có thêm tên miền của công ty.
 - Tên miền khác (kể cả tên miền phụ của công ty) cũng nối được, miễn là đang do Cloudflare quản lý: mở `KET-NOI-TEN-MIEN.bat` bằng Notepad, thay tên miền ở dòng có `ket-noi-ten-mien.js`.
-- Tắt máy hoặc để máy ngủ là web dừng. Muốn chạy cả ngày đêm, dùng máy chủ ở phần "Đưa lên máy chủ thật".
+- Tắt máy hoặc để máy ngủ là web dừng. Muốn chạy cả ngày đêm, xem phần "Chạy 24/7 trên máy chủ".
 
 ## Điều cần biết trước khi dùng thật
 
@@ -47,7 +47,20 @@ Cần nhớ:
 - Mặc định đơn quét được nằm ở **Chờ duyệt**, không tự lên web. Bật tự đăng trong Cài đặt khi đã tin kết quả.
 - Trợ lý không trả lời về chi phí, visa, hồ sơ… cho đến khi công ty duyệt nội dung (danh sách trong mục Cài đặt, tệp `server/agent/knowledge.js`).
 
-## Đưa lên máy chủ thật
+## Chạy 24/7 trên máy chủ, sửa web từ điện thoại
+
+GitHub chỉ cất code, không chạy được web này (web cần máy chủ và dữ liệu). Muốn tắt máy tính mà web vẫn sống thì thuê hoặc xin một máy chủ Ubuntu 22.04/24.04 có từ 1 GB RAM (Oracle Cloud miễn phí hoặc VPS Việt Nam).
+
+1. Trên máy đang chạy web, bấm đúp **CHUYEN-LEN-MAY-CHU.bat**, gõ `DONG Y`. Web trên máy dừng, nội dung cài đặt được chép sẵn vào bộ nhớ tạm và lưu ở `KHOI-TAO-MAY-CHU.txt`.
+2. Trang tạo máy chủ có ô "cloud-init", "user data" hoặc "startup script" (Oracle: **Show advanced options → Management → Paste cloud-init script**): dán vào đó rồi tạo máy. Không cần mở cổng.
+3. Chờ khoảng 5 đến 10 phút, mở lại web. Tên miền, tài khoản và đơn hàng giữ nguyên.
+4. Chạy tốt thì xóa `KHOI-TAO-MAY-CHU.txt`. Tệp này chứa khóa bí mật và toàn bộ dữ liệu, **không gửi cho ai**.
+
+Từ đó, code đẩy lên nhánh `claude/he-thong-that` và đạt kiểm thử thì máy chủ tự lấy về (hỏi GitHub 2 phút một lần), sao lưu dữ liệu trước, bản mới không chạy được thì tự quay về bản cũ. Nhật ký trên máy chủ: `/var/lib/taiwanwork/nhat-ky-cap-nhat.txt`.
+
+Không chạy web ở máy cá nhân và máy chủ cùng lúc: hai nơi sẽ có hai dữ liệu khác nhau. Muốn quay về máy cá nhân: tắt máy chủ trước, rồi xóa `data/DA-CHUYEN-MAY-CHU.txt`.
+
+## Đưa lên máy chủ bằng Docker (cho người có kỹ thuật)
 
 Cần một máy chủ (VPS) Ubuntu đã cài Docker và một tên miền trỏ về máy chủ đó. Mức khởi điểm: 2 GB RAM. Chạy thêm AI tại chỗ thì nên có thêm khoảng 8 GB.
 
