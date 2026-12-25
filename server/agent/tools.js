@@ -2,6 +2,7 @@
  * Bộ công cụ của agent. Tất cả đều CHỈ ĐỌC: agent không thể đăng, sửa, xóa hay gửi tin.
  * Mỗi công cụ khai báo nhóm được dùng (faces) và quyền (perm); quyền được kiểm tra lại ngay lúc chạy.
  */
+const { hotlines } = require("../settings");
 const { AppError } = require("../errors");
 const { can } = require("../permissions");
 const { REGIONS, INDUSTRIES } = require("../constants");
@@ -102,7 +103,7 @@ function buildTools({ orders, db, settings, users, now }) {
     chuyen_can_bo: {
       faces: ALL, title: "Nối với người thật. Dùng khi khiếu nại, hoàn tiền, khẩn cấp, thiếu thông tin đã duyệt, hoặc người dùng yêu cầu.",
       schema: { type: "object", properties: { ly_do: { type: "string", enum: ["khan_cap", "khieu_nai", "can_thong_tin", "yeu_cau_gap_nguoi"] }, ma_don: { type: "string" } }, required: ["ly_do"], additionalProperties: false },
-      run({ ly_do, ma_don }, ctx) { const o = ma_don ? findPublic(ma_don) : null; ctx.handoff = { reason: ly_do, order_id: o ? o.id : null, officer: o && o.officer ? o.officer.name : null, has_hotline: !!settings.get("hotline_phone") }; return { da_hien_nut_lien_he: true }; }
+      run({ ly_do, ma_don }, ctx) { const o = ma_don ? findPublic(ma_don) : null; ctx.handoff = { reason: ly_do, order_id: o ? o.id : null, officer: o && o.officer ? o.officer.name : null, has_hotline: hotlines(settings.all()).length > 0 }; return { da_hien_nut_lien_he: true }; }
     },
     soan_tin_dang: {
       faces: ["ctv", ...STAFF], title: "Soạn bài đăng Zalo hoặc Facebook từ dữ liệu có thật của đơn.",
@@ -181,7 +182,7 @@ function buildTools({ orders, db, settings, users, now }) {
         const add = (level, text, link) => tasks.push({ muc: level, viec: text, mo_trang: link });
         const low = live.filter(o => wageWarning(o, t)); if (low.length) add("gấp", `${low.length} đơn đang đăng có lương dưới mức tối thiểu Đài Loan: ${low.slice(0, 5).map(o => o.code).join(", ")}`, "orders");
         const exp = live.filter(o => o.deadline && o.deadline <= vnDate(t + 3 * 86400e3)); if (exp.length) add("gấp", `${exp.length} đơn hết hạn trong 3 ngày tới: ${exp.slice(0, 5).map(o => o.code).join(", ")}`, "orders");
-        if (!settings.get("hotline_phone")) add("gấp", "Chưa cài số hotline, đơn không có cán bộ phụ trách sẽ không có nút liên hệ", "settings");
+        if (!hotlines(settings.all()).length) add("gấp", "Chưa cài số hotline, đơn không có cán bộ phụ trách sẽ không có nút liên hệ", "settings");
         const old = pend.filter(o => t - Date.parse(o.created_at) > 48 * 3600e3); if (old.length) add("cần làm", `${old.length} đơn chờ duyệt quá 2 ngày`, "orders");
         const scan = tools.ket_qua_quet.run({}, ctx);
         for (const g of scan.nhom || []) if (g.trang_thai === "error" || g.trang_thai === "partial") add("cần làm", `Nhóm "${g.nhom}" quét lỗi: ${g.loi || "không rõ"}`, "scan");

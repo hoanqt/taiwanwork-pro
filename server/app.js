@@ -5,7 +5,7 @@ const mammoth = require("mammoth");
 const { AppError } = require("./errors");
 const { PERMISSIONS, ROLES, can } = require("./permissions");
 const { REGIONS, INDUSTRIES, GENDERS } = require("./constants");
-const { REQUIRED_CHOICES } = require("./settings");
+const { REQUIRED_CHOICES, hotlines } = require("./settings");
 const { RateLimiter } = require("./security");
 const { splitOrders } = require("./parser");
 const { WINDOWS } = require("./scanner");
@@ -75,17 +75,18 @@ function createApp(s) {
 
   // ===== Trang công khai =====
   route("GET", "/health", "public", () => ({ ok: true }));
-  route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, has_hotline: !!c.hotline_phone, hotline_name: c.hotline_name }; });
+  route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name }; });
   route("GET", "/public/orders", "public", req => { const list = orders.queryPublic(req.query); return { count: list.length, orders: list.slice(0, 300) }; });
   route("GET", "/public/orders/:id", "public", req => { const o = orders.publicById(req.params.id); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: o }; });
   route("GET", "/public/officers", "public", () => { const open = orders.queryPublic({ status: "recruiting" }); return { officers: users.listPublic().map(u => ({ ...u, open_orders: open.filter(o => o.officer && o.officer.id === u.id).length })) }; });
   route("POST", "/public/contact", "public", req => {
     limit("contact", req.ip);
     const { order_id, officer_id } = req.body || {};
-    const id = officer_id || (order_id ? (orders.publicById(order_id) || {}).officer?.id : null);
+    const own = !officer_id && order_id ? (orders.publicById(order_id) || {}).officer : null, id = officer_id || (own && own.id);
     const u = id ? users.byId(str(id)) : null, c = settings.all();
-    if (u && u.status === "active" && u.show_public) return { name: u.name, phone: u.phone, zalo_url: `https://zalo.me/${u.phone}` };
-    if (c.hotline_phone) return { name: c.hotline_name || c.site_name, phone: c.hotline_phone, zalo_url: `https://zalo.me/${c.hotline_phone}` };
+    if (u && u.status === "active" && (own || u.show_public)) return { name: u.name, phone: u.phone, zalo_url: `https://zalo.me/${u.phone}` };
+    const [phone, ...more] = hotlines(c);
+    if (phone) return { name: c.hotline_name || c.site_name, phone, zalo_url: `https://zalo.me/${phone}`, more: more.map(p => ({ phone: p, zalo_url: `https://zalo.me/${p}` })) };
     throw new AppError(503, "Công ty chưa cài số liên hệ trên web. Vui lòng quay lại sau.", "NO_CONTACT");
   });
   route("POST", "/public/applications", "public", async req => { limit("apply", req.ip); await users.apply(req.body || {}); return { message: "Đã nhận hồ sơ. Quản trị viên sẽ liên hệ sau khi xem xét." }; });
@@ -119,13 +120,13 @@ function createApp(s) {
   // ===== Tổng quan =====
   route("GET", "/admin/overview", "orders.view", req => {
     const c = settings.all(), last = scanner.list({ size: 1 }).scans[0] || null, warnings = [];
-    if (!c.hotline_phone) warnings.push({ text: "Chưa cài số hotline. Đơn không có cán bộ phụ trách sẽ không có người nhận liên hệ.", page: "settings" });
+    if (!hotlines(c).length) warnings.push({ text: "Chưa cài số hotline. Đơn không có cán bộ phụ trách sẽ không có người nhận liên hệ.", page: "settings" });
     if (!zalo.connected) warnings.push({ text: zalo.message || "Chưa kết nối Zalo, không nhận được tin mới.", page: "zalo" });
     if (!groups.active().length) warnings.push({ text: "Chưa có nhóm Zalo nào đang dùng.", page: "groups" });
     if (can(req.user.role, "backup.manage") && !backup.list().length) warnings.push({ text: "Chưa có bản sao lưu nào.", page: "settings" });
     return { orders: orders.counts(), groups: groups.active().length, zalo: zalo.status(), last_scan: last, applications: can(req.user.role, "users.manage") ? users.pendingApplications() : null, auto_publish: c.auto_publish, auto_scan_minutes: c.auto_scan_minutes, warnings, agent_ai: !!agent.model };
   });
-  route("GET", "/admin/meta", "auth", () => ({ roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.list().filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, show_public: u.show_public })) }));
+  route("GET", "/admin/meta", "auth", () => ({ roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.list().filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, phone: u.phone })) }));
 
   // ===== Đơn hàng =====
   route("GET", "/admin/orders", "orders.view", req => ({ ...orders.listStaff({ status: str(req.query.status) || "all", q: str(req.query.q), group: str(req.query.group), page: page(req.query.page), size: page(req.query.size || 20, 100) }), counts: orders.counts() }));

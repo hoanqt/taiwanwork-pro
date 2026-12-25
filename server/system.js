@@ -25,12 +25,23 @@ class SetupCode {
   done() { this.code = ""; fs.rmSync(this.file, { force: true }); }
 }
 
+/** Cài đặt chờ áp dụng: người giữ máy đặt tệp này vào thư mục dữ liệu, web đọc một lần khi khởi động rồi xóa. Đi qua đúng bước kiểm tra như trang Cài đặt. */
+function applyPending(file, settings, audit, log) {
+  if (!fs.existsSync(file)) return;
+  try {
+    const patch = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\ufeff/, "")); settings.update(patch);
+    audit.write(null, "Đổi cài đặt", Object.keys(patch).join(", ") + " (từ tệp trên máy chủ)");
+  } catch (err) { log("Bỏ qua tệp cài đặt chờ:", err.message); }
+  fs.rmSync(file, { force: true });
+}
+
 /** Ghép các phần của hệ thống. adapter và model có thể thay khi kiểm thử. */
 function createSystem(config, { adapter, model, log = console.error, env = process.env, zaloOptions = {} } = {}) {
   fs.mkdirSync(config.dataDir, { recursive: true });
   const db = new Database(path.join(config.dataDir, "taiwanwork.sqlite"));
   const secretKey = loadSecretKey(config);
   const audit = new AuditLog(db), settings = new Settings(db);
+  applyPending(path.join(config.dataDir, "cai-dat-cho.json"), settings, audit, log);
   const users = new UserService({ db, audit });
   const orders = new OrderService({ db, audit, settings, users });
   const groups = new GroupService({ db, audit, orders, users });

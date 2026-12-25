@@ -11,7 +11,7 @@ test("Chạy ngầm: tệp tự chạy giữ đúng đường dẫn có dấu, k
   assert.equal(startupFile({}), ""); assert.match(startupFile({ APPDATA: "X" }), /Startup.TaiwanWork-tu-chay\.bat$/);
 });
 
-test("Chạy ngầm: web sống sau khi lệnh khởi động kết thúc, số tiến trình cũ không gây nhầm, tắt thì sạch", { timeout: 60000 }, async () => {
+test("Chạy ngầm: web sống sau khi lệnh khởi động kết thúc, số tiến trình cũ không gây nhầm, tắt thì sạch", { timeout: 110000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-ngam-")), port = await new Promise(r => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
   const env = { ...process.env, DATA_DIR: dir, PORT: String(port), APPDATA: "" };
   const run = cmd => new Promise(r => { const p = spawn(process.execPath, [SCRIPT, cmd], { env }); let o = ""; p.stdout.on("data", d => { o += d; }); p.once("close", () => r(o)); });
@@ -21,6 +21,9 @@ test("Chạy ngầm: web sống sau khi lệnh khởi động kết thúc, số 
   await run("tu-dong"); assert.ok(await until(true, 20), "web phải tự chạy trong nền");
   const first = fs.readFileSync(pid, "utf8"); assert.notEqual(first, String(process.pid));
   await run("tu-dong"); assert.equal(fs.readFileSync(pid, "utf8"), first, "gọi hai lần không tạo hai bản");
+  fs.writeFileSync(path.join(dir, "cai-dat-cho.json"), JSON.stringify({ hotline_phone: "0900000009", hotline_phone_2: "0900000008" })); fs.writeFileSync(path.join(dir, "KHOI-DONG-LAI.txt"), "1");
+  assert.ok(await until(false, 15), "có yêu cầu khởi động lại thì web dừng"); assert.ok(await until(true, 25), "rồi tự mở lại"); assert.equal(fs.readFileSync(pid, "utf8"), first, "vẫn cùng tiến trình giám sát");
+  assert.deepEqual((await (await fetch(`http://127.0.0.1:${port}/api/public/meta`)).json()).hotlines, ["0900000009", "0900000008"]); assert.ok(!fs.existsSync(path.join(dir, "cai-dat-cho.json")) && !fs.existsSync(path.join(dir, "KHOI-DONG-LAI.txt")));
   assert.match(await run("dung"), /Đã tắt web/); assert.ok(await until(false, 10), "web phải tắt");
   assert.ok(!fs.existsSync(path.join(dir, "taiwanwork.sqlite-wal")), "dữ liệu được đóng an toàn");
   assert.match(await run("dung"), /không chạy/); fs.rmSync(dir, { recursive: true, force: true });

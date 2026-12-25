@@ -268,6 +268,22 @@ test("Đơn: sửa cùng lúc, trùng khi nhập tay, hết hạn tự đóng, l
   assert.equal((await w.call("POST", "/public/contact", { body: { order_id: a.id } })).status, 503);
   await w.set({ hotline_phone: "0900000009", hotline_name: "Tư vấn" });
   assert.equal((await w.call("POST", "/public/contact", { body: { order_id: a.id } })).data.phone, "0900000009");
+  assert.deepEqual((await w.call("GET", "/public/meta")).data.hotlines, ["0900000009"]);
+  await w.set({ hotline_phone_2: "0900 000 008" }); const two = (await w.call("POST", "/public/contact", { body: {} })).data;
+  assert.deepEqual([two.phone, two.more.map(x => x.phone)], ["0900000009", ["0900000008"]]); assert.deepEqual((await w.call("GET", "/public/meta")).data.hotlines, ["0900000009", "0900000008"]);
+  await w.set({ hotline_phone: "" }); assert.equal((await w.call("POST", "/public/contact", { body: {} })).data.phone, "0900000008", "chỉ có số 2 vẫn liên hệ được");
+  assert.equal((await w.call("PATCH", "/admin/settings", { token: tk, body: { hotline_phone_2: "12345" } })).status, 400);
+  // Chọn cán bộ nào phụ trách thì đơn hiện số của người đó, kể cả khi người đó không nằm trong mục Cán bộ trên web.
+  const mk = async (name, phone) => (await w.call("POST", "/admin/users", { token: tk, body: { name, phone, role: "recruiter", password: PASS } })).data, pubOrder = async () => (await w.call("GET", `/public/orders/${a.id}`)).data.order;
+  await mk("Cán Bộ Một", "0911111111"); await mk("Cán Bộ Hai", "0922222222");
+  const offs = (await w.call("GET", "/admin/meta", { token: tk })).data.officers, idOf = ph => offs.find(x => x.phone === ph).id;
+  for (const ph of ["0911111111", "0922222222"]) {
+    const cur = w.sys.orders.byId(a.id); assert.equal((await w.call("PATCH", `/admin/orders/${a.id}`, { token: tk, body: { version: cur.version, officer_id: idOf(ph) } })).status, 200);
+    assert.equal((await pubOrder()).officer.phone, ph); assert.equal((await w.call("POST", "/public/contact", { body: { order_id: a.id } })).data.phone, ph);
+  }
+  assert.ok(!(await w.call("GET", "/public/officers")).data.officers.some(x => x.name === "Cán Bộ Hai"), "không tự đưa vào mục Cán bộ");
+  assert.notEqual((await w.call("POST", "/public/contact", { body: { officer_id: idOf("0922222222") } })).data.phone, "0922222222", "không dò được số người không công khai và không phụ trách đơn được hỏi");
+  w.sys.db.run("UPDATE users SET status='locked' WHERE phone='0922222222'"); assert.equal((await pubOrder()).officer, null, "cán bộ bị khóa thì quay về hotline"); assert.equal((await w.call("POST", "/public/contact", { body: { order_id: a.id } })).data.phone, "0900000008");
   w.sys.db.run("UPDATE orders SET deadline='2020-01-01' WHERE id=?", a.id); w.sys.jobs.hourly(); assert.equal(w.sys.orders.byId(a.id).status, "closed");
   await w.stop();
 });

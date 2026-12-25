@@ -245,7 +245,7 @@ class OrderService {
   }
 
   queryPublic(f = {}) {
-    const officers = new Map(this.users.listPublic().map(u => [u.id, u]));
+    const officers = this.users.officersForOrders();
     const since = new Date(this.now() - 30 * 86400e3).toISOString();
     let list = this.db.all("SELECT * FROM orders WHERE status='published' OR (status='closed' AND updated_at>=?) ORDER BY published_at DESC, id DESC", since).map(o => this.publicView(o, officers));
     const on = v => v === true || v === "true" || v === "1";
@@ -278,7 +278,7 @@ class OrderService {
   publicById(id) {
     const o = this.byId(id);
     if (!o || !["published", "closed"].includes(o.status)) return null;
-    return this.publicView(o, new Map(this.users.listPublic().map(u => [u.id, u])));
+    return this.publicView(o, this.users.officersForOrders());
   }
 }
 

@@ -7,7 +7,7 @@ Gồm trang công khai cho người lao động và cộng tác viên, trang qu�
 1. Cài Node.js bản LTS tại https://nodejs.org (cần từ 22.13).
 2. Mở thư mục này, bấm đúp **CHAY-WEB.bat**. Lần đầu máy tự tải thư viện.
 3. Cửa sổ đen hiện **mã thiết lập 8 số**. Trình duyệt tự mở trang quản trị, nhập mã để tạo tài khoản Super Admin.
-4. Vào **Cài đặt**, điền số hotline.
+4. Vào **Cài đặt**, điền số hotline (được 2 số). Đơn nào chọn cán bộ phụ trách thì hiện số của người đó, không chọn thì hiện hotline.
 5. Vào **Kết nối Zalo**, lấy mã QR và quét bằng ứng dụng Zalo trên điện thoại. **Dùng số Zalo phụ.**
 6. Vào **Nhóm Zalo**, chọn đúng những nhóm muốn lấy đơn.
 7. Vào **Quét đơn**, bấm **Bắt đầu quét**. Quét xong, duyệt đơn trong mục **Đơn hàng**.

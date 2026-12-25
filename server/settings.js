@@ -9,6 +9,7 @@ const REQUIRED_CHOICES = {
 const DEFAULTS = {
   site_name: "TaiwanWork",
   hotline_phone: "",
+  hotline_phone_2: "",
   hotline_name: "",
   auto_publish: false,
   auto_scan_minutes: 0,
@@ -21,11 +22,8 @@ const DEFAULTS = {
 
 const VALIDATORS = {
   site_name: v => String(v).trim().slice(0, 60) || DEFAULTS.site_name,
-  hotline_phone: v => {
-    const d = String(v || "").replace(/\D/g, "");
-    if (d && !/^0\d{8,10}$/.test(d)) throw new AppError(400, "Số hotline không hợp lệ (ví dụ 0900000009).");
-    return d;
-  },
+  hotline_phone: phone,
+  hotline_phone_2: phone,
   hotline_name: v => String(v || "").trim().slice(0, 60),
   auto_publish: v => v === true,
   auto_scan_minutes: v => int(v, 0, 1440, "Chu kỳ tự quét", [0, 15, 30, 60, 120, 240]),
@@ -38,6 +36,15 @@ const VALIDATORS = {
   ntd_to_vnd: v => int(v, 500, 1500, "Tỷ giá Đài tệ"),
   agent_enabled: v => v === true
 };
+
+function phone(v) {
+  const d = String(v || "").replace(/\D/g, "");
+  if (d && !/^0\d{8,10}$/.test(d)) throw new AppError(400, "Số hotline không hợp lệ (ví dụ 0900000009).");
+  return d;
+}
+
+/** Các số hotline của công ty đang dùng, số 1 đứng trước. */
+const hotlines = c => [...new Set([c.hotline_phone, c.hotline_phone_2].filter(Boolean))];
 
 function int(v, min, max, label, choices = null) {
   const n = Number(v);
@@ -81,4 +88,4 @@ class Settings {
   removeRaw(key) { this.db.run("DELETE FROM settings WHERE key=?", key); }
 }
 
-module.exports = { Settings, DEFAULTS, REQUIRED_CHOICES };
+module.exports = { Settings, DEFAULTS, REQUIRED_CHOICES, hotlines };

@@ -18,6 +18,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 - `public/admin.html` không được có script hay `onclick` viết thẳng trong HTML (bị CSP chặn).
 - Không gộp vào `main` khi chủ dự án chưa đồng ý. `main` đang chạy trang GitHub Pages.
 
+- Số hotline nằm trong mục Cài đặt (hai ô), không viết vào code. Đơn có cán bộ phụ trách thì luôn hiện số của người đó, không có mới dùng hotline.
 - Đẩy lên nhánh `claude/he-thong-that` là đưa lên web thật nếu máy chủ đã cài: máy chủ tự lấy commit đạt kiểm thử trong vài phút. Việc dang dở thì để ở nhánh khác.
 - Không đưa `KHOI-TAO-MAY-CHU.txt` hay thư mục `data/` lên git.
 
@@ -33,6 +34,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 | Mở link internet, tên miền | `scripts/mo-link.js`, `scripts/ket-noi-ten-mien.js`, chạy ngầm `scripts/chay-ngam.js` |
 | Máy chủ 24/7, tự cập nhật | `scripts/chuyen-may-chu.js`, `scripts/may-chu/`, ca thử `tests/thu-may-chu.sh` |
 | Trang công khai | `public/index.html`, `public/app.js` |
+| Giao diện điện thoại | cuối `public/styles.css` (từ 860px trở xuống), `phoneCard`, `openFilterSheet`, `setupPhone` trong `public/app.js` |
 | Trang quản trị | `public/admin.html`, `public/admin.js`, `public/admin.css` |
 | Bản GitHub Pages | `docs/` chép từ `public/`, trừ `docs/config.js` và `docs/euro.html` |
 

@@ -2,6 +2,7 @@
 const API_BASE = String((window.TW_CONFIG || {}).apiBase || "").replace(/\/+$/, "");
 const NO_SERVER = !API_BASE && (location.hostname.endsWith("github.io") || location.protocol === "file:");
 let NTD_TO_VND = 800;
+let HOTLINES = [];
 let REGIONS = {};
 let INDUSTRIES = [];
 let ALL_ORDERS_CACHE = [];
@@ -94,7 +95,15 @@ function backdropClose(e, id) { if (e.target.id === id) closeModal(id); }
 
 function findOrder(id) { return ALL_ORDERS_CACHE.concat(SPOTLIGHT_ORDERS_CACHE, CHAT_ORDERS).find(o => o.id === Number(id)); }
 
-/** Số điện thoại chỉ được máy chủ trả về khi người dùng bấm liên hệ. */
+/** 0900000009 thành 0900 000 009 cho dễ đọc. */
+const fmtPhone = p => (String(p).length === 10 ? String(p).replace(/^(\d{4})(\d{3})(\d{3})$/, "$1 $2 $3") : String(p));
+const phoneBlock = c => `<p class="tabular" style="margin:0;font-size:18px;">${esc(fmtPhone(c.phone))}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="btn btn-call" style="flex:1;text-decoration:none;justify-content:center;" href="tel:${esc(c.phone)}">Gọi điện</a>
+        <a class="btn btn-zalo" style="flex:1;text-decoration:none;justify-content:center;" href="${esc(c.zalo_url)}" target="_blank" rel="noopener">Nhắn Zalo</a>
+      </div>`;
+
+/** Hộp liên hệ: gọi hoặc nhắn Zalo cho người phụ trách đơn, không có thì hotline công ty. */
 async function openContact(orderId, officerId) {
   $("call-modal-body").innerHTML = "<p>Đang lấy thông tin liên hệ...</p>";
   openModal("call-modal");
@@ -102,12 +111,9 @@ async function openContact(orderId, officerId) {
     const c = await api("/api/public/contact", { method: "POST", body: JSON.stringify(officerId ? { officer_id: officerId } : { order_id: orderId || undefined }) });
     const o = orderId ? findOrder(orderId) : null;
     $("call-modal-body").innerHTML = `
-      <p style="margin:0;"><strong style="font-size:16px;">${esc(c.name)}</strong><br><span class="tabular" style="font-size:18px;">${esc(c.phone)}</span></p>
+      <p style="margin:0;"><strong style="font-size:16px;">${esc(c.name)}</strong></p>
       ${o ? `<p style="margin:0;color:var(--text-muted);font-size:14px;">Khi liên hệ, đọc mã đơn <strong>${esc(o.code)}</strong>.</p>` : ""}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <a class="btn btn-call" style="flex:1;text-decoration:none;justify-content:center;" href="tel:${esc(c.phone)}">Gọi điện</a>
-        <a class="btn btn-zalo" style="flex:1;text-decoration:none;justify-content:center;" href="${esc(c.zalo_url)}" target="_blank" rel="noopener">Nhắn Zalo</a>
-      </div>`;
+      ${[c, ...(c.more || [])].map(phoneBlock).join("")}`;
   } catch (err) { $("call-modal-body").innerHTML = `<p style="margin:0;">${esc(err.message)}</p>`; }
 }
 
@@ -124,7 +130,9 @@ async function boot() {
     REGIONS = m.regions; INDUSTRIES = m.industries; NTD_TO_VND = m.ntd_to_vnd;
     document.querySelectorAll(".brand-name").forEach(e => { e.textContent = m.site_name; });
     $("footer-name").textContent = m.site_name;
-    $("rate-note").textContent = `✓ 1 Đài tệ (NT$) ≈ ${m.ntd_to_vnd} VNĐ`;
+    HOTLINES = m.hotlines || [];
+    if (HOTLINES.length) { $("footer-hotline").innerHTML = `Hotline: ${HOTLINES.map(telLink).join(" · ")}`; $("footer-hotline").classList.remove("hidden"); }
+    $("rate-note").textContent = PHONE.matches ? `1 NT$ ≈ ${m.ntd_to_vnd}đ` : `✓ 1 Đài tệ (NT$) ≈ ${m.ntd_to_vnd} VNĐ`;
   } catch (err) {
     showNotice("Chưa tải được đơn hàng", err.message, true);
     $("orders-count-label").textContent = "Chưa tải được dữ liệu";
@@ -140,24 +148,73 @@ function switchView(view) {
     $(`view-${v}`).classList.toggle("hidden", v !== view);
     for (const p of ["nav", "mnav"]) { const n = $(`${p}-${v}`); if (n) n.classList.toggle("active", v === view); }
   });
-  const f = $("mnav-filter"); if (f) f.classList.remove("active");
   $("top-spotlight-band").classList.toggle("hidden", view !== "orders");
   if (view === "officers") renderOfficersDirectory();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function scrollToFilterBox() {
-  const ordersView = document.getElementById("view-orders");
-  if (ordersView && ordersView.classList.contains("hidden")) {
-    switchView("orders");
-  }
-  const panel = document.getElementById("filter-panel");
-  if (panel) {
-    panel.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-  document.querySelectorAll(".mnav-btn").forEach(b => b.classList.remove("active"));
-  const mFilter = document.getElementById("mnav-filter");
-  if (mFilter) mFilter.classList.add("active");
+// =========================================================================
+// ĐIỆN THOẠI: bảng lọc mở thành tấm, nút Quay lại của máy đóng tấm đang mở
+// =========================================================================
+const PHONE = window.matchMedia("(max-width: 860px)");
+const PAGE_SIZE = 20;
+let SHOWN = PAGE_SIZE;
+
+function openFilterSheet(section) {
+  if ($("view-orders").classList.contains("hidden")) switchView("orders");
+  if (!PHONE.matches) return $("filter-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("filter-panel").classList.add("open");
+  const body = document.querySelector("#filter-panel .sheet-body"), el = section && $(section);
+  body.scrollTop = el ? el.offsetTop - body.offsetTop - 12 : 0;
+}
+function closeFilterSheet(toResults) {
+  $("filter-panel").classList.remove("open");
+  if (toResults) setTimeout(() => window.scrollTo({ top: document.querySelector(".result-bar").getBoundingClientRect().top + window.scrollY - 70, behavior: "smooth" }), 60);
+}
+
+/** Hàng nút lọc nhanh dưới ô tìm kiếm. Luôn vẽ lại từ trạng thái lọc thật nên không lệch với bảng lọc. */
+function renderQuickChips() {
+  const g = $("f-gender").value, county = $("f-county").value, on = (v, label, act) => `<button type="button" class="q-chip${v ? " on" : ""}" aria-pressed="${!!v}" onclick="${act}">${label}</button>`;
+  const place = county && county !== "all" ? county : FILTERS.region !== "all" ? FILTERS.region : "";
+  $("quick-chips").innerHTML = [
+    on(place, `📍 ${esc(place || "Khu vực")} ▾`, "openFilterSheet('step-region')"),
+    on(FILTERS.industry !== "all", `${FILTERS.industry !== "all" ? `${INDUSTRY_ICONS[FILTERS.industry] || "🏭"} ${esc(FILTERS.industry)}` : "🏭 Ngành nghề"} ▾`, "openFilterSheet('step-industry')"),
+    on(!FILTERS.couple && g === "Nam", "👨 Nam", `setQuickWho('${g === "Nam" ? "all" : "Nam"}')`), on(!FILTERS.couple && g === "Nữ", "👩 Nữ", `setQuickWho('${g === "Nữ" ? "all" : "Nữ"}')`),
+    on(FILTERS.status === "urgent", "⚡ Gấp", "toggleUrgentQuick()"), on(FILTERS.lowFee, "💰 Phí thấp", "toggleBool('lowFee')"), on(FILTERS.fastFlight, "✈️ Bay nhanh", "toggleBool('fastFlight')"),
+    on(FILTERS.couple, "💑 Vợ chồng", `setQuickWho('${FILTERS.couple ? "all" : "couple"}')`), on(FILTERS.tattoo, "🎨 Hình xăm", "toggleBool('tattoo')"), on(FILTERS.short, "📏 Thấp bé", "toggleBool('short')"), on(FILTERS.noExp, "🌱 Chưa kinh nghiệm", "toggleBool('noExp')")
+  ].join("");
+}
+
+/** Bảng Top 10 nằm đầu trang trên máy tính, nằm ngay dưới ô tìm kiếm trên điện thoại. */
+function placeSpotlight() {
+  const band = $("top-spotlight-band");
+  if (PHONE.matches) document.querySelector(".filter-shell").insertBefore(band, document.querySelector(".result-bar"));
+  else document.querySelector(".hero").before(band);
+}
+
+const OVERLAYS = { "call-modal": () => closeModal("call-modal"), "detail-modal": () => closeModal("detail-modal"), "filter-panel": () => closeFilterSheet(), "chat-drawer": () => toggleChatDrawer() };
+const isOpen = id => (id === "filter-panel" ? $(id).classList.contains("open") : !$(id).classList.contains("hidden"));
+const topOverlay = () => Object.keys(OVERLAYS).find(isOpen);
+let IN_OVERLAY = false, SKIP_POP = false;
+function syncOverlay() {
+  const open = PHONE.matches && !!topOverlay();
+  document.body.classList.toggle("no-scroll", open);
+  if (open && !IN_OVERLAY) { IN_OVERLAY = true; history.pushState({ overlay: 1 }, ""); }
+  else if (!open && IN_OVERLAY) { IN_OVERLAY = false; SKIP_POP = true; history.back(); }
+}
+function setupPhone() {
+  history.scrollRestoration = "manual";
+  const watch = new MutationObserver(syncOverlay);
+  Object.keys(OVERLAYS).forEach(id => watch.observe($(id), { attributes: true, attributeFilter: ["class"] }));
+  window.addEventListener("popstate", () => {
+    if (SKIP_POP) { SKIP_POP = false; return; }
+    if (!IN_OVERLAY) return;
+    IN_OVERLAY = false; const id = topOverlay(); if (id) OVERLAYS[id]();
+  });
+  PHONE.addEventListener("change", () => { closeFilterSheet(); placeSpotlight(); renderOrders(ALL_ORDERS_CACHE); });
+  placeSpotlight();
+  $("f-q").placeholder = PHONE.matches ? "Tìm việc, nơi làm..." : $("f-q").placeholder;
+  $("f-q").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
 }
 
 function openVoiceFinder() {
@@ -176,7 +233,7 @@ function openVoiceFinder() {
 
 function toggleCurrency() {
   CURRENCY_MODE = CURRENCY_MODE === "ntd" ? "vnd" : "ntd";
-  document.getElementById("btn-currency").textContent = CURRENCY_MODE === "ntd" ? "Đổi tiền: NT$" : "Đổi tiền: VNĐ";
+  $("currency-label").textContent = CURRENCY_MODE === "ntd" ? "NT$" : "VNĐ";
   renderSpotlight();
   renderOrders(ALL_ORDERS_CACHE);
 }
@@ -535,6 +592,10 @@ async function loadOrders() {
   updateAdvancedBadge();
   const hasFilter = Array.from(params.keys()).some(k => k !== "sort");
   document.getElementById("btn-reset-filters").classList.toggle("hidden", !hasFilter);
+  $("view-orders").classList.toggle("has-filter", hasFilter);
+  const picked = Array.from(params.keys()).filter(k => k !== "sort" && k !== "q").length;
+  document.querySelectorAll(".filter-count").forEach(e => { e.textContent = picked; e.classList.toggle("hidden", !picked); });
+  renderQuickChips(); SHOWN = PAGE_SIZE;
 
   try {
     const data = await api(`/api/public/orders?${params.toString()}`);
@@ -554,7 +615,12 @@ async function loadOrders() {
   }
 }
 
-const officerLine = o => (o.officer ? `Phụ trách: <strong>${esc(o.officer.name)}</strong>` : "Tư vấn: <strong>hotline công ty</strong>");
+const telLink = p => `<a class="tel" href="tel:${esc(p)}">${esc(fmtPhone(p))}</a>`;
+/** Đơn có cán bộ phụ trách thì hiện số của người đó, không có thì hiện hotline công ty. */
+const officerLine = o => {
+  const phones = o.status === "closed" ? [] : o.officer ? [o.officer.phone].filter(Boolean) : HOTLINES;
+  return `${o.officer ? `Phụ trách: <strong>${esc(o.officer.name)}</strong>` : "Tư vấn: <strong>hotline công ty</strong>"}${phones.length ? ` – ${phones.map(telLink).join(" · ")}` : ""}`;
+};
 function badges(o) {
   const b = (cls, t) => `<span class="badge ${cls}">${t}</span>`;
   return [o.industry && b("b-neutral", esc(o.industry)), o.is_fast_flight && b("b-urgent", "Bay nhanh"), o.is_low_fee && b("b-open", "💰 Phí thấp"), o.accepts_tattoo && b("b-tattoo", "Lấy hình xăm"), o.accepts_short && b("b-short", "Nhận thấp bé"),
@@ -571,8 +637,43 @@ function specs(o) {
   return `<div class="specs-grid">${box("Giới tính, số lượng", peopleText(o))}${box("Độ tuổi", rangeText(o.age_min, o.age_max, "tuổi"))}${box("Chiều cao", minText(o.height_male, o.height_female, "cm"))}${box("Cân nặng", minText(o.weight_male, o.weight_female, "kg"))}</div>`;
 }
 
+const ICON_CALL = '<svg class="ico-call" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>';
+/** Ai nhận liên hệ của đơn này: cán bộ phụ trách, không có thì hotline công ty. */
+const contactOf = o => (o.officer ? { name: o.officer.name, phone: o.officer.phone } : { name: "Hotline công ty", phone: HOTLINES[0] });
+
+/** Thẻ đơn gọn cho điện thoại: đủ nơi làm, lương, điều kiện và số gọi; bấm vào thẻ để xem hết. */
+function phoneCard(o) {
+  const c = contactOf(o), closed = o.status === "closed", facts = [peopleText(o), known(o.age_min) || known(o.age_max) ? rangeText(o.age_min, o.age_max, "tuổi") : "", known(o.height_male) || known(o.height_female) ? minText(o.height_male, o.height_female, "cm") : ""].filter(Boolean);
+  const income = known(o.total_income_min_ntd);
+  return `
+    <article class="card order-card m-card${closed ? " is-closed" : ""}" onclick="openDetail(${o.id})">
+      <div class="m-top"><span class="order-code">${esc(o.code)}</span><span class="m-place">📍 ${esc([o.county, o.region].filter(Boolean).join(", ") || "Đài Loan")}</span>${o.status === "open" ? "" : statusBadge(o.status)}</div>
+      <h3 class="order-title">${esc(o.title)}</h3>
+      <div class="m-pay">
+        <div><span>Lương cơ bản</span><b class="tabular">${esc(moneyPrimary(o.base_salary_ntd))}</b><small class="tabular">${known(o.base_salary_ntd) ? esc(CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd)) : "Hỏi cán bộ"}</small></div>
+        <div><span>Tổng thu nhập</span><b class="tabular${income ? " m-green" : ""}">${esc(incomeText(o))}</b><small class="tabular">${income ? esc(incomeText(o, CURRENCY_MODE === "ntd" ? "vnd" : "ntd")) : "Tin chưa ghi số"}</small></div>
+      </div>
+      <div class="m-facts">${esc(facts.join(" · "))}</div>
+      <div class="tag-row">${badges(o)}</div>
+      <div class="m-act" onclick="event.stopPropagation()">
+        ${closed ? "" : c.phone ? `<a class="btn btn-call m-call" href="tel:${esc(c.phone)}">${ICON_CALL}<span><small>${esc(c.name)}</small><b class="tabular">${esc(fmtPhone(c.phone))}</b></span></a><a class="btn btn-zalo" href="https://zalo.me/${esc(c.phone)}" target="_blank" rel="noopener">Zalo</a>` : `<button type="button" class="btn btn-call m-call" onclick="openContact(${o.id})">Liên hệ</button>`}
+        <button type="button" class="btn btn-outline" onclick="openDetail(${o.id})">Chi tiết</button>
+      </div>
+    </article>`;
+}
+
+function showMore() { SHOWN += PAGE_SIZE; renderOrders(ALL_ORDERS_CACHE); }
+
 function renderOrders(list) {
-  $("orders-count-label").textContent = list.length ? `Tìm thấy ${list.length} đơn hàng Đài Loan` : "Chưa có đơn phù hợp";
+  $("orders-count-label").textContent = list.length ? (PHONE.matches ? `${list.length} đơn hàng` : `Tìm thấy ${list.length} đơn hàng Đài Loan`) : "Chưa có đơn phù hợp";
+  $("f-sort").classList.toggle("hidden", !list.length && PHONE.matches);
+  $("sheet-apply").textContent = list.length ? `Xem ${list.length} đơn` : "Chưa có đơn khớp";
+  if (PHONE.matches) {
+    $("orders-empty").classList.toggle("hidden", list.length > 0);
+    const left = list.length - SHOWN;
+    $("orders-grid").innerHTML = list.slice(0, SHOWN).map(phoneCard).join("") + (left > 0 ? `<button type="button" class="btn btn-outline m-more" onclick="showMore()">Xem thêm ${Math.min(left, PAGE_SIZE)} đơn (còn ${left})</button>` : "");
+    return;
+  }
   $("orders-empty").classList.toggle("hidden", list.length > 0);
   $("orders-grid").innerHTML = list.map(o => `
     <article class="card order-card">
@@ -612,10 +713,14 @@ function openDetail(id) {
     </div><button class="close-x" onclick="closeModal('detail-modal')" aria-label="Đóng">×</button>`;
   const rows = [["Nhà máy / chủ sử dụng", o.company_name], ["Địa điểm", o.location_detail || placeText(o)], ["Công việc", o.summary], ["Yêu cầu", o.requirements], ["Tăng ca", o.overtime_text], ["Ăn ở", o.housing_text], ["Chi phí", o.fee_text], ["Hợp đồng", o.contract_text], ["Hình thức tuyển", o.interview_type], ["Ngày phỏng vấn", vnDate(o.interview_date)], ["Hạn nộp hồ sơ", vnDate(o.deadline)], ["Số phiếu chấp thuận", o.approval_no]];
   $("detail-body").innerHTML = `<div class="tag-row">${badges(o)}</div>${salaryStrip(o)}${specs(o)}
-    <div class="meta-lines">${rows.map(([k, v]) => `<div><strong>${k}:</strong> ${esc(v || UNKNOWN)}</div>`).join("")}</div>
-    <p style="margin:0;font-size:13px;color:var(--text-muted);">Mục nào ghi "Chưa ghi" là tin tuyển dụng không nêu, anh/chị hỏi cán bộ trước khi quyết định. ${officerLine(o)}</p>`;
+    <div class="contact-line">${officerLine(o)}</div>
+    <dl class="detail-rows">${rows.filter(r => r[1]).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    ${rows.some(r => !r[1]) ? `<p class="detail-missing"><strong>Tin tuyển dụng chưa ghi:</strong> ${esc(rows.filter(r => !r[1]).map(r => r[0]).join(", ").toLowerCase())}. Anh/chị hỏi cán bộ trước khi quyết định.</p>` : ""}`;
   $("detail-foot").innerHTML = `<button class="btn btn-outline btn-sm" onclick="copyCTV(${o.id})">Copy tin</button>${o.status === "closed" ? "" : `<button class="btn btn-zalo btn-sm" onclick="closeModal('detail-modal');openContact(${o.id})">Liên hệ tư vấn</button>`}<button class="btn btn-brand btn-sm" onclick="closeModal('detail-modal')">Đóng</button>`;
+  const c = contactOf(o);
+  if (PHONE.matches && o.status !== "closed" && c.phone) $("detail-foot").innerHTML = `<button class="btn btn-outline" onclick="copyCTV(${o.id})">Copy tin</button><a class="btn btn-zalo" href="https://zalo.me/${esc(c.phone)}" target="_blank" rel="noopener">Zalo</a><a class="btn btn-call m-call" href="tel:${esc(c.phone)}">${ICON_CALL} Gọi ${esc(fmtPhone(c.phone))}</a>`;
   openModal("detail-modal");
+  $("detail-body").scrollTop = 0;
 }
 
 function copyText(text, ok) {
@@ -734,4 +839,5 @@ function toggleVoiceInput() {
 
 document.addEventListener("keydown", e => { if (e.key === "Escape") ["detail-modal", "call-modal"].forEach(closeModal); });
 $("chat-suggestions").addEventListener("click", e => { if (e.target.matches(".chat-sug-btn")) sendChatPreset(e.target.textContent); });
+setupPhone();
 boot();

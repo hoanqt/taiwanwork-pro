@@ -89,6 +89,9 @@ async function main() {
   };
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => stop(0));
   if (process.send) { process.on("message", m => { if (m === "dung") stop(0); }); process.on("disconnect", () => stop(0)); }
+  // Khi chạy ngầm: có tệp này nghĩa là vừa chép bản mới vào, dừng an toàn để tiến trình giám sát mở lại bằng bản mới.
+  const again = path.join(dataDir, "KHOI-DONG-LAI.txt"); fs.rmSync(again, { force: true });
+  if (process.send) setInterval(() => { if (!stopping && fs.existsSync(again)) { fs.rmSync(again, { force: true }); console.log("Có bản mới, đang khởi động lại..."); stop(0); } }, 2000).unref();
   const openUrl = u => { if (!quiet && process.platform === "win32") spawn("cmd", ["/c", "start", "", u], { stdio: "ignore", detached: true }).unref(); };
   const healthy = async () => { const r = await get(`${local}/api/health`); return r.status === 200 && !!(r.data && r.data.ok); };
 

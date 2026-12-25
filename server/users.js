@@ -71,6 +71,10 @@ class UserService {
   listPublic() {
     return this.db.all("SELECT * FROM users WHERE status='active' AND show_public=1 ORDER BY name").map(u => this.publicView(u));
   }
+  /** Người phụ trách đơn: được gán vào đơn là số của họ hiện ở đơn đó, kể cả khi không nằm trong danh sách cán bộ trên web. */
+  officersForOrders() {
+    return new Map(this.db.all("SELECT * FROM users WHERE status='active'").map(u => [u.id, { ...this.publicView(u), phone: u.phone }]));
+  }
   hasAnyAdmin() { return !!this.db.get("SELECT 1 AS x FROM users WHERE role='super_admin' LIMIT 1"); }
 
   // ---------- Phiên đăng nhập ----------
