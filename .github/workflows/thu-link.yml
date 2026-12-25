@@ -17,6 +17,7 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process cmd -ArgumentList '/c','MO-LINK-INTERNET.bat khong-mo-trinh-duyet' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $env:GIU_LINK_GIAY = "300"
           node tests/thu-link-that.js
           $code = $LASTEXITCODE
           Get-Content out.txt, err.txt -Encoding utf8
