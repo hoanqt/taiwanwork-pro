@@ -133,7 +133,7 @@
       ${num("base_salary_ntd", "Lương cơ bản (Đài tệ)")}${num("total_income_min_ntd", "Tổng thu nhập từ")}${num("total_income_max_ntd", "Tổng thu nhập đến")}${num("total_slots", "Số lượng")}${sel("gender", "Giới tính", meta.genders)}${num("age_min", "Tuổi từ")}${num("age_max", "Tuổi đến")}
       ${num("height_male", "Cao tối thiểu nam (cm)")}${num("height_female", "Cao tối thiểu nữ (cm)")}${num("weight_male", "Nặng tối thiểu nam (kg)")}${num("weight_female", "Nặng tối thiểu nữ (kg)")}${date("deadline", "Hạn nộp hồ sơ")}${date("interview_date", "Ngày phỏng vấn")}
       ${t("overtime_text", "Tăng ca")}${t("housing_text", "Ăn ở")}${t("fee_text", "Chi phí")}${t("contract_text", "Hợp đồng")}${t("interview_type", "Hình thức tuyển")}${t("approval_no", "Số phiếu chấp thuận")}
-      ${TRI.map(([n, l]) => sel(n, l, [["1", "Có"], ["0", "Không"]])).join("")}${sel("officer_id", "Cán bộ phụ trách (số của người này hiện ở đơn)", meta.officers.map(u => [u.id, u.phone ? `${u.name} – ${u.phone}` : u.name]), "Không gán, dùng hotline công ty")}
+      ${TRI.map(([n, l]) => sel(n, l, [["1", "Có"], ["0", "Không"]])).join("")}${sel("officer_id", "Cán bộ phụ trách (web hiện tên, bấm Liên hệ mới thấy số)", meta.officers.map(u => [u.id, u.phone ? `${u.name} – ${u.phone}` : u.name]), "Không gán, dùng hotline công ty")}
       <label class="check"><input type="checkbox" name="urgent" ${o.urgent ? "checked" : ""}> Tuyển gấp</label><label class="check"><input type="checkbox" name="fast_visa" ${o.fast_visa ? "checked" : ""}> Bay nhanh, đủ giấy tờ</label>${area("summary", "Nội dung công việc")}${area("requirements", "Yêu cầu", 2)}</div>`;
   }
   function readOrder(f) {

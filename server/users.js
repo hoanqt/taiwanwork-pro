@@ -37,7 +37,6 @@ function cleanUrl(raw) {
 }
 
 const cleanRegions = v => (Array.isArray(v) ? v.filter(r => REGIONS[r]) : []);
-const maskPhone = p => (p ? p.slice(0, 2) + "xxxxxxxx" : "");
 const initials = name => name.split(/\s+/).slice(-2).map(w => w[0]).join("").toUpperCase();
 
 class UserService {
@@ -59,7 +58,7 @@ class UserService {
   }
   publicView(u) {
     return {
-      id: u.id, name: u.name, initials: initials(u.name), title: u.title || "Cán bộ tư vấn", phone_masked: maskPhone(u.phone),
+      id: u.id, name: u.name, initials: initials(u.name), title: u.title || "Cán bộ tư vấn",
       facebook_url: u.facebook_url, regions: JSON.parse(u.regions_json), bio: u.bio, working_hours: u.working_hours,
       avatar_color: COLORS[parseInt(crypto.createHash("md5").update(u.id).digest("hex").slice(0, 4), 16) % COLORS.length]
     };
@@ -71,9 +70,9 @@ class UserService {
   listPublic() {
     return this.db.all("SELECT * FROM users WHERE status='active' AND show_public=1 ORDER BY name").map(u => this.publicView(u));
   }
-  /** Người phụ trách đơn: được gán vào đơn là số của họ hiện ở đơn đó, kể cả khi không nằm trong danh sách cán bộ trên web. */
+  /** Người phụ trách đơn, kể cả khi không nằm trong danh sách cán bộ trên web. Không kèm số điện thoại: khách bấm Liên hệ mới lấy số qua /public/contact. */
   officersForOrders() {
-    return new Map(this.db.all("SELECT * FROM users WHERE status='active'").map(u => [u.id, { ...this.publicView(u), phone: u.phone }]));
+    return new Map(this.db.all("SELECT * FROM users WHERE status='active'").map(u => [u.id, this.publicView(u)]));
   }
   hasAnyAdmin() { return !!this.db.get("SELECT 1 AS x FROM users WHERE role='super_admin' LIMIT 1"); }
 
@@ -281,4 +280,4 @@ class UserService {
 // Hash giả để thời gian phản hồi giống nhau khi số điện thoại không tồn tại.
 const DUMMY_HASH = `scrypt$${"00".repeat(16)}$${"00".repeat(64)}`;
 
-module.exports = { UserService, normalizePhone, maskPhone };
+module.exports = { UserService, normalizePhone };

@@ -29,7 +29,7 @@ function createApp(s) {
 
   // Tính theo địa chỉ mạng: cả văn phòng dùng chung một địa chỉ nên không đặt quá thấp.
   const limits = {
-    chat: new RateLimiter({ max: 40, windowMs: 60e3 }), staffChat: new RateLimiter({ max: 60, windowMs: 60e3 }), contact: new RateLimiter({ max: 30, windowMs: 10 * 60e3 }),
+    chat: new RateLimiter({ max: 40, windowMs: 60e3 }), staffChat: new RateLimiter({ max: 60, windowMs: 60e3 }), contact: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }),
     apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 })
   };
   const limit = (name, key) => { const l = limits[name]; if (l.blocked(key)) throw new AppError(429, "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMIT"); l.hit(key); };

@@ -20,7 +20,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 - `public/admin.html` không được có script hay `onclick` viết thẳng trong HTML (bị CSP chặn).
 - Không gộp vào `main` khi chủ dự án chưa đồng ý. `main` đang chạy trang GitHub Pages.
 
-- Số hotline nằm trong mục Cài đặt (hai ô), không viết vào code. Đơn có cán bộ phụ trách thì luôn hiện số của người đó, không có mới dùng hotline.
+- Số hotline nằm trong mục Cài đặt (hai ô), không viết vào code. Thông tin đơn (thẻ, chi tiết, khung chat, dữ liệu `/public/orders`) chỉ có tên cán bộ phụ trách, không có số. Số chỉ trả về từ `/public/contact` khi khách bấm Liên hệ; đơn không có cán bộ thì là hotline.
 - Đẩy lên nhánh `claude/he-thong-that` là đưa lên web thật nếu máy chủ đã cài: máy chủ tự lấy commit đạt kiểm thử trong vài phút. Việc dang dở thì để ở nhánh khác.
 - Không đưa `KHOI-TAO-MAY-CHU.txt` hay thư mục `data/` lên git.
 

@@ -129,7 +129,7 @@ async function boot() {
     document.querySelectorAll(".brand-name").forEach(e => { e.textContent = m.site_name; });
     $("footer-name").textContent = m.site_name;
     HOTLINES = m.hotlines || [];
-    if (HOTLINES.length) { $("footer-hotline").innerHTML = `Hotline: ${HOTLINES.map(telLink).join(" · ")}`; $("footer-hotline").classList.remove("hidden"); }
+    if (HOTLINES.length) { $("footer-hotline").innerHTML = `Hotline: ${HOTLINES.map(telLink).join(", ")}`; $("footer-hotline").classList.remove("hidden"); }
     $("rate-note").textContent = PHONE.matches ? `1 NT$ ≈ ${m.ntd_to_vnd}đ` : `✓ 1 Đài tệ (NT$) ≈ ${m.ntd_to_vnd} VNĐ`;
   } catch (err) {
     showNotice("Chưa tải được đơn hàng", err.message, true);
@@ -603,11 +603,9 @@ async function loadOrders() {
 }
 
 const telLink = p => `<a class="tel" href="tel:${esc(p)}">${esc(fmtPhone(p))}</a>`;
-/** Đơn có cán bộ phụ trách thì hiện số của người đó, không có thì hiện hotline công ty. */
-const officerLine = o => {
-  const phones = o.status === "closed" ? [] : o.officer ? [o.officer.phone].filter(Boolean) : HOTLINES;
-  return `${o.officer ? `Phụ trách: <strong>${esc(o.officer.name)}</strong>` : "Tư vấn: <strong>hotline công ty</strong>"}${phones.length ? ` – ${phones.map(telLink).join(" · ")}` : ""}`;
-};
+/** Trên thông tin đơn chỉ hiện tên người phụ trách. Số điện thoại chỉ lấy từ máy chủ khi khách bấm Liên hệ (openContact). */
+const contactName = o => (o.officer ? o.officer.name : "Hotline công ty");
+const officerLine = o => `${o.officer ? "Cán bộ phụ trách" : "Tư vấn"}: <strong>${esc(contactName(o))}</strong>`;
 function badges(o) {
   const b = (cls, t) => `<span class="badge ${cls}">${t}</span>`;
   return [o.industry && b("b-neutral", esc(o.industry)), o.is_fast_flight && b("b-urgent", "Bay nhanh"), o.is_low_fee && b("b-open", "💰 Phí thấp"), o.accepts_tattoo && b("b-tattoo", "Lấy hình xăm"), o.accepts_short && b("b-short", "Nhận thấp bé"),
@@ -625,12 +623,12 @@ function specs(o) {
 }
 
 const ICON_CALL = '<svg class="ico-call" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>';
-/** Ai nhận liên hệ của đơn này: cán bộ phụ trách, không có thì hotline công ty. */
-const contactOf = o => (o.officer ? { name: o.officer.name, phone: o.officer.phone } : { name: "Hotline công ty", phone: HOTLINES[0] });
+/** Nút liên hệ có tên người phụ trách, không có số. */
+const contactBtn = (o, click = `openContact(${o.id})`) => `<button type="button" class="btn btn-call m-call" onclick="${click}">${ICON_CALL}<span><small>${o.officer ? "Liên hệ cán bộ phụ trách" : "Liên hệ"}</small><b>${esc(contactName(o))}</b></span></button>`;
 
-/** Thẻ đơn gọn cho điện thoại: đủ nơi làm, lương, điều kiện và số gọi; bấm vào thẻ để xem hết. */
+/** Thẻ đơn gọn cho điện thoại: đủ nơi làm, lương, điều kiện và tên cán bộ phụ trách; bấm vào thẻ để xem hết. */
 function phoneCard(o) {
-  const c = contactOf(o), closed = o.status === "closed", facts = [peopleText(o), known(o.age_min) || known(o.age_max) ? rangeText(o.age_min, o.age_max, "tuổi") : "", known(o.height_male) || known(o.height_female) ? minText(o.height_male, o.height_female, "cm") : ""].filter(Boolean);
+  const closed = o.status === "closed", facts = [peopleText(o), known(o.age_min) || known(o.age_max) ? rangeText(o.age_min, o.age_max, "tuổi") : "", known(o.height_male) || known(o.height_female) ? minText(o.height_male, o.height_female, "cm") : ""].filter(Boolean);
   const income = known(o.total_income_min_ntd);
   return `
     <article class="card order-card m-card${closed ? " is-closed" : ""}" data-id="${o.id}" onclick="openDetail(${o.id})">
@@ -643,7 +641,7 @@ function phoneCard(o) {
       <div class="m-facts">${esc(facts.join(" · "))}</div>
       <div class="tag-row">${badges(o)}</div>
       <div class="m-act" onclick="event.stopPropagation()">
-        ${closed ? "" : c.phone ? `<a class="btn btn-call m-call" href="tel:${esc(c.phone)}">${ICON_CALL}<span><small>${esc(c.name)}</small><b class="tabular">${esc(fmtPhone(c.phone))}</b></span></a><a class="btn btn-zalo" href="https://zalo.me/${esc(c.phone)}" target="_blank" rel="noopener">Zalo</a>` : `<button type="button" class="btn btn-call m-call" onclick="openContact(${o.id})">Liên hệ</button>`}
+        ${closed ? "" : contactBtn(o)}
         <button type="button" class="btn btn-outline" onclick="openDetail(${o.id})">Chi tiết</button>
       </div>
     </article>`;
@@ -704,8 +702,7 @@ function openDetail(id) {
     <dl class="detail-rows">${rows.filter(r => r[1]).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
     ${rows.some(r => !r[1]) ? `<p class="detail-missing"><strong>Tin tuyển dụng chưa ghi:</strong> ${esc(rows.filter(r => !r[1]).map(r => r[0]).join(", ").toLowerCase())}. Anh/chị hỏi cán bộ trước khi quyết định.</p>` : ""}`;
   $("detail-foot").innerHTML = `<button class="btn btn-outline btn-sm" onclick="copyCTV(${o.id})">Copy tin</button>${o.status === "closed" ? "" : `<button class="btn btn-zalo btn-sm" onclick="closeModal('detail-modal');openContact(${o.id})">Liên hệ tư vấn</button>`}<button class="btn btn-brand btn-sm" onclick="closeModal('detail-modal')">Đóng</button>`;
-  const c = contactOf(o);
-  if (PHONE.matches && o.status !== "closed" && c.phone) $("detail-foot").innerHTML = `<button class="btn btn-outline" onclick="copyCTV(${o.id})">Copy tin</button><a class="btn btn-zalo" href="https://zalo.me/${esc(c.phone)}" target="_blank" rel="noopener">Zalo</a><a class="btn btn-call m-call" href="tel:${esc(c.phone)}">${ICON_CALL} Gọi ${esc(fmtPhone(c.phone))}</a>`;
+  if (PHONE.matches && o.status !== "closed") $("detail-foot").innerHTML = `<button class="btn btn-outline" onclick="copyCTV(${o.id})">Copy tin</button>${contactBtn(o, `closeModal('detail-modal');openContact(${o.id})`)}`;
   openModal("detail-modal");
   $("detail-body").scrollTop = 0;
 }
@@ -853,14 +850,14 @@ const textHtml = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").re
 
 /** Thẻ đơn trong khung chat. Lý do phù hợp lấy từ câu trả lời của trợ lý nên không lặp lại hai lần. */
 function chatOrder(o, why) {
-  const c = contactOf(o);
   return `<div class="chat-order"><div class="co-top"><b>${esc(o.code)}</b><span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div><div class="co-pay tabular">${known(o.base_salary_ntd) ? `${esc(moneyPrimary(o.base_salary_ntd))} <span>${esc(CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd))}</span>` : "Lương: hỏi cán bộ"}</div>${why ? `<div class="co-why">${esc(why)}</div>` : ""}
-    <div class="co-act"><button type="button" class="btn btn-outline" onclick="openDetail(${o.id})">Chi tiết</button>${c.phone ? `<a class="btn btn-call" href="tel:${esc(c.phone)}">${ICON_CALL} Gọi</a><a class="btn btn-zalo" href="https://zalo.me/${esc(c.phone)}" target="_blank" rel="noopener">Zalo</a>` : `<button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button>`}</div></div>`;
+    <div class="co-act"><button type="button" class="btn btn-outline" onclick="openDetail(${o.id})">Chi tiết</button><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>`;
 }
 function handoffHtml(h) {
-  const o = h.order_id ? findOrder(h.order_id) : null, list = o && o.officer && o.officer.phone ? [{ name: o.officer.name, phone: o.officer.phone }] : HOTLINES.map((p, i) => ({ name: HOTLINES.length > 1 ? `Hotline ${i + 1}` : "Hotline công ty", phone: p }));
-  if (!list.length) return `<div class="co-act"><button type="button" class="btn btn-call" onclick="openContact(${h.order_id || "null"})">${ICON_CALL} Gặp cán bộ</button></div>`;
-  return `<div class="chat-hand">${list.map(c => `<div><span>${esc(c.name)}<b class="tabular">${esc(fmtPhone(c.phone))}</b></span><a class="btn btn-call" href="tel:${esc(c.phone)}" aria-label="Gọi ${esc(c.name)}">${ICON_CALL} Gọi</a><a class="btn btn-zalo" href="https://zalo.me/${esc(c.phone)}" target="_blank" rel="noopener">Zalo</a></div>`).join("")}</div>`;
+  const o = h.order_id ? findOrder(h.order_id) : null;
+  if (o && o.officer) return `<div class="chat-hand"><div><span>Cán bộ phụ trách<b>${esc(o.officer.name)}</b></span><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>`;
+  if (!HOTLINES.length) return `<div class="co-act"><button type="button" class="btn btn-call" onclick="openContact(null)">${ICON_CALL} Gặp cán bộ</button></div>`;
+  return `<div class="chat-hand">${HOTLINES.map(p => `<div><span>Hotline công ty<b class="tabular">${esc(fmtPhone(p))}</b></span><a class="btn btn-call" href="tel:${esc(p)}">${ICON_CALL} Gọi</a><a class="btn btn-zalo" href="https://zalo.me/${esc(p)}" target="_blank" rel="noopener">Zalo</a></div>`).join("")}</div>`;
 }
 
 function handleChatSubmit(e) { e.preventDefault(); const text = $("chat-input").value.trim(); if (text && !CHAT_BUSY) { $("chat-input").value = ""; sendChat(text); } }
