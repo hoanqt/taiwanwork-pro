@@ -10,8 +10,6 @@ let SPOTLIGHT_ORDERS_CACHE = [];
 let SPOTLIGHT_TAB = "all";
 let OFFICERS_CACHE = [];
 let CURRENCY_MODE = "ntd";
-let VOICE_RECOGNITION = null;
-let IS_LISTENING = false;
 
 const FILTERS = {
   status: "all",
@@ -122,7 +120,6 @@ async function boot() {
   if (NO_SERVER) {
     showNotice("Web đang được nâng cấp", "Danh sách đơn hàng sẽ hiển thị khi máy chủ mới được nối vào. Vui lòng quay lại sau.", false);
     $("orders-count-label").textContent = "Chưa có dữ liệu";
-    $("chat-fab").classList.add("hidden");
     return;
   }
   let m0 = {};
@@ -141,7 +138,8 @@ async function boot() {
   }
   renderRegionPills(); renderIndustryPills();
   await Promise.all([loadOfficers(), loadOrders()]);
-  if (m0.agent_enabled === false) { $("chat-fab").classList.add("hidden"); $("mnav-voice").classList.add("hidden"); } else { if (!CHAT_READY) setPersona("lao_dong"); scheduleTeaser(); }
+  AGENT_ON = m0.agent_enabled !== false; $("dock").classList.toggle("hidden", !AGENT_ON);
+  if (AGENT_ON) { drawDock(); if (!CHAT_READY) setPersona("lao_dong"); }
 }
 
 function switchView(view) {
@@ -193,13 +191,15 @@ function placeSpotlight() {
   else document.querySelector(".hero").before(band);
 }
 
-const OVERLAYS = { "call-modal": () => closeModal("call-modal"), "detail-modal": () => closeModal("detail-modal"), "filter-panel": () => closeFilterSheet(), "chat-drawer": () => closeChat() };
+const OVERLAYS = { "voice-sheet": () => closeVoice(), "call-modal": () => closeModal("call-modal"), "detail-modal": () => closeModal("detail-modal"), "filter-panel": () => closeFilterSheet(), "chat-drawer": () => closeChat() };
 const isOpen = id => (id === "filter-panel" ? $(id).classList.contains("open") : !$(id).classList.contains("hidden"));
 const topOverlay = () => Object.keys(OVERLAYS).find(isOpen);
 let IN_OVERLAY = false, SKIP_POP = false;
 function syncOverlay() {
   const open = PHONE.matches && !!topOverlay();
   document.body.classList.toggle("no-scroll", open);
+  document.body.classList.toggle("dock-away", !!topOverlay());
+  $("agent-scrim").classList.toggle("hidden", !(PHONE.matches && (isOpen("chat-drawer") || isOpen("voice-sheet"))));
   if (open && !IN_OVERLAY) { IN_OVERLAY = true; history.pushState({ overlay: 1 }, ""); }
   else if (!open && IN_OVERLAY) { IN_OVERLAY = false; SKIP_POP = true; history.back(); }
 }
@@ -216,11 +216,6 @@ function setupPhone() {
   placeSpotlight();
   $("f-q").placeholder = PHONE.matches ? "Tìm việc, nơi làm..." : $("f-q").placeholder;
   $("f-q").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
-}
-
-function openVoiceFinder() {
-  openChat();
-  if (!IS_LISTENING) toggleVoiceInput();
 }
 
 function toggleCurrency() {
@@ -638,7 +633,7 @@ function phoneCard(o) {
   const c = contactOf(o), closed = o.status === "closed", facts = [peopleText(o), known(o.age_min) || known(o.age_max) ? rangeText(o.age_min, o.age_max, "tuổi") : "", known(o.height_male) || known(o.height_female) ? minText(o.height_male, o.height_female, "cm") : ""].filter(Boolean);
   const income = known(o.total_income_min_ntd);
   return `
-    <article class="card order-card m-card${closed ? " is-closed" : ""}" onclick="openDetail(${o.id})">
+    <article class="card order-card m-card${closed ? " is-closed" : ""}" data-id="${o.id}" onclick="openDetail(${o.id})">
       <div class="m-top"><span class="order-code">${esc(o.code)}</span><span class="m-place">📍 ${esc([o.county, o.region].filter(Boolean).join(", ") || "Đài Loan")}</span>${o.status === "open" ? "" : statusBadge(o.status)}</div>
       <h3 class="order-title">${esc(o.title)}</h3>
       <div class="m-pay">
@@ -668,7 +663,7 @@ function renderOrders(list) {
   }
   $("orders-empty").classList.toggle("hidden", list.length > 0);
   $("orders-grid").innerHTML = list.map(o => `
-    <article class="card order-card">
+    <article class="card order-card" data-id="${o.id}">
       <div>
         <div class="order-head">
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;"><span class="order-loc">📍 ${esc(placeText(o))}</span><span class="order-code">${esc(o.code)}</span></div>
@@ -748,37 +743,55 @@ function renderOfficersDirectory() {
 }
 
 // ===== Trợ lý =====
-let CHAT_ORDERS = [], CHAT_READY = false, CHAT_BUSY = false, CHAT_PERSONA = "lao_dong", CHAT_CONTEXT = {}, CHAT_HISTORY = [], CHAT_DRAFTS = [], CHAT_QUICK = [], CHAT_ROUND = 0;
-const remember = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* máy chặn lưu thì thôi */ } } };
+let CHAT_ORDERS = [], CHAT_READY = false, CHAT_BUSY = false, CHAT_PERSONA = "lao_dong", CHAT_CONTEXT = {}, CHAT_HISTORY = [], CHAT_DRAFTS = [], CHAT_QUICK = [], CHAT_ROUND = 0, CHAT_ABOUT = null;
+const CHAT_HELLO = {};
 
-function openChat() {
-  hideTeaser(true); $("chat-drawer").classList.remove("hidden"); $("chat-fab").classList.add("hidden");
-  if (!CHAT_READY) setPersona(CHAT_PERSONA);
+/** Mở khung trò chuyện. about = đơn đang xem, để trợ lý hỏi đúng đơn đó mà không bắt khách nhớ mã. */
+function openChat(about = null) {
+  $("chat-drawer").classList.remove("hidden");
+  if (!CHAT_READY || (!CHAT_HISTORY.length && CHAT_ABOUT !== about)) setPersona(CHAT_PERSONA, about);
+  else if (about && about !== CHAT_ABOUT) aboutCard(about);
   if (!PHONE.matches) $("chat-input").focus(); // điện thoại: không bật bàn phím che mất nội dung
 }
-function closeChat() { $("chat-drawer").classList.add("hidden"); $("chat-fab").classList.remove("hidden"); if (IS_LISTENING && VOICE_RECOGNITION) VOICE_RECOGNITION.stop(); }
-function hideTeaser(forGood) { $("chat-teaser").classList.add("hidden"); if (forGood) remember.set("tw_da_chao", "1"); }
-/** Lời chào nhỏ cạnh nút trợ lý, hiện một lần cho mỗi máy. */
-function scheduleTeaser() { if (!remember.get("tw_da_chao")) setTimeout(() => { if ($("chat-drawer").classList.contains("hidden") && !topOverlay()) $("chat-teaser").classList.remove("hidden"); }, 5000); }
+function closeChat() { $("chat-drawer").classList.add("hidden"); }
 
+const line = d => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const AGENT_ICONS = {
+  find: line('<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.300-4.300"/>'), pay: line('<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.500"/><path d="M6.500 12h.01M17.500 12h.01"/>'),
+  fee: line('<path d="M4 7.500A2.500 2.500 0 0 1 6.500 5H18v3M4 7.500V17a2 2 0 0 0 2 2h13a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H4.500"/><path d="M16 13.500h.01"/>'), file: line('<path d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>'),
+  safe: line('<path d="M12 3l7 3v5.500c0 4.300-2.900 7.600-7 9.500-4.100-1.900-7-5.200-7-9.500V6l7-3z"/><path d="m9 12 2.200 2.200L15 10.300"/>'), call: line('<path d="M6 3.500h3l1.500 4.500-2 1.500a12 12 0 0 0 6 6l1.500-2 4.500 1.500v3a2 2 0 0 1-2.200 2A17 17 0 0 1 4 5.700a2 2 0 0 1 2-2.200z"/>'),
+  post: line('<path d="M4 20h4L19 9a2.100 2.100 0 0 0-3-3L5 17l-1 3zM14.500 7.500l3 3"/>'), team: line('<circle cx="9" cy="8.500" r="3"/><path d="M3.500 19a5.500 5.500 0 0 1 11 0M16 6a3 3 0 0 1 0 5.500M17.500 14.200A5.500 5.500 0 0 1 20.500 19"/>')
+};
 const CHAT_MENU = {
-  lao_dong: [["🔎", "Tìm đơn hợp với tôi", "form"], ["💰", "Lương ở Đài Loan", "Lương tối thiểu Đài Loan bao nhiêu?"], ["💵", "Chi phí đi", "Chi phí đi Đài Loan bao nhiêu?"], ["📄", "Hồ sơ cần gì", "Hồ sơ cần giấy tờ gì?"], ["🛡️", "Tránh bị lừa", "Làm sao biết đơn thật?"], ["☎️", "Gặp cán bộ", "contact"]],
-  ctv: [["👤", "Tìm đơn cho ứng viên", "form"], ["✍️", "Soạn tin đăng Zalo", "post"], ["🛡️", "Khách sợ bị lừa", "Khách sợ bị lừa thì trả lời sao?"], ["💵", "Khách chê phí cao", "Khách chê phí cao thì trả lời sao?"], ["🤝", "Chính sách CTV", "Chính sách cộng tác viên thế nào?"], ["☎️", "Gặp cán bộ", "contact"]]
+  lao_dong: [["find", "Tìm đơn hợp với tôi", "form"], ["pay", "Lương ở Đài Loan", "Lương tối thiểu Đài Loan bao nhiêu?"], ["fee", "Chi phí đi", "Chi phí đi Đài Loan bao nhiêu?"], ["file", "Hồ sơ cần gì", "Hồ sơ cần giấy tờ gì?"], ["safe", "Tránh bị lừa", "Làm sao biết đơn thật?"], ["call", "Gặp cán bộ", "contact"]],
+  ctv: [["find", "Tìm đơn cho ứng viên", "form"], ["post", "Soạn tin đăng Zalo", "post"], ["safe", "Khách sợ bị lừa", "Khách sợ bị lừa thì trả lời sao?"], ["fee", "Khách chê phí cao", "Khách chê phí cao thì trả lời sao?"], ["team", "Chính sách CTV", "Chính sách cộng tác viên thế nào?"], ["call", "Gặp cán bộ", "contact"]]
 };
 
-async function setPersona(p) {
+async function setPersona(p, about = null) {
   const round = ++CHAT_ROUND;
-  CHAT_PERSONA = p; CHAT_CONTEXT = {}; CHAT_HISTORY = []; CHAT_BUSY = false;
+  CHAT_PERSONA = p; CHAT_CONTEXT = {}; CHAT_HISTORY = []; CHAT_BUSY = false; CHAT_ABOUT = null;
   for (const x of ["lao_dong", "ctv"]) { $(`persona-${x}`).classList.toggle("active", x === p); $(`persona-${x}`).setAttribute("aria-pressed", x === p); }
   $("chat-messages").innerHTML = ""; suggestions([]);
   try {
-    const h = await api(`/api/agent/hello?persona=${p}`); if (round !== CHAT_ROUND) return;
+    const h = CHAT_HELLO[p] || (CHAT_HELLO[p] = await api(`/api/agent/hello?persona=${p}`)); if (round !== CHAT_ROUND) return;
     CHAT_READY = true; CHAT_QUICK = h.quick_replies || []; $("chat-title").textContent = h.name;
+    if (about && aboutCard(about)) return;
     bubble("assistant", p === "ctv" ? "Chào anh/chị cộng tác viên. Tôi tìm đơn cho ứng viên, soạn tin đăng và gợi ý cách trả lời khách. Anh/chị cần gì ạ?" : "Chào anh/chị. Tôi giúp tìm đơn hợp tuổi, chiều cao và trả lời câu hỏi về đi làm ở Đài Loan. Anh/chị cần gì ạ?");
     const m = document.createElement("div"); m.className = "chat-menu";
-    m.innerHTML = CHAT_MENU[p].map(([i, t], n) => `<button type="button" onclick="chatMenu(${n})"><span aria-hidden="true">${i}</span>${esc(t)}</button>`).join("");
+    m.innerHTML = CHAT_MENU[p].map(([i, t], n) => `<button type="button" onclick="chatMenu(${n})">${AGENT_ICONS[i]}${esc(t)}</button>`).join("");
     $("chat-messages").appendChild(m); $("chat-messages").scrollTop = 0;
   } catch (err) { if (round === CHAT_ROUND) bubble("assistant", esc(err.message)); }
+}
+/** Khách bấm trợ lý khi đang xem một đơn: nhắc lại đúng đơn đó và cho chạm vào câu hay hỏi. */
+function aboutCard(id) {
+  const o = findOrder(id); if (!o) return false;
+  CHAT_ABOUT = id; CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: id };
+  const asks = [CHAT_PERSONA === "ctv" ? ["Soạn tin đăng đơn này", "post"] : ["Tôi có đủ điều kiện không?", "fit"], ["Ăn ở", "food"], ["Chi phí", "fee"], ["Tăng ca", "ot"]];
+  bubble("assistant", `Anh/chị đang xem đơn này, muốn hỏi gì ạ?
+    <div class="chat-order"><div class="co-top"><b>${esc(o.code)}</b><span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div>${known(o.base_salary_ntd) ? `<div class="co-pay tabular">${esc(moneyPrimary(o.base_salary_ntd))} <span>lương cơ bản</span></div>` : ""}</div>
+    <div class="about-asks">${asks.map(([t, k]) => `<button type="button" onclick="askOrder(${id},'${k}')">${esc(t)}</button>`).join("")}</div>`).classList.add("msg-wide");
+  suggestions([[CHAT_PERSONA === "ctv" ? "Tìm cho ứng viên khác" : "Tìm đơn hợp với tôi", chatForm], ["Câu hỏi khác", () => setPersona(CHAT_PERSONA)]]);
+  return true;
 }
 function chatMenu(n) {
   const [, , act] = CHAT_MENU[CHAT_PERSONA][n];
@@ -879,43 +892,96 @@ async function sendChat(text, shown = text) {
   }
 }
 
-function toggleVoiceInput() {
-  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRec) {
-    showToast("Trình duyệt này chưa hỗ trợ nhập giọng nói. Hãy dùng Chrome hoặc gõ chữ.");
-    return;
-  }
-  const btn = document.getElementById("chat-mic-btn");
-  if (IS_LISTENING && VOICE_RECOGNITION) {
-    VOICE_RECOGNITION.stop();
-    return;
-  }
-  VOICE_RECOGNITION = new SpeechRec();
-  VOICE_RECOGNITION.lang = "vi-VN";
-  VOICE_RECOGNITION.interimResults = false;
-  VOICE_RECOGNITION.maxAlternatives = 1;
+// ===== Nói để tìm =====
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let VOICE = null; // lần nghe hiện tại: { rec, about, text, failed }
+const VOICE_ERRORS = {
+  "not-allowed": ["Web chưa được dùng micro", "Bật quyền Micro cho trang này rồi bấm Nói lại. Nếu đang mở web trong Zalo hoặc Facebook, hãy mở bằng Chrome hoặc Safari."],
+  "no-speech": ["Tôi chưa nghe thấy gì", "Đưa điện thoại gần hơn, bấm Nói lại rồi nói ngay."],
+  network: ["Mạng yếu nên chưa nghe được", "Kiểm tra mạng rồi bấm Nói lại, hoặc gõ chữ."],
+  "audio-capture": ["Không tìm thấy micro", "Kiểm tra micro của máy rồi bấm Nói lại, hoặc gõ chữ."]
+};
+VOICE_ERRORS["service-not-allowed"] = VOICE_ERRORS["not-allowed"];
 
-  VOICE_RECOGNITION.onstart = () => {
-    IS_LISTENING = true;
-    btn.classList.add("listening");
-    $("chat-input").placeholder = "Đang nghe, anh/chị nói đi...";
+/** Mở tấm nghe. Trình duyệt không nghe được giọng nói thì mở phiếu chọn nhanh, khách vẫn tìm được đơn. */
+function openVoiceFinder(about = null) {
+  if (SpeechRec) { $("voice-sheet").classList.remove("hidden"); return listen(about && findOrder(about) ? about : null); }
+  openChat(); if (!CHAT_READY) return;
+  const tip = bubble("assistant", "Trình duyệt này chưa nghe được giọng nói. Mở web bằng Chrome hoặc Safari thì nói được, còn ở đây anh/chị chọn giúp tôi."); tip.classList.add("msg-wide"); chatForm();
+  const box = $("chat-messages"); box.scrollTop = tip.parentElement.offsetTop - box.offsetTop - 12;
+}
+function voiceState(state, title, html) { $("voice-sheet").dataset.state = state; $("vs-state").textContent = title; if (html !== undefined) $("vs-text").innerHTML = html; $("vs-main").textContent = state === "error" ? "Nói lại" : "Nói xong"; $("vs-main").disabled = state === "done"; }
+function voiceFail(v, code) { if (VOICE !== v) return; v.failed = true; clearTimeout(v.timer); const [t, d] = VOICE_ERRORS[code] || ["Tôi chưa nghe được", "Bấm Nói lại, hoặc gõ chữ."]; voiceState("error", t, `<p class="vs-help">${esc(d)}</p>`); }
+function listen(about) {
+  const rec = new SpeechRec(), v = VOICE = { rec, about, text: "", failed: false }, o = about && findOrder(about);
+  rec.lang = "vi-VN"; rec.interimResults = true; rec.maxAlternatives = 1;
+  voiceState("wait", o ? `Đang nghe về đơn ${o.code}` : "Tôi đang nghe", `<p class="vs-help">Anh/chị nói bình thường, ví dụ</p>${(o ? ["Đơn này ăn ở thế nào?", "Tôi 35 tuổi có đi được không?"] : ["Nam 28 tuổi, cao 1 mét 65, muốn đi Đài Trung", "Có đơn nào cho vợ chồng không?"]).map(t => `<p class="vs-eg">${esc(t)}</p>`).join("")}`);
+  rec.onresult = e => { if (VOICE !== v) return; v.text = Array.from(e.results, r => r[0].transcript).join(" ").replace(/\s+/g, " ").trim(); if (v.text) voiceState("hear", $("vs-state").textContent, `<p class="vs-said">${esc(v.text)}</p>`); };
+  rec.onstart = () => clearTimeout(v.timer);
+  rec.onerror = e => { if (e.error !== "aborted") voiceFail(v, e.error); };
+  rec.onend = () => {
+    if (VOICE !== v || v.failed) return;
+    if (!v.text) return voiceFail(v, "no-speech");
+    voiceState("done", "Đang tìm cho anh/chị"); setTimeout(() => { if (VOICE === v) sendVoice(v); }, 450);
   };
-  VOICE_RECOGNITION.onresult = (event) => {
-    const transcript = event.results?.[0]?.[0]?.transcript || "";
-    if (transcript) {
-      sendChat(transcript);
-    }
+  v.timer = setTimeout(() => voiceFail(v, "not-allowed"), 20000); // có trình duyệt im lặng, không báo gì khi thiếu quyền micro
+  try { rec.start(); } catch { voiceFail(v, ""); }
+}
+function closeVoice() { const v = VOICE; VOICE = null; if (v) { clearTimeout(v.timer); try { v.rec.abort(); } catch { /* đã dừng */ } } $("voice-sheet").classList.add("hidden"); }
+function voiceMain() { if (!VOICE) return; if (VOICE.failed) return listen(VOICE.about); VOICE.rec.stop(); }
+function voiceToTyping() { const about = VOICE && VOICE.about; closeVoice(); openChat(about); $("chat-input").focus(); }
+async function sendVoice({ text, about }) {
+  closeVoice(); $("chat-drawer").classList.remove("hidden");
+  if (!CHAT_READY) await setPersona(CHAT_PERSONA);
+  if (about) { CHAT_ABOUT = about; CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: about }; }
+  sendChat(text);
+}
+
+// ===== Thanh trợ lý nổi =====
+let AGENT_ON = false, DOCK_ORDER = null;
+function drawDock() {
+  const o = DOCK_ORDER && findOrder(DOCK_ORDER), dock = $("dock");
+  $("dock-title").textContent = o ? `Hỏi đơn ${o.code}` : "Trợ lý tìm đơn";
+  $("dock-sub").textContent = o ? o.title : SpeechRec ? "Nói hoặc gõ để hỏi" : "Chọn tuổi, nơi muốn đi";
+  if (!SpeechRec) $("dock-mic").innerHTML = `${AGENT_ICONS.find}<span>Tìm giúp</span>`;
+  dock.classList.toggle("on-order", !!o);
+  document.querySelectorAll("#orders-grid .order-card").forEach(c => c.classList.toggle("is-watched", !!o && Number(c.dataset.id) === o.id));
+}
+function setDockOrder(id) {
+  if (id === DOCK_ORDER) return;
+  DOCK_ORDER = id; drawDock();
+  const d = $("dock"); d.classList.remove("changed"); void d.offsetWidth; d.classList.add("changed"); // mắt chớp, chữ đổi nhẹ
+}
+/** Đơn nằm ngang tầm mắt (khoảng 2/5 màn hình tính từ trên). Chưa lướt tới danh sách thì không có đơn nào. */
+function orderInView() {
+  const y = innerHeight * 0.4; let hit = null;
+  for (const c of document.querySelectorAll("#orders-grid .order-card")) { const r = c.getBoundingClientRect(); if (!r.height || r.top > y) break; hit = r.bottom >= y - 24 ? Number(c.dataset.id) : null; }
+  return hit;
+}
+/** Lướt xuống: thanh dưới nhường chỗ cho trợ lý. Lướt lên: thanh dưới trở lại. Đơn chỉ đổi khi dừng ở đơn đó một nhịp, chữ không nhảy liên tục. */
+function setupDock() {
+  let last = scrollY, turn = scrollY, seen = null, wait, still, busy = false;
+  const look = y => $("dock").style.setProperty("--look", `${y}px`);
+  const track = () => {
+    busy = false; const y = scrollY, down = y > last;
+    if ((y > last) !== (last > turn)) turn = last;
+    if (Math.abs(y - last) > 1) look(down ? 1.8 : -1.8);
+    if (y < 160 || (!down && turn - y > 24) || innerHeight + y > document.documentElement.scrollHeight - 40) document.body.classList.remove("nav-away");
+    else if (down && y - turn > 40) document.body.classList.add("nav-away");
+    last = y; clearTimeout(still); still = setTimeout(() => look(0), 180);
+    if (!PHONE.matches) return;
+    const id = orderInView(); if (id !== seen) { seen = id; clearTimeout(wait); wait = setTimeout(() => setDockOrder(seen), 140); }
   };
-  VOICE_RECOGNITION.onerror = (ev) => {
-    showToast(ev.error === "not-allowed" ? "Trình duyệt chưa cho dùng micro. Anh/chị cấp quyền micro hoặc gõ câu hỏi." : ev.error === "no-speech" ? "Tôi chưa nghe thấy gì, anh/chị bấm micro nói lại nhé." : "Chưa nhận được giọng nói, anh/chị thử lại hoặc gõ câu hỏi.");
-  };
-  VOICE_RECOGNITION.onend = () => {
-    IS_LISTENING = false;
-    btn.classList.remove("listening"); $("chat-input").placeholder = "Nhắn câu hỏi...";
-  };
-  VOICE_RECOGNITION.start();
+  addEventListener("scroll", () => { if (!busy) { busy = true; requestAnimationFrame(track); } }, { passive: true });
+  // Máy tính có chuột: đơn đang xem là đơn dưới con trỏ, rời danh sách thì giữ đơn cuối cùng vài giây để kịp đưa chuột tới trợ lý.
+  $("orders-grid").addEventListener("mouseover", e => { if (PHONE.matches) return; const c = e.target.closest(".order-card"); if (c) { clearTimeout(wait); wait = setTimeout(() => setDockOrder(Number(c.dataset.id)), 220); } });
+  $("orders-grid").addEventListener("mouseleave", () => { if (PHONE.matches) return; clearTimeout(wait); wait = setTimeout(() => { if (!$("dock").matches(":hover, :focus-within")) setDockOrder(null); }, 4000); });
+  new MutationObserver(() => { seen = null; if (PHONE.matches) setDockOrder(orderInView()); else if (DOCK_ORDER && !document.querySelector(`#orders-grid [data-id="${DOCK_ORDER}"]`)) setDockOrder(null); }).observe($("orders-grid"), { childList: true });
+  new MutationObserver(() => { if ($("view-orders").classList.contains("hidden")) setDockOrder(null); }).observe($("view-orders"), { attributes: true, attributeFilter: ["class"] });
+  $("vs-wave").innerHTML = "<i></i>".repeat(31);
 }
 
 document.addEventListener("keydown", e => { if (e.key !== "Escape") return; const id = topOverlay(); if (id) OVERLAYS[id](); });
 setupPhone();
+setupDock();
 boot();

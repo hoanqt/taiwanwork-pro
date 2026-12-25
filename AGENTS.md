@@ -10,6 +10,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 - Không đưa lại dữ liệu mẫu, đơn giả, tin Zalo giả vào `server/`, `public/`, `docs/`. Lớp Zalo giả chỉ nằm trong `tests/`.
 - Không ghi mật khẩu, khóa, token, số điện thoại thật vào code, tài liệu hay git. Khóa chỉ nằm trong `.env`.
 - Không để trình duyệt quyết định quyền. Mọi đường dẫn API khai báo quyền trong `route()` ở `server/app.js`, danh sách quyền ở `server/permissions.js`.
+- Thanh trợ lý nổi (`#dock` trong `public/`) theo đơn đang ở ngang tầm mắt nhờ `data-id` trên mỗi `.order-card`. Đổi mẫu thẻ đơn thì giữ `data-id`. Nút cam chỉ dành cho việc nói.
 - Không đọc, lưu tin của nhóm Zalo chưa được thêm trong mục Nhóm Zalo. Không gửi tin Zalo.
 - Lấy tin cũ từ điện thoại phải đi qua `phoneHistory()` trong `server/zalo/zca-adapter.js`. Không gọi `api.syncMessages` vì lệnh đó tải cả chat riêng. Hàm này dùng tệp nội bộ của `zca-js`, nên đổi phiên bản thư viện thì phải chạy lại kiểm thử và thử với Zalo thật.
 - Không cho trợ lý AI công cụ ghi dữ liệu. Nó chỉ đề xuất, người dùng bấm nút mới lưu.
