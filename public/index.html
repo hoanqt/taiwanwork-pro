@@ -42,23 +42,21 @@
     </div>
   </header>
 
-  <!-- TOP SPOTLIGHT: ĐƯA LÊN NGAY ĐẦU TRANG WEB -->
-  <div id="top-spotlight-band" style="padding:16px 0 18px;background:var(--bg);border-bottom:1px solid var(--border);">
+  <!-- TOP 10 TÓM TẮT: ĐƯA LÊN NGAY ĐẦU TRANG WEB -->
+  <div id="top-spotlight-band" style="padding:10px 0;background:var(--bg);border-bottom:1px solid var(--border);">
     <div class="container">
       <section id="top-spotlight-section" class="spotlight-wrap" aria-label="Top 10 đơn tuyển gấp, phí thấp, bay nhanh">
         <div class="spotlight-head">
-          <div>
-            <h2 class="spotlight-title">
-              <span>Top 10 Đơn Tuyển Gấp • Phí Thấp • Bay Nhanh</span>
-            </h2>
-            <p class="spotlight-sub">10 đơn hàng nổi bật nhất ưu tiên xuất cảnh nhanh, chi phí tối ưu cho CTV &amp; Người lao động</p>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 class="spotlight-title">🔥 Top 10 Đơn Tuyển Gấp • Phí Thấp • Bay Nhanh</h2>
+            <span class="spotlight-hint">(Bấm vào đơn để xem chi tiết)</span>
           </div>
           <div class="spotlight-tabs" role="tablist" aria-label="Phân loại Top 10 đơn nổi bật">
             <button type="button" class="spot-tab active" data-spot="all" onclick="setSpotlightTab('all')">
-              Top 10 nổi bật <span id="spot-cnt-all" class="spot-cnt tabular">0</span>
+              Top 10 <span id="spot-cnt-all" class="spot-cnt tabular">0</span>
             </button>
             <button type="button" class="spot-tab" data-spot="urgent" onclick="setSpotlightTab('urgent')">
-              ⚡ Tuyển gấp <span id="spot-cnt-urgent" class="spot-cnt tabular">0</span>
+              ⚡ Gấp <span id="spot-cnt-urgent" class="spot-cnt tabular">0</span>
             </button>
             <button type="button" class="spot-tab" data-spot="low_fee" onclick="setSpotlightTab('low_fee')">
               💰 Phí thấp <span id="spot-cnt-low_fee" class="spot-cnt tabular">0</span>
@@ -66,6 +64,7 @@
             <button type="button" class="spot-tab" data-spot="fast_flight" onclick="setSpotlightTab('fast_flight')">
               ✈️ Bay nhanh <span id="spot-cnt-fast_flight" class="spot-cnt tabular">0</span>
             </button>
+            <button type="button" id="btn-spot-toggle" class="spot-toggle-btn" onclick="toggleSpotlightCollapse()" title="Thu gọn hoặc mở rộng bảng Top 10">Thu gọn ▲</button>
           </div>
         </div>
         <div id="spotlight-grid" class="spotlight-grid"></div>

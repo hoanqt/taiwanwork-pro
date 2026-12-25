@@ -229,8 +229,19 @@ function toggleCurrency() {
 // =========================================================================
 // TOP SPOTLIGHT: TUYỂN GẤP • PHÍ THẤP • BAY NHANH
 // =========================================================================
+let SPOTLIGHT_COLLAPSED = false;
+
+function toggleSpotlightCollapse() {
+  SPOTLIGHT_COLLAPSED = !SPOTLIGHT_COLLAPSED;
+  const grid = document.getElementById("spotlight-grid");
+  const btn = document.getElementById("btn-spot-toggle");
+  if (grid) grid.classList.toggle("hidden", SPOTLIGHT_COLLAPSED);
+  if (btn) btn.textContent = SPOTLIGHT_COLLAPSED ? "Mở rộng ▼" : "Thu gọn ▲";
+}
+
 function setSpotlightTab(tab) {
   SPOTLIGHT_TAB = tab;
+  if (SPOTLIGHT_COLLAPSED) toggleSpotlightCollapse();
   document.querySelectorAll(".spot-tab").forEach(b => b.classList.toggle("active", b.dataset.spot === tab));
   renderSpotlight();
 }
@@ -243,6 +254,23 @@ function getSpotlightScore(o) {
   if (o.fast_visa_tag) score += 15;
   score += Math.min(20, Math.round((Number(o.total_income_max_ntd) || 0) / 3000));
   return score;
+}
+
+function fmtCompactIncome(minNtd, maxNtd) {
+  if (CURRENCY_MODE === "vnd") {
+    const a = ((Number(minNtd) * 800) / 1e6).toFixed(0);
+    const b = ((Number(maxNtd) * 800) / 1e6).toFixed(0);
+    return `${a}–${b} tr`;
+  }
+  const a = (Number(minNtd) / 1000).toFixed(Number(minNtd) % 1000 === 0 ? 0 : 1);
+  const b = (Number(maxNtd) / 1000).toFixed(Number(maxNtd) % 1000 === 0 ? 0 : 1);
+  return `${a}–${b}k NT$`;
+}
+
+function fmtCompactBase(ntd) {
+  if (CURRENCY_MODE === "vnd") return `CB ${((Number(ntd) * 800) / 1e6).toFixed(1)} tr`;
+  const k = (Number(ntd) / 1000).toFixed(1).replace(/\.0$/, "");
+  return `CB ${k}k`;
 }
 
 function renderSpotlight() {
@@ -276,54 +304,39 @@ function renderSpotlight() {
 
   const topItems = chosen.slice(0, 10);
   if (topItems.length === 0) {
-    grid.innerHTML = `<div style="grid-column:1/-1;font-size:13px;color:var(--text-muted);padding:12px 0;">Chưa có đơn hàng nào trong nhóm này.</div>`;
+    grid.innerHTML = `<div style="grid-column:1/-1;font-size:12.5px;color:var(--text-muted);padding:6px 0;">Chưa có đơn hàng nào trong nhóm này.</div>`;
     return;
   }
 
   grid.innerHTML = topItems.map((o, idx) => {
     const off = o.officer || findOfficer(o.officer_id);
     const isTop3 = idx < 3;
+    const flags = [];
+    if (o.status === "urgent") flags.push("⚡ Gấp");
+    if (o.is_low_fee) flags.push("💰 Phí thấp");
+    if (o.is_fast_flight) flags.push(`✈️ ${o.fast_visa_tag ? (o.fast_visa_tag.length > 18 ? "Bay nhanh" : o.fast_visa_tag) : "Bay nhanh"}`);
     return `
-      <article class="spot-card${isTop3 ? " spot-card-top3" : ""}">
-        <div style="display:flex;flex-direction:column;gap:7px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span class="rank-badge${isTop3 ? "" : " rank-badge-std"}">TOP ${idx + 1}</span>
-              <span class="order-code">${esc(o.id)}</span>
-              ${o.status === "urgent" ? `<span class="badge b-urgent">⚡ Tuyển gấp</span>` : ""}
-              ${o.is_low_fee ? `<span class="badge b-open">💰 Phí thấp</span>` : ""}
-              ${o.is_fast_flight ? `<span class="badge b-short">✈️ ${esc(o.fast_visa_tag || "Bay nhanh")}</span>` : ""}
-            </div>
-            <span style="font-size:11.5px;font-weight:700;color:var(--brand);white-space:nowrap;">📍 ${esc(o.county)}</span>
+      <div class="spot-row${isTop3 ? " spot-row-top3" : ""}" onclick="openDetail('${esc(o.id)}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter')openDetail('${esc(o.id)}')">
+        <span class="rank-num${isTop3 ? "" : " rank-num-std"}">${idx + 1}</span>
+        <div class="spot-info">
+          <div class="spot-line1">
+            <span class="spot-code">${esc(o.id)}</span>
+            <span class="spot-name">${esc(o.title)}</span>
           </div>
-
-          <h3 class="spot-title" onclick="openDetail('${esc(o.id)}')">${esc(o.title)}</h3>
-
-          <div class="spot-metrics">
-            <div>
-              <span style="font-size:11px;color:var(--text-muted);">Lương CB: </span>
-              <strong style="font-size:13.5px;" class="tabular">${moneyPrimary(o.base_salary_ntd)}</strong>
-            </div>
-            <div style="text-align:right;">
-              <span style="font-size:11px;color:var(--text-muted);">Tổng TN: </span>
-              <strong style="font-size:13.5px;color:var(--emerald);" class="tabular">${rangePrimary(o.total_income_min_ntd, o.total_income_max_ntd)}</strong>
-            </div>
-          </div>
-
-          <div class="spot-note">
-            <strong>Phí &amp; Tuyển:</strong> ${esc(o.exit_fee_text)} • ${esc(o.interview_type)}
+          <div class="spot-line2">
+            <span>📍 ${esc(o.county)}</span>
+            <span>• ${esc(o.gender)} (${o.total_slots})</span>
+            ${flags.length ? `<span class="spot-flags">• ${esc(flags.join(" · "))}</span>` : ""}
           </div>
         </div>
-
-        <div class="spot-foot">
-          <span style="font-size:11.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" class="tabular">${esc(off.name.split(" ").slice(-2).join(" "))} • ${esc(off.phone_masked)}</span>
-          <div style="display:flex;gap:5px;flex-shrink:0;">
-            <button class="btn btn-call btn-sm" style="padding:4px 9px;" onclick="handleCallOfficer('${esc(off.id)}')">Gọi</button>
-            <button class="btn btn-zalo btn-sm" style="padding:4px 9px;" onclick="openZalo('${esc(off.id)}')">Zalo</button>
-            <button class="btn btn-brand btn-sm" style="padding:4px 9px;" onclick="openDetail('${esc(o.id)}')">Xem</button>
+        <div class="spot-right">
+          <div class="spot-sal">
+            <div class="spot-sal-main tabular">${fmtCompactIncome(o.total_income_min_ntd, o.total_income_max_ntd)}</div>
+            <div class="spot-sal-sub tabular">${fmtCompactBase(o.base_salary_ntd)}</div>
           </div>
+          <button type="button" class="btn btn-zalo spot-zalo-btn" onclick="event.stopPropagation();openZalo('${esc(off.id)}')" title="Nhắn Zalo ${esc(off.name)} (${esc(off.phone_masked)})">Zalo</button>
         </div>
-      </article>
+      </div>
     `;
   }).join("");
 }
