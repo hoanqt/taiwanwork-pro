@@ -26,7 +26,7 @@ const must = (ok, msg) => { if (!ok) throw new Error("TRƯỢT: " + msg); consol
   const staff = (await call(link, "POST", "/api/auth/login", { phone: "0900000002", password: pass })).d.token; must(!!staff, "nhân viên đăng nhập");
   must((await call(link, "GET", "/api/admin/users", null, staff)).status === 403, "nhân viên không vào được mục tài khoản");
   must((await call(link, "POST", "/api/admin/orders", { title: "Đơn thử qua internet", region: "Đài Trung", industry: "CNC", total_slots: 3, base_salary_ntd: 31000, publish: true }, t)).status < 300, "đăng đơn");
-  must((await call(link, "GET", "/api/public/orders")).d.total === 1, "đơn hiện trên trang công khai");
+  must((await call(link, "GET", "/api/public/orders")).d.count === 1, "đơn hiện trên trang công khai");
   must(!!(await call(link, "POST", "/api/agent", { message: "nam 25 tuổi muốn đi Đài Trung", history: [], context: {} })).d.reply, "trợ lý trả lời");
   const ips = (await call(link, "GET", "/api/admin/audit?page=1", null, t)).d.rows.map(r => r.ip).filter(Boolean);
   must(ips.some(x => !/^(::1|127\.|::ffff:127\.)/.test(x)), "nhận đúng địa chỉ mạng của từng người, không gộp chung một máy");
