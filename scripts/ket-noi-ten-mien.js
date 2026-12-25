@@ -90,21 +90,22 @@ async function main() {
   const config = loadConfig(), rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   try {
     const cur = process.env.TEN_MIEN || DEFAULT_DOMAIN;
-    const raw = (await rl.question(`\nTên miền (Enter để dùng ${cur}, gõ 0 để quay về link tạm): `)).trim();
+    // Ghi tên miền ngay sau tên tệp lệnh thì không hỏi nữa.
+    const raw = process.argv[2] || (await rl.question(`\nTên miền (Enter để dùng ${cur}, gõ 0 để quay về link tạm): `)).trim();
     const save = v => fs.writeFileSync(envFile, setEnv(fs.existsSync(envFile) ? fs.readFileSync(envFile, "utf8") : "", v), { mode: 0o600 });
-    if (raw === "0") { save({ TEN_MIEN: "" }); return console.log("Đã quay về dùng link tạm."); }
-    const domain = cleanDomain(raw || cur); if (!domain) return console.log("Tên miền chưa đúng. Ví dụ đúng: donhangxkld.dpdns.org");
+    if (raw === "0") { save({ TEN_MIEN: "" }); process.exitCode = 2; return console.log("Đã quay về dùng link tạm."); }
+    const domain = cleanDomain(raw || cur); if (!domain) { process.exitCode = 1; return console.log("Tên miền chưa đúng. Ví dụ đúng: donhangxkld.dpdns.org"); }
     const dns = new Resolver({ timeout: 4000, tries: 2 }); dns.setServers(["1.1.1.1", "8.8.8.8"]);
     for (;;) {
       const s = await domainState(domain, n => dns.resolveNs(n));
       if (s.state === "san_sang") { console.log(`Tên miền đã trỏ về Cloudflare.`); break; }
       console.log("\n" + HELP[s.state](domain, s));
-      if ((await rl.question("\nLàm xong bấm Enter để kiểm tra lại, gõ 0 để thoát: ")).trim() === "0") return;
+      if ((await rl.question("\nLàm xong bấm Enter để kiểm tra lại, gõ 0 để thoát: ")).trim() === "0") { process.exitCode = 1; return; }
     }
     const tool = await getTool();
     await connect({ domain, dir: path.join(config.dataDir, "cloudflare"), port: config.port, run: cloudflared(tool), hasCert: () => fs.existsSync(CERT), confirm: async q => (await rl.question(q)).trim().toUpperCase() === "DONG Y" });
     save({ TEN_MIEN: domain });
-    console.log(`\nXong. Từ nay bấm đúp MO-LINK-INTERNET.bat, web chạy tại https://${domain}`);
+    console.log(`\nĐã nối xong https://${domain}. Các lần sau chỉ cần bấm đúp MO-LINK-INTERNET.bat.`);
   } catch (err) { console.error("\n" + err.message); process.exitCode = 1; } finally { rl.close(); }
 }
 if (require.main === module) main();
