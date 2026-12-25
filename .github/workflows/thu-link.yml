@@ -1,7 +1,7 @@
 name: Thử link internet
 on:
   push:
-    paths: [scripts/mo-link.js, scripts/chuan-bi.bat, MO-LINK-INTERNET.bat, .github/workflows/thu-link.yml]
+    paths: [tests/thu-link-that.js, tests/thu-link-chrome.ps1, scripts/mo-link.js, scripts/chuan-bi.bat, MO-LINK-INTERNET.bat, .github/workflows/thu-link.yml]
 permissions:
   contents: read
 jobs:
@@ -19,6 +19,7 @@ jobs:
           $p = Start-Process cmd -ArgumentList '/c','MO-LINK-INTERNET.bat khong-mo-trinh-duyet' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
           node tests/thu-link-that.js
           $code = $LASTEXITCODE
+          if ($code -eq 0) { pwsh -File tests/thu-link-chrome.ps1; $code = $LASTEXITCODE }
           Get-Content out.txt, err.txt -Encoding utf8
           taskkill /T /F /PID $p.Id
           exit $code
