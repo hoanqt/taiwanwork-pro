@@ -1,0 +1,401 @@
+/**
+ * TaiwanWork Pro — Browser Demo Backend Adapter (for GitHub Pages / Static Hosting)
+ * Automatically activates when running on github.io or when no Express /api server is reachable.
+ * Persists orders, officers, approvals, and agent logs in localStorage so staff can test every
+ * feature (Login, Post/Approve Orders, Agent Paste Parser, Filters, AI Chatbot) on any device!
+ */
+(function () {
+  const LS_USERS = "twpro_static_users_v1";
+  const LS_ORDERS = "twpro_static_orders_v1";
+  const LS_LOGS = "twpro_static_logs_v1";
+
+  const REGIONS = {
+    "Đài Bắc": ["TP. Đài Bắc", "Tân Bắc", "Đào Viên", "Tân Trúc", "Cơ Long", "Nghi Lan", "Miêu Lật"],
+    "Đài Trung": ["TP. Đài Trung", "Chương Hóa", "Nam Đầu", "Vân Lâm"],
+    "Đài Nam": ["TP. Đài Nam", "TP. Cao Hùng", "Gia Nghĩa", "Bình Đông"],
+    "Đông Đài Loan": ["Hoa Liên", "Đài Đông", "Bành Hồ"]
+  };
+  const INDUSTRIES = ["Công xưởng", "Điện tử", "CNC", "Xây dựng", "Dệt may", "Nông nghiệp", "Chăn nuôi", "Nấu ăn", "Hộ lý", "Giúp việc gia đình"];
+
+  const COUNTY_KEYWORDS = [
+    { region: "Đài Bắc", county: "Đào Viên", keys: ["dao vien", "taoyuan", "quan am", "trung lich", "binh tran", "duong mai", "quy son", "桃園"] },
+    { region: "Đài Bắc", county: "Tân Trúc", keys: ["tan truc", "hsinchu", "ho khau", "tan phong", "truc bac", "新竹"] },
+    { region: "Đài Bắc", county: "Tân Bắc", keys: ["tan bac", "new taipei", "ban kieu", "tam trong", "trung hoa", "vinh hoa", "新北市"] },
+    { region: "Đài Bắc", county: "Cơ Long", keys: ["co long", "keelung", "基隆"] },
+    { region: "Đài Bắc", county: "Nghi Lan", keys: ["nghi lan", "yilan", "宜蘭"] },
+    { region: "Đài Bắc", county: "Miêu Lật", keys: ["mieu lat", "miaoli", "苗栗"] },
+    { region: "Đài Bắc", county: "TP. Đài Bắc", keys: ["tp dai bac", "tp. dai bac", "taipei", "台北市", "臺北市"] },
+    { region: "Đài Trung", county: "Chương Hóa", keys: ["chuong hoa", "changhua", "vien lam", "loc cang", "彰化"] },
+    { region: "Đài Trung", county: "Nam Đầu", keys: ["nam dau", "nantou", "pho ly", "南投"] },
+    { region: "Đài Trung", county: "Vân Lâm", keys: ["van lam", "yunlin", "dau luc", "雲林"] },
+    { region: "Đài Trung", county: "TP. Đài Trung", keys: ["tp dai trung", "tp. dai trung", "taichung", "dai ly", "phong nguyen", "台中", "臺中"] },
+    { region: "Đài Nam", county: "TP. Cao Hùng", keys: ["cao hung", "kaohsiung", "cuong son", "phuong son", "高雄"] },
+    { region: "Đài Nam", county: "Gia Nghĩa", keys: ["gia nghia", "chiayi", "嘉義"] },
+    { region: "Đài Nam", county: "Bình Đông", keys: ["binh dong", "pingtung", "屏東"] },
+    { region: "Đài Nam", county: "TP. Đài Nam", keys: ["tp dai nam", "tp. dai nam", "tainan", "vinh khang", "nhan duc", "台南", "臺南", "仁德"] },
+    { region: "Đông Đài Loan", county: "Hoa Liên", keys: ["hoa lien", "hualien", "花蓮"] },
+    { region: "Đông Đài Loan", county: "Đài Đông", keys: ["dai dong", "taitung", "台東"] },
+    { region: "Đông Đài Loan", county: "Bành Hồ", keys: ["banh ho", "penghu", "澎湖"] }
+  ];
+
+  const INDUSTRY_KEYWORDS = [
+    { name: "Giúp việc gia đình", keys: ["giup viec", "khan ho cong", "cham ong", "cham ba", "cham cu", "viec nha"] },
+    { name: "Hộ lý", keys: ["ho ly", "duong lao", "benh vien", "vien duong", "y ta"] },
+    { name: "CNC", keys: ["cnc", "may phay", "may tien", "tien phay", "co khi chinh xac"] },
+    { name: "Xây dựng", keys: ["xay dung", "cop pha", "buoc sat", "do be tong", "cong trinh", "cau duong"] },
+    { name: "Dệt may", keys: ["det may", "det vai", "may mac", "cuon vai", "noi soi", "may 1 kim"] },
+    { name: "Chăn nuôi", keys: ["chan nuoi", "bo sua", "vat sua", "gia cam", "chuong trai"] },
+    { name: "Nông nghiệp", keys: ["nong nghiep", "trong rau", "nha kinh", "hoa lan", "thu hoach", "nong trai"] },
+    { name: "Nấu ăn", keys: ["nau an", "dau bep", "phu bep", "nha hang", "bep an"] },
+    { name: "Điện tử", keys: ["lap rap dien tu", "phong sach", "bo mach", "ban dan", "linh kien dien tu", "quang hoc", "don dien tu"] },
+    { name: "Công xưởng", keys: ["oc vit", "thao tac may", "cong xuong", "nha may", "dong goi", "thuc pham", "nhua", "kim loai", "co khi"] }
+  ];
+
+  function normVi(s) {
+    return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+  }
+  function maskPhone(raw) {
+    const d = String(raw || "").replace(/\D/g, "");
+    return (d.slice(0, 2) || "09") + "xxxxxxxx";
+  }
+
+  const SEED_USERS = [
+    { id: "admin-1", email: "admin@taiwanwork.vn", password: "Admin@123", role: "admin", name: "Quản trị viên Hệ thống", title: "Giám đốc Điều hành & Kiểm duyệt Đơn hàng", phone_raw: "0988001122", zalo_url: "https://zalo.me/0988001122", facebook_url: "https://facebook.com/taiwanwork.vn", regions: ["Đài Bắc", "Đài Trung", "Đài Nam", "Đông Đài Loan"], avatar_url: "", avatar_color: "#072930", bio: "Điều phối tổng hệ thống đơn hàng Đài Loan, kiểm duyệt đơn từ Agent tự động và hỗ trợ đại lý/CTV.", working_hours: "07:30 – 22:00 (T2 – CN)" },
+    { id: "off-hung", email: "hung@taiwanwork.vn", password: "Canbo@123", role: "officer", name: "Nguyễn Văn Hùng", title: "Trưởng nhóm Đơn Công Xưởng & CNC Đài Bắc", phone_raw: "0985412668", zalo_url: "https://zalo.me/0985412668", facebook_url: "https://facebook.com/hung.xkld.dailoan", regions: ["Đài Bắc"], avatar_url: "", avatar_color: "#0d434e", bio: "9 năm kinh nghiệm phụ trách đơn Đào Viên, Tân Bắc, Tân Trúc. Chuyên đơn CNC, điện tử, nhận xăm và đi về rồi.", working_hours: "07:30 – 22:00 (T2 – CN)" },
+    { id: "off-maianh", email: "maianh@taiwanwork.vn", password: "Canbo@123", role: "officer", name: "Lê Thị Mai Anh", title: "Chuyên viên Khu vực Đài Trung & Đơn Cặp VC", phone_raw: "0973628119", zalo_url: "https://zalo.me/0973628119", facebook_url: "https://facebook.com/maianh.xkld.daitrung", regions: ["Đài Trung"], avatar_url: "", avatar_color: "#0f766e", bio: "7 năm phụ trách TP. Đài Trung, Chương Hóa, Nam Đầu, Vân Lâm. Chuyên đơn phổ thông, dệt may, nông nghiệp & cặp vợ chồng.", working_hours: "08:00 – 21:30 (T2 – CN)" },
+    { id: "off-quocbao", email: "quocbao@taiwanwork.vn", password: "Canbo@123", role: "officer", name: "Trần Quốc Bảo", title: "Phụ trách Đài Nam, Cao Hùng & Đơn Xây Dựng", phone_raw: "0918745332", zalo_url: "https://zalo.me/0918745332", facebook_url: "https://facebook.com/quocbao.xkld.dainam", regions: ["Đài Nam", "Đông Đài Loan"], avatar_url: "", avatar_color: "#b45309", bio: "8 năm điều phối đơn Đài Nam, Cao Hùng, Bình Đông, Gia Nghĩa. Chuyên đơn đóng Visa luôn, cơ khí ốc vít và xây dựng.", working_hours: "08:00 – 21:30 (T2 – CN)" },
+    { id: "off-thanhthao", email: "thanhthao@taiwanwork.vn", password: "Canbo@123", role: "officer", name: "Đỗ Thanh Thảo", title: "Chuyên trách Hộ Lý & Giúp Việc Gia Đình", phone_raw: "0964829551", zalo_url: "https://zalo.me/0964829551", facebook_url: "https://facebook.com/thanhthao.holy.dailoan", regions: ["Đài Bắc", "Đài Trung", "Đài Nam"], avatar_url: "", avatar_color: "#9f1239", bio: "6 năm chuyên đơn Hộ lý viện dưỡng lão & Giúp việc gia đình toàn Đài Loan, hỗ trợ đào tạo tiếng Trung cấp tốc.", working_hours: "08:00 – 22:00 (T2 – CN)" }
+  ];
+
+  const SEED_ORDERS = [
+    { id: "MS 0053", company_name: "HẰNG DIỆU (恒耀工業股份有限公司)", title: "Công ty Hằng Diệu (恒耀工業股份有限公司) — Sản xuất ốc vít, thao tác máy & đóng gói", region: "Đài Nam", county: "TP. Đài Nam", location_detail: "Khu Nhân Đức, Đài Nam (台南市仁德區)", industry: "Công xưởng", status: "urgent", gender: "Nam", total_slots: 5, remaining_slots: 5, age_min: 20, age_max: 35, height_male: 165, height_female: null, weight_male: null, weight_female: null, weight_note: "Tương đối", accepts_tattoo: false, tattoo_note: "Không nhận xăm lộ", accepts_short: false, short_note: "Nam ≥ 165cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, có đào tạo thao tác máy", base_salary_ntd: 30900, total_income_min_ntd: 45000, total_income_max_ntd: 52000, overtime_hours: 85, overtime_text: "Hiện tăng ca 3 – 4 giờ/ngày (~75 – 95h/tháng) • Xưởng có nhiều người Việt", exit_fee_text: "Phí công khai theo quy định, hỗ trợ hồ sơ trọn gói (đóng Visa luôn)", housing_benefit: "Phí ăn ở 2.500 Đài tệ/tháng (Cung cấp 3 bữa) • Có xe công ty đưa đón đi làm", interview_type: "Form + PV Line", fast_visa_tag: "Đầy đủ giấy tờ, đóng Visa luôn", requirements: ["Không cận thị, có thể lực tốt, chăm chỉ, chịu khó, nhanh nhẹn, phối hợp tốt", "Nam 20 – 35 tuổi, chiều cao 165 cm trở lên, cân nặng tương đối", "Đầy đủ giấy tờ, đóng Visa luôn"], summary: "Sản xuất các loại ốc vít (cung cấp cho ngành hàng không, điện tử, cơ khí): lên xuống nguyên liệu, thao tác máy, kiểm tra sản phẩm, đóng gói và các công việc khác theo sắp xếp của chủ.", officer_id: "off-quocbao", source: "web", source_ref: "seed" },
+    { id: "MS 0088", company_name: "QUANG VINH CNC (光榮精密機械)", title: "Công ty QUANG VINH CNC (光榮精密機械) — Vận hành máy phay tiện CNC linh kiện kim loại", region: "Đài Bắc", county: "Đào Viên", location_detail: "Khu Trung Lịch, Đào Viên, Đài Bắc (桃園市中壢區)", industry: "CNC", status: "urgent", gender: "Nam", total_slots: 8, remaining_slots: 8, age_min: 20, age_max: 38, height_male: 158, height_female: null, weight_male: 48, weight_female: null, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy hình xăm kín", accepts_short: true, short_note: "Nhận thấp bé từ 158cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, nhận đi về rồi", base_salary_ntd: 29200, total_income_min_ntd: 43000, total_income_max_ntd: 50000, overtime_hours: 84, overtime_text: "Hiện tăng ca 3 – 4 giờ/ngày (~72 – 96h/tháng) • Xưởng nhiều người Việt", exit_fee_text: "Phí công xưởng chuẩn, hỗ trợ vay ngân hàng", housing_benefit: "Phí ăn ở: 2.500 Đài tệ/tháng (bao bữa trưa & bữa tăng ca)", interview_type: "Form + PV Line", fast_visa_tag: "Đầy đủ giấy tờ, bay nhanh", requirements: ["Không yêu cầu kinh nghiệm, chăm chỉ, chịu khó, nhận đi Đài Loan về rồi", "Lấy hình xăm kín, nhận thấp bé"], summary: "Vận hành máy phay tiện CNC linh kiện kim loại, kiểm tra sản phẩm và đóng gói tại Trung Lịch, Đào Viên.", officer_id: "off-hung", source: "agent_local", source_ref: "MS0088_QuangVinh_CNC_DaoVien.txt" },
+    { id: "MS 0099", company_name: "TÂN PHÁT DỆT MAY (新發紡織)", title: "Công ty TÂN PHÁT DỆT MAY (新發紡織) — Vận hành máy dệt vải tự động & kiểm cuộn", region: "Đài Trung", county: "Chương Hóa", location_detail: "Chương Hóa, Đài Trung (彰化縣)", industry: "Dệt may", status: "pending", gender: "Nam / Nữ", total_slots: 6, remaining_slots: 6, age_min: 20, age_max: 44, height_male: 156, height_female: 146, weight_male: 50, weight_female: 42, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy hình xăm kín", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 39000, total_income_max_ntd: 45000, overtime_hours: 72, overtime_text: "Hiện tăng ca 3 giờ/ngày (~72 giờ/tháng)", exit_fee_text: "Phí thấp, hỗ trợ cặp vợ chồng", housing_benefit: "Phí ăn ở: 2.500 Đài tệ/tháng (bao ăn 2 bữa)", interview_type: "Tuyển Form + PV Line", fast_visa_tag: "", requirements: ["Nhận cặp vợ chồng, lấy hình xăm kín, nhận thấp bé, không yêu cầu kinh nghiệm"], summary: "Vận hành máy dệt vải tự động, kiểm tra cuộn vải tại Chương Hóa (Đài Trung). Đồng bộ tự động từ nhóm Zalo chờ Admin duyệt.", officer_id: "off-maianh", source: "agent_zalo", source_ref: "Zalo:Nhóm Chủ Xưởng Đài Trung - Đài Nam (CTV Minh Đức)" },
+    { id: "TW-DT-2603", company_name: "THỰC PHẨM ĐẠI PHÁT (大發食品)", title: "Công xưởng Thực phẩm Đại Phát — Đóng gói bánh kẹo & chế biến suất ăn", region: "Đài Trung", county: "TP. Đài Trung", location_detail: "Khu Đại Lý, TP. Đài Trung (台中市大里區)", industry: "Công xưởng", status: "open", gender: "Nam / Nữ", total_slots: 20, remaining_slots: 9, age_min: 19, age_max: 42, height_male: 156, height_female: 147, weight_male: 46, weight_female: 40, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm kín", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Lao động phổ thông, KHÔNG yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 37000, total_income_max_ntd: 44000, overtime_hours: 65, overtime_text: "Tăng ca 55 – 75 giờ/tháng, mùa lễ Tết lên 90h", exit_fee_text: "Chi phí công xưởng tiêu chuẩn, minh bạch", housing_benefit: "Trừ ăn ở 2.500 NT$/tháng, bao ăn 2 bữa tại xưởng", interview_type: "Tuyển Form lấy nhanh", fast_visa_tag: "", requirements: ["Không yêu cầu kinh nghiệm, nhận Nam/Nữ 19–42 tuổi", "Nhận cặp vợ chồng, lấy hình xăm kín, nhận thấp bé"], summary: "Đóng gói bánh ngọt, mì tươi và đồ ăn siêu thị tại TP. Đài Trung. Xưởng sạch sẽ, chủ thân thiện.", officer_id: "off-maianh", source: "web", source_ref: "seed" },
+    { id: "TW-DT-2604", company_name: "DỆT MAY KIM LONG (金龍紡織)", title: "Nhà máy Dệt May Kim Long — Đứng máy dệt tự động & đóng cuộn vải", region: "Đài Trung", county: "Chương Hóa", location_detail: "Huyện Chương Hóa, Đài Trung (彰化縣)", industry: "Dệt may", status: "open", gender: "Nam / Nữ", total_slots: 18, remaining_slots: 8, age_min: 20, age_max: 45, height_male: 155, height_female: 146, weight_male: 45, weight_female: 39, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy xăm tự do", accepts_short: true, short_note: "Nhận thấp bé thoải mái", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, đào tạo từ đầu", base_salary_ntd: 28590, total_income_min_ntd: 38500, total_income_max_ntd: 45500, overtime_hours: 72, overtime_text: "Tăng ca 65 – 80 giờ/tháng + phụ cấp ca đêm", exit_fee_text: "Phí thấp, hỗ trợ hồ sơ cho cặp vợ chồng", housing_benefit: "Ký túc xá ngay trong xưởng, trừ 2.000 NT$/tháng", interview_type: "Gửi Form + Video giới thiệu", fast_visa_tag: "", requirements: ["Không yêu cầu kinh nghiệm, tuổi đến 45, lấy hình xăm, nhận thấp bé & cặp VC"], summary: "Vận hành máy dệt tự động, nối sợi, kiểm lỗi và đóng gói cuộn vải thể thao xuất khẩu tại Chương Hóa.", officer_id: "off-maianh", source: "web", source_ref: "seed" },
+    { id: "TW-DT-2606", company_name: "NÔNG TRẠI XANH VÂN LÂM", title: "Nông trại Nông nghiệp Công nghệ cao — Trồng rau & hoa lan nhà kính", region: "Đài Trung", county: "Vân Lâm", location_detail: "Huyện Vân Lâm, Đài Trung (雲林縣)", industry: "Nông nghiệp", status: "open", gender: "Nam / Nữ", total_slots: 14, remaining_slots: 7, age_min: 20, age_max: 48, height_male: 155, height_female: 145, weight_male: 45, weight_female: 39, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm thoải mái", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 36000, total_income_max_ntd: 42000, overtime_hours: 55, overtime_text: "Tăng ca 45 – 65 giờ/tháng + thưởng thu hoạch", exit_fee_text: "Chi phí nông nghiệp ưu đãi", housing_benefit: "Chủ bao chỗ ở sạch sẽ (phòng riêng cặp VC) & miễn phí rau củ", interview_type: "Phỏng vấn Line thân thiện", fast_visa_tag: "", requirements: ["Không cần kinh nghiệm, nhận cặp VC, lấy hình xăm, thấp bé, tuổi đến 48"], summary: "Hợp tác xã nông nghiệp hiện đại tại huyện Vân Lâm (Đài Trung). Nhà kính mát mẻ, chi phí sinh hoạt thấp.", officer_id: "off-maianh", source: "web", source_ref: "seed" },
+    { id: "TW-DT-2607", company_name: "TRANG TRẠI BÒ SỮA NAM ĐẦU", title: "Trang trại Chăn nuôi Bò sữa — Vắt sữa tự động & chăm sóc đàn", region: "Đài Trung", county: "Nam Đầu", location_detail: "Huyện Nam Đầu, Đài Trung (南投縣)", industry: "Chăn nuôi", status: "open", gender: "Nam / Nữ", total_slots: 10, remaining_slots: 5, age_min: 20, age_max: 46, height_male: 156, height_female: 148, weight_male: 47, weight_female: 41, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm tự do", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm", base_salary_ntd: 28590, total_income_min_ntd: 38000, total_income_max_ntd: 45000, overtime_hours: 65, overtime_text: "Tăng ca đều 60 – 75 giờ/tháng", exit_fee_text: "Chi phí thấp, bao ở miễn phí", housing_benefit: "MIỄN PHÍ 100% CHỖ Ở + trợ cấp ăn 2.500 NT$/tháng", interview_type: "Tuyển Form nhanh", fast_visa_tag: "", requirements: ["Không yêu cầu kinh nghiệm, nhận cặp VC, lấy hình xăm & thấp bé"], summary: "Trang trại bò sữa quy mô 800 con sạch đẹp tại Nam Đầu (Đài Trung). Vắt sữa máy tự động.", officer_id: "off-maianh", source: "web", source_ref: "seed" },
+    { id: "TW-DB-2602", company_name: "ĐIỆN TỬ KHẢI MINH (啟明電子)", title: "Tập đoàn Điện tử Khải Minh — Lắp ráp & kiểm tra bo mạch phòng sạch", region: "Đài Bắc", county: "Tân Trúc", location_detail: "Khu công nghệ cao Tân Trúc (新竹科學園區)", industry: "Điện tử", status: "open", gender: "Nam / Nữ", total_slots: 25, remaining_slots: 11, age_min: 18, age_max: 36, height_male: 158, height_female: 148, weight_male: 48, weight_female: 40, weight_note: "", accepts_tattoo: false, tattoo_note: "Không xăm lộ", accepts_short: true, short_note: "Nhận thấp bé", couple_friendly: true, accepts_returnee: true, experience_required: false, experience_note: "Không yêu cầu kinh nghiệm, biết chữ cái A-Z", base_salary_ntd: 28590, total_income_min_ntd: 38000, total_income_max_ntd: 45000, overtime_hours: 65, overtime_text: "Tăng ca 55 – 75 giờ/tháng + thưởng chuyên cần 3.000 NT$", exit_fee_text: "Phí ưu đãi tập đoàn lớn", housing_benefit: "Ký túc xá điều hòa sạch đẹp, trừ 2.500 NT$/tháng", interview_type: "Tuyển Form + PV Online", fast_visa_tag: "", requirements: ["Ngồi làm phòng sạch điều hòa, nhận cặp vợ chồng & thấp bé"], summary: "Lắp ráp linh kiện điện tử, kiểm hàng QC và đóng gói tại Khu công nghệ cao Tân Trúc.", officer_id: "off-hung", source: "web", source_ref: "seed" },
+    { id: "TW-DN-2605", company_name: "XÂY DỰNG HẠ TẦNG CAO HÙNG", title: "Công trình Xây dựng Cầu đường — Cốp pha, buộc sắt, đổ bê tông", region: "Đài Nam", county: "TP. Cao Hùng", location_detail: "TP. Cao Hùng (高雄市)", industry: "Xây dựng", status: "urgent", gender: "Nam", total_slots: 20, remaining_slots: 6, age_min: 22, age_max: 46, height_male: 162, height_female: null, weight_male: 54, weight_female: null, weight_note: "", accepts_tattoo: true, tattoo_note: "Lấy xăm lớn tự do", accepts_short: false, short_note: "Nam thể lực tốt ≥162cm", couple_friendly: false, accepts_returnee: true, experience_required: true, experience_note: "Ưu tiên biết cốp pha / buộc sắt", base_salary_ntd: 31000, total_income_min_ntd: 48000, total_income_max_ntd: 58000, overtime_hours: 90, overtime_text: "Tăng ca đều + phụ cấp công trình 300 NT$/ngày", exit_fee_text: "Phí xây dựng thấp, nhanh hoàn vốn", housing_benefit: "MIỄN PHÍ 100% chỗ ở & hỗ trợ ăn 3 bữa tại công trình", interview_type: "Tuyển Form + Test thể lực", fast_visa_tag: "Lương cao", requirements: ["Nam 22 – 46 tuổi khỏe mạnh, lấy hình xăm tự do, nhận đi về rồi"], summary: "Thi công dự án hạ tầng & khu đô thị mới tại Cao Hùng. Không trừ tiền ở, thu nhập đứng top đầu Đài Loan.", officer_id: "off-quocbao", source: "web", source_ref: "seed" },
+    { id: "TW-DB-2609", company_name: "VIỆN DƯỠNG LÃO PHÚC AN", title: "Viện Dưỡng Lão Phúc An — Hộ lý chăm sóc người cao tuổi", region: "Đài Bắc", county: "Tân Bắc", location_detail: "TP. Tân Bắc, Đài Bắc (新北市)", industry: "Hộ lý", status: "open", gender: "Nữ", total_slots: 15, remaining_slots: 7, age_min: 22, age_max: 48, height_male: null, height_female: 147, weight_male: null, weight_female: 41, weight_note: "", accepts_tattoo: false, tattoo_note: "Không xăm lộ", accepts_short: true, short_note: "Nhận Nữ thấp bé từ 147cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không cần bằng y tá, đào tạo miễn phí", base_salary_ntd: 28590, total_income_min_ntd: 36000, total_income_max_ntd: 42000, overtime_hours: 50, overtime_text: "Phụ cấp ca đêm + tăng ca ngày lễ 200%", exit_fee_text: "Phí hộ lý ưu đãi", housing_benefit: "Ký túc xá ngay cạnh viện, trừ 2.500 NT$ bao ăn 3 bữa", interview_type: "Phỏng vấn Line trực tiếp", fast_visa_tag: "", requirements: ["Nữ 22 – 48 tuổi, hiền lành, kiên nhẫn, nhận thấp bé"], summary: "Chăm sóc sinh hoạt người cao tuổi tại viện dưỡng lão hiện đại ở Tân Bắc, bảo hiểm đầy đủ như công xưởng.", officer_id: "off-thanhthao", source: "web", source_ref: "seed" },
+    { id: "TW-DN-2610", company_name: "GIA ĐÌNH CHỦ NHÀ ĐÀI NAM", title: "Giúp việc gia đình (Khán hộ công) — Chăm bà cụ & việc nhà cơ bản", region: "Đài Nam", county: "TP. Đài Nam", location_detail: "TP. Đài Nam (台南市)", industry: "Giúp việc gia đình", status: "open", gender: "Nữ", total_slots: 10, remaining_slots: 6, age_min: 24, age_max: 50, height_male: null, height_female: 145, weight_male: null, weight_female: 38, weight_note: "", accepts_tattoo: true, tattoo_note: "Nhận xăm nhỏ kín", accepts_short: true, short_note: "Nhận thấp bé tự do từ 145cm", couple_friendly: false, accepts_returnee: true, experience_required: false, experience_note: "Không cần kinh nghiệm, đào tạo tiếng 1 tháng", base_salary_ntd: 20000, total_income_min_ntd: 24000, total_income_max_ntd: 27000, overtime_hours: 32, overtime_text: "Làm 4 Chủ nhật (+2.668 NT$) + thưởng lễ", exit_fee_text: "Phí siêu thấp, hỗ trợ trả góp/nợ phí", housing_benefit: "BAO ĂN Ở 100% KHÔNG TRỪ ĐỒNG NÀO (phòng riêng điều hòa)", interview_type: "Phỏng vấn Line với gia đình chủ", fast_visa_tag: "", requirements: ["Nữ 24 – 50 tuổi, nhận thấp bé, thật thà biết nấu cơm gia đình"], summary: "Chăm bà cụ 78 tuổi còn minh mẫn và nấu cơm dọn dẹp nhà cửa tại TP. Đài Nam. Bao ăn ở miễn phí 100%.", officer_id: "off-thanhthao", source: "web", source_ref: "seed" }
+  ];
+
+  const SEED_LOGS = [
+    { id: 2, agent_type: "agent_zalo", source_ref: "Zalo:Nhóm Chủ Xưởng Đài Trung - Đài Nam", order_id: "MS 0099", status: "pending", message: "Nhận tin nhóm Zalo → bóc tách đơn MS 0099 (Chương Hóa) ở trạng thái Chờ duyệt", created_at: new Date(Date.now() - 300000).toISOString() },
+    { id: 1, agent_type: "agent_local", source_ref: "MS0088_QuangVinh_CNC_DaoVien.txt", order_id: "MS 0088", status: "urgent", message: "Agent A đồng bộ từ thư mục máy tính → Đơn MS 0088 (Đào Viên)", created_at: new Date(Date.now() - 900000).toISOString() }
+  ];
+
+  function loadStore(key, fallback) {
+    try { const r = localStorage.getItem(key); if (r) return JSON.parse(r); } catch {}
+    const copy = JSON.parse(JSON.stringify(fallback));
+    try { localStorage.setItem(key, JSON.stringify(copy)); } catch {}
+    return copy;
+  }
+  function saveStore(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch {} }
+
+  function formatOfficer(u) {
+    const initials = u.name.split(/\s+/).filter(Boolean).slice(-2).map(w => w[0].toUpperCase()).join("") || "CB";
+    return { ...u, password: undefined, initials, phone_masked: maskPhone(u.phone_raw) };
+  }
+
+  function parseRawText(raw, defaultStatus, officerId) {
+    const cleanRaw = String(raw || "").trim();
+    const norm = normVi(cleanRaw);
+    const lines = cleanRaw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const pick = re => { for (const l of lines) { const m = l.match(re); if (m && m[1]) return m[1].trim(); } return ""; };
+
+    const ms = cleanRaw.match(/\b(MS\s*[-:]?\s*[A-Z0-9]+)\b/i);
+    const company = pick(/^(?:[-•*]\s*)?(?:công\s*ty|nhà\s*máy|công\s*xưởng)\s*[:\-]\s*(.+)$/i);
+    const locLine = pick(/^(?:[-•*]\s*)?(?:địa\s*điểm|khu\s*vực)\s*[:\-]\s*(.+)$/i);
+    const reqLine = pick(/^(?:[-•*]\s*)?(?:yêu\s*cầu)\s*[:\-]\s*(.+)$/i);
+    const workLine = pick(/^(?:[-•*]\s*)?(?:nội\s*dung\s*công\s*việc|công\s*việc)\s*[:\-]\s*(.+)$/i);
+    const houseLine = pick(/^(?:[-•*]\s*)?(?:phí\s*ăn\s*ở|ăn\s*ở)\s*[:\-]\s*(.+)$/i);
+    const intLine = pick(/^(?:[-•*]\s*)?(?:hình\s*thức\s*tuyển(?:\s*dụng)?)\s*[:\-]?\s*(.+)$/i);
+
+    let region = "Đài Bắc", county = "Đào Viên", matched = false;
+    const locSrc = normVi(locLine || cleanRaw) + " " + (locLine || cleanRaw);
+    for (const c of COUNTY_KEYWORDS) { if (c.keys.some(k => locSrc.includes(k))) { region = c.region; county = c.county; matched = true; break; } }
+    if (!matched) {
+      if (norm.includes("dai trung")) { region = "Đài Trung"; county = "TP. Đài Trung"; }
+      else if (norm.includes("dai nam")) { region = "Đài Nam"; county = "TP. Đài Nam"; }
+    }
+
+    const noParens = normVi(cleanRaw.replace(/[（(][^）)]*[）)]/g, " "));
+    let industry = "Công xưởng";
+    for (const ind of INDUSTRY_KEYWORDS) { if (ind.keys.some(k => noParens.includes(k))) { industry = ind.name; break; } }
+
+    const couple_friendly = /(cap vo chong|cap vc|vo chong)/.test(norm);
+    const slotLine = pick(/^(?:[-•*]\s*)?(?:số\s*lượng|tuyển)\s*[:\-]\s*(.+)$/i);
+    const gs = normVi(slotLine || cleanRaw);
+    let gender = (couple_friendly || (/\bnam\b/.test(gs) && /\bnu\b/.test(gs))) ? "Nam / Nữ" : (/\bnu\b/.test(gs) ? "Nữ" : "Nam");
+    const sm = norm.match(/(?:so luong|can|tuyen)\s*[:\-]?\s*(\d{1,3})/);
+    const total_slots = sm ? Math.min(200, Math.max(1, Number(sm[1]))) : 10;
+
+    let age_min = 20, age_max = 40;
+    const am = norm.match(/(\d{2})\s*(?:-|–|den)\s*(\d{2})\s*(?:tuoi|t\b)/);
+    if (am) { age_min = Number(am[1]); age_max = Number(am[2]); }
+
+    const hm = norm.match(/(?:cao\s*)?(?:1m(\d{2})|(1[4-9]\d)\s*cm)/);
+    const hVal = hm ? (hm[1] ? Number("1" + hm[1]) : Number(hm[2])) : null;
+    const height_male = gender === "Nữ" ? null : (hVal || 160);
+    const height_female = gender === "Nam" ? null : (hVal || 150);
+    const relW = /(can nang tuong doi|nang tuong doi)/.test(norm);
+
+    const bm = norm.match(/(?:luong co ban|luong cb)\s*[:\-]?\s*(\d{2})[.,]?(\d{3})/);
+    const base_salary_ntd = bm ? Number(bm[1] + bm[2]) : (industry === "Giúp việc gia đình" ? 20000 : 28590);
+    const otDay = norm.match(/(?:tang ca|lam them)[^.\n]{0,60}?(\d)\s*(?:-|–)\s*(\d)\s*(?:gio|tieng|h)/);
+    const overtime_hours = otDay ? Math.round(((Number(otDay[1]) + Number(otDay[2])) / 2) * 24) : 70;
+    const overtime_text = otDay ? `Hiện tăng ca ${otDay[1]} – ${otDay[2]} giờ/ngày (~${Number(otDay[1])*24} – ${Number(otDay[2])*24}h/tháng)` : "Tăng ca đều 60 – 80 giờ/tháng";
+    const rate = Math.round((base_salary_ntd / 240) * 1.45);
+    const total_income_min_ntd = Math.round((base_salary_ntd + Math.max(0, overtime_hours - 12) * rate) / 500) * 500;
+    const total_income_max_ntd = Math.round((base_salary_ntd + (overtime_hours + 14) * rate) / 500) * 500;
+
+    const hasFastVisa = /(dong visa luon|day du giay to)/.test(norm);
+    const accepts_tattoo = !/(khong lay xam|khong xam|ko xam)/.test(norm) && /(lay xam|nhan xam|xam kin|xam tu do|lay sam)/.test(norm);
+    const accepts_short = /(thap be|nhan thap)/.test(norm) || (height_male && height_male <= 158) || (height_female && height_female <= 150);
+
+    let title = company
+      ? `Công ty ${company}${workLine ? " — " + workLine.replace(/[（(][^）)]*[）)]/g, "").slice(0, 52).replace(/\s+\S*$/, "") : ""}`
+      : (lines[0] || "Đơn hàng Đài Loan mới").slice(0, 96);
+
+    return {
+      id: ms ? ms[1].toUpperCase().replace(/\s+/g, " ") : `TW-${Math.floor(2620 + Math.random() * 7200)}`,
+      company_name: company,
+      title,
+      region,
+      county,
+      location_detail: locLine || `${county}, ${region}`,
+      industry,
+      status: defaultStatus || (hasFastVisa ? "urgent" : "open"),
+      gender,
+      total_slots,
+      remaining_slots: total_slots,
+      age_min,
+      age_max,
+      height_male,
+      height_female,
+      weight_male: (gender === "Nữ" || relW) ? null : 50,
+      weight_female: (gender === "Nam" || relW) ? null : 42,
+      weight_note: relW ? "Tương đối" : "",
+      accepts_tattoo,
+      accepts_short,
+      couple_friendly,
+      accepts_returnee: true,
+      experience_required: false,
+      experience_note: "Không yêu cầu kinh nghiệm",
+      base_salary_ntd,
+      total_income_min_ntd,
+      total_income_max_ntd,
+      overtime_hours,
+      overtime_text,
+      exit_fee_text: "Phí xuất cảnh minh bạch theo quy định (tư vấn qua Zalo)",
+      housing_benefit: (houseLine ? `Phí ăn ở: ${houseLine}` : "Trừ ăn ở 2.500 NT$/tháng") + (norm.includes("dua don") ? " • Có xe công ty đưa đón đi làm" : ""),
+      interview_type: intLine || "Form + PV Line",
+      fast_visa_tag: hasFastVisa ? "Đầy đủ giấy tờ, đóng Visa luôn" : "",
+      requirements: [reqLine || `Tuyển ${gender} (${total_slots} suất), tuổi ${age_min}–${age_max}`],
+      summary: workLine || cleanRaw.slice(0, 260),
+      officer_id: officerId || (region === "Đài Trung" ? "off-maianh" : (region === "Đài Nam" ? "off-quocbao" : "off-hung"))
+    };
+  }
+
+  function filterOrdersList(allOrders, users, q) {
+    const offMap = Object.fromEntries(users.map(u => [u.id, formatOfficer(u)]));
+    let list = allOrders.map(o => ({ ...o, officer: offMap[o.officer_id] || formatOfficer(users[1]) }));
+    if (q.includePending !== "true" && q.status !== "pending") list = list.filter(o => o.status !== "pending");
+    if (q.status && q.status !== "all") {
+      if (q.status === "recruiting") list = list.filter(o => o.status === "open" || o.status === "urgent");
+      else list = list.filter(o => o.status === q.status);
+    }
+    if (q.region && q.region !== "all") list = list.filter(o => normVi(o.region) === normVi(q.region));
+    if (q.county && q.county !== "all") list = list.filter(o => normVi(o.county) === normVi(q.county));
+    if (q.industry && q.industry !== "all") list = list.filter(o => normVi(o.industry) === normVi(q.industry));
+    if (q.tattoo === "true" || q.tattoo === true) list = list.filter(o => o.accepts_tattoo);
+    if (q.short === "true" || q.short === true) list = list.filter(o => o.accepts_short);
+    if (q.couple === "true" || q.couple === true) list = list.filter(o => o.couple_friendly);
+    if (q.returnee === "true" || q.returnee === true) list = list.filter(o => o.accepts_returnee);
+    if (q.noExp === "true" || q.noExp === true) list = list.filter(o => !o.experience_required);
+    if (q.gender && q.gender !== "all") {
+      if (q.gender === "Nam") list = list.filter(o => o.gender !== "Nữ");
+      else if (q.gender === "Nữ") list = list.filter(o => o.gender !== "Nam");
+      else if (q.gender === "both") list = list.filter(o => o.gender === "Nam / Nữ");
+    }
+    if (q.age) { const a = Number(q.age); list = list.filter(o => a >= o.age_min && a <= o.age_max); }
+    if (q.height) {
+      const h = Number(q.height);
+      list = list.filter(o => {
+        if (q.gender === "Nam") return !o.height_male || h >= o.height_male;
+        if (q.gender === "Nữ") return !o.height_female || h >= o.height_female;
+        const m = [o.height_male, o.height_female].filter(Boolean);
+        return m.length === 0 || h >= Math.min(...m);
+      });
+    }
+    if (q.weight) {
+      const w = Number(q.weight);
+      list = list.filter(o => {
+        const m = [o.weight_male, o.weight_female].filter(Boolean);
+        return m.length === 0 || w >= Math.min(...m);
+      });
+    }
+    if (Number(q.minBaseSalary) > 0) list = list.filter(o => o.base_salary_ntd >= Number(q.minBaseSalary));
+    if (Number(q.minTotalIncome) > 0) list = list.filter(o => o.total_income_max_ntd >= Number(q.minTotalIncome));
+    if (q.q && String(q.q).trim()) {
+      const kw = normVi(q.q);
+      list = list.filter(o => normVi(`${o.id} ${o.company_name} ${o.title} ${o.region} ${o.county} ${o.industry} ${o.summary} ${o.officer?.name}`).includes(kw));
+    }
+    const wMap = { pending: -1, urgent: 0, open: 1, closed: 2 };
+    list.sort((a, b) => {
+      if (q.sort === "total_desc") return b.total_income_max_ntd - a.total_income_max_ntd;
+      if (q.sort === "base_desc") return b.base_salary_ntd - a.base_salary_ntd;
+      if (q.sort === "ot_desc") return (b.overtime_hours || 0) - (a.overtime_hours || 0);
+      if ((wMap[a.status] ?? 1) !== (wMap[b.status] ?? 1)) return (wMap[a.status] ?? 1) - (wMap[b.status] ?? 1);
+      return b.total_income_max_ntd - a.total_income_max_ntd;
+    });
+    return list;
+  }
+
+  function handleStaticChat(message, allOrders, users) {
+    const norm = normVi(message);
+    const f = { status: "recruiting" };
+    const labels = [];
+    if (/(cap vo chong|vo chong|cap vc)/.test(norm)) { f.couple = true; labels.push("Cặp vợ chồng"); }
+    else if (/\bnam\b/.test(norm) && !/\bnu\b/.test(norm)) { f.gender = "Nam"; labels.push("Nam"); }
+    else if (/\bnu\b/.test(norm) && !/\bnam\b/.test(norm)) { f.gender = "Nữ"; labels.push("Nữ"); }
+
+    const am = norm.match(/(\d{2})\s*(?:tuoi|t\b)/);
+    if (am) { f.age = Number(am[1]); labels.push(`${f.age} tuổi`); }
+    const hm = norm.match(/1m(\d{2})/) || norm.match(/cao\s*(1[4-9]\d)/);
+    if (hm) { f.height = hm[1].length === 2 ? Number("1" + hm[1]) : Number(hm[1]); labels.push(`Cao ${f.height}cm`); }
+    for (const c of COUNTY_KEYWORDS) { if (c.keys.some(k => norm.includes(k))) { f.region = c.region; f.county = c.county; labels.push(`${c.county} (${c.region})`); break; } }
+    if (!f.region) {
+      if (norm.includes("dai bac")) { f.region = "Đài Bắc"; labels.push("Đài Bắc"); }
+      else if (norm.includes("dai trung")) { f.region = "Đài Trung"; labels.push("Đài Trung"); }
+      else if (norm.includes("dai nam")) { f.region = "Đài Nam"; labels.push("Đài Nam"); }
+    }
+    for (const ind of INDUSTRY_KEYWORDS) { if (ind.keys.some(k => norm.includes(k))) { f.industry = ind.name; labels.push(ind.name); break; } }
+    if (/(khong co kinh nghiem|chua co kinh nghiem|khong kinh nghiem|pho thong)/.test(norm)) { f.noExp = true; labels.push("Không cần kinh nghiệm"); }
+    if (/(xam|sam)/.test(norm) && !/(khong xam|ko xam)/.test(norm)) { f.tattoo = true; labels.push("Lấy hình xăm"); }
+    if (/(thap be|thap|nho con)/.test(norm)) { f.short = true; labels.push("Nhận thấp bé"); }
+    const sm = norm.match(/(?:luong|thu nhap)[^0-9]{0,20}(\d{2})[.,]?(\d{3})/);
+    if (sm) {
+      const amt = Number(sm[1] + sm[2]);
+      if (amt >= 34000) { f.minTotalIncome = amt; labels.push(`Tổng TN ≥ ${amt.toLocaleString("vi-VN")} NT$`); }
+      else { f.minBaseSalary = amt; labels.push(`Lương CB ≥ ${amt.toLocaleString("vi-VN")} NT$`); }
+    }
+
+    if (labels.length > 0 || /(tim don|loc don|co don)/.test(norm)) {
+      const matched = filterOrdersList(allOrders, users, f);
+      return {
+        reply: matched.length > 0
+          ? `Tôi đã tự động trích xuất tiêu chí (**${labels.join(" • ") || "Đang tuyển"}**) và lọc ra **${matched.length} đơn hàng Đài Loan** phù hợp ngay dưới đây!`
+          : `Chưa có đơn khớp hết tiêu chí (**${labels.join(" • ")}**). Bạn hãy thử nới rộng bộ lọc hoặc nhắn Zalo cán bộ phụ trách nhé!`,
+        orders: matched.slice(0, 6),
+        appliedFilters: f,
+        mode: "browser-tool-calling"
+      };
+    }
+    if (/(quy trinh|ho so|giay to)/.test(norm)) {
+      return { reply: "📋 **Quy trình đi Đài Loan chuẩn:**\n1. Chuẩn bị Hộ chiếu, CCCD, ảnh 4x6, khám sức khỏe & Lý lịch tư pháp số 2.\n2. Chọn đơn & phỏng vấn Form / Line trực tiếp với chủ xưởng.\n3. Xin giấy phép & đóng Visa (các đơn **Đóng Visa luôn** như `MS 0053` bay rất nhanh).\n\nHãy nói/gõ tuổi, chiều cao và khu vực để tôi lọc đơn ngay!", orders: [], appliedFilters: null };
+    }
+    return { reply: "Xin chào! Hãy gõ hoặc bấm **Micro** để nói yêu cầu (VD: *\"Nam 28 tuổi, cao 1m65, không có kinh nghiệm muốn tìm đơn Đài Trung lương trên 28.000 đài tệ\"*) để tôi tự động lọc đơn phù hợp nhất!", orders: [], appliedFilters: null };
+  }
+
+  window.TWPRO_STATIC_API = async function (url, options = {}) {
+    const users = loadStore(LS_USERS, SEED_USERS);
+    const orders = loadStore(LS_ORDERS, SEED_ORDERS);
+    const logs = loadStore(LS_LOGS, SEED_LOGS);
+
+    const parsedUrl = new URL(url, window.location.origin);
+    const p = parsedUrl.pathname;
+    const method = (options.method || "GET").toUpperCase();
+    const body = options.body ? JSON.parse(options.body) : {};
+    const authHeader = (options.headers && options.headers.Authorization) || "";
+    const tokenUserId = authHeader.startsWith("Bearer demo:") ? authHeader.slice(12) : null;
+    const currentUser = users.find(u => u.id === tokenUserId) || null;
+
+    if (p === "/api/health") {
+      return { ok: true, service: "TaiwanWork Pro (Public Demo Mode)", regions: REGIONS, industries: INDUSTRIES, llmEnabled: false };
+    }
+    if (p === "/api/auth/login" && method === "POST") {
+      const u = users.find(x => x.email.toLowerCase() === String(body.email || "").trim().toLowerCase() && x.password === body.password);
+      if (!u) throw new Error("Email hoặc mật khẩu không đúng.");
+      return { token: "demo:" + u.id, user: formatOfficer(u) };
+    }
+    if (p === "/api/auth/me") {
+      if (!currentUser) throw new Error("Chưa đăng nhập");
+      return { user: formatOfficer(currentUser) };
+    }
+    if (p === "/api/auth/register" && method === "POST") {
+      if (!currentUser || currentUser.role !== "admin") throw new Error("Chỉ Admin mới có quyền thêm cán bộ.");
+      const digits = String(body.phone || "0900000000").replace(/\D/g, "");
+      const nu = { id: "off-" + Date.now().toString(36), email: body.email, password: body.password || "Canbo@123", role: "officer", name: body.name, title: "Cán bộ tuyển dụng Đài Loan", phone_raw: digits, zalo_url: `https://zalo.me/${digits}`, facebook_url: body.facebook_url || "", regions: body.regions || ["Đài Bắc"], avatar_url: "", avatar_color: "#0c414d", bio: "", working_hours: "08:00 – 21:30 (T2 – CN)" };
+      users.push(nu);
+      saveStore(LS_USERS, users);
+      return { officer: formatOfficer(nu) };
+    }
+    if (p === "/api/officers" && method === "GET") {
+      const list = users.map(u => {
+        const mine = orders.filter(o => o.officer_id === u.id);
+        return { ...formatOfficer(u), total_orders: mine.length, open_orders: mine.filter(o => o.status === "open" || o.status === "urgent").length };
+      });
+      return { officers: list };
+    }
+    if (p.startsWith("/api/officers/") && method === "PATCH") {
+      const id = decodeURIComponent(p.replace("/api/officers/", ""));
+      const u = users.find(x => x.id === id);
+      if (!u) throw new Error("Không tìm thấy cán bộ");
+      if (body.name !== undefined) u.name = body.name;
+      if (body.title !== undefined) u.title = body.title;
+      if (body.phone !== undefined) { u.phone_raw = String(body.phone).replace(/\D/g, ""); u.zalo_url = `https://zalo.me/${u.phone_raw}`; }
+      if (body.facebook_url !== undefined) u.facebook_url = body.facebook_url;
+      if (body.regions !== undefined) u.regions = Array.isArray(body.regions) ? body.regions : String(body.regions).split(",").map(s => s.trim()).filter(Boolean);
+      if (body.avatar_url !== undefined) u.avatar_url = body.avatar_url;
+      if (body.bio !== undefined) u.bio = body.bio;
+      saveStore(LS_USERS, users);
+      return { officer: formatOfficer(u) };
+    }
+    if (p === "/api/orders" && method === "GET") {
+      const q = Object.fromEntries(parsedUrl.searchParams.entries());
+      const list = filterOrdersList(orders, users, q);
+      return { count: list.length, orders: list };
+    }
+    if (p === "/api/orders/ingest" && method === "POST") {
+      const parsed = parseRawText(body.raw_text || "", body.status, currentUser?.id);
+      if (orders.some(o => o.id === parsed.id)) parsed.id = parsed.id + "-" + Math.floor(10 + Math.random() * 89);
+      const created = { ...parsed, source: body.source || "web_agent_paste", source_ref: body.source_ref || "Copy-Paste" };
+      orders.unshift(created);
+      saveStore(LS_ORDERS, orders);
+      logs.unshift({ id: Date.now(), agent_type: created.source, source_ref: created.source_ref, order_id: created.id, status: created.status, message: `Đã bóc tách & lưu đơn ${created.id} (${created.county})`, created_at: new Date().toISOString() });
+      saveStore(LS_LOGS, logs);
+      return { ok: true, order: created, parser: "browser-nlp" };
+    }
+    if (p.startsWith("/api/orders/") && method === "GET") {
+      const id = decodeURIComponent(p.replace("/api/orders/", ""));
+      const o = filterOrdersList(orders, users, { includePending: "true" }).find(x => x.id === id);
+      if (!o) throw new Error("Không tìm thấy đơn hàng");
+      return { order: o };
+    }
+    if (p.startsWith("/api/orders/") && method === "PATCH") {
+      const id = decodeURIComponent(p.replace("/api/orders/", ""));
+      const o = orders.find(x => x.id === id);
+      if (!o) throw new Error("Không tìm thấy đơn hàng");
+      Object.assign(o, body);
+      if (o.status === "closed") o.remaining_slots = 0;
+      saveStore(LS_ORDERS, orders);
+      return { order: o };
+    }
+    if (p.startsWith("/api/orders/") && method === "DELETE") {
+      const id = decodeURIComponent(p.replace("/api/orders/", ""));
+      const next = orders.filter(x => x.id !== id);
+      saveStore(LS_ORDERS, next);
+      return { deleted: true, id };
+    }
+    if (p === "/api/ingest-logs" && method === "GET") {
+      return { logs };
+    }
+    if (p === "/api/chat" && method === "POST") {
+      return handleStaticChat(body.message || "", orders, users);
+    }
+    throw new Error("Endpoint không tồn tại: " + p);
+  };
+})();

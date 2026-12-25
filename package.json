@@ -1,0 +1,25 @@
+{
+  "name": "taiwan-recruiter-pro",
+  "version": "1.0.0",
+  "description": "Web tuyển dụng xuất khẩu lao động Đài Loan tích hợp Agent tự động quét thư mục/Zalo và AI Chatbot lọc đơn bằng giọng nói",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "agent:local": "node agents/agent-local-folder.js",
+    "agent:local:once": "node agents/agent-local-folder.js --once",
+    "agent:zalo": "node agents/agent-zalo-watcher.js",
+    "agent:zalo:test": "node agents/agent-zalo-watcher.js --test-sample",
+    "test:api": "node server/test-smoke.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mammoth": "^1.8.0",
+    "sql.js": "^1.12.0"
+  }
+}

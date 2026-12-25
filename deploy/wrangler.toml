@@ -1,0 +1,6 @@
+# Cloudflare Pages Configuration (Frontend Static Hosting)
+# Lưu ý: Để dùng đầy đủ Backend SQLite + Agent Local miễn phí trên Windows 11,
+# hãy dùng Cloudflare Tunnel (deploy/cloudflare-tunnel.ps1) để public trực tiếp từ máy tính ra HTTPS miễn phí!
+name = "taiwanwork-pro"
+pages_build_output_dir = "public"
+compatibility_date = "2026-01-01"

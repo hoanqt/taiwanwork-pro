@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaiwanWork Pro — Web Tuyển Dụng Đài Loan &amp; Hệ Thống Agent Tự Động</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c414d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23f59e0b' stroke-width='2'/%3E%3Cpath d='M16 9l2 4.8 5 .5-3.8 3.3 1.1 4.9L16 19.9l-4.3 2.6 1.1-4.9L9 14.3l5-.5z' fill='%23fbbf24'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Header -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand" onclick="switchView('orders')">
+        <div class="brand-icon">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="#fbbf24" stroke-width="1.6"/><path d="M12 6.8L13.4 10.2L17 10.4L14.2 12.7L15.1 16.3L12 14.3L8.9 16.3L9.8 12.7L7 10.4L10.6 10.2L12 6.8Z" fill="#fbbf24"/></svg>
+        </div>
+        <div>
+          <div class="brand-name">TaiwanWork Pro</div>
+          <div class="brand-sub">Tuyển dụng Đài Loan • Agent &amp; AI</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Điều hướng">
+        <button id="nav-orders" class="nav-btn active" onclick="switchView('orders')">Đơn hàng Đài Loan</button>
+        <button id="nav-officers" class="nav-btn" onclick="switchView('officers')">Đội ngũ Cán bộ</button>
+        <button id="nav-admin" class="nav-btn hidden" onclick="switchView('admin')">
+          Quản trị &amp; Duyệt đơn
+          <span id="pending-badge" class="nav-pill-count tabular">0</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="btn-currency" class="btn btn-outline btn-sm" onclick="toggleCurrency()">Ưu tiên NT$</button>
+        <button id="btn-agent-paste" class="btn btn-agent btn-sm hidden" onclick="openAgentModal()">+ Agent Dán Đơn</button>
+        <button id="btn-login-open" class="btn btn-brand btn-sm" onclick="openLoginModal()">Đăng nhập Cán bộ</button>
+        <div id="user-pill" class="hidden" style="display:flex;align-items:center;gap:6px;">
+          <span id="user-pill-name" class="badge b-open"></span>
+          <button class="btn btn-outline btn-sm" onclick="logout()">Thoát</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="container hero-inner">
+      <div class="hero-copy">
+        <h1>Cổng Thông Tin Đơn Hàng Đài Loan Minh Bạch</h1>
+        <p>
+          Hệ thống Full-stack SQLite tích hợp <strong>Quản lý Cán bộ/CTV</strong>, <strong>Agent quét thư mục &amp; Zalo tự động</strong> và <strong>Trợ lý AI lọc đơn bằng giọng nói</strong>. Lọc sâu theo Đài Bắc/Trung/Nam, 18 huyện, 10 ngành nghề, lấy hình xăm, thấp bé &amp; cặp vợ chồng.
+        </p>
+        <div class="hero-checks">
+          <span>✓ Dữ liệu lưu thật trên SQLite</span>
+          <span>✓ Che SĐT bảo mật (09xxxxxxxx) • Gọi trên ĐT / Chat Zalo &amp; FB</span>
+          <span>✓ Tỷ giá tham khảo: 1 NT$ ≈ 800 VNĐ</span>
+        </div>
+      </div>
+      <div class="hero-stats">
+        <div class="stat-box"><div id="stat-open" class="stat-num tabular">0</div><div class="stat-label">Đơn đang tuyển</div></div>
+        <div class="stat-box"><div id="stat-tattoo" class="stat-num tabular" style="color:#6ee7b7;">0</div><div class="stat-label">Lấy hình xăm</div></div>
+        <div class="stat-box"><div id="stat-short" class="stat-num tabular" style="color:#7dd3fc;">0</div><div class="stat-label">Nhận thấp bé</div></div>
+        <div class="stat-box"><div id="stat-officers" class="stat-num tabular" style="color:#fcd34d;">0</div><div class="stat-label">Cán bộ phụ trách</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Content -->
+  <main class="container">
+    <!-- VIEW 1: PUBLIC ORDERS PORTAL -->
+    <section id="view-orders" class="section-stack">
+      <div class="card filter-panel">
+        <!-- Row 1: Search & Status -->
+        <div class="filter-row">
+          <div class="search-wrap">
+            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="f-q" class="input" placeholder="Tìm mã đơn (MS 0053), tên nhà máy (Hằng Diệu...), huyện, ngành nghề, cán bộ..." oninput="debouncedLoadOrders()" />
+          </div>
+          <div class="segmented" role="group" aria-label="Trạng thái">
+            <button class="seg-btn active" data-st="all" onclick="setStatus('all')">Tất cả</button>
+            <button class="seg-btn" data-st="recruiting" onclick="setStatus('recruiting')">Đang tuyển</button>
+            <button class="seg-btn" data-st="urgent" onclick="setStatus('urgent')">Tuyển gấp</button>
+            <button class="seg-btn" data-st="closed" onclick="setStatus('closed')">Đã tuyển xong</button>
+          </div>
+        </div>
+
+        <!-- Row 2: Region & County -->
+        <div class="filter-row filter-divider" style="justify-content:space-between;align-items:flex-end;">
+          <div style="flex:1;min-width:260px;">
+            <span class="filter-label">Khu vực Đài Loan</span>
+            <div id="region-pills" class="pill-list"></div>
+          </div>
+          <div style="width:240px;">
+            <label for="f-county" class="filter-label">Huyện / Thành phố</label>
+            <select id="f-county" class="select" onchange="loadOrders()"></select>
+          </div>
+        </div>
+
+        <!-- Row 3: Industries -->
+        <div class="filter-divider">
+          <span class="filter-label">10 Ngành nghề Đài Loan</span>
+          <div id="industry-pills" class="pill-list"></div>
+        </div>
+
+        <!-- Row 4: Special Toggles -->
+        <div class="filter-row filter-divider">
+          <button id="t-tattoo" class="toggle-chip" onclick="toggleBool('tattoo')"><span class="toggle-dot"></span>Lấy hình xăm</button>
+          <button id="t-short" class="toggle-chip" onclick="toggleBool('short')"><span class="toggle-dot"></span>Nhận thấp bé</button>
+          <button id="t-couple" class="toggle-chip" onclick="toggleBool('couple')"><span class="toggle-dot"></span>Đơn cặp vợ chồng</button>
+          <button id="t-returnee" class="toggle-chip" onclick="toggleBool('returnee')"><span class="toggle-dot"></span>Nhận đi về rồi</button>
+          <button id="t-noExp" class="toggle-chip" onclick="toggleBool('noExp')"><span class="toggle-dot"></span>Không yêu cầu kinh nghiệm</button>
+        </div>
+
+        <!-- Row 5: Personal Specs & Salary -->
+        <div class="filter-divider adv-grid">
+          <div>
+            <label class="filter-label" for="f-gender">Giới tính</label>
+            <select id="f-gender" class="select" onchange="loadOrders()">
+              <option value="all">Tất cả</option>
+              <option value="Nam">Nam</option>
+              <option value="Nữ">Nữ</option>
+              <option value="both">Cả Nam &amp; Nữ</option>
+            </select>
+          </div>
+          <div>
+            <label class="filter-label" for="f-age">Tuổi NLĐ</label>
+            <input id="f-age" type="number" class="input tabular" placeholder="VD: 28" oninput="debouncedLoadOrders()" />
+          </div>
+          <div>
+            <label class="filter-label" for="f-height">Chiều cao (cm)</label>
+            <input id="f-height" type="number" class="input tabular" placeholder="VD: 165" oninput="debouncedLoadOrders()" />
+          </div>
+          <div>
+            <label class="filter-label" for="f-weight">Cân nặng (kg)</label>
+            <input id="f-weight" type="number" class="input tabular" placeholder="VD: 55" oninput="debouncedLoadOrders()" />
+          </div>
+          <div>
+            <label class="filter-label" for="f-base">Lương cơ bản từ</label>
+            <select id="f-base" class="select" onchange="loadOrders()">
+              <option value="0">Tất cả</option>
+              <option value="20000">≥ 20.000 NT$ (Giúp việc)</option>
+              <option value="28000">≥ 28.000 NT$ (Xưởng)</option>
+              <option value="30000">≥ 30.000 NT$</option>
+            </select>
+          </div>
+          <div>
+            <label class="filter-label" for="f-total">Tổng thu nhập từ</label>
+            <select id="f-total" class="select" onchange="loadOrders()">
+              <option value="0">Tất cả</option>
+              <option value="35000">≥ 35.000 NT$ (~28 tr)</option>
+              <option value="40000">≥ 40.000 NT$ (~32 tr)</option>
+              <option value="45000">≥ 45.000 NT$ (~36 tr)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Summary & Sort -->
+        <div class="filter-row filter-divider" style="justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <strong id="orders-count-label" class="tabular">Đang tải đơn hàng...</strong>
+            <button id="btn-reset-filters" class="btn btn-outline btn-sm hidden" onclick="resetFilters()">Xóa bộ lọc</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:12px;color:var(--text-muted);">Sắp xếp:</span>
+            <select id="f-sort" class="select" style="width:auto;padding:6px 10px;font-size:12px;" onchange="loadOrders()">
+              <option value="priority">Ưu tiên đang tuyển</option>
+              <option value="total_desc">Tổng thu nhập cao nhất</option>
+              <option value="base_desc">Lương cơ bản cao nhất</option>
+              <option value="ot_desc">Tăng ca nhiều nhất</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Orders Grid -->
+      <div id="orders-grid" class="orders-grid"></div>
+      <div id="orders-empty" class="card hidden" style="padding:40px;text-align:center;">
+        <h3 style="margin:0 0 8px;">Không tìm thấy đơn hàng khớp tiêu chí</h3>
+        <p style="margin:0 0 14px;color:var(--text-muted);font-size:14px;">Bạn hãy thử xóa bớt bộ lọc hoặc hỏi Trợ lý AI ở góc dưới phải để tìm đơn gần phù hợp nhất.</p>
+        <button class="btn btn-brand" onclick="resetFilters()">Đặt lại bộ lọc</button>
+      </div>
+    </section>
+
+    <!-- VIEW 2: OFFICERS DIRECTORY -->
+    <section id="view-officers" class="section-stack hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <h2 style="margin:0;">Đội Ngũ Cán Bộ Phụ Trách Trực Tiếp</h2>
+          <p style="margin:4px 0 0;font-size:13.5px;color:var(--text-muted);">Số điện thoại được che bảo mật dạng <strong>09xxxxxxxx</strong> (chỉ hiện số khi bấm Gọi trên điện thoại). Hỗ trợ liên hệ trực tiếp qua Zalo &amp; Facebook.</p>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="switchView('orders')">← Quay lại đơn hàng</button>
+      </div>
+      <div id="officers-grid" class="officers-grid"></div>
+    </section>
+
+    <!-- VIEW 3: ADMIN & OFFICER PORTAL (MODULE 1 & 2) -->
+    <section id="view-admin" class="section-stack hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        <div>
+          <h2 style="margin:0;">Quản Trị Đơn Hàng, Cán Bộ &amp; Nhật Ký Agent</h2>
+          <p id="admin-role-desc" style="margin:4px 0 0;font-size:13.5px;color:var(--text-muted);"></p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-agent" onclick="openAgentModal()">+ Agent Dán &amp; Bóc Tách Đơn</button>
+          <button class="btn btn-brand" onclick="openProfileModal()">Cập nhật Hồ sơ của tôi</button>
+          <button id="btn-add-officer" class="btn btn-outline hidden" onclick="openCreateOfficerModal()">+ Thêm Cán bộ (Admin)</button>
+        </div>
+      </div>
+
+      <div class="admin-grid">
+        <!-- Orders Management & Approval Table -->
+        <div class="card" style="padding:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+            <h3 style="margin:0;font-size:16px;">Danh sách Đơn hàng &amp; Duyệt đơn từ Agent</h3>
+            <button class="btn btn-outline btn-sm" onclick="loadAdminData()">Làm mới</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã / Đơn hàng</th>
+                  <th>Khu vực</th>
+                  <th>Trạng thái</th>
+                  <th>Nguồn</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="admin-orders-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Agent Ingestion Logs -->
+        <div class="card" style="padding:18px;">
+          <h3 style="margin:0 0 12px;font-size:16px;">Nhật ký đồng bộ Agent A (Local) &amp; Agent B (Zalo)</h3>
+          <div id="admin-logs-list" style="display:flex;flex-direction:column;gap:8px;max-height:460px;overflow-y:auto;"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+      <div>© 2026 TaiwanWork Pro — Hệ thống Tuyển dụng Đài Loan Full-stack + Agent Tự động + AI Chatbot.</div>
+      <div>Chạy tốt trên Windows 11, Cloudflare Tunnel &amp; Vercel.</div>
+    </div>
+  </footer>
+
+  <!-- ORDER DETAIL MODAL -->
+  <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" onclick="backdropClose(event,'detail-modal')">
+    <div class="modal-box">
+      <div class="modal-head" id="detail-head"></div>
+      <div class="modal-body" id="detail-body"></div>
+      <div class="modal-foot" id="detail-foot"></div>
+    </div>
+  </div>
+
+  <!-- LOGIN MODAL -->
+  <div id="login-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" onclick="backdropClose(event,'login-modal')">
+    <div class="modal-box sm">
+      <div class="modal-head">
+        <div>
+          <h3 style="margin:0;font-size:17px;">Đăng nhập Cán bộ / Quản trị viên</h3>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Đăng đơn, cập nhật hồ sơ Zalo/FB và duyệt đơn từ Agent</div>
+        </div>
+        <button class="close-x" onclick="closeModal('login-modal')">×</button>
+      </div>
+      <form class="modal-body" onsubmit="handleLogin(event)">
+        <div>
+          <label class="filter-label">Email đăng nhập</label>
+          <input id="login-email" type="email" required class="input" placeholder="admin@taiwanwork.vn" />
+        </div>
+        <div>
+          <label class="filter-label">Mật khẩu</label>
+          <input id="login-pass" type="password" required class="input" placeholder="••••••••" />
+        </div>
+        <div id="login-err" class="hidden" style="color:#b91c1c;font-size:12.5px;font-weight:600;"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('admin@taiwanwork.vn','Admin@123')">Điền mẫu Admin</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('hung@taiwanwork.vn','Canbo@123')">Điền mẫu Cán bộ Hùng</button>
+        </div>
+        <button type="submit" class="btn btn-brand" style="width:100%;padding:11px;">Đăng nhập ngay</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- AGENT PASTE & INGEST MODAL -->
+  <div id="agent-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" onclick="backdropClose(event,'agent-modal')">
+    <div class="modal-box lg">
+      <div class="modal-head">
+        <div>
+          <h3 style="margin:0;font-size:17px;">Agent Bóc Tách &amp; Đăng Đơn Tự Động (Copy &amp; Paste)</h3>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Dán tin đơn hàng thô (hỗ trợ MS 0053, chữ Hán, tăng ca 3-4h/ngày...) → Hệ thống tự bóc tách JSON và lưu vào SQLite</div>
+        </div>
+        <button class="close-x" onclick="closeModal('agent-modal')">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="span-2">
+            <label class="filter-label">Dán nguyên văn tin đơn hàng từ Zalo / Word / PDF</label>
+            <textarea id="agent-raw" rows="8" class="textarea" placeholder="Dán tin đơn hàng Đài Loan tại đây..."></textarea>
+          </div>
+          <div>
+            <label class="filter-label">Trạng thái sau khi đăng</label>
+            <select id="agent-status" class="select">
+              <option value="open">Đăng công khai ngay</option>
+              <option value="urgent">Đăng Tuyển gấp</option>
+              <option value="pending">Lưu Chờ duyệt</option>
+            </select>
+          </div>
+          <div style="display:flex;align-items:flex-end;gap:8px;">
+            <button type="button" class="btn btn-outline" onclick="loadSampleHangDieu()">Dán thử mẫu MS 0053</button>
+            <button type="button" class="btn btn-agent" style="flex:1;" onclick="submitAgentIngest()">Phân tích &amp; Lưu vào Database</button>
+          </div>
+        </div>
+        <div id="agent-result-preview" class="hidden card" style="padding:14px;background:var(--surface-subtle);font-size:13px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OFFICER PROFILE EDIT MODAL -->
+  <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" onclick="backdropClose(event,'profile-modal')">
+    <div class="modal-box sm">
+      <div class="modal-head">
+        <h3 style="margin:0;font-size:17px;">Cập nhật Hồ sơ Cán bộ</h3>
+        <button class="close-x" onclick="closeModal('profile-modal')">×</button>
+      </div>
+      <form class="modal-body" onsubmit="saveMyProfile(event)">
+        <div><label class="filter-label">Họ và tên</label><input id="pf-name" required class="input" /></div>
+        <div><label class="filter-label">Chức vụ</label><input id="pf-title" class="input" /></div>
+        <div><label class="filter-label">Số điện thoại / Zalo</label><input id="pf-phone" required class="input tabular" /></div>
+        <div><label class="filter-label">Link Facebook cá nhân</label><input id="pf-fb" class="input" placeholder="https://facebook.com/..." /></div>
+        <div><label class="filter-label">Khu vực phụ trách (cách nhau dấu phẩy)</label><input id="pf-regions" class="input" placeholder="Đài Bắc, Đài Trung" /></div>
+        <div><label class="filter-label">Link ảnh đại diện (tùy chọn)</label><input id="pf-avatar" class="input" placeholder="https://..." /></div>
+        <div><label class="filter-label">Giới thiệu ngắn</label><textarea id="pf-bio" rows="2" class="textarea"></textarea></div>
+        <button type="submit" class="btn btn-brand" style="width:100%;padding:10px;">Lưu thay đổi</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ADMIN CREATE OFFICER MODAL -->
+  <div id="create-officer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" onclick="backdropClose(event,'create-officer-modal')">
+    <div class="modal-box sm">
+      <div class="modal-head">
+        <h3 style="margin:0;font-size:17px;">Thêm Tài Khoản Cán Bộ Mới (Admin)</h3>
+        <button class="close-x" onclick="closeModal('create-officer-modal')">×</button>
+      </div>
+      <form class="modal-body" onsubmit="handleCreateOfficer(event)">
+        <div><label class="filter-label">Họ và tên *</label><input id="co-name" required class="input" /></div>
+        <div><label class="filter-label">Email đăng nhập *</label><input id="co-email" type="email" required class="input" /></div>
+        <div><label class="filter-label">Mật khẩu *</label><input id="co-pass" type="text" required value="Canbo@123" class="input" /></div>
+        <div><label class="filter-label">SĐT / Zalo *</label><input id="co-phone" required class="input tabular" placeholder="09xxxxxxxx" /></div>
+        <div><label class="filter-label">Link Facebook</label><input id="co-fb" class="input" placeholder="https://facebook.com/..." /></div>
+        <div><label class="filter-label">Khu vực phụ trách</label><input id="co-regions" class="input" value="Đài Bắc" /></div>
+        <button type="submit" class="btn btn-brand" style="width:100%;padding:10px;">Tạo tài khoản Cán bộ</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- DESKTOP PHONE PRIVACY MODAL -->
+  <div id="call-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" onclick="backdropClose(event,'call-modal')">
+    <div class="modal-box sm">
+      <div class="modal-head">
+        <h3 style="margin:0;font-size:16px;">Bảo mật số điện thoại cán bộ</h3>
+        <button class="close-x" onclick="closeModal('call-modal')">×</button>
+      </div>
+      <div class="modal-body" id="call-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- MODULE 4: FLOATING AI CHATBOT & VOICE-TO-TEXT WIDGET -->
+  <button id="chat-fab" class="chat-fab" onclick="toggleChatDrawer()" aria-label="Mở Trợ lý AI tư vấn đơn Đài Loan">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17z"/></svg>
+    <span>AI Tư Vấn &amp; Lọc Đơn</span>
+  </button>
+
+  <aside id="chat-drawer" class="chat-drawer hidden" aria-label="Trợ lý AI lọc đơn Đài Loan">
+    <div class="chat-header">
+      <div>
+        <div style="font-weight:800;font-size:14.5px;">Trợ lý AI TaiwanWork Pro</div>
+        <div style="font-size:11.5px;color:#cbd5e1;">Lọc đơn bằng hội thoại &amp; Giọng nói tiếng Việt</div>
+      </div>
+      <button class="close-x" style="color:#fff;" onclick="toggleChatDrawer()">×</button>
+    </div>
+    <div id="chat-messages" class="chat-messages">
+      <div class="msg-bubble msg-ai">Xin chào! Bạn có thể gõ hoặc bấm nút <strong>Micro</strong> để nói nhu cầu (tuổi, chiều cao, khu vực Đài Loan, mức lương...) — tôi sẽ gọi bộ lọc database và trả về ngay các đơn phù hợp nhất!</div>
+    </div>
+    <div class="chat-suggestions">
+      <button class="chat-sug-btn" onclick="sendChatPreset('Nam 28 tuổi, cao 1m65, không có kinh nghiệm muốn tìm đơn Đài Trung lương trên 28.000 đài tệ')">Nam 28t, 1m65, Đài Trung ≥28k</button>
+      <button class="chat-sug-btn" onclick="sendChatPreset('Tìm đơn lấy hình xăm, nhận thấp bé')">Đơn lấy xăm &amp; thấp bé</button>
+      <button class="chat-sug-btn" onclick="sendChatPreset('Quy trình và hồ sơ đi Đài Loan gồm những gì?')">Quy trình &amp; Hồ sơ</button>
+    </div>
+    <form class="chat-input-bar" onsubmit="handleChatSubmit(event)">
+      <button type="button" id="chat-mic-btn" class="mic-btn" onclick="toggleVoiceInput()" title="Bấm để nói tiếng Việt (Web Speech API)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+      </button>
+      <input id="chat-input" class="input" style="padding:8px 11px;" placeholder="Nhập hoặc bấm Micro để nói..." autocomplete="off" />
+      <button type="submit" class="btn btn-brand btn-sm" style="padding:9px 13px;">Gửi</button>
+    </form>
+  </aside>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./demo-backend.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,979 @@
+// =========================================================================
+// TAIWANWORK PRO — FRONTEND APPLICATION (MODULE 1 + MODULE 4 AI CHATBOT)
+// =========================================================================
+const NTD_TO_VND = 800;
+let REGIONS = {};
+let INDUSTRIES = [];
+let ALL_ORDERS_CACHE = [];
+let OFFICERS_CACHE = [];
+let CURRENT_USER = null;
+let AUTH_TOKEN = localStorage.getItem("twpro_token") || "";
+let CURRENCY_MODE = "ntd";
+let CHAT_HISTORY = [];
+let VOICE_RECOGNITION = null;
+let IS_LISTENING = false;
+
+const FILTERS = {
+  status: "all",
+  region: "all",
+  county: "all",
+  industry: "all",
+  tattoo: false,
+  short: false,
+  couple: false,
+  returnee: false,
+  noExp: false
+};
+
+// =========================================================================
+// HELPERS & API CLIENT
+// =========================================================================
+let USE_STATIC_BACKEND = window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
+
+async function api(url, options = {}) {
+  const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  if (AUTH_TOKEN) headers.Authorization = `Bearer ${AUTH_TOKEN}`;
+  if (USE_STATIC_BACKEND && typeof window.TWPRO_STATIC_API === "function") {
+    return window.TWPRO_STATIC_API(url, { ...options, headers });
+  }
+  try {
+    const res = await fetch(url, { ...options, headers });
+    const ct = res.headers.get("content-type") || "";
+    if (!ct.includes("application/json") && typeof window.TWPRO_STATIC_API === "function") {
+      USE_STATIC_BACKEND = true;
+      return window.TWPRO_STATIC_API(url, { ...options, headers });
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  } catch (err) {
+    if (!USE_STATIC_BACKEND && typeof window.TWPRO_STATIC_API === "function" && (err instanceof TypeError || String(err.message).includes("HTTP 404"))) {
+      USE_STATIC_BACKEND = true;
+      return window.TWPRO_STATIC_API(url, { ...options, headers });
+    }
+    throw err;
+  }
+}
+
+function esc(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function fmtNtd(v) { return Number(v || 0).toLocaleString("vi-VN") + " NT$"; }
+function fmtVndTr(ntd) { return "~" + ((Number(ntd || 0) * NTD_TO_VND) / 1000000).toFixed(1).replace(".", ",") + " tr"; }
+function moneyPrimary(ntd) { return CURRENCY_MODE === "ntd" ? fmtNtd(ntd) : fmtVndTr(ntd) + " VNĐ"; }
+function moneySecondary(ntd) { return CURRENCY_MODE === "ntd" ? fmtVndTr(ntd) + " VNĐ" : fmtNtd(ntd); }
+function rangePrimary(a, b) {
+  if (CURRENCY_MODE === "ntd") return `${Number(a).toLocaleString("vi-VN")} – ${Number(b).toLocaleString("vi-VN")} NT$`;
+  return `~${Math.round((a * NTD_TO_VND) / 1e6)} – ${Math.round((b * NTD_TO_VND) / 1e6)} tr VNĐ`;
+}
+function rangeSecondary(a, b) {
+  if (CURRENCY_MODE === "ntd") return `~${Math.round((a * NTD_TO_VND) / 1e6)} – ${Math.round((b * NTD_TO_VND) / 1e6)} triệu VNĐ/tháng`;
+  return `${Number(a).toLocaleString("vi-VN")} – ${Number(b).toLocaleString("vi-VN")} NT$/tháng`;
+}
+
+function heightText(o) {
+  if (o.height_male && o.height_female) return `Nam ≥${o.height_male} • Nữ ≥${o.height_female}cm`;
+  if (o.height_male) return `Nam ≥ ${o.height_male} cm`;
+  if (o.height_female) return `Nữ ≥ ${o.height_female} cm`;
+  return "Không yêu cầu";
+}
+function weightText(o) {
+  if (o.weight_male && o.weight_female) return `Nam ≥${o.weight_male} • Nữ ≥${o.weight_female}kg`;
+  if (o.weight_male) return `Nam ≥ ${o.weight_male} kg`;
+  if (o.weight_female) return `Nữ ≥ ${o.weight_female} kg`;
+  return o.weight_note ? esc(o.weight_note) : "Tương đối";
+}
+
+function statusBadge(st) {
+  if (st === "urgent") return `<span class="badge b-urgent">⚡ Tuyển gấp</span>`;
+  if (st === "pending") return `<span class="badge b-pending">⏳ Chờ duyệt</span>`;
+  if (st === "closed") return `<span class="badge b-closed">Đã tuyển xong</span>`;
+  return `<span class="badge b-open">● Đang tuyển</span>`;
+}
+
+function isMobileDevice() {
+  const ua = navigator.userAgent || "";
+  return /Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(ua) || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 1024);
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 3000);
+}
+
+function openModal(id) { document.getElementById(id).classList.remove("hidden"); }
+function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
+function backdropClose(e, id) { if (e.target.id === id) closeModal(id); }
+
+// =========================================================================
+// PHONE PRIVACY (09xxxxxxxx) & ZALO / FACEBOOK CONSULTATION
+// =========================================================================
+function findOfficer(id) {
+  return OFFICERS_CACHE.find(o => o.id === id) || OFFICERS_CACHE[0] || {
+    id: "off-hung", name: "Cán bộ tư vấn", initials: "CB", phone_masked: "09xxxxxxxx", phone_raw: "0985412668",
+    zalo_url: "https://zalo.me/0985412668", facebook_url: "", avatar_color: "#0c414d", title: "Cán bộ tuyển dụng"
+  };
+}
+
+function handleCallOfficer(officerId) {
+  const off = findOfficer(officerId);
+  if (isMobileDevice() && off.phone_raw) {
+    window.location.href = "tel:" + off.phone_raw;
+    return;
+  }
+  document.getElementById("call-modal-body").innerHTML = `
+    <div style="display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;background:var(--surface-subtle);border:1px solid var(--border);">
+      <div class="avatar" style="background:${esc(off.avatar_color)};width:44px;height:44px;">${off.avatar_url ? `<img src="${esc(off.avatar_url)}" alt="">` : esc(off.initials)}</div>
+      <div>
+        <div style="font-weight:700;">${esc(off.name)}</div>
+        <div style="font-size:12px;color:var(--text-muted);">${esc(off.title)}</div>
+        <div style="font-size:12.5px;font-weight:700;margin-top:2px;" class="tabular">Hotline bảo mật: ${esc(off.phone_masked)}</div>
+      </div>
+    </div>
+    <p style="margin:0;font-size:13.5px;color:var(--text-muted);">
+      Số điện thoại được che bảo mật dạng <strong>${esc(off.phone_masked)}</strong> và chỉ hiện số khi bạn bấm <strong>Gọi</strong> trên điện thoại. Trên máy tính, mời bạn kết nối <strong>Zalo</strong> hoặc <strong>Facebook</strong> để được tư vấn ngay!
+    </p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-zalo" style="flex:1;" onclick="closeModal('call-modal'); openZalo('${esc(off.id)}')">Kết nối Zalo tư vấn</button>
+      ${off.facebook_url ? `<a class="btn btn-fb" href="${esc(off.facebook_url)}" target="_blank" rel="noopener">Facebook</a>` : ""}
+      <button class="btn btn-outline" onclick="closeModal('call-modal')">Đóng</button>
+    </div>
+  `;
+  openModal("call-modal");
+}
+
+function openZalo(officerId) {
+  const off = findOfficer(officerId);
+  window.open(off.zalo_url, "_blank", "noopener,noreferrer");
+  showToast(`Đang mở Zalo tư vấn trực tiếp với ${off.name}...`);
+}
+
+// =========================================================================
+// INITIALIZATION & NAVIGATION
+// =========================================================================
+async function boot() {
+  try {
+    const health = await api("/api/health");
+    REGIONS = health.regions || {};
+    INDUSTRIES = health.industries || [];
+  } catch (e) {
+    showToast("Không kết nối được API server: " + e.message);
+  }
+
+  if (AUTH_TOKEN) {
+    try {
+      const me = await api("/api/auth/me");
+      CURRENT_USER = me.user;
+    } catch {
+      AUTH_TOKEN = "";
+      localStorage.removeItem("twpro_token");
+    }
+  }
+
+  syncAuthUI();
+  await loadOfficers();
+  renderRegionPills();
+  renderIndustryPills();
+  await loadOrders();
+  if (CURRENT_USER) await refreshPendingBadge();
+}
+
+function syncAuthUI() {
+  const loggedIn = Boolean(CURRENT_USER);
+  document.getElementById("btn-login-open").classList.toggle("hidden", loggedIn);
+  document.getElementById("user-pill").classList.toggle("hidden", !loggedIn);
+  document.getElementById("btn-agent-paste").classList.toggle("hidden", !loggedIn);
+  document.getElementById("nav-admin").classList.toggle("hidden", !loggedIn);
+  if (loggedIn) {
+    document.getElementById("user-pill-name").textContent = `${CURRENT_USER.role === "admin" ? "Admin" : "Cán bộ"}: ${CURRENT_USER.name}`;
+    document.getElementById("btn-add-officer").classList.toggle("hidden", CURRENT_USER.role !== "admin");
+    document.getElementById("admin-role-desc").textContent = CURRENT_USER.role === "admin"
+      ? "Bạn đang đăng nhập quyền Quản trị viên (Admin): duyệt đơn từ Agent A/B, chỉnh sửa toàn bộ đơn và tạo tài khoản cán bộ."
+      : `Bạn đang đăng nhập quyền Cán bộ tuyển dụng (${CURRENT_USER.name}): đăng đơn gắn thông tin liên hệ của bạn và cập nhật hồ sơ.`;
+  }
+}
+
+function switchView(view) {
+  ["orders", "officers", "admin"].forEach(v => {
+    document.getElementById(`view-${v}`).classList.toggle("hidden", v !== view);
+    const nav = document.getElementById(`nav-${v}`);
+    if (nav) nav.classList.toggle("active", v === view);
+  });
+  if (view === "officers") renderOfficersDirectory();
+  if (view === "admin") loadAdminData();
+}
+
+function toggleCurrency() {
+  CURRENCY_MODE = CURRENCY_MODE === "ntd" ? "vnd" : "ntd";
+  document.getElementById("btn-currency").textContent = CURRENCY_MODE === "ntd" ? "Ưu tiên NT$" : "Ưu tiên VNĐ";
+  renderOrders(ALL_ORDERS_CACHE);
+}
+
+// =========================================================================
+// ORDERS & FILTERS (LIVE SQLITE API)
+// =========================================================================
+let debounceTimer = null;
+function debouncedLoadOrders() {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(loadOrders, 220);
+}
+
+function renderRegionPills() {
+  const box = document.getElementById("region-pills");
+  const keys = Object.keys(REGIONS);
+  box.innerHTML = `<button class="pill ${FILTERS.region === 'all' ? 'active' : ''}" onclick="setRegion('all')">Toàn Đài Loan</button>` +
+    keys.map(r => `<button class="pill ${FILTERS.region === r ? 'active' : ''}" onclick="setRegion('${esc(r)}')">${esc(r)}</button>`).join("");
+
+  const countySel = document.getElementById("f-county");
+  const list = FILTERS.region === "all" ? Object.values(REGIONS).flat() : (REGIONS[FILTERS.region] || []);
+  countySel.innerHTML = `<option value="all">Tất cả huyện / TP</option>` +
+    list.map(c => `<option value="${esc(c)}" ${FILTERS.county === c ? 'selected' : ''}>${esc(c)}</option>`).join("");
+}
+
+function renderIndustryPills() {
+  const box = document.getElementById("industry-pills");
+  box.innerHTML = `<button class="pill ${FILTERS.industry === 'all' ? 'active' : ''}" onclick="setIndustry('all')">Tất cả ngành</button>` +
+    INDUSTRIES.map(ind => `<button class="pill ${FILTERS.industry === ind ? 'active' : ''}" onclick="setIndustry('${esc(ind)}')">${esc(ind)}</button>`).join("");
+}
+
+function setStatus(st) {
+  FILTERS.status = st;
+  document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.st === st));
+  loadOrders();
+}
+function setRegion(r) {
+  FILTERS.region = r;
+  FILTERS.county = "all";
+  renderRegionPills();
+  loadOrders();
+}
+function setIndustry(ind) {
+  FILTERS.industry = ind;
+  renderIndustryPills();
+  loadOrders();
+}
+function toggleBool(key) {
+  FILTERS[key] = !FILTERS[key];
+  const el = document.getElementById(`t-${key}`);
+  el.classList.toggle("active", FILTERS[key]);
+  el.querySelector(".toggle-dot").textContent = FILTERS[key] ? "✓" : "";
+  loadOrders();
+}
+
+function resetFilters() {
+  FILTERS.status = "all";
+  FILTERS.region = "all";
+  FILTERS.county = "all";
+  FILTERS.industry = "all";
+  ["tattoo", "short", "couple", "returnee", "noExp"].forEach(k => {
+    FILTERS[k] = false;
+    const el = document.getElementById(`t-${k}`);
+    el.classList.remove("active");
+    el.querySelector(".toggle-dot").textContent = "";
+  });
+  ["f-q", "f-age", "f-height", "f-weight"].forEach(id => { document.getElementById(id).value = ""; });
+  document.getElementById("f-gender").value = "all";
+  document.getElementById("f-base").value = "0";
+  document.getElementById("f-total").value = "0";
+  document.getElementById("f-sort").value = "priority";
+  document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.st === "all"));
+  renderRegionPills();
+  renderIndustryPills();
+  loadOrders();
+}
+
+function applyFiltersFromAI(f) {
+  resetFilters();
+  if (f.region) { FILTERS.region = f.region; renderRegionPills(); }
+  if (f.county) { FILTERS.county = f.county; document.getElementById("f-county").value = f.county; }
+  if (f.industry) { FILTERS.industry = f.industry; renderIndustryPills(); }
+  if (f.gender) document.getElementById("f-gender").value = f.gender;
+  if (f.age) document.getElementById("f-age").value = f.age;
+  if (f.height) document.getElementById("f-height").value = f.height;
+  if (f.weight) document.getElementById("f-weight").value = f.weight;
+  if (f.minBaseSalary) {
+    const sel = document.getElementById("f-base");
+    sel.value = f.minBaseSalary >= 30000 ? "30000" : (f.minBaseSalary >= 28000 ? "28000" : "20000");
+  }
+  ["tattoo", "short", "couple", "noExp"].forEach(k => {
+    if (f[k]) {
+      FILTERS[k] = true;
+      const el = document.getElementById(`t-${k}`);
+      el.classList.add("active");
+      el.querySelector(".toggle-dot").textContent = "✓";
+    }
+  });
+  switchView("orders");
+  loadOrders();
+  showToast("Đã đồng bộ bộ lọc từ Trợ lý AI lên màn hình chính!");
+}
+
+async function loadOrders() {
+  const params = new URLSearchParams();
+  const q = document.getElementById("f-q").value.trim();
+  const county = document.getElementById("f-county").value;
+  const gender = document.getElementById("f-gender").value;
+  const age = document.getElementById("f-age").value;
+  const height = document.getElementById("f-height").value;
+  const weight = document.getElementById("f-weight").value;
+  const minBase = document.getElementById("f-base").value;
+  const minTotal = document.getElementById("f-total").value;
+  const sort = document.getElementById("f-sort").value;
+
+  FILTERS.county = county;
+  if (q) params.set("q", q);
+  if (FILTERS.status !== "all") params.set("status", FILTERS.status);
+  if (FILTERS.region !== "all") params.set("region", FILTERS.region);
+  if (county && county !== "all") params.set("county", county);
+  if (FILTERS.industry !== "all") params.set("industry", FILTERS.industry);
+  if (gender !== "all") params.set("gender", gender);
+  if (age) params.set("age", age);
+  if (height) params.set("height", height);
+  if (weight) params.set("weight", weight);
+  if (Number(minBase) > 0) params.set("minBaseSalary", minBase);
+  if (Number(minTotal) > 0) params.set("minTotalIncome", minTotal);
+  if (FILTERS.tattoo) params.set("tattoo", "true");
+  if (FILTERS.short) params.set("short", "true");
+  if (FILTERS.couple) params.set("couple", "true");
+  if (FILTERS.returnee) params.set("returnee", "true");
+  if (FILTERS.noExp) params.set("noExp", "true");
+  if (sort) params.set("sort", sort);
+
+  const hasFilter = Array.from(params.keys()).some(k => k !== "sort");
+  document.getElementById("btn-reset-filters").classList.toggle("hidden", !hasFilter);
+
+  try {
+    const data = await api(`/api/orders?${params.toString()}`);
+    ALL_ORDERS_CACHE = data.orders || [];
+    renderOrders(ALL_ORDERS_CACHE);
+
+    if (!hasFilter) {
+      const open = ALL_ORDERS_CACHE.filter(o => o.status === "open" || o.status === "urgent");
+      document.getElementById("stat-open").textContent = open.length;
+      document.getElementById("stat-tattoo").textContent = open.filter(o => o.accepts_tattoo).length;
+      document.getElementById("stat-short").textContent = open.filter(o => o.accepts_short).length;
+    }
+  } catch (err) {
+    showToast("Lỗi tải đơn hàng: " + err.message);
+  }
+}
+
+function renderOrders(list) {
+  document.getElementById("orders-count-label").textContent = `Tìm thấy ${list.length} đơn hàng Đài Loan`;
+  const grid = document.getElementById("orders-grid");
+  const empty = document.getElementById("orders-empty");
+
+  if (list.length === 0) {
+    grid.innerHTML = "";
+    empty.classList.remove("hidden");
+    return;
+  }
+  empty.classList.add("hidden");
+
+  grid.innerHTML = list.map(o => {
+    const off = o.officer || findOfficer(o.officer_id);
+    return `
+      <article class="card order-card">
+        <div>
+          <div class="order-head">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;">
+              <span class="order-loc">📍 ${esc(o.region)} • ${esc(o.county)}</span>
+              <span class="order-code">${esc(o.id)}</span>
+            </div>
+            ${statusBadge(o.status)}
+          </div>
+
+          <h3 class="order-title" onclick="openDetail('${esc(o.id)}')">${esc(o.title)}</h3>
+          ${o.company_name ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Nhà máy: <strong>${esc(o.company_name)}</strong></div>` : ""}
+
+          <div class="tag-row">
+            <span class="badge b-neutral">${esc(o.industry)}</span>
+            ${o.fast_visa_tag ? `<span class="badge b-urgent">${esc(o.fast_visa_tag)}</span>` : ""}
+            ${o.accepts_tattoo ? `<span class="badge b-tattoo">Lấy hình xăm</span>` : ""}
+            ${o.accepts_short ? `<span class="badge b-short">Nhận thấp bé</span>` : ""}
+            ${o.couple_friendly ? `<span class="badge b-couple">Cặp vợ chồng</span>` : ""}
+            ${!o.experience_required ? `<span class="badge b-open">Không cần KN</span>` : ""}
+          </div>
+
+          <div class="salary-strip" style="margin-top:12px;">
+            <div class="salary-col">
+              <div class="salary-k">Lương cơ bản</div>
+              <div class="salary-v tabular">${moneyPrimary(o.base_salary_ntd)}</div>
+              <div class="salary-sub tabular">${moneySecondary(o.base_salary_ntd)}/tháng</div>
+            </div>
+            <div class="salary-col">
+              <div class="salary-k">Tổng thu nhập dự kiến</div>
+              <div class="salary-v tabular" style="color:var(--emerald);">${rangePrimary(o.total_income_min_ntd, o.total_income_max_ntd)}</div>
+              <div class="salary-sub tabular">${rangeSecondary(o.total_income_min_ntd, o.total_income_max_ntd)}</div>
+            </div>
+          </div>
+
+          <div class="specs-grid" style="margin-top:10px;">
+            <div class="spec-box"><div class="spec-k">Giới tính</div><div class="spec-v">${esc(o.gender)} (${o.total_slots})</div></div>
+            <div class="spec-box"><div class="spec-k">Độ tuổi</div><div class="spec-v tabular">${o.age_min}–${o.age_max} tuổi</div></div>
+            <div class="spec-box"><div class="spec-k">Chiều cao</div><div class="spec-v tabular">${heightText(o)}</div></div>
+            <div class="spec-box"><div class="spec-k">Cân nặng</div><div class="spec-v tabular">${weightText(o)}</div></div>
+          </div>
+
+          <div class="meta-lines" style="margin-top:10px;">
+            <div>⏱ <strong>Tăng ca:</strong> ${esc(o.overtime_text)}</div>
+            <div>🏠 <strong>Ăn ở:</strong> ${esc(o.housing_benefit)}</div>
+            <div>💼 <strong>Phí xuất cảnh:</strong> ${esc(o.exit_fee_text)}</div>
+          </div>
+        </div>
+
+        <div class="officer-strip">
+          <div class="officer-row">
+            <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+              <div class="avatar" style="background:${esc(off.avatar_color)};">${off.avatar_url ? `<img src="${esc(off.avatar_url)}" alt="">` : esc(off.initials)}</div>
+              <div style="min-width:0;">
+                <div style="font-size:12.5px;font-weight:700;">${esc(off.name)}</div>
+                <div style="font-size:12px;color:var(--text-muted);" class="tabular">Phụ trách • ${esc(off.phone_masked)}</div>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-call btn-sm" onclick="handleCallOfficer('${esc(off.id)}')">Gọi ngay</button>
+              <button class="btn btn-zalo btn-sm" onclick="openZalo('${esc(off.id)}')">Zalo</button>
+              ${off.facebook_url ? `<a class="btn btn-fb btn-sm" href="${esc(off.facebook_url)}" target="_blank" rel="noopener">FB</a>` : ""}
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="font-size:11.5px;color:var(--text-muted);">Tuyển: ${esc(o.interview_type)}</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-outline btn-sm" onclick="copyCTV('${esc(o.id)}')">Copy tin CTV</button>
+              <button class="btn btn-brand btn-sm" onclick="openDetail('${esc(o.id)}')">Chi tiết →</button>
+            </div>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+function openDetail(orderId) {
+  const o = ALL_ORDERS_CACHE.find(x => x.id === orderId);
+  if (!o) return;
+  const off = o.officer || findOfficer(o.officer_id);
+
+  document.getElementById("detail-head").innerHTML = `
+    <div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px;">
+        <span class="order-loc">📍 ${esc(o.location_detail || `${o.county}, ${o.region}`)}</span>
+        <span class="order-code">${esc(o.id)}</span>
+        ${statusBadge(o.status)}
+      </div>
+      <h3 style="margin:0;font-size:18px;line-height:1.35;">${esc(o.title)}</h3>
+    </div>
+    <button class="close-x" onclick="closeModal('detail-modal')">×</button>
+  `;
+
+  document.getElementById("detail-body").innerHTML = `
+    <div class="salary-strip">
+      <div class="salary-col">
+        <div class="salary-k">Lương cơ bản</div>
+        <div class="salary-v tabular">${fmtNtd(o.base_salary_ntd)}</div>
+        <div class="salary-sub tabular">${fmtVndTr(o.base_salary_ntd)} VNĐ/tháng</div>
+      </div>
+      <div class="salary-col">
+        <div class="salary-k">Tổng thu nhập dự kiến</div>
+        <div class="salary-v tabular" style="color:var(--emerald);">${Number(o.total_income_min_ntd).toLocaleString("vi-VN")} – ${Number(o.total_income_max_ntd).toLocaleString("vi-VN")} NT$</div>
+        <div class="salary-sub tabular">${fmtVndTr(o.total_income_min_ntd)} – ${fmtVndTr(o.total_income_max_ntd)} VNĐ/tháng</div>
+      </div>
+    </div>
+
+    <div class="specs-grid">
+      <div class="spec-box"><div class="spec-k">Giới tính / SL</div><div class="spec-v">${esc(o.gender)} (${o.total_slots})</div></div>
+      <div class="spec-box"><div class="spec-k">Độ tuổi</div><div class="spec-v tabular">${o.age_min}–${o.age_max} tuổi</div></div>
+      <div class="spec-box"><div class="spec-k">Chiều cao</div><div class="spec-v tabular">${heightText(o)}</div></div>
+      <div class="spec-box"><div class="spec-k">Cân nặng</div><div class="spec-v tabular">${weightText(o)}</div></div>
+    </div>
+
+    <div class="meta-lines">
+      <div><strong>Nhà máy:</strong> ${esc(o.company_name || o.title)}</div>
+      <div><strong>Địa điểm:</strong> ${esc(o.location_detail || `${o.county}, ${o.region}`)}</div>
+      <div><strong>Tăng ca:</strong> ${esc(o.overtime_text)}</div>
+      <div><strong>Chế độ ăn ở:</strong> ${esc(o.housing_benefit)}</div>
+      <div><strong>Kinh nghiệm:</strong> ${esc(o.experience_note)}</div>
+      <div><strong>Phí xuất cảnh:</strong> ${esc(o.exit_fee_text)}</div>
+      <div><strong>Hình thức tuyển:</strong> ${esc(o.interview_type)}</div>
+      <div><strong>Nội dung công việc:</strong> ${esc(o.summary)}</div>
+    </div>
+
+    ${o.requirements && o.requirements.length ? `
+      <div>
+        <div class="filter-label">Yêu cầu tuyển chọn</div>
+        <ul style="margin:4px 0 0;padding-left:18px;font-size:13.5px;">
+          ${o.requirements.map(r => `<li style="margin-bottom:4px;">${esc(r)}</li>`).join("")}
+        </ul>
+      </div>
+    ` : ""}
+
+    <div style="padding:14px;border-radius:12px;background:var(--surface-subtle);border:1px solid var(--border);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div class="avatar" style="background:${esc(off.avatar_color)};width:44px;height:44px;">${off.avatar_url ? `<img src="${esc(off.avatar_url)}" alt="">` : esc(off.initials)}</div>
+        <div>
+          <div style="font-size:11.5px;color:var(--text-muted);">Người phụ trách đơn hàng này</div>
+          <div style="font-weight:700;font-size:14.5px;">${esc(off.name)}</div>
+          <div style="font-size:12px;color:var(--text-muted);" class="tabular">Hotline bảo mật: <strong>${esc(off.phone_masked)}</strong> • ${esc(off.working_hours)}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-call btn-sm" onclick="handleCallOfficer('${esc(off.id)}')">Gọi ngay</button>
+        <button class="btn btn-zalo btn-sm" onclick="openZalo('${esc(off.id)}')">Chat Zalo</button>
+        ${off.facebook_url ? `<a class="btn btn-fb btn-sm" href="${esc(off.facebook_url)}" target="_blank" rel="noopener">Facebook</a>` : ""}
+      </div>
+    </div>
+  `;
+
+  document.getElementById("detail-foot").innerHTML = `
+    <button class="btn btn-outline btn-sm" onclick="copyCTV('${esc(o.id)}')">Sao chép tin chuẩn CTV</button>
+    <button class="btn btn-brand btn-sm" onclick="closeModal('detail-modal')">Đóng</button>
+  `;
+  openModal("detail-modal");
+}
+
+function copyCTV(orderId) {
+  const o = ALL_ORDERS_CACHE.find(x => x.id === orderId);
+  if (!o) return;
+  const off = o.officer || findOfficer(o.officer_id);
+  const txt = [
+    `🇹🇼 ${o.id} — ${o.fast_visa_tag || (o.status === "urgent" ? "TUYỂN GẤP" : "ĐANG TUYỂN")}`,
+    `CÔNG TY: ${o.company_name || o.title}`,
+    `Địa điểm: ${o.location_detail || `${o.county}, ${o.region}`}`,
+    `Số lượng: ${o.total_slots} ${o.gender} (${o.industry})`,
+    `Tuổi: ${o.age_min}–${o.age_max} | Cao: ${heightText(o)} | Nặng: ${weightText(o)}`,
+    `Nội dung công việc: ${o.summary}`,
+    `Lương cơ bản: ${fmtNtd(o.base_salary_ntd)} | Tổng TN: ${Number(o.total_income_min_ntd).toLocaleString("vi-VN")}–${Number(o.total_income_max_ntd).toLocaleString("vi-VN")} NT$`,
+    `Tăng ca: ${o.overtime_text}`,
+    `Phí ăn ở: ${o.housing_benefit}`,
+    `Hình thức tuyển: ${o.interview_type}`,
+    `📞 Phụ trách: ${off.name} (${off.phone_masked}) — Nhắn Zalo tư vấn trực tiếp`
+  ].join("\n");
+  navigator.clipboard?.writeText(txt).then(() => showToast(`Đã sao chép tin chuẩn đơn ${o.id}!`)).catch(() => showToast("Không thể sao chép tự động"));
+}
+
+// =========================================================================
+// OFFICERS DIRECTORY
+// =========================================================================
+async function loadOfficers() {
+  const data = await api("/api/officers");
+  OFFICERS_CACHE = data.officers || [];
+  document.getElementById("stat-officers").textContent = OFFICERS_CACHE.filter(o => o.role === "officer").length || OFFICERS_CACHE.length;
+}
+
+function renderOfficersDirectory() {
+  const grid = document.getElementById("officers-grid");
+  grid.innerHTML = OFFICERS_CACHE.map(off => `
+    <div class="card" style="padding:18px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
+      <div>
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <div class="avatar" style="background:${esc(off.avatar_color)};width:50px;height:50px;font-size:15px;">${off.avatar_url ? `<img src="${esc(off.avatar_url)}" alt="">` : esc(off.initials)}</div>
+          <div style="flex:1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 style="margin:0;font-size:16px;">${esc(off.name)}</h3>
+              <span class="badge b-open tabular">${off.open_orders || 0} đơn đang tuyển</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">${esc(off.title)}</div>
+            <div class="tag-row">
+              ${(off.regions || []).map(r => `<span class="badge b-neutral">${esc(r)}</span>`).join("")}
+            </div>
+          </div>
+        </div>
+        <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);font-size:12.5px;">
+          <div style="display:flex;justify-content:space-between;"><span>Hotline bảo mật:</span><strong class="tabular">${esc(off.phone_masked)}</strong></div>
+          <div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Giờ hỗ trợ:</span><span>${esc(off.working_hours)}</span></div>
+        </div>
+        <p style="margin:10px 0 0;font-size:13px;color:var(--text-muted);">${esc(off.bio)}</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border);">
+        <button class="btn btn-call btn-sm" style="flex:1;" onclick="handleCallOfficer('${esc(off.id)}')">Gọi ${esc(off.phone_masked)}</button>
+        <button class="btn btn-zalo btn-sm" style="flex:1;" onclick="openZalo('${esc(off.id)}')">Zalo tư vấn</button>
+        ${off.facebook_url ? `<a class="btn btn-fb btn-sm" href="${esc(off.facebook_url)}" target="_blank" rel="noopener">Facebook</a>` : ""}
+      </div>
+    </div>
+  `).join("");
+}
+
+// =========================================================================
+// AUTH, ADMIN APPROVAL, AGENT INGEST & OFFICER PROFILE (MODULE 1 & 2)
+// =========================================================================
+function openLoginModal() { openModal("login-modal"); }
+function fillDemo(email, pass) {
+  document.getElementById("login-email").value = email;
+  document.getElementById("login-pass").value = pass;
+}
+
+async function handleLogin(e) {
+  e.preventDefault();
+  const errEl = document.getElementById("login-err");
+  errEl.classList.add("hidden");
+  try {
+    const res = await api("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        email: document.getElementById("login-email").value,
+        password: document.getElementById("login-pass").value
+      })
+    });
+    AUTH_TOKEN = res.token;
+    CURRENT_USER = res.user;
+    localStorage.setItem("twpro_token", AUTH_TOKEN);
+    closeModal("login-modal");
+    syncAuthUI();
+    await loadOfficers();
+    await refreshPendingBadge();
+    showToast(`Chào mừng ${CURRENT_USER.name}!`);
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.classList.remove("hidden");
+  }
+}
+
+function logout() {
+  AUTH_TOKEN = "";
+  CURRENT_USER = null;
+  localStorage.removeItem("twpro_token");
+  syncAuthUI();
+  switchView("orders");
+  showToast("Đã đăng xuất");
+}
+
+async function refreshPendingBadge() {
+  if (!CURRENT_USER) return;
+  try {
+    const res = await api("/api/orders?includePending=true&status=pending");
+    document.getElementById("pending-badge").textContent = res.count || 0;
+  } catch {}
+}
+
+async function loadAdminData() {
+  if (!CURRENT_USER) return;
+  try {
+    const [ordersRes, logsRes] = await Promise.all([
+      api("/api/orders?includePending=true"),
+      api("/api/ingest-logs")
+    ]);
+    const list = ordersRes.orders || [];
+    const pendingCount = list.filter(o => o.status === "pending").length;
+    document.getElementById("pending-badge").textContent = pendingCount;
+
+    document.getElementById("admin-orders-tbody").innerHTML = list.map(o => `
+      <tr>
+        <td>
+          <div style="font-weight:700;">${esc(o.id)}</div>
+          <div style="font-size:12px;color:var(--text-muted);max-width:260px;">${esc(o.title)}</div>
+        </td>
+        <td style="white-space:nowrap;">${esc(o.region)}<br><span style="font-size:11.5px;color:var(--text-muted);">${esc(o.county)}</span></td>
+        <td>${statusBadge(o.status)}</td>
+        <td><span class="badge b-neutral">${esc(o.source)}</span></td>
+        <td style="white-space:nowrap;">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${o.status === "pending" ? `<button class="btn btn-call btn-sm" onclick="approveOrder('${esc(o.id)}')">Duyệt đăng</button>` : ""}
+            ${o.status !== "closed" ? `<button class="btn btn-outline btn-sm" onclick="closeOrderStatus('${esc(o.id)}')">Đóng đơn</button>` : `<button class="btn btn-outline btn-sm" onclick="approveOrder('${esc(o.id)}')">Mở lại</button>`}
+            <button class="btn btn-danger btn-sm" onclick="removeOrder('${esc(o.id)}')">Xóa</button>
+          </div>
+        </td>
+      </tr>
+    `).join("");
+
+    const logs = logsRes.logs || [];
+    document.getElementById("admin-logs-list").innerHTML = logs.length === 0
+      ? `<div style="font-size:13px;color:var(--text-muted);">Chưa có nhật ký chạy Agent. Hãy chạy <code>npm run agent:local:once</code> hoặc <code>npm run agent:zalo:test</code> để xem đồng bộ tự động!</div>`
+      : logs.map(l => `
+          <div style="padding:9px 11px;border-radius:9px;background:var(--surface-subtle);border:1px solid var(--border);font-size:12px;">
+            <div style="display:flex;justify-content:space-between;gap:6px;">
+              <strong>${esc(l.agent_type)}</strong>
+              <span class="badge ${l.status === 'error' ? 'b-couple' : (l.status === 'pending' ? 'b-pending' : 'b-open')}">${esc(l.status)}</span>
+            </div>
+            <div style="margin-top:4px;">${esc(l.message)}</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${esc(l.source_ref)} • ${new Date(l.created_at).toLocaleString("vi-VN")}</div>
+          </div>
+        `).join("");
+  } catch (err) {
+    showToast("Lỗi tải dữ liệu quản trị: " + err.message);
+  }
+}
+
+async function approveOrder(id) {
+  await api(`/api/orders/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status: "open" }) });
+  showToast(`Đã duyệt & đăng công khai đơn ${id}!`);
+  await loadAdminData();
+  await loadOrders();
+}
+async function closeOrderStatus(id) {
+  await api(`/api/orders/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status: "closed" }) });
+  showToast(`Đã chuyển đơn ${id} sang Đã tuyển xong`);
+  await loadAdminData();
+  await loadOrders();
+}
+async function removeOrder(id) {
+  if (!confirm(`Xóa đơn hàng ${id}?`)) return;
+  await api(`/api/orders/${encodeURIComponent(id)}`, { method: "DELETE" });
+  showToast(`Đã xóa đơn ${id}`);
+  await loadAdminData();
+  await loadOrders();
+}
+
+function openAgentModal() {
+  document.getElementById("agent-result-preview").classList.add("hidden");
+  openModal("agent-modal");
+}
+
+function loadSampleHangDieu() {
+  document.getElementById("agent-raw").value = `MS 0053 – ĐẦY ĐỦ GIẤY TỜ , ĐÓNG VISA LUÔN
+CÔNG TY : HẰNG DIỆU (恒耀工業股份有限公司)
+Địa điểm: KHU NHÂN ĐỨC , ĐÀI NAM ( 台南市仁德區)
+Số Lượng: 5 NAM
+Tuổi: 20-35 tuổi , chiều cao: 165 cm trở lên, cân nặng tương đối
+Yêu cầu: Không cận thị , có thể lực tốt, chăm chỉ, chịu khó, nhanh nhẹn, phối hợp tốt
+Nội dung công việc: Sản xuất các loại ốc vít （cung cấp cho ngành hàng không , điện tử , cơ khí ）lên xuống nguyên liệu , thao tác máy,kiểm tra sản phẩm , đóng gói......và các công việc khác cho chủ sắp xếp.
+Lương cơ bản: 30.900 Đài tệ/ tháng + TĂNG CA KHOẢNG 3-4 H
+Tăng ca: theo tình hình thực tế công việc và năng lực làm việc , phối hợp tiến độ sản xuất xưởng có nhiều người việt ( HIỆN tăng ca 3 -4 H / NGÀY )
+Phí ăn ở : 2500 đài tệ / tháng ( CUNG CẤP 3 BỮA )
+Có xe công ty đưa đón đi làm
+Hình thức tuyển dụng form + pv line`;
+}
+
+async function submitAgentIngest() {
+  const raw = document.getElementById("agent-raw").value.trim();
+  const status = document.getElementById("agent-status").value;
+  if (!raw) return showToast("Vui lòng dán nội dung đơn hàng trước!");
+  try {
+    const res = await api("/api/orders/ingest", {
+      method: "POST",
+      body: JSON.stringify({
+        raw_text: raw,
+        status,
+        source: "web_agent_paste",
+        source_ref: "Copy-Paste trên Web"
+      })
+    });
+    const o = res.order;
+    const box = document.getElementById("agent-result-preview");
+    box.innerHTML = `<strong>✓ Agent đã bóc tách & lưu vào SQLite (${esc(res.parser)}):</strong><br>Mã: <strong>${esc(o.id)}</strong> • ${esc(o.title)} • ${esc(o.region)} (${esc(o.county)}) • Lương CB ${fmtNtd(o.base_salary_ntd)} • Trạng thái: <strong>${esc(o.status)}</strong>`;
+    box.classList.remove("hidden");
+    showToast(`Đã đăng đơn ${o.id} thành công!`);
+    await loadOrders();
+    await loadAdminData();
+  } catch (err) {
+    showToast("Lỗi đăng đơn: " + err.message);
+  }
+}
+
+function openProfileModal() {
+  if (!CURRENT_USER) return;
+  document.getElementById("pf-name").value = CURRENT_USER.name || "";
+  document.getElementById("pf-title").value = CURRENT_USER.title || "";
+  document.getElementById("pf-phone").value = CURRENT_USER.phone_raw || "";
+  document.getElementById("pf-fb").value = CURRENT_USER.facebook_url || "";
+  document.getElementById("pf-regions").value = (CURRENT_USER.regions || []).join(", ");
+  document.getElementById("pf-avatar").value = CURRENT_USER.avatar_url || "";
+  document.getElementById("pf-bio").value = CURRENT_USER.bio || "";
+  openModal("profile-modal");
+}
+
+async function saveMyProfile(e) {
+  e.preventDefault();
+  try {
+    const res = await api(`/api/officers/${encodeURIComponent(CURRENT_USER.id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        name: document.getElementById("pf-name").value,
+        title: document.getElementById("pf-title").value,
+        phone: document.getElementById("pf-phone").value,
+        facebook_url: document.getElementById("pf-fb").value,
+        regions: document.getElementById("pf-regions").value,
+        avatar_url: document.getElementById("pf-avatar").value,
+        bio: document.getElementById("pf-bio").value
+      })
+    });
+    CURRENT_USER = res.officer;
+    syncAuthUI();
+    closeModal("profile-modal");
+    await loadOfficers();
+    await loadOrders();
+    showToast("Đã cập nhật hồ sơ cán bộ!");
+  } catch (err) {
+    showToast("Lỗi cập nhật: " + err.message);
+  }
+}
+
+function openCreateOfficerModal() { openModal("create-officer-modal"); }
+async function handleCreateOfficer(e) {
+  e.preventDefault();
+  try {
+    await api("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({
+        name: document.getElementById("co-name").value,
+        email: document.getElementById("co-email").value,
+        password: document.getElementById("co-pass").value,
+        phone: document.getElementById("co-phone").value,
+        facebook_url: document.getElementById("co-fb").value,
+        regions: document.getElementById("co-regions").value.split(",").map(s => s.trim()).filter(Boolean)
+      })
+    });
+    closeModal("create-officer-modal");
+    e.target.reset();
+    await loadOfficers();
+    showToast("Đã tạo tài khoản cán bộ mới!");
+  } catch (err) {
+    showToast("Lỗi: " + err.message);
+  }
+}
+
+// =========================================================================
+// MODULE 4: FLOATING AI CHATBOT & VOICE-TO-TEXT (WEB SPEECH API)
+// =========================================================================
+function toggleChatDrawer() {
+  const drawer = document.getElementById("chat-drawer");
+  drawer.classList.toggle("hidden");
+  if (!drawer.classList.contains("hidden")) {
+    document.getElementById("chat-input").focus();
+  }
+}
+
+function sendChatPreset(text) {
+  document.getElementById("chat-input").value = text;
+  handleChatSubmit(new Event("submit"));
+}
+
+function appendChatBubble(role, htmlContent) {
+  const box = document.getElementById("chat-messages");
+  const div = document.createElement("div");
+  div.className = `msg-bubble ${role === "user" ? "msg-user" : "msg-ai"}`;
+  div.innerHTML = htmlContent;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return div;
+}
+
+function formatSimpleMarkdown(str) {
+  return esc(str)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*(.+?)\*/g, "<em>$1</em>")
+    .replace(/`(.+?)`/g, "<code style='background:#f1f5f9;padding:1px 4px;border-radius:4px;'>$1</code>");
+}
+
+let LAST_AI_FILTERS = null;
+
+async function handleChatSubmit(e) {
+  e.preventDefault();
+  const input = document.getElementById("chat-input");
+  const text = input.value.trim();
+  if (!text) return;
+
+  input.value = "";
+  appendChatBubble("user", esc(text));
+  CHAT_HISTORY.push({ role: "user", text });
+
+  const typing = appendChatBubble("assistant", "<em>Đang phân tích hồ sơ &amp; lọc đơn trong SQLite...</em>");
+
+  try {
+    const res = await api("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: text, history: CHAT_HISTORY })
+    });
+    typing.remove();
+
+    let html = formatSimpleMarkdown(res.reply || "");
+    if (res.appliedFilters) {
+      LAST_AI_FILTERS = res.appliedFilters;
+      html += `<div style="margin-top:8px;"><button class="btn btn-outline btn-sm" onclick="applyFiltersFromAI(LAST_AI_FILTERS)">⚡ Áp dụng bộ lọc này lên màn hình chính</button></div>`;
+    }
+    if (Array.isArray(res.orders) && res.orders.length > 0) {
+      html += res.orders.map(o => {
+        const off = o.officer || findOfficer(o.officer_id);
+        return `
+          <div class="chat-order-mini">
+            <div style="display:flex;justify-content:space-between;gap:6px;">
+              <strong>${esc(o.id)} • ${esc(o.county)}</strong>
+              <span style="color:var(--emerald);font-weight:700;" class="tabular">${fmtNtd(o.base_salary_ntd)}</span>
+            </div>
+            <div style="margin:3px 0;font-weight:600;">${esc(o.title)}</div>
+            <div style="color:var(--text-muted);">Tổng TN: ${Number(o.total_income_min_ntd).toLocaleString("vi-VN")}–${Number(o.total_income_max_ntd).toLocaleString("vi-VN")} NT$ • ${o.age_min}–${o.age_max}t</div>
+            <div style="margin-top:6px;display:flex;gap:6px;">
+              <button class="btn btn-brand btn-sm" onclick="openOrderFromChat('${esc(o.id)}')">Xem chi tiết</button>
+              <button class="btn btn-zalo btn-sm" onclick="openZalo('${esc(off.id)}')">Zalo ${esc(off.name.split(' ').pop())}</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    appendChatBubble("assistant", html);
+    CHAT_HISTORY.push({ role: "assistant", text: res.reply || "" });
+  } catch (err) {
+    typing.innerHTML = `<span style="color:#b91c1c;">Lỗi: ${esc(err.message)}</span>`;
+  }
+}
+
+async function openOrderFromChat(id) {
+  let found = ALL_ORDERS_CACHE.find(o => o.id === id);
+  if (!found) {
+    try {
+      const res = await api(`/api/orders/${encodeURIComponent(id)}`);
+      if (res.order) {
+        ALL_ORDERS_CACHE.push(res.order);
+        found = res.order;
+      }
+    } catch {}
+  }
+  if (found) openDetail(id);
+}
+
+function toggleVoiceInput() {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    showToast("Trình duyệt này chưa hỗ trợ Web Speech API (hãy dùng Chrome hoặc Edge trên Windows 11).");
+    return;
+  }
+  const btn = document.getElementById("chat-mic-btn");
+  if (IS_LISTENING && VOICE_RECOGNITION) {
+    VOICE_RECOGNITION.stop();
+    return;
+  }
+  VOICE_RECOGNITION = new SpeechRec();
+  VOICE_RECOGNITION.lang = "vi-VN";
+  VOICE_RECOGNITION.interimResults = false;
+  VOICE_RECOGNITION.maxAlternatives = 1;
+
+  VOICE_RECOGNITION.onstart = () => {
+    IS_LISTENING = true;
+    btn.classList.add("listening");
+    showToast("Đang lắng nghe giọng nói tiếng Việt...");
+  };
+  VOICE_RECOGNITION.onresult = (event) => {
+    const transcript = event.results?.[0]?.[0]?.transcript || "";
+    if (transcript) {
+      document.getElementById("chat-input").value = transcript;
+      handleChatSubmit(new Event("submit"));
+    }
+  };
+  VOICE_RECOGNITION.onerror = (ev) => {
+    showToast("Không nhận được giọng nói (" + ev.error + "). Hãy kiểm tra quyền Micro.");
+  };
+  VOICE_RECOGNITION.onend = () => {
+    IS_LISTENING = false;
+    btn.classList.remove("listening");
+  };
+  VOICE_RECOGNITION.start();
+}
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    ["detail-modal", "login-modal", "agent-modal", "profile-modal", "create-officer-modal", "call-modal"].forEach(closeModal);
+  }
+});
+
+boot();

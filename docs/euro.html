@@ -1,0 +1,2510 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EuroWork VN — Cổng Thông Tin Đơn Hàng Châu Âu Minh Bạch</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1f3a'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23eab308' stroke-width='1.8' stroke-dasharray='3 3'/%3E%3Cpath d='M16 8.5l1.9 5.1h5.3l-4.2 3.2 1.6 5.2-4.6-3.1-4.6 3.1 1.6-5.2-4.2-3.2h5.3z' fill='%23facc15'/%3E%3C/svg%3E" />
+  <meta name="description" content="Cổng thông tin đơn hàng xuất khẩu lao động Châu Âu minh bạch cho Cộng tác viên và Người lao động. Lọc nhanh theo chiều cao, cân nặng, độ tuổi, cặp vợ chồng, mức lương, tổng thu nhập và liên hệ trực tiếp cán bộ phụ trách." />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      background-color: var(--background, #f6f8fb);
+      color: var(--foreground, #0f172a);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+      margin: 0;
+      padding: 0;
+      line-height: 1.5;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Subtle scrollbar for horizontal filter pills */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Custom surface & border helpers respecting host theme tokens with safe standalone fallbacks */
+    .surface-page {
+      background-color: var(--background, #f6f8fb);
+    }
+    .surface-card {
+      background-color: var(--card, #ffffff);
+      border-color: var(--border, #e2e8f0);
+    }
+    .surface-subtle {
+      background-color: var(--content, rgba(148, 163, 184, 0.08));
+      border-color: var(--border, #e2e8f0);
+    }
+    .text-main {
+      color: var(--foreground, #0f172a);
+    }
+    .text-muted {
+      color: var(--muted-foreground, #475569);
+    }
+    .border-line {
+      border-color: var(--border, #e2e8f0);
+    }
+
+    /* Brand Hero Banner — Deep European Royal Navy with warm gold accents */
+    .eu-hero {
+      background: linear-gradient(135deg, #0b1f3a 0%, #12315c 58%, #18427a 100%);
+      position: relative;
+      overflow: hidden;
+    }
+    .eu-hero::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 88% 18%, rgba(217, 164, 65, 0.16) 0%, transparent 45%),
+                  radial-gradient(circle at 12% 95%, rgba(56, 139, 253, 0.14) 0%, transparent 48%);
+      pointer-events: none;
+    }
+
+    /* Card hover elevation */
+    .order-card {
+      transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+    }
+    .order-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 28px -12px rgba(15, 35, 66, 0.18);
+      border-color: rgba(27, 77, 137, 0.45);
+    }
+
+    /* Form controls */
+    .field-input {
+      background-color: var(--background, #f8fafc);
+      color: var(--foreground, #0f172a);
+      border: 1px solid var(--border, #cbd5e1);
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .field-input:focus {
+      outline: none;
+      border-color: #1d4ed8;
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
+    }
+
+    /* Custom Toggle Switch */
+    .toggle-track {
+      width: 40px;
+      height: 22px;
+      border-radius: 9999px;
+      background-color: rgba(148, 163, 184, 0.45);
+      transition: background-color 180ms ease;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .toggle-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background-color: #ffffff;
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      transition: transform 180ms ease;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    }
+    .toggle-active .toggle-track {
+      background-color: #d97706;
+    }
+    .toggle-active .toggle-thumb {
+      transform: translateX(18px);
+    }
+
+    /* Modal backdrop */
+    .modal-overlay {
+      background-color: rgba(9, 18, 34, 0.68);
+      backdrop-filter: blur(4px);
+    }
+
+    /* Toast animation */
+    @keyframes slideUpFade {
+      from { opacity: 0; transform: translate(-50%, 14px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-enter {
+      animation: slideUpFade 200ms ease-out forwards;
+    }
+
+    /* Semantic badge styling that holds crisp contrast in light & dark mode */
+    .badge-open {
+      background-color: rgba(5, 150, 105, 0.14);
+      color: #059669;
+      border: 1px solid rgba(5, 150, 105, 0.28);
+    }
+    .badge-urgent {
+      background-color: rgba(217, 119, 6, 0.14);
+      color: #d97706;
+      border: 1px solid rgba(217, 119, 6, 0.30);
+    }
+    .badge-closed {
+      background-color: rgba(100, 116, 139, 0.14);
+      color: var(--muted-foreground, #64748b);
+      border: 1px solid rgba(100, 116, 139, 0.25);
+    }
+    .badge-couple {
+      background-color: rgba(225, 29, 72, 0.11);
+      color: #e11d48;
+      border: 1px solid rgba(225, 29, 72, 0.26);
+    }
+    .badge-eligible {
+      background-color: rgba(16, 185, 129, 0.14);
+      color: #059669;
+      border: 1px solid rgba(16, 185, 129, 0.28);
+    }
+
+    /* Official contact button colors */
+    .btn-zalo {
+      background-color: #0068ff;
+      color: #ffffff;
+    }
+    .btn-zalo:hover {
+      background-color: #0055d4;
+    }
+    .btn-call {
+      background-color: #047857;
+      color: #ffffff;
+    }
+    .btn-call:hover {
+      background-color: #065f46;
+    }
+    .btn-navy {
+      background-color: #12315c;
+      color: #ffffff;
+    }
+    .btn-navy:hover {
+      background-color: #0b1f3a;
+    }
+
+    .market-pill-active {
+      background-color: #12315c !important;
+      color: #ffffff !important;
+      border-color: #12315c !important;
+    }
+    .market-pill-active .pill-count {
+      background-color: rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body class="surface-page text-main min-h-screen flex flex-col">
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 surface-card border-b border-line shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- Brand Identity -->
+      <a href="#top" id="brand-logo" class="flex items-center gap-2.5 min-w-0" onclick="switchView('orders'); return false;">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: linear-gradient(135deg, #0b1f3a, #1d4ed8);">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" stroke="#eab308" stroke-width="1.4" stroke-dasharray="2.5 2.5"/>
+            <path d="M12 6.5L13.3 10.1L17 10.1L14 12.3L15.1 15.9L12 13.7L8.9 15.9L10 12.3L7 10.1L10.7 10.1L12 6.5Z" fill="#facc15"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="font-bold text-base tracking-tight text-main truncate leading-tight">EuroWork VN</div>
+          <div class="text-xs text-muted truncate hidden sm:block">Đơn hàng Châu Âu Minh Bạch</div>
+        </div>
+      </a>
+
+      <!-- Center Navigation Tabs -->
+      <nav class="hidden md:flex items-center gap-1" aria-label="Điều hướng chính">
+        <button id="nav-orders" type="button" onclick="switchView('orders')" class="nav-tab px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors">
+          Đơn hàng Châu Âu
+        </button>
+        <button id="nav-officers" type="button" onclick="switchView('officers')" class="nav-tab px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors">
+          Cán bộ phụ trách
+        </button>
+        <button id="nav-saved" type="button" onclick="switchView('saved')" class="nav-tab px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-1.5">
+          Đã lưu
+          <span id="saved-count-badge" class="px-1.5 py-0.5 text-xs rounded-full surface-subtle tabular-nums">0</span>
+        </button>
+      </nav>
+
+      <!-- Right Actions -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-currency-toggle" type="button" onclick="toggleCurrencyMode()" title="Đổi ưu tiên hiển thị tiền tệ" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-line text-xs font-semibold text-main hover:opacity-85 transition-opacity">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
+          <span id="currency-label">Ưu tiên EUR</span>
+        </button>
+
+        <button id="btn-open-post-modal" type="button" onclick="openPostModal()" class="btn-navy inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold shadow-sm transition-colors">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+          <span>Đăng đơn mới</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Strip -->
+    <div class="md:hidden border-t border-line px-4 py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+      <button id="mnav-orders" type="button" onclick="switchView('orders')" class="mnav-tab px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap">
+        Đơn hàng Châu Âu
+      </button>
+      <button id="mnav-officers" type="button" onclick="switchView('officers')" class="mnav-tab px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap">
+        Cán bộ phụ trách
+      </button>
+      <button id="mnav-saved" type="button" onclick="switchView('saved')" class="mnav-tab px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap flex items-center gap-1">
+        Đã lưu <span id="msaved-count-badge" class="px-1.5 py-0.2 rounded-full surface-subtle tabular-nums">0</span>
+      </button>
+      <button type="button" onclick="toggleCurrencyMode()" class="ml-auto px-2.5 py-1.5 rounded-md border border-line text-xs font-medium text-muted whitespace-nowrap">
+        <span id="mcurrency-label">EUR / VNĐ</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main id="top" class="flex-1">
+
+    <!-- Compact Editorial Hero Banner -->
+    <section class="eu-hero text-white">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-9 relative z-10">
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div class="max-w-2xl">
+            <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-snug">
+              Cổng Thông Tin Đơn Hàng Châu Âu Minh Bạch
+            </h1>
+            <p class="mt-2 text-sm sm:text-base text-slate-200 leading-relaxed">
+              Tra cứu nhanh đơn hàng xuất khẩu lao động Châu Âu dành cho <strong class="text-white font-semibold">Cộng tác viên</strong> và <strong class="text-white font-semibold">Người lao động</strong>. Nhập chiều cao, cân nặng, độ tuổi để lọc ngay đơn đủ điều kiện và kết nối trực tiếp cán bộ phụ trách qua SĐT/Zalo.
+            </p>
+            <div class="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-200">
+              <span class="inline-flex items-center gap-1.5">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>
+                Lương &amp; tổng thu nhập rõ ràng
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>
+                Cập nhật trạng thái tuyển thực tế
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#facc15" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>
+                Tỷ giá quy đổi: 1 EUR ≈ 27.200 VNĐ
+              </span>
+            </div>
+          </div>
+
+          <!-- Live Transparent Stats -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 shrink-0">
+            <div class="rounded-xl px-3.5 py-2.5 border border-white/15" style="background: rgba(255,255,255,0.08);">
+              <div id="stat-open-orders" class="text-xl sm:text-2xl font-bold text-white tabular-nums">0</div>
+              <div class="text-xs text-slate-200 mt-0.5">Đơn đang tuyển</div>
+            </div>
+            <div class="rounded-xl px-3.5 py-2.5 border border-white/15" style="background: rgba(255,255,255,0.08);">
+              <div id="stat-couple-orders" class="text-xl sm:text-2xl font-bold text-amber-300 tabular-nums">0</div>
+              <div class="text-xs text-slate-200 mt-0.5">Đơn cặp vợ chồng</div>
+            </div>
+            <div class="rounded-xl px-3.5 py-2.5 border border-white/15" style="background: rgba(255,255,255,0.08);">
+              <div id="stat-markets" class="text-xl sm:text-2xl font-bold text-white tabular-nums">0</div>
+              <div class="text-xs text-slate-200 mt-0.5">Thị trường EU</div>
+            </div>
+            <div class="rounded-xl px-3.5 py-2.5 border border-white/15" style="background: rgba(255,255,255,0.08);">
+              <div id="stat-slots" class="text-xl sm:text-2xl font-bold text-emerald-300 tabular-nums">0</div>
+              <div class="text-xs text-slate-200 mt-0.5">Chỉ tiêu còn lại</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 1 & 3: ORDERS / SAVED ORDERS -->
+    <section id="view-orders" class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+
+      <!-- Search & Comprehensive Filter Panel -->
+      <div class="surface-card border border-line rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+
+        <!-- Row 1: Search Input + Status Tabs + Couple Toggle -->
+        <div class="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
+          <!-- Search Box -->
+          <div class="relative flex-1 min-w-0">
+            <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input
+              id="filter-search"
+              type="text"
+              placeholder="Tìm tên đơn hàng, mã đơn (VD: EU-DE), quốc gia, ngành nghề, cán bộ..."
+              class="field-input w-full pl-10 pr-9 py-2.5 rounded-xl text-sm"
+              oninput="applyFilters()"
+            />
+            <button id="btn-clear-search" type="button" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-muted hover:text-main" aria-label="Xóa từ khóa">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
+
+          <!-- Status Segmented Buttons -->
+          <div class="flex items-center gap-1 p-1 rounded-xl surface-subtle border border-line overflow-x-auto no-scrollbar shrink-0" role="group" aria-label="Lọc theo trạng thái">
+            <button type="button" data-status="all" onclick="setStatusFilter('all')" class="status-btn px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors">
+              Tất cả
+            </button>
+            <button type="button" data-status="recruiting" onclick="setStatusFilter('recruiting')" class="status-btn px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors">
+              Đang tuyển
+            </button>
+            <button type="button" data-status="urgent" onclick="setStatusFilter('urgent')" class="status-btn px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors">
+              Tuyển gấp
+            </button>
+            <button type="button" data-status="closed" onclick="setStatusFilter('closed')" class="status-btn px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors">
+              Đã tuyển xong
+            </button>
+          </div>
+
+          <!-- Couple Order Quick Toggle -->
+          <button
+            id="btn-couple-toggle"
+            type="button"
+            onclick="toggleCoupleFilter()"
+            aria-pressed="false"
+            class="inline-flex items-center justify-between lg:justify-start gap-2.5 px-3.5 py-2 rounded-xl border border-line surface-subtle hover:opacity-90 transition-all shrink-0 text-left"
+          >
+            <span class="flex items-center gap-1.5 text-xs font-semibold text-main whitespace-nowrap">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#e11d48" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              Đơn cặp vợ chồng
+            </span>
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </button>
+        </div>
+
+        <!-- Row 2: Quick Market Filter Pills (with crisp SVG flags) -->
+        <div class="flex items-center gap-2 overflow-x-auto sm:flex-wrap no-scrollbar pb-0.5" id="market-pills-container" aria-label="Lọc nhanh theo thị trường Châu Âu">
+          <!-- Populated dynamically -->
+        </div>
+
+        <!-- Mobile Toggle Button for Detailed Filters -->
+        <div class="flex sm:hidden items-center justify-between pt-1 border-t border-line">
+          <button id="btn-mobile-filters" type="button" onclick="toggleMobileAdvancedFilters()" class="inline-flex items-center gap-2 text-xs font-semibold text-main py-1">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+            <span>Lọc Chiều cao, Cân nặng, Tuổi, Lương</span>
+            <span id="mobile-filter-badge" class="hidden px-1.5 py-0.5 rounded-full text-xs text-white tabular-nums" style="background:#12315c;">0</span>
+          </button>
+          <button type="button" onclick="resetAllFilters()" class="text-xs font-medium text-muted underline">Đặt lại</button>
+        </div>
+
+        <!-- Row 3: Personal Eligibility & Financial Filters -->
+        <div id="advanced-filters-panel" class="hidden sm:block pt-3 border-t border-line">
+          <div class="flex items-center justify-between mb-2.5">
+            <div class="text-xs font-semibold text-muted uppercase tracking-wider flex items-center gap-1.5">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              Lọc theo hồ sơ người lao động &amp; mức thu nhập
+            </div>
+            <span class="text-xs text-muted hidden md:inline">Nhập thông số ứng viên để hệ thống tự động lọc các đơn đạt chuẩn</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+            <!-- Gender -->
+            <div>
+              <label for="filter-gender" class="block text-xs font-medium text-muted mb-1">Giới tính</label>
+              <select id="filter-gender" onchange="applyFilters()" class="field-input w-full px-3 py-2 rounded-xl text-sm">
+                <option value="all">Tất cả giới tính</option>
+                <option value="Nam">Nam</option>
+                <option value="Nữ">Nữ</option>
+                <option value="both">Đơn tuyển cả Nam &amp; Nữ</option>
+              </select>
+            </div>
+
+            <!-- Age -->
+            <div>
+              <label for="filter-age" class="block text-xs font-medium text-muted mb-1">Độ tuổi NLĐ (tuổi)</label>
+              <input
+                id="filter-age"
+                type="number"
+                min="18"
+                max="60"
+                placeholder="VD: 30"
+                oninput="applyFilters()"
+                class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums"
+              />
+            </div>
+
+            <!-- Height -->
+            <div>
+              <label for="filter-height" class="block text-xs font-medium text-muted mb-1">Chiều cao NLĐ (cm)</label>
+              <input
+                id="filter-height"
+                type="number"
+                min="140"
+                max="210"
+                placeholder="VD: 162"
+                oninput="applyFilters()"
+                class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums"
+              />
+            </div>
+
+            <!-- Weight -->
+            <div>
+              <label for="filter-weight" class="block text-xs font-medium text-muted mb-1">Cân nặng NLĐ (kg)</label>
+              <input
+                id="filter-weight"
+                type="number"
+                min="35"
+                max="130"
+                placeholder="VD: 55"
+                oninput="applyFilters()"
+                class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums"
+              />
+            </div>
+
+            <!-- Base Salary -->
+            <div>
+              <label for="filter-base-salary" class="block text-xs font-medium text-muted mb-1">Lương cơ bản từ</label>
+              <select id="filter-base-salary" onchange="applyFilters()" class="field-input w-full px-3 py-2 rounded-xl text-sm">
+                <option value="0">Tất cả mức lương</option>
+                <option value="1000">Từ 1.000 EUR (~27 tr)</option>
+                <option value="1200">Từ 1.200 EUR (~33 tr)</option>
+                <option value="1500">Từ 1.500 EUR (~41 tr)</option>
+                <option value="1900">Từ 1.900 EUR (~52 tr)</option>
+              </select>
+            </div>
+
+            <!-- Total Income -->
+            <div>
+              <label for="filter-total-income" class="block text-xs font-medium text-muted mb-1">Tổng thu nhập từ</label>
+              <select id="filter-total-income" onchange="applyFilters()" class="field-input w-full px-3 py-2 rounded-xl text-sm">
+                <option value="0">Tất cả thu nhập</option>
+                <option value="1400">Từ 38 triệu/tháng (1.400€)</option>
+                <option value="1600">Từ 43 triệu/tháng (1.600€)</option>
+                <option value="2000">Từ 54 triệu/tháng (2.000€)</option>
+                <option value="2400">Từ 65 triệu/tháng (2.400€)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Filter Summary & Sort Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span id="result-count-text" class="text-sm font-semibold text-main tabular-nums">Hiển thị 0 đơn hàng</span>
+            <div id="active-filter-chips" class="flex flex-wrap items-center gap-1.5"></div>
+          </div>
+
+          <div class="flex items-center gap-2.5 ml-auto">
+            <button id="btn-reset-filters" type="button" onclick="resetAllFilters()" class="hidden text-xs font-semibold text-rose-600 hover:underline px-2 py-1">
+              Xóa tất cả bộ lọc
+            </button>
+            <div class="flex items-center gap-1.5">
+              <label for="filter-sort" class="text-xs text-muted whitespace-nowrap">Sắp xếp:</label>
+              <select id="filter-sort" onchange="applyFilters()" class="field-input px-2.5 py-1.5 rounded-lg text-xs font-medium">
+                <option value="priority">Ưu tiên đang tuyển</option>
+                <option value="total_desc">Tổng thu nhập cao nhất</option>
+                <option value="base_desc">Lương cơ bản cao nhất</option>
+                <option value="slots_asc">Sắp hết chỉ tiêu</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Saved View Notice (only shown on Saved tab) -->
+      <div id="saved-view-banner" class="hidden surface-card border border-line rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 text-sm">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="#d97706" stroke="#d97706" stroke-width="1.8"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+          <span>Đang xem danh sách <strong>Đơn hàng đã lưu</strong> của bạn.</span>
+        </div>
+        <button type="button" onclick="switchView('orders')" class="text-xs font-semibold text-blue-600 hover:underline whitespace-nowrap">Xem tất cả đơn hàng</button>
+      </div>
+
+      <!-- Orders Grid -->
+      <div id="orders-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+        <!-- Rendered dynamically -->
+      </div>
+
+      <!-- Empty State -->
+      <div id="empty-state" class="hidden surface-card border border-line rounded-2xl p-10 text-center space-y-3">
+        <div class="w-12 h-12 mx-auto rounded-full surface-subtle flex items-center justify-center text-muted">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/></svg>
+        </div>
+        <h3 class="text-base font-bold text-main">Không tìm thấy đơn hàng phù hợp với tiêu chí lọc</h3>
+        <p class="text-sm text-muted max-w-md mx-auto">
+          Hãy thử nới rộng điều kiện chiều cao, cân nặng, mức lương hoặc liên hệ trực tiếp cán bộ phụ trách để được tư vấn đơn hàng sắp mở phù hợp nhất.
+        </p>
+        <div class="pt-2 flex flex-wrap justify-center gap-2.5">
+          <button type="button" onclick="resetAllFilters()" class="btn-navy px-4 py-2 rounded-xl text-sm font-semibold">
+            Đặt lại bộ lọc
+          </button>
+          <button type="button" onclick="switchView('officers')" class="px-4 py-2 rounded-xl border border-line text-sm font-semibold text-main hover:opacity-85">
+            Liên hệ cán bộ tư vấn
+          </button>
+        </div>
+      </div>
+
+      <!-- Transparency Promise Strip -->
+      <div class="surface-card border border-line rounded-2xl p-5 sm:p-6">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <h2 class="text-base font-bold text-main">Cam kết minh bạch thông tin dành cho CTV &amp; Người lao động</h2>
+            <p class="text-xs sm:text-sm text-muted">
+              Mọi đơn hàng đều công khai rõ lương cơ bản (Net/Gross), thu nhập dự kiến, chế độ ăn ở, tiêu chuẩn sức khỏe và thông tin cán bộ phụ trách trực tiếp 1-1.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2 shrink-0">
+            <button type="button" onclick="switchView('officers')" class="btn-zalo px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              Danh bạ SĐT / Zalo Cán bộ
+            </button>
+            <button type="button" onclick="resetSampleData()" title="Khôi phục danh sách đơn mẫu mặc định" class="px-3.5 py-2 rounded-xl border border-line text-xs font-semibold text-muted hover:text-main">
+              Khôi phục dữ liệu mẫu
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: RESPONSIBLE OFFICERS DIRECTORY -->
+    <section id="view-officers" class="hidden max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-bold text-main">Đội Ngũ Cán Bộ Phụ Trách Trực Tiếp</h2>
+          <p class="text-sm text-muted mt-1">
+            Liên hệ trực tiếp qua SĐT hoặc Zalo của cán bộ phụ trách từng thị trường Châu Âu để nhận bảng lương chi tiết, lịch thi tuyển và hỗ trợ hồ sơ cho CTV / Người lao động.
+          </p>
+        </div>
+        <button type="button" onclick="switchView('orders')" class="px-3.5 py-2 rounded-xl border border-line text-xs font-semibold text-main self-start sm:self-auto whitespace-nowrap shrink-0">
+          ← Quay lại danh sách đơn hàng
+        </button>
+      </div>
+
+      <div id="officers-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+        <!-- Populated dynamically -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Floating Compare Bar -->
+  <div id="compare-bar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-2xl surface-card border-2 border-blue-600/50 rounded-2xl shadow-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <span id="compare-count" class="w-7 h-7 rounded-lg text-xs font-bold text-white flex items-center justify-center shrink-0 tabular-nums" style="background:#12315c;">0</span>
+      <div class="text-xs sm:text-sm font-semibold text-main truncate" id="compare-summary-text">Đã chọn đơn hàng để so sánh</div>
+    </div>
+    <div class="flex items-center gap-2 ml-auto">
+      <button type="button" onclick="clearCompare()" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-muted hover:text-main">Bỏ chọn</button>
+      <button type="button" onclick="openCompareModal()" class="btn-navy px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold">So sánh ngay</button>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="border-t border-line surface-card mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted">
+      <div>© 2026 EuroWork VN — Cổng thông tin đơn hàng Châu Âu minh bạch cho Cộng tác viên &amp; Người lao động.</div>
+      <div class="flex items-center gap-4">
+        <span>Hỗ trợ làm việc: 08:00 – 21:00 (Thứ 2 – Chủ nhật)</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ORDER DETAIL MODAL -->
+  <div id="detail-modal" role="dialog" aria-modal="true" aria-label="Chi tiết đơn hàng Châu Âu" class="hidden fixed inset-0 z-50 modal-overlay flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="closeModalOnBackdrop(event, 'detail-modal')">
+    <div class="surface-card border border-line w-full max-w-3xl max-h-[92vh] sm:rounded-2xl rounded-t-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div id="detail-modal-header" class="px-5 py-4 border-b border-line flex items-start justify-between gap-3 shrink-0">
+        <!-- Dynamic header -->
+      </div>
+      <div id="detail-modal-body" class="p-5 overflow-y-auto space-y-5 text-sm">
+        <!-- Dynamic content -->
+      </div>
+      <div id="detail-modal-footer" class="px-5 py-3.5 border-t border-line surface-subtle flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <!-- Dynamic actions -->
+      </div>
+    </div>
+  </div>
+
+  <!-- COMPARE MODAL -->
+  <div id="compare-modal" role="dialog" aria-modal="true" aria-label="So sánh chi tiết đơn hàng" class="hidden fixed inset-0 z-50 modal-overlay flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="closeModalOnBackdrop(event, 'compare-modal')">
+    <div class="surface-card border border-line w-full max-w-5xl max-h-[90vh] sm:rounded-2xl rounded-t-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
+        <div>
+          <h3 class="text-base sm:text-lg font-bold text-main">So Sánh Chi Tiết Đơn Hàng Châu Âu</h3>
+          <p class="text-xs text-muted">Đối chiếu lương cơ bản, tổng thu nhập, tiêu chuẩn chiều cao/cân nặng/tuổi và cán bộ phụ trách</p>
+        </div>
+        <button type="button" onclick="closeModal('compare-modal')" class="p-2 rounded-lg text-muted hover:text-main" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div id="compare-modal-body" class="p-5 overflow-auto">
+        <!-- Dynamic table -->
+      </div>
+    </div>
+  </div>
+
+  <!-- POST NEW ORDER MODAL -->
+  <div id="post-modal" role="dialog" aria-modal="true" aria-label="Đăng đơn hàng Châu Âu mới" class="hidden fixed inset-0 z-50 modal-overlay flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="closeModalOnBackdrop(event, 'post-modal')">
+    <div class="surface-card border border-line w-full max-w-2xl max-h-[92vh] sm:rounded-2xl rounded-t-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
+        <div>
+          <h3 class="text-base sm:text-lg font-bold text-main">Đăng Đơn Hàng Châu Âu Mới</h3>
+          <p class="text-xs text-muted">Điền đầy đủ thông tin minh bạch để hiển thị ngay cho Cộng tác viên và Người lao động</p>
+        </div>
+        <button type="button" onclick="closeModal('post-modal')" class="p-2 rounded-lg text-muted hover:text-main" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="post-order-form" onsubmit="handlePostOrder(event)" class="p-5 overflow-y-auto space-y-4 text-sm">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-muted mb-1">Tên đơn hàng / Vị trí tuyển *</label>
+            <input name="title" required placeholder="VD: Công nhân đóng gói thực phẩm sạch tại Munich" class="field-input w-full px-3 py-2 rounded-xl text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Thị trường (Quốc gia) *</label>
+            <select name="country" required class="field-input w-full px-3 py-2 rounded-xl text-sm">
+              <option value="Đức">Đức</option>
+              <option value="Ba Lan">Ba Lan</option>
+              <option value="Hungary">Hungary</option>
+              <option value="Romania">Romania</option>
+              <option value="CH Séc">CH Séc</option>
+              <option value="Slovakia">Slovakia</option>
+              <option value="Hà Lan">Hà Lan</option>
+              <option value="Hy Lạp">Hy Lạp</option>
+              <option value="Bulgaria">Bulgaria</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Thành phố / Khu vực *</label>
+            <input name="city" required placeholder="VD: Berlin / Warsaw / Budapest" class="field-input w-full px-3 py-2 rounded-xl text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Trạng thái tuyển *</label>
+            <select name="status" class="field-input w-full px-3 py-2 rounded-xl text-sm">
+              <option value="open">Đang tuyển</option>
+              <option value="urgent">Tuyển gấp</option>
+              <option value="closed">Đã tuyển xong</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Giới tính tuyển *</label>
+            <select name="gender" class="field-input w-full px-3 py-2 rounded-xl text-sm">
+              <option value="Nam / Nữ">Nam / Nữ</option>
+              <option value="Nam">Chỉ tuyển Nam</option>
+              <option value="Nữ">Chỉ tuyển Nữ</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Lương cơ bản (EUR/tháng) *</label>
+            <input name="baseSalaryEur" type="number" min="600" max="6000" required value="1400" class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Tổng thu nhập dự kiến (EUR/tháng) *</label>
+            <input name="totalIncomeMaxEur" type="number" min="800" max="8000" required value="1850" class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Độ tuổi (Từ – Đến) *</label>
+            <div class="grid grid-cols-2 gap-2">
+              <input name="ageMin" type="number" min="18" max="55" required value="20" placeholder="Từ" class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums" />
+              <input name="ageMax" type="number" min="20" max="60" required value="45" placeholder="Đến" class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Số lượng cần tuyển *</label>
+            <input name="totalSlots" type="number" min="1" max="200" required value="15" class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Chiều cao tối thiểu Nam / Nữ (cm)</label>
+            <div class="grid grid-cols-2 gap-2">
+              <input name="heightMale" type="number" min="145" max="195" value="160" placeholder="Nam (cm)" class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums" />
+              <input name="heightFemale" type="number" min="140" max="185" value="150" placeholder="Nữ (cm)" class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Cân nặng tối thiểu Nam / Nữ (kg)</label>
+            <div class="grid grid-cols-2 gap-2">
+              <input name="weightMale" type="number" min="40" max="110" value="52" placeholder="Nam (kg)" class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums" />
+              <input name="weightFemale" type="number" min="35" max="90" value="43" placeholder="Nữ (kg)" class="field-input w-full px-3 py-2 rounded-xl text-sm tabular-nums" />
+            </div>
+          </div>
+          <div class="sm:col-span-2 flex items-center gap-2.5 pt-1">
+            <input id="post-couple" name="coupleFriendly" type="checkbox" class="w-4 h-4 rounded accent-amber-600" />
+            <label for="post-couple" class="text-sm font-medium text-main">Đơn hàng có nhận cặp vợ chồng (bố trí ở chung / làm cùng xưởng)</label>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Cán bộ phụ trách *</label>
+            <select name="officerId" id="post-officer-select" class="field-input w-full px-3 py-2 rounded-xl text-sm">
+              <!-- Populated dynamically -->
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Chế độ ăn ở &amp; quyền lợi nổi bật</label>
+            <input name="housingBenefit" value="Chủ bao chỗ ở, hỗ trợ ăn ca & đóng bảo hiểm đầy đủ" class="field-input w-full px-3 py-2 rounded-xl text-sm" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-muted mb-1">Mô tả công việc &amp; lưu ý minh bạch</label>
+            <textarea name="summary" rows="3" placeholder="Mô tả cụ thể công việc, thời gian làm việc, lịch phỏng vấn, yêu cầu kinh nghiệm..." class="field-input w-full px-3 py-2 rounded-xl text-sm"></textarea>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-line">
+          <button type="button" onclick="closeModal('post-modal')" class="px-4 py-2 rounded-xl border border-line text-sm font-semibold text-muted hover:text-main">Hủy</button>
+          <button type="submit" class="btn-navy px-5 py-2 rounded-xl text-sm font-semibold">Đăng đơn hàng ngay</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- DESKTOP CALL PRIVACY / ZALO CONSULT MODAL -->
+  <div id="call-desktop-modal" role="dialog" aria-modal="true" aria-label="Liên hệ cán bộ phụ trách" class="hidden fixed inset-0 z-[55] modal-overlay flex items-center justify-center p-4" onclick="closeModalOnBackdrop(event, 'call-desktop-modal')">
+    <div class="surface-card border border-line w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#047857" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <h3 class="text-base font-bold text-main">Bảo mật số điện thoại cán bộ</h3>
+        </div>
+        <button type="button" onclick="closeModal('call-desktop-modal')" class="p-1.5 rounded-lg text-muted hover:text-main" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div id="call-desktop-modal-body" class="p-5 space-y-4 text-sm">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white shadow-xl flex items-center gap-2 max-w-[90vw]" style="background-color: #0b1f3a;">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+    <span id="toast-message">Đã sao chép</span>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CONFIGURATION & DATA
+    // =========================================================================
+    const EUR_TO_VND = 27200;
+    const STORAGE_KEY_ORDERS = "eurowork_vn_orders_v1";
+    const STORAGE_KEY_SAVED = "eurowork_vn_saved_v1";
+
+    // Crisp inline SVG country flags (zero external CDN needed)
+    const COUNTRY_FLAGS = {
+      "Đức": `<svg class="w-5 h-3.5 rounded-[2px] shadow-xs shrink-0" viewBox="0 0 30 20"><rect width="30" height="6.67" y="0" fill="#111827"/><rect width="30" height="6.67" y="6.67" fill="#dc2626"/><rect width="30" height="6.67" y="13.33" fill="#facc15"/></svg>`,
+      "Ba Lan": `<svg class="w-5 h-3.5 rounded-[2px] shadow-xs shrink-0 border border-slate-300/60" viewBox="0 0 30 20"><rect width="30" height="10" y="0" fill="#ffffff"/><rect width="30" height="10" y="10" fill="#dc2626"/></svg>`,
+      "Hungary": `<svg class="w-5 h-3.5 rounded-[2px] shadow-xs shrink-0 border border-slate-300/60" viewBox="0 0 30 20"><rect width="30" height="6.67" y="0" fill="#ce2939"/><rect width="30" height="6.67" y="6.67" fill="#ffffff"/><rect width="30" height="6.67" y="13.33" fill="#477050"/></svg>`,
+      "Romania": `<svg class="w-5 h-3.5 rounded-[2px] shadow-xs shrink-0" viewBox="0 0 30 20"><rect width="10" height="20" x="0" fill="#002b7f"/><rect width="10" height="20" x="10" fill="#fcd116"/><rect width="10" height="20" x="20" fill="#ce1126"/></svg>`,
+      "CH Séc": `<svg class="w-5 h-3.5 rounded-[2px] shadow-xs shrink-0 border border-slate-300/60" viewBox="0 0 30 20"><rect width="30" height="10" y="0" fill="#ffffff"/><rect width="30" height="10" y="10" fill="#d7141a"/><polygon points="0,0 14,10 0,20" fill="#11457e"/></svg>`,
+      "Slovakia": `<svg class="w-5 h-3.5 rounded-[2px] shadow-xs shrink-0 border border-slate-300/60" viewBox="0 0 30 20"><rect width="30" height="6.67" y="0" fill="#ffffff"/><rect width="30" height="6.67" y="6.67" fill="#0b4ea2"/><rect width="30" height="6.67" y="13.33" fill="#ee1c25"/><circle cx="9.5" cy="10" r="3.2" fill="#ee1c25" stroke="#ffffff" stroke-width="0.7"/></svg>`,
+      "Hà Lan": `<svg class="w-5 h-3.5 rounded-[2px] shadow-xs shrink-0 border border-slate-300/60" viewBox="0 0 30 20"><rect width="30" height="6.67" y="0" fill="#ae1c28"/><rect width="30" height="6.67" y="6.67" fill="#ffffff"/><rect width="30" height="6.67" y="13.33" fill="#21468b"/></svg>`,
+      "Hy Lạp": `<svg class="w-5 h-3.5 rounded-[2px] shadow-xs shrink-0" viewBox="0 0 30 20"><rect width="30" height="20" fill="#0d5eaf"/><rect width="30" height="2.2" y="2.2" fill="#ffffff"/><rect width="30" height="2.2" y="6.6" fill="#ffffff"/><rect width="30" height="2.2" y="11.1" fill="#ffffff"/><rect width="30" height="2.2" y="15.5" fill="#ffffff"/><rect width="12" height="11" fill="#0d5eaf"/><rect width="2.4" height="11" x="4.8" fill="#ffffff"/><rect width="12" height="2.4" y="4.3" fill="#ffffff"/></svg>`,
+      "Bulgaria": `<svg class="w-5 h-3.5 rounded-[2px] shadow-xs shrink-0 border border-slate-300/60" viewBox="0 0 30 20"><rect width="30" height="6.67" y="0" fill="#ffffff"/><rect width="30" height="6.67" y="6.67" fill="#00966e"/><rect width="30" height="6.67" y="13.33" fill="#d62612"/></svg>`
+    };
+
+    const OFFICERS = [
+      {
+        id: "off-quan",
+        name: "Nguyễn Minh Quân",
+        initials: "MQ",
+        color: "#1e3a8a",
+        role: "Trưởng phòng Thị trường Tây Âu",
+        markets: ["Đức", "Hà Lan"],
+        phone: "0984 512 886",
+        phoneRaw: "0984512886",
+        zaloUrl: "https://zalo.me/0984512886",
+        hours: "08:00 – 21:00 (T2 – CN)",
+        experience: "8 năm kinh nghiệm xử lý hồ sơ Đức & Tây Âu",
+        note: "Hỗ trợ kiểm tra bằng cấp, chứng chỉ nghề, lịch phỏng vấn chủ Đức và tư vấn quy trình xin Visa 18a/18b minh bạch."
+      },
+      {
+        id: "off-ha",
+        name: "Trần Thị Thu Hà",
+        initials: "TH",
+        color: "#0f766e",
+        role: "Chuyên viên cao cấp Trung Âu",
+        markets: ["Ba Lan", "CH Séc", "Slovakia"],
+        phone: "0972 368 994",
+        phoneRaw: "0972368994",
+        zaloUrl: "https://zalo.me/0972368994",
+        hours: "08:00 – 21:30 (T2 – CN)",
+        experience: "6 năm phụ trách đơn công xưởng & dịch vụ Trung Âu",
+        note: "Chuyên hỗ trợ CTV gửi form nhanh, xử lý đơn cặp vợ chồng đi cùng đợt và cập nhật lịch giấy phép lao động hàng tuần."
+      },
+      {
+        id: "off-nam",
+        name: "Lê Hoàng Nam",
+        initials: "HN",
+        color: "#b45309",
+        role: "Phụ trách Thị trường Đông Âu",
+        markets: ["Hungary", "Romania", "Bulgaria"],
+        phone: "0916 845 772",
+        phoneRaw: "0916845772",
+        zaloUrl: "https://zalo.me/0916845772",
+        hours: "08:00 – 20:30 (T2 – CN)",
+        experience: "7 năm tuyển dụng lao động phổ thông & cơ khí Đông Âu",
+        note: "Chuyên đơn bao ăn ở 100%, đơn cơ khí hàn tiện, lắp ráp ô tô. Tư vấn rõ lộ trình xuất cảnh và hợp đồng chủ sử dụng."
+      },
+      {
+        id: "off-linh",
+        name: "Phạm Khánh Linh",
+        initials: "KL",
+        color: "#9f1239",
+        role: "Chuyên trách Đơn Cặp Vợ Chồng & Nam Âu",
+        markets: ["Hy Lạp", "Ba Lan", "Hungary"],
+        phone: "0963 291 558",
+        phoneRaw: "0963291558",
+        zaloUrl: "https://zalo.me/0963291558",
+        hours: "08:30 – 21:30 (T2 – CN)",
+        experience: "5 năm điều phối đơn nhà hàng, khách sạn & cặp vợ chồng",
+        note: "Tư vấn kỹ các đơn bố trí phòng riêng cho vợ chồng, đơn resort 5 sao và hỗ trợ chuẩn bị phỏng vấn trực tuyến."
+      }
+    ];
+
+    const DEFAULT_ORDERS = [
+      {
+        id: "EU-DE-2601",
+        country: "Đức",
+        city: "Berlin & Munich",
+        title: "Đầu bếp & Phụ bếp nhà hàng Á – Âu chuyên nghiệp",
+        industry: "Nhà hàng – Ẩm thực",
+        status: "open", // open | urgent | closed
+        gender: "Nam / Nữ",
+        coupleFriendly: true,
+        ageMin: 22,
+        ageMax: 45,
+        heightMale: 160,
+        heightFemale: 150,
+        weightMale: 50,
+        weightFemale: 42,
+        baseSalaryEur: 2100,
+        salaryType: "Net (Thực lĩnh sau thuế)",
+        totalIncomeMinEur: 2450,
+        totalIncomeMaxEur: 2700,
+        overtimeNote: "Tăng ca cuối tuần & thưởng doanh thu nhà hàng 350–600 EUR/tháng",
+        totalSlots: 10,
+        remainingSlots: 6,
+        contractDuration: "2 năm (gia hạn dài hạn, cơ hội định cư sau 5 năm)",
+        departureTime: "4 – 6 tháng",
+        examDate: "15/01/2027 (Phỏng vấn Zoom + Video tay nghề)",
+        housingBenefit: "Chủ bố trí phòng riêng (có phòng đôi cho vợ chồng), bao ăn 2 bữa/ca",
+        insuranceTax: "Đóng đầy đủ BHXH, BHYT & quyền lợi theo luật lao động CHLB Đức",
+        requirements: [
+          "Có kinh nghiệm nấu bếp hoặc phụ bếp từ 1 năm trở lên (hỗ trợ hoàn thiện hồ sơ tay nghề)",
+          "Sức khỏe tốt, không mắc viêm gan B, HIV, lao phổi, không có tiền án tiền sự",
+          "Ưu tiên cặp vợ chồng cùng làm bếp/phụ bếp hoặc đã từng đi làm nước ngoài"
+        ],
+        transparencyNotes: "Ký hợp đồng trực tiếp với chủ nhà hàng Đức trước khi nộp Visa. Không phát sinh chi phí ẩn ngoài hợp đồng đã thỏa thuận.",
+        summary: "Làm việc tại chuỗi nhà hàng Á – Âu đông khách tại trung tâm Berlin và Munich. Môi trường ổn định, tăng ca đều, chủ hỗ trợ thủ tục đăng ký cư trú và bảo hiểm y tế ngay khi nhập cảnh.",
+        officerId: "off-quan",
+        postedDate: "22/12/2026"
+      },
+      {
+        id: "EU-DE-2602",
+        country: "Đức",
+        city: "Frankfurt am Main",
+        title: "Kỹ thuật viên lắp đặt điện mặt trời & điện tòa nhà",
+        industry: "Kỹ thuật – Điện lực",
+        status: "urgent",
+        gender: "Nam",
+        coupleFriendly: false,
+        ageMin: 20,
+        ageMax: 42,
+        heightMale: 163,
+        heightFemale: null,
+        weightMale: 54,
+        weightFemale: null,
+        baseSalaryEur: 2250,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: 2700,
+        totalIncomeMaxEur: 3000,
+        overtimeNote: "Tăng ca tính 125%–150%, phụ cấp công trình 20 EUR/ngày làm việc",
+        totalSlots: 15,
+        remainingSlots: 4,
+        contractDuration: "3 năm (hỗ trợ bảo lãnh gia đình sau 1 năm)",
+        departureTime: "4 – 5 tháng",
+        examDate: "08/01/2027 (Phỏng vấn trực tiếp cùng đại diện công ty Đức)",
+        housingBenefit: "Công ty hỗ trợ chỗ ở tiêu chuẩn Đức & xe đưa đón đi công trình",
+        insuranceTax: "Đóng 100% bảo hiểm y tế, hưu trí & bảo hộ lao động đạt chuẩn EU",
+        requirements: [
+          "Nam có hiểu biết cơ bản về điện dân dụng, điện công nghiệp hoặc cơ khí lắp đặt",
+          "Không sợ độ cao, sức khỏe tốt, chịu khó học hỏi quy trình an toàn Châu Âu",
+          "Tốt nghiệp THPT trở lên (ưu tiên có bằng trung cấp/cao đẳng nghề điện)"
+        ],
+        transparencyNotes: "Hợp đồng lao động Đức minh bạch mức lương theo giờ (16.5 EUR/giờ Net). Có xe công ty đưa đón tận sân bay Frankfurt.",
+        summary: "Tham gia lắp đặt hệ thống tấm pin năng lượng mặt trời mái nhà và tủ điện dân dụng tại khu vực Frankfurt. Làm 40 giờ/tuần, thứ 7 tăng ca tự nguyện thu nhập rất cao.",
+        officerId: "off-quan",
+        postedDate: "23/12/2026"
+      },
+      {
+        id: "EU-PL-2603",
+        country: "Ba Lan",
+        city: "Warsaw",
+        title: "Công nhân đóng gói & chế biến thực phẩm sạch siêu thị",
+        industry: "Thực phẩm – Đóng gói",
+        status: "open",
+        gender: "Nam / Nữ",
+        coupleFriendly: true,
+        ageMin: 18,
+        ageMax: 48,
+        heightMale: 160,
+        heightFemale: 150,
+        weightMale: 50,
+        weightFemale: 43,
+        baseSalaryEur: 1200,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: 1550,
+        totalIncomeMaxEur: 1750,
+        overtimeNote: "Làm thêm trung bình 2–3 giờ/ngày và thứ 7, thu nhập thực tế rất ổn định",
+        totalSlots: 25,
+        remainingSlots: 14,
+        contractDuration: "2 năm (gia hạn thẻ cư trú 3 năm)",
+        departureTime: "3 – 5 tháng",
+        examDate: "Tuyển liên tục qua form + Phỏng vấn Online thứ 4 hàng tuần",
+        housingBenefit: "Miễn phí 100% chỗ ở ký túc xá sạch đẹp (có phòng riêng cho cặp vợ chồng) & ăn 1 bữa/ca",
+        insuranceTax: "Chủ đóng thuế và bảo hiểm y tế công lập Ba Lan đầy đủ",
+        requirements: [
+          "Lao động phổ thông, KHÔNG yêu cầu tay nghề, KHÔNG yêu cầu ngoại ngữ",
+          "Nhanh nhẹn, chăm chỉ, chấp nhận làm việc trong xưởng mát (10–14°C)",
+          "Nhận cặp vợ chồng đi cùng đợt, bố trí làm cùng phân xưởng"
+        ],
+        transparencyNotes: "Đơn hàng truyền thống đã có hơn 120 lao động Việt Nam đang làm việc ổn định. Bảng lương chuyển khoản trực tiếp ngày 10 hàng tháng.",
+        summary: "Phân loại, cân định lượng, đóng khay và dán tem thực phẩm sạch cung cấp cho chuỗi siêu thị lớn tại Warsaw. Công việc nhẹ nhàng, dây chuyền hiện đại, không độc hại.",
+        officerId: "off-ha",
+        postedDate: "24/12/2026"
+      },
+      {
+        id: "EU-HU-2604",
+        country: "Hungary",
+        city: "Győr",
+        title: "Công nhân vận hành máy & lắp ráp linh kiện ô tô",
+        industry: "Sản xuất – Linh kiện ô tô",
+        status: "open",
+        gender: "Nam / Nữ",
+        coupleFriendly: true,
+        ageMin: 19,
+        ageMax: 45,
+        heightMale: 160,
+        heightFemale: 152,
+        weightMale: 50,
+        weightFemale: 44,
+        baseSalaryEur: 1150,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: 1500,
+        totalIncomeMaxEur: 1700,
+        overtimeNote: "Phụ cấp ca đêm +30%, tăng ca +50% đến +100% ngày lễ, thưởng chuyên cần 100 EUR",
+        totalSlots: 30,
+        remainingSlots: 11,
+        contractDuration: "2 năm (gia hạn tiếp 2 năm)",
+        departureTime: "3 – 4 tháng (ra thẻ nhanh)",
+        examDate: "12/01/2027 (Thi tuyển trực tiếp & Online)",
+        housingBenefit: "Miễn phí chỗ ở (2–3 người/phòng, ưu tiên phòng đôi vợ chồng), xe bus đưa đón miễn phí",
+        insuranceTax: "Đóng đầy đủ bảo hiểm y tế & thuế theo quy định Hungary",
+        requirements: [
+          "Thị lực tốt, không mù màu, khéo tay, tác phong công nghiệp",
+          "Không yêu cầu kinh nghiệm (được đào tạo 2 tuần hưởng nguyên lương)",
+          "Nhận cặp vợ chồng, không hình xăm hở quá lớn ở mặt/cổ"
+        ],
+        transparencyNotes: "Phỏng vấn minh bạch với đại diện tập đoàn sản xuất linh kiện ô tô tại Győr. Tiến độ hồ sơ cập nhật trực tuyến từng bước.",
+        summary: "Lắp ráp bộ dây điện, kiểm tra ngoại quan và vận hành máy ép nhựa linh kiện ô tô trong nhà máy sạch, điều hòa nhiệt độ ổn định quanh năm.",
+        officerId: "off-nam",
+        postedDate: "21/12/2026"
+      },
+      {
+        id: "EU-RO-2605",
+        country: "Romania",
+        city: "Bucharest",
+        title: "Thợ hàn 3G/6G & Gia công kết cấu thép nhà xưởng",
+        industry: "Cơ khí – Hàn xì",
+        status: "open",
+        gender: "Nam",
+        coupleFriendly: false,
+        ageMin: 21,
+        ageMax: 48,
+        heightMale: 162,
+        heightFemale: null,
+        weightMale: 53,
+        weightFemale: null,
+        baseSalaryEur: 1100,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: 1450,
+        totalIncomeMaxEur: 1650,
+        overtimeNote: "Tăng ca đều 2 giờ/ngày, thưởng tay nghề cho thợ hàn bậc cao",
+        totalSlots: 20,
+        remainingSlots: 9,
+        contractDuration: "2 năm (gia hạn không giới hạn)",
+        departureTime: "3 – 4 tháng",
+        examDate: "18/01/2027 (Thi tay nghề hàn trực tiếp tại Hà Nội)",
+        housingBenefit: "Chủ bao 100% ĂN 3 BỮA/NGÀY và CHỖ Ở miễn phí — tiết kiệm tối đa thu nhập",
+        insuranceTax: "Miễn phí vé máy bay lượt về khi hoàn thành hợp đồng, bảo hiểm đầy đủ",
+        requirements: [
+          "Nam biết hàn MIG/MAG hoặc hàn que 3G/6G (chưa có chứng chỉ sẽ được bổ túc)",
+          "Chịu khó, kỷ luật tốt, đủ sức khỏe làm việc trong xưởng cơ khí",
+          "Chấp nhận tuổi cao đến 48 nếu tay nghề vững"
+        ],
+        transparencyNotes: "Bao ăn ở trọn gói giúp người lao động gần như gửi về nhà trọn vẹn 100% lương thực lĩnh mỗi tháng.",
+        summary: "Hàn dầm thép, khung nhà xưởng công nghiệp tại nhà máy cơ khí lớn ở ngoại ô Bucharest. Trang bị đầy đủ đồ bảo hộ tiêu chuẩn EU, có phiên dịch người Việt hỗ trợ tại xưởng.",
+        officerId: "off-nam",
+        postedDate: "20/12/2026"
+      },
+      {
+        id: "EU-CZ-2606",
+        country: "CH Séc",
+        city: "Praha",
+        title: "Kỹ thuật viên làm móng (Nail) & Chăm sóc sắc đẹp",
+        industry: "Làm đẹp – Dịch vụ",
+        status: "urgent",
+        gender: "Nữ",
+        coupleFriendly: false,
+        ageMin: 20,
+        ageMax: 40,
+        heightMale: null,
+        heightFemale: 150,
+        weightMale: null,
+        weightFemale: 42,
+        baseSalaryEur: 1450,
+        salaryType: "Net (Cứng tối thiểu)",
+        totalIncomeMinEur: 1900,
+        totalIncomeMaxEur: 2300,
+        overtimeNote: "Chia % doanh thu + tiền tip khách Châu Âu rất cao (450–850 EUR/tháng)",
+        totalSlots: 8,
+        remainingSlots: 3,
+        contractDuration: "2 năm (gia hạn lâu dài)",
+        departureTime: "4 – 5 tháng",
+        examDate: "06/01/2027 (Gửi video tay nghề + Phỏng vấn chủ tiệm)",
+        housingBenefit: "Chủ hỗ trợ căn hộ tiện nghi gần tiệm, môi trường sạch đẹp văn minh",
+        insuranceTax: "Đóng đầy đủ bảo hiểm y tế & thuế tại CH Séc",
+        requirements: [
+          "Nữ có tay nghề làm bột, gel, sơn sửa móng cơ bản trở lên",
+          "Ngoại hình ưa nhìn, giao tiếp niềm nở (biết tiếng Anh cơ bản là lợi thế lớn)",
+          "Trung thực, xác định gắn bó lâu dài tại Praha"
+        ],
+        transparencyNotes: "Cam kết lương cứng tối thiểu 1.450 EUR/tháng trong hợp đồng dù mùa thấp điểm. Khách tiệm 100% khách Tây tại trung tâm Praha.",
+        summary: "Làm việc tại hệ thống salon Nail & Spa cao cấp nằm trong trung tâm thương mại lớn ở Praha. Giờ làm việc 09:00–19:00, nghỉ 1 ngày/tuần, thu nhập thực tế đứng top đầu khối Trung Âu.",
+        officerId: "off-ha",
+        postedDate: "24/12/2026"
+      },
+      {
+        id: "EU-SK-2607",
+        country: "Slovakia",
+        city: "Bratislava",
+        title: "Nhân viên kho vận, quét mã kiểm hàng & lái xe nâng",
+        industry: "Logistics – Kho vận",
+        status: "open",
+        gender: "Nam / Nữ",
+        coupleFriendly: true,
+        ageMin: 20,
+        ageMax: 46,
+        heightMale: 162,
+        heightFemale: 152,
+        weightMale: 52,
+        weightFemale: 44,
+        baseSalaryEur: 1300,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: 1650,
+        totalIncomeMaxEur: 1850,
+        overtimeNote: "Tăng ca đều đặn, phụ cấp bằng lái xe nâng +150 EUR/tháng",
+        totalSlots: 18,
+        remainingSlots: 7,
+        contractDuration: "2 năm (gia hạn thẻ cư trú dài hạn)",
+        departureTime: "3,5 – 5 tháng",
+        examDate: "16/01/2027 (Phỏng vấn Zoom trực tiếp)",
+        housingBenefit: "Chủ bao chỗ ở tiêu chuẩn, hỗ trợ phiếu ăn trưa 5 EUR/ngày",
+        insuranceTax: "Hưởng đầy đủ chế độ BHXH, nghỉ phép 20 ngày/năm có lương",
+        requirements: [
+          "Nữ làm quét mã vạch, soạn đơn thương mại điện tử; Nam bốc xếp nhẹ hoặc vận hành xe nâng điện",
+          "Nhận cặp vợ chồng làm chung trung tâm logistics",
+          "Biết đọc chữ cái Latinh và sử dụng máy quét cầm tay cơ bản"
+        ],
+        transparencyNotes: "Trung tâm kho vận gần biên giới Áo, môi trường làm việc hiện đại, sạch sẽ, thanh toán lương đúng hạn qua thẻ ngân hàng EU.",
+        summary: "Soạn hàng thời trang, đồ gia dụng cho sàn thương mại điện tử Châu Âu tại kho vận hiện đại ở Bratislava. Có khóa đào tạo cấp chứng chỉ xe nâng điện miễn phí cho ứng viên Nam.",
+        officerId: "off-ha",
+        postedDate: "22/12/2026"
+      },
+      {
+        id: "EU-NL-2608",
+        country: "Hà Lan",
+        city: "Rotterdam",
+        title: "Kỹ thuật trồng & thu hoạch nông nghiệp nhà kính công nghệ cao",
+        industry: "Nông nghiệp công nghệ cao",
+        status: "open",
+        gender: "Nam / Nữ",
+        coupleFriendly: true,
+        ageMin: 20,
+        ageMax: 43,
+        heightMale: 160,
+        heightFemale: 152,
+        weightMale: 50,
+        weightFemale: 44,
+        baseSalaryEur: 1950,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: 2300,
+        totalIncomeMaxEur: 2550,
+        overtimeNote: "Tăng ca mùa cao điểm tính 130%–150%, thưởng năng suất hàng tháng",
+        totalSlots: 12,
+        remainingSlots: 5,
+        contractDuration: "2 năm (gia hạn dài hạn)",
+        departureTime: "4 – 6 tháng",
+        examDate: "20/01/2027 (Phỏng vấn Online với chủ trang trại Hà Lan)",
+        housingBenefit: "Bố trí khu nhà ở riêng sạch sẽ gần trang trại (hỗ trợ chi phí ở thấp), có phòng cặp vợ chồng",
+        insuranceTax: "Bảo hiểm y tế Hà Lan & chế độ nghỉ phép theo tiêu chuẩn Tây Âu",
+        requirements: [
+          "Chăm chỉ, yêu thích công việc nông nghiệp sạch (hoa tulip, cà chua, ớt chuông nhà kính)",
+          "Không dị ứng phấn hoa, sức khỏe dẻo dai",
+          "Ưu tiên cặp vợ chồng đi cùng để ổn định công việc lâu dài"
+        ],
+        transparencyNotes: "Mức lương tối thiểu tuân thủ chặt chẽ luật lao động Hà Lan (cao top đầu Châu Âu). Mọi khoản khấu trừ thuế & bảo hiểm có sao kê hàng tháng.",
+        summary: "Chăm sóc, tỉa nhánh, thu hoạch và đóng gói rau quả/hoa tươi trong hệ thống nhà kính hiện đại tự động hóa tại Rotterdam. Không chịu ảnh hưởng mưa nắng ngoài trời.",
+        officerId: "off-quan",
+        postedDate: "23/12/2026"
+      },
+      {
+        id: "EU-GR-2609",
+        country: "Hy Lạp",
+        city: "Athens & Đảo Crete",
+        title: "Nhân viên buồng phòng, phụ bếp & phục vụ Resort 5 sao",
+        industry: "Khách sạn – Du lịch",
+        status: "urgent",
+        gender: "Nam / Nữ",
+        coupleFriendly: true,
+        ageMin: 19,
+        ageMax: 42,
+        heightMale: 163,
+        heightFemale: 153,
+        weightMale: 52,
+        weightFemale: 44,
+        baseSalaryEur: 1150,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: 1450,
+        totalIncomeMaxEur: 1700,
+        overtimeNote: "Tiền tip khách du lịch Châu Âu + tăng ca mùa du lịch 300–550 EUR/tháng",
+        totalSlots: 15,
+        remainingSlots: 5,
+        contractDuration: "2 năm (gia hạn hàng năm)",
+        departureTime: "3 – 4 tháng (kịp mùa cao điểm)",
+        examDate: "10/01/2027 (Phỏng vấn Online cùng quản lý Resort)",
+        housingBenefit: "Bao 100% ĂN 3 BỮA & Ở ngay khu nhân viên Resort (có phòng đôi cho vợ chồng)",
+        insuranceTax: "Đóng bảo hiểm xã hội Hy Lạp, thưởng tháng 13 & thưởng lễ Phục sinh theo luật",
+        requirements: [
+          "Tác phong gọn gàng, sạch sẽ, thái độ phục vụ thân thiện",
+          "Biết tiếng Anh giao tiếp cơ bản là điểm cộng (vị trí buồng phòng & phụ bếp không yêu cầu cao)",
+          "Nhận cặp vợ chồng bố trí làm cùng khu nghỉ dưỡng"
+        ],
+        transparencyNotes: "Bao ăn ở 100% giúp tiết kiệm chi phí sinh hoạt tối đa. Luật Hy Lạp có thêm thưởng tháng 13 & phụ cấp nghỉ phép minh bạch.",
+        summary: "Làm việc tại tổ hợp khách sạn – nghỉ dưỡng 5 sao ven biển tại Athens và đảo Crete. Không gian sang trọng, khí hậu Địa Trung Hải ấm áp, rất nhiều lao động Việt Nam đánh giá cao.",
+        officerId: "off-linh",
+        postedDate: "24/12/2026"
+      },
+      {
+        id: "EU-BG-2610",
+        country: "Bulgaria",
+        city: "Sofia",
+        title: "Công nhân may công nghiệp & Kiểm tra chất lượng (QC)",
+        industry: "Dệt may – Thời trang",
+        status: "open",
+        gender: "Nữ",
+        coupleFriendly: false,
+        ageMin: 20,
+        ageMax: 48,
+        heightMale: null,
+        heightFemale: 148,
+        weightMale: null,
+        weightFemale: 40,
+        baseSalaryEur: 950,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: 1250,
+        totalIncomeMaxEur: 1400,
+        overtimeNote: "Thưởng sản phẩm vượt định mức + tăng ca ổn định 300–450 EUR/tháng",
+        totalSlots: 20,
+        remainingSlots: 12,
+        contractDuration: "2 năm (gia hạn dài hạn)",
+        departureTime: "3 – 4 tháng",
+        examDate: "Tuyển liên tục qua video tay nghề may",
+        housingBenefit: "Miễn phí 100% chỗ ở & hỗ trợ ăn trưa tại nhà máy",
+        insuranceTax: "Đóng đầy đủ bảo hiểm theo quy định khối Schengen/EU",
+        requirements: [
+          "Nữ biết sử dụng máy may 1 kim hoặc vắt sổ cơ bản (chấp nhận tuổi đến 48)",
+          "Không yêu cầu bằng cấp, không yêu cầu chiều cao khắt khe (chỉ từ 148cm, 40kg)",
+          "Chăm chỉ, cẩn thận, mắt tốt"
+        ],
+        transparencyNotes: "Phí xuất cảnh thấp nhất khối Châu Âu, phù hợp lao động nữ tuổi cao hoặc vóc dáng nhỏ nhắn muốn đi Châu Âu hợp pháp.",
+        summary: "May sản phẩm thời trang xuất khẩu sang Đức và Ý tại nhà máy hiện đại ở thủ đô Sofia. Môi trường làm việc thân thiện, quản lý người Việt hỗ trợ suốt thời gian hợp đồng.",
+        officerId: "off-nam",
+        postedDate: "19/12/2026"
+      },
+      {
+        id: "EU-PL-2511",
+        country: "Ba Lan",
+        city: "Gdańsk",
+        title: "Thợ mộc nội thất & Lắp đặt đồ gỗ xuất khẩu",
+        industry: "Nội thất – Chế biến gỗ",
+        status: "closed",
+        gender: "Nam",
+        coupleFriendly: false,
+        ageMin: 22,
+        ageMax: 45,
+        heightMale: 162,
+        heightFemale: null,
+        weightMale: 53,
+        weightFemale: null,
+        baseSalaryEur: 1350,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: 1650,
+        totalIncomeMaxEur: 1750,
+        overtimeNote: "Tăng ca đều thứ 7, đã hoàn thành đợt tuyển tháng 12/2026",
+        totalSlots: 15,
+        remainingSlots: 0,
+        contractDuration: "2 năm",
+        departureTime: "Đang làm thủ tục Visa (Đã chốt 18/12/2026)",
+        examDate: "Đã chốt đủ 15/15 ứng viên ngày 18/12/2026",
+        housingBenefit: "Miễn phí chỗ ở gần xưởng, hỗ trợ dụng cụ làm việc",
+        insuranceTax: "Đóng bảo hiểm xã hội đầy đủ tại Ba Lan",
+        requirements: [
+          "Nam có tay nghề mộc nội thất gỗ công nghiệp hoặc gỗ tự nhiên",
+          "Đọc hiểu bản vẽ lắp ráp cơ bản"
+        ],
+        transparencyNotes: "Đơn hàng đã tuyển đủ chỉ tiêu đợt 1. CTV & NLĐ có thể liên hệ cán bộ phụ trách để đăng ký trước đợt 2 dự kiến mở tháng 02/2027.",
+        summary: "Đơn hàng đã hoàn tất phỏng vấn và đủ 15/15 chỉ tiêu. Công khai minh bạch để CTV và người lao động tham khảo mức lương thực tế của ngành mộc tại Ba Lan.",
+        officerId: "off-ha",
+        postedDate: "05/12/2026"
+      },
+      {
+        id: "EU-HU-2512",
+        country: "Hungary",
+        city: "Debrecen",
+        title: "Công nhân đóng gói trái cây & nông sản sạch siêu thị",
+        industry: "Nông sản – Đóng gói",
+        status: "closed",
+        gender: "Nam / Nữ",
+        coupleFriendly: true,
+        ageMin: 18,
+        ageMax: 46,
+        heightMale: 158,
+        heightFemale: 148,
+        weightMale: 48,
+        weightFemale: 42,
+        baseSalaryEur: 1050,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: 1300,
+        totalIncomeMaxEur: 1450,
+        overtimeNote: "Đã chốt đủ 20/20 suất (gồm 6 cặp vợ chồng)",
+        totalSlots: 20,
+        remainingSlots: 0,
+        contractDuration: "2 năm",
+        departureTime: "Đang chờ nhận thẻ (Đã chốt 10/12/2026)",
+        examDate: "Đã tuyển xong ngày 10/12/2026",
+        housingBenefit: "Miễn phí chỗ ở & xe đưa đón tận xưởng",
+        insuranceTax: "Bảo hiểm y tế & thuế theo luật Hungary",
+        requirements: [
+          "Lao động phổ thông, không yêu cầu kinh nghiệm, nhận cặp vợ chồng"
+        ],
+        transparencyNotes: "Đơn hàng đã chốt đủ danh sách. Quý CTV & NLĐ quan tâm đơn tương tự tại Hungary vui lòng xem đơn EU-HU-2604 hoặc liên hệ trực tiếp cán bộ phụ trách.",
+        summary: "Đóng gói táo, lê và nông sản sạch cung cấp hệ thống siêu thị Châu Âu tại Debrecen. Đã tuyển đủ 20/20 lao động đợt cuối năm 2026.",
+        officerId: "off-linh",
+        postedDate: "01/12/2026"
+      }
+    ];
+
+    // =========================================================================
+    // APPLICATION STATE
+    // =========================================================================
+    let orders = loadOrders();
+    let savedIds = loadSavedIds();
+    let compareIds = [];
+    let currentView = "orders"; // orders | officers | saved
+    let currencyMode = "eur"; // eur | vnd
+    let mobileFiltersOpen = false;
+
+    const filterState = {
+      search: "",
+      status: "all", // all | recruiting | urgent | closed
+      market: "all",
+      coupleOnly: false,
+      gender: "all",
+      age: "",
+      height: "",
+      weight: "",
+      minBaseSalary: 0,
+      minTotalIncome: 0,
+      officerId: "all",
+      sort: "priority"
+    };
+
+    function loadOrders() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_ORDERS);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(DEFAULT_ORDERS));
+    }
+
+    function saveOrders() {
+      try {
+        localStorage.setItem(STORAGE_KEY_ORDERS, JSON.stringify(orders));
+      } catch (e) {}
+    }
+
+    function loadSavedIds() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_SAVED);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return [];
+    }
+
+    function persistSavedIds() {
+      try {
+        localStorage.setItem(STORAGE_KEY_SAVED, JSON.stringify(savedIds));
+      } catch (e) {}
+    }
+
+    // =========================================================================
+    // FORMATTERS & HELPERS
+    // =========================================================================
+    function getOfficer(id) {
+      return OFFICERS.find(o => o.id === id) || OFFICERS[0];
+    }
+
+    function maskPhone(phoneRaw) {
+      const digits = String(phoneRaw || "").replace(/\D/g, "");
+      const prefix = digits.slice(0, 2) || "09";
+      return prefix + "xxxxxxxx";
+    }
+
+    function isMobileDevice() {
+      const ua = navigator.userAgent || "";
+      if (/Android|iPhone|iPad|iPod|Mobile|Windows Phone|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+        return true;
+      }
+      if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 1024) {
+        return true;
+      }
+      return false;
+    }
+
+    function handlePhoneCall(officerId) {
+      const off = getOfficer(officerId);
+      if (isMobileDevice()) {
+        // Trên điện thoại: mở trình gọi điện để hiện số trực tiếp
+        window.location.href = "tel:" + off.phoneRaw;
+        return;
+      }
+      // Trên máy tính: giữ che số 09xxxxxxxx và hướng dẫn kết nối Zalo tư vấn
+      const masked = maskPhone(off.phoneRaw);
+      document.getElementById("call-desktop-modal-body").innerHTML = `
+        <div class="flex items-center gap-3 p-3.5 rounded-xl surface-subtle border border-line">
+          <div class="w-11 h-11 rounded-full text-white font-bold text-sm flex items-center justify-center shrink-0" style="background-color:${off.color};">
+            ${escapeHtml(off.initials)}
+          </div>
+          <div class="min-w-0">
+            <div class="font-bold text-main truncate">${escapeHtml(off.name)}</div>
+            <div class="text-xs text-muted truncate">${escapeHtml(off.role)}</div>
+            <div class="text-xs font-semibold text-main tabular-nums mt-0.5">Hotline bảo mật: ${escapeHtml(masked)}</div>
+          </div>
+        </div>
+        <p class="text-xs sm:text-sm text-muted leading-relaxed">
+          Để bảo mật thông tin, số điện thoại cán bộ chỉ hiển thị khi bạn bấm <strong class="text-main">Gọi trực tiếp trên điện thoại di động</strong>. Trên máy tính, vui lòng kết nối <strong class="text-main">Zalo</strong> để được giải đáp thắc mắc và gửi bảng lương chi tiết ngay!
+        </p>
+        <div class="flex items-center gap-2.5 pt-1">
+          <button type="button" onclick="closeModal('call-desktop-modal'); openZaloConsult('${off.id}')" class="btn-zalo flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Kết nối Zalo tư vấn ngay
+          </button>
+          <button type="button" onclick="closeModal('call-desktop-modal')" class="px-4 py-2.5 rounded-xl border border-line text-sm font-semibold text-muted hover:text-main">
+            Đóng
+          </button>
+        </div>
+      `;
+      document.getElementById("call-desktop-modal").classList.remove("hidden");
+      document.body.style.overflow = "hidden";
+    }
+
+    function openZaloConsult(officerId) {
+      const off = getOfficer(officerId);
+      window.open(off.zaloUrl, "_blank", "noopener,noreferrer");
+      showToast(`Đang kết nối Zalo tư vấn với ${off.name}...`);
+    }
+
+    function formatEur(val) {
+      return Number(val).toLocaleString("vi-VN") + " EUR";
+    }
+
+    function formatVndMillions(eur) {
+      const tr = (eur * EUR_TO_VND) / 1000000;
+      return "~" + tr.toFixed(1).replace(".", ",") + " tr";
+    }
+
+    function formatMoneyPrimary(eur) {
+      return currencyMode === "eur" ? formatEur(eur) : formatVndMillions(eur) + " VNĐ";
+    }
+
+    function formatMoneySecondary(eur) {
+      return currencyMode === "eur" ? formatVndMillions(eur) + " VNĐ" : formatEur(eur);
+    }
+
+    function formatRangePrimary(minEur, maxEur) {
+      if (currencyMode === "eur") {
+        return `${Number(minEur).toLocaleString("vi-VN")} – ${Number(maxEur).toLocaleString("vi-VN")} EUR`;
+      }
+      const minTr = ((minEur * EUR_TO_VND) / 1000000).toFixed(0);
+      const maxTr = ((maxEur * EUR_TO_VND) / 1000000).toFixed(0);
+      return `~${minTr} – ${maxTr} tr VNĐ`;
+    }
+
+    function formatRangeSecondary(minEur, maxEur) {
+      if (currencyMode === "eur") {
+        const minTr = ((minEur * EUR_TO_VND) / 1000000).toFixed(0);
+        const maxTr = ((maxEur * EUR_TO_VND) / 1000000).toFixed(0);
+        return `~${minTr} – ${maxTr} triệu VNĐ/tháng`;
+      }
+      return `${Number(minEur).toLocaleString("vi-VN")} – ${Number(maxEur).toLocaleString("vi-VN")} EUR/tháng`;
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function normalizeVi(str) {
+      return String(str || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d");
+    }
+
+    function getStatusBadge(status) {
+      if (status === "urgent") {
+        return `<span class="badge-urgent inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>
+          Tuyển gấp
+        </span>`;
+      }
+      if (status === "open") {
+        return `<span class="badge-open inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          Đang tuyển
+        </span>`;
+      }
+      return `<span class="badge-closed inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold">
+        Đã tuyển xong
+      </span>`;
+    }
+
+    function formatHeightReq(o) {
+      if (o.heightMale && o.heightFemale) return `Nam ≥${o.heightMale} • Nữ ≥${o.heightFemale} cm`;
+      if (o.heightMale) return `Nam ≥ ${o.heightMale} cm`;
+      if (o.heightFemale) return `Nữ ≥ ${o.heightFemale} cm`;
+      return "Không yêu cầu";
+    }
+
+    function formatWeightReq(o) {
+      if (o.weightMale && o.weightFemale) return `Nam ≥${o.weightMale} • Nữ ≥${o.weightFemale} kg`;
+      if (o.weightMale) return `Nam ≥ ${o.weightMale} kg`;
+      if (o.weightFemale) return `Nữ ≥ ${o.weightFemale} kg`;
+      return "Không yêu cầu";
+    }
+
+    // Smart eligibility matcher: checks worker height/weight against gender-specific rules
+    function matchesPhysicalSpec(order, genderFilter, userHeight, userWeight) {
+      if (userHeight) {
+        if (genderFilter === "Nam") {
+          if (order.heightMale && userHeight < order.heightMale) return false;
+        } else if (genderFilter === "Nữ") {
+          if (order.heightFemale && userHeight < order.heightFemale) return false;
+        } else {
+          // If gender not specified, worker qualifies if they meet at least one applicable height minimum
+          const mins = [order.heightMale, order.heightFemale].filter(Boolean);
+          if (mins.length > 0 && userHeight < Math.min(...mins)) return false;
+        }
+      }
+      if (userWeight) {
+        if (genderFilter === "Nam") {
+          if (order.weightMale && userWeight < order.weightMale) return false;
+        } else if (genderFilter === "Nữ") {
+          if (order.weightFemale && userWeight < order.weightFemale) return false;
+        } else {
+          const mins = [order.weightMale, order.weightFemale].filter(Boolean);
+          if (mins.length > 0 && userWeight < Math.min(...mins)) return false;
+        }
+      }
+      return true;
+    }
+
+    // =========================================================================
+    // FILTERING & RENDERING
+    // =========================================================================
+    function getFilteredOrders() {
+      const q = normalizeVi(filterState.search.trim());
+      const ageNum = filterState.age ? Number(filterState.age) : null;
+      const heightNum = filterState.height ? Number(filterState.height) : null;
+      const weightNum = filterState.weight ? Number(filterState.weight) : null;
+
+      let list = orders.filter(o => {
+        if (currentView === "saved" && !savedIds.includes(o.id)) return false;
+
+        if (filterState.status === "recruiting" && o.status === "closed") return false;
+        if (filterState.status === "urgent" && o.status !== "urgent") return false;
+        if (filterState.status === "closed" && o.status !== "closed") return false;
+
+        if (filterState.market !== "all" && o.country !== filterState.market) return false;
+        if (filterState.coupleOnly && !o.coupleFriendly) return false;
+        if (filterState.officerId !== "all" && o.officerId !== filterState.officerId) return false;
+
+        if (filterState.gender === "Nam" && o.gender === "Nữ") return false;
+        if (filterState.gender === "Nữ" && o.gender === "Nam") return false;
+        if (filterState.gender === "both" && o.gender !== "Nam / Nữ") return false;
+
+        if (ageNum && (ageNum < o.ageMin || ageNum > o.ageMax)) return false;
+
+        if (!matchesPhysicalSpec(o, filterState.gender, heightNum, weightNum)) return false;
+
+        if (filterState.minBaseSalary > 0 && o.baseSalaryEur < filterState.minBaseSalary) return false;
+        if (filterState.minTotalIncome > 0 && o.totalIncomeMaxEur < filterState.minTotalIncome) return false;
+
+        if (q) {
+          const off = getOfficer(o.officerId);
+          const haystack = normalizeVi(
+            `${o.id} ${o.title} ${o.country} ${o.city} ${o.industry} ${o.summary} ${o.housingBenefit} ${off.name}`
+          );
+          if (!haystack.includes(q)) return false;
+        }
+
+        return true;
+      });
+
+      // Sorting
+      const statusWeight = { urgent: 0, open: 1, closed: 2 };
+      list.sort((a, b) => {
+        if (filterState.sort === "total_desc") {
+          return b.totalIncomeMaxEur - a.totalIncomeMaxEur;
+        }
+        if (filterState.sort === "base_desc") {
+          return b.baseSalaryEur - a.baseSalaryEur;
+        }
+        if (filterState.sort === "slots_asc") {
+          const aClosed = a.status === "closed" ? 1 : 0;
+          const bClosed = b.status === "closed" ? 1 : 0;
+          if (aClosed !== bClosed) return aClosed - bClosed;
+          return a.remainingSlots - b.remainingSlots;
+        }
+        // Default: priority (urgent -> open -> closed, then higher income)
+        if (statusWeight[a.status] !== statusWeight[b.status]) {
+          return statusWeight[a.status] - statusWeight[b.status];
+        }
+        return b.totalIncomeMaxEur - a.totalIncomeMaxEur;
+      });
+
+      return list;
+    }
+
+    function renderStats() {
+      const openOrders = orders.filter(o => o.status !== "closed");
+      const coupleOrders = openOrders.filter(o => o.coupleFriendly);
+      const uniqueMarkets = new Set(orders.map(o => o.country));
+      const totalRemaining = openOrders.reduce((acc, o) => acc + (Number(o.remainingSlots) || 0), 0);
+
+      document.getElementById("stat-open-orders").textContent = openOrders.length;
+      document.getElementById("stat-couple-orders").textContent = coupleOrders.length;
+      document.getElementById("stat-markets").textContent = uniqueMarkets.size;
+      document.getElementById("stat-slots").textContent = totalRemaining;
+
+      document.getElementById("saved-count-badge").textContent = savedIds.length;
+      document.getElementById("msaved-count-badge").textContent = savedIds.length;
+    }
+
+    function renderMarketPills() {
+      const container = document.getElementById("market-pills-container");
+      const counts = {};
+      orders.forEach(o => {
+        counts[o.country] = (counts[o.country] || 0) + 1;
+      });
+      const countries = Object.keys(counts);
+
+      let html = `
+        <button type="button" onclick="setMarketFilter('all')" class="${filterState.market === 'all' ? 'market-pill-active' : 'surface-subtle text-main'} inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-line text-xs font-semibold whitespace-nowrap transition-colors">
+          <span>Tất cả thị trường</span>
+          <span class="pill-count px-1.5 py-0.2 rounded-full text-[11px] bg-slate-500/15 tabular-nums">${orders.length}</span>
+        </button>
+      `;
+
+      countries.forEach(c => {
+        const active = filterState.market === c;
+        const flag = COUNTRY_FLAGS[c] || "";
+        html += `
+          <button type="button" onclick="setMarketFilter('${escapeHtml(c)}')" class="${active ? 'market-pill-active' : 'surface-subtle text-main'} inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-line text-xs font-semibold whitespace-nowrap transition-colors">
+            ${flag}
+            <span>${escapeHtml(c)}</span>
+            <span class="pill-count px-1.5 py-0.2 rounded-full text-[11px] bg-slate-500/15 tabular-nums">${counts[c]}</span>
+          </button>
+        `;
+      });
+
+      container.innerHTML = html;
+    }
+
+    function renderStatusButtons() {
+      document.querySelectorAll(".status-btn").forEach(btn => {
+        const st = btn.getAttribute("data-status");
+        if (st === filterState.status) {
+          btn.style.backgroundColor = "#12315c";
+          btn.style.color = "#ffffff";
+        } else {
+          btn.style.backgroundColor = "transparent";
+          btn.style.color = "";
+        }
+      });
+
+      const coupleBtn = document.getElementById("btn-couple-toggle");
+      coupleBtn.setAttribute("aria-pressed", String(filterState.coupleOnly));
+      if (filterState.coupleOnly) {
+        coupleBtn.classList.add("toggle-active");
+        coupleBtn.style.borderColor = "#d97706";
+      } else {
+        coupleBtn.classList.remove("toggle-active");
+        coupleBtn.style.borderColor = "";
+      }
+    }
+
+    function renderActiveChips() {
+      const chips = [];
+      if (filterState.market !== "all") chips.push({ label: `Thị trường: ${filterState.market}`, clear: "setMarketFilter('all')" });
+      if (filterState.status !== "all") {
+        const map = { recruiting: "Đang tuyển", urgent: "Tuyển gấp", closed: "Đã tuyển xong" };
+        chips.push({ label: `Trạng thái: ${map[filterState.status]}`, clear: "setStatusFilter('all')" });
+      }
+      if (filterState.coupleOnly) chips.push({ label: "Nhận cặp vợ chồng", clear: "toggleCoupleFilter()" });
+      if (filterState.gender !== "all") {
+        const gLabel = filterState.gender === "both" ? "Cả Nam & Nữ" : filterState.gender;
+        chips.push({ label: `Giới tính: ${gLabel}`, clear: "clearField('filter-gender','all')" });
+      }
+      if (filterState.age) chips.push({ label: `Tuổi: ${filterState.age}`, clear: "clearField('filter-age','')" });
+      if (filterState.height) chips.push({ label: `Cao: ${filterState.height} cm`, clear: "clearField('filter-height','')" });
+      if (filterState.weight) chips.push({ label: `Nặng: ${filterState.weight} kg`, clear: "clearField('filter-weight','')" });
+      if (filterState.minBaseSalary > 0) chips.push({ label: `Lương CB ≥ ${filterState.minBaseSalary}€`, clear: "clearField('filter-base-salary','0')" });
+      if (filterState.minTotalIncome > 0) chips.push({ label: `Tổng TN ≥ ${filterState.minTotalIncome}€`, clear: "clearField('filter-total-income','0')" });
+      if (filterState.officerId !== "all") {
+        const off = getOfficer(filterState.officerId);
+        chips.push({ label: `Cán bộ: ${off.name}`, clear: "setOfficerFilter('all')" });
+      }
+
+      const container = document.getElementById("active-filter-chips");
+      container.innerHTML = chips.map(c => `
+        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium surface-subtle border border-line text-main">
+          ${escapeHtml(c.label)}
+          <button type="button" onclick="${c.clear}" class="ml-0.5 text-muted hover:text-main" aria-label="Xóa lọc">×</button>
+        </span>
+      `).join("");
+
+      const resetBtn = document.getElementById("btn-reset-filters");
+      if (chips.length > 0 || filterState.search.trim()) {
+        resetBtn.classList.remove("hidden");
+      } else {
+        resetBtn.classList.add("hidden");
+      }
+
+      // Mobile advanced filter counter
+      let advCount = 0;
+      if (filterState.gender !== "all") advCount++;
+      if (filterState.age) advCount++;
+      if (filterState.height) advCount++;
+      if (filterState.weight) advCount++;
+      if (filterState.minBaseSalary > 0) advCount++;
+      if (filterState.minTotalIncome > 0) advCount++;
+
+      const mBadge = document.getElementById("mobile-filter-badge");
+      if (advCount > 0) {
+        mBadge.textContent = advCount;
+        mBadge.classList.remove("hidden");
+      } else {
+        mBadge.classList.add("hidden");
+      }
+    }
+
+    function renderOrdersGrid() {
+      const list = getFilteredOrders();
+      const grid = document.getElementById("orders-grid");
+      const empty = document.getElementById("empty-state");
+      const countEl = document.getElementById("result-count-text");
+
+      const hasPersonalCriteria = Boolean(filterState.age || filterState.height || filterState.weight);
+      countEl.textContent = `Tìm thấy ${list.length} đơn hàng` + (hasPersonalCriteria ? " đạt tiêu chuẩn hồ sơ" : "");
+
+      if (list.length === 0) {
+        grid.innerHTML = "";
+        empty.classList.remove("hidden");
+        return;
+      }
+
+      empty.classList.add("hidden");
+
+      grid.innerHTML = list.map(o => {
+        const off = getOfficer(o.officerId);
+        const flag = COUNTRY_FLAGS[o.country] || "";
+        const isSaved = savedIds.includes(o.id);
+        const isCompared = compareIds.includes(o.id);
+        const isClosed = o.status === "closed";
+        const filled = Math.max(0, o.totalSlots - o.remainingSlots);
+        const pct = o.totalSlots > 0 ? Math.min(100, Math.round((filled / o.totalSlots) * 100)) : 100;
+
+        return `
+          <article class="order-card surface-card border border-line rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 ${isClosed ? 'opacity-80' : ''}">
+            <div class="space-y-3.5">
+              <!-- Card Header: Country, Code, Status, Save -->
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                  <span class="inline-flex items-center gap-1.5 text-xs font-bold text-main">
+                    ${flag}
+                    <span>${escapeHtml(o.country)}</span>
+                    <span class="text-muted font-normal">• ${escapeHtml(o.city)}</span>
+                  </span>
+                  <span class="px-2 py-0.5 rounded-md text-xs font-mono surface-subtle border border-line text-muted">${escapeHtml(o.id)}</span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${getStatusBadge(o.status)}
+                  <button
+                    type="button"
+                    onclick="toggleSave('${o.id}')"
+                    title="${isSaved ? 'Bỏ lưu đơn này' : 'Lưu đơn quan tâm'}"
+                    class="p-1.5 rounded-lg border border-line hover:opacity-80 transition-opacity"
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="${isSaved ? '#d97706' : 'none'}" stroke="${isSaved ? '#d97706' : 'currentColor'}" stroke-width="2"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Title + Tags -->
+              <div>
+                <h3 onclick="openDetailModal('${o.id}')" class="text-base sm:text-lg font-bold text-main hover:text-blue-600 cursor-pointer leading-snug transition-colors">
+                  ${escapeHtml(o.title)}
+                </h3>
+                <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded-md text-xs surface-subtle text-muted">${escapeHtml(o.industry)}</span>
+                  ${o.coupleFriendly ? `
+                    <span class="badge-couple inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                      Nhận cặp vợ chồng
+                    </span>` : ""}
+                  ${hasPersonalCriteria && !isClosed ? `
+                    <span class="badge-eligible inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+                      Đủ tiêu chuẩn
+                    </span>` : ""}
+                </div>
+              </div>
+
+              <!-- Financial Strip: Base Salary & Total Income -->
+              <div class="grid grid-cols-2 gap-2.5 p-3 rounded-xl surface-subtle border border-line">
+                <div>
+                  <div class="text-xs text-muted">Lương cơ bản</div>
+                  <div class="text-base sm:text-lg font-bold text-main tabular-nums mt-0.5">${formatMoneyPrimary(o.baseSalaryEur)}</div>
+                  <div class="text-xs text-muted tabular-nums">${formatMoneySecondary(o.baseSalaryEur)}/tháng</div>
+                </div>
+                <div class="border-l border-line pl-3">
+                  <div class="text-xs text-muted">Tổng thu nhập dự kiến</div>
+                  <div class="text-base sm:text-lg font-bold tabular-nums mt-0.5" style="color: #059669;">${formatRangePrimary(o.totalIncomeMinEur, o.totalIncomeMaxEur)}</div>
+                  <div class="text-xs text-muted tabular-nums">${formatRangeSecondary(o.totalIncomeMinEur, o.totalIncomeMaxEur)}</div>
+                </div>
+              </div>
+
+              <!-- Transparent Eligibility Specs (4 Clear Columns) -->
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div class="px-2.5 py-2 rounded-lg surface-subtle">
+                  <div class="text-muted">Giới tính</div>
+                  <div class="font-semibold text-main mt-0.5">${escapeHtml(o.gender)}</div>
+                </div>
+                <div class="px-2.5 py-2 rounded-lg surface-subtle">
+                  <div class="text-muted">Độ tuổi</div>
+                  <div class="font-semibold text-main mt-0.5 tabular-nums">${o.ageMin} – ${o.ageMax} tuổi</div>
+                </div>
+                <div class="px-2.5 py-2 rounded-lg surface-subtle">
+                  <div class="text-muted">Chiều cao</div>
+                  <div class="font-semibold text-main mt-0.5 tabular-nums">${formatHeightReq(o)}</div>
+                </div>
+                <div class="px-2.5 py-2 rounded-lg surface-subtle">
+                  <div class="text-muted">Cân nặng</div>
+                  <div class="font-semibold text-main mt-0.5 tabular-nums">${formatWeightReq(o)}</div>
+                </div>
+              </div>
+
+              <!-- Benefit & Recruitment Progress -->
+              <div class="space-y-2 text-xs">
+                <div class="flex items-start gap-1.5 text-muted">
+                  <svg class="shrink-0 mt-0.5 text-emerald-600" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>
+                  <span><strong class="text-main font-medium">Quyền lợi:</strong> ${escapeHtml(o.housingBenefit)}</span>
+                </div>
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between">
+                    <span class="text-muted">
+                      ${isClosed
+                        ? `Đã tuyển đủ ${o.totalSlots}/${o.totalSlots} chỉ tiêu`
+                        : `Còn <strong class="text-main">${o.remainingSlots}/${o.totalSlots} suất</strong> • Bay ${escapeHtml(o.departureTime)}`
+                      }
+                    </span>
+                    <span class="tabular-nums font-semibold text-muted">${pct}%</span>
+                  </div>
+                  <div class="w-full h-1.5 rounded-full overflow-hidden bg-slate-400/20">
+                    <div class="h-full rounded-full transition-all" style="width:${pct}%; background-color:${isClosed ? '#64748b' : (o.status === 'urgent' ? '#d97706' : '#059669')};"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Officer Direct Contact & Actions Footer -->
+            <div class="pt-3.5 border-t border-line space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-9 h-9 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0" style="background-color:${off.color};">
+                    ${escapeHtml(off.initials)}
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-main truncate">${escapeHtml(off.name)}</div>
+                    <div class="text-xs text-muted flex items-center gap-1.5">
+                      <span>Hotline:</span>
+                      <span class="font-semibold text-main tabular-nums">${escapeHtml(maskPhone(off.phoneRaw))}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="handlePhoneCall('${off.id}')" title="Bấm Gọi trên điện thoại để hiện số" class="btn-call inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                    Gọi
+                  </button>
+                  <button type="button" onclick="openZaloConsult('${off.id}')" title="Kết nối Zalo tư vấn trực tiếp" class="btn-zalo inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    Zalo tư vấn
+                  </button>
+                </div>
+              </div>
+
+              <!-- Secondary Action Row: Compare, Copy CTV Post, Detail -->
+              <div class="flex items-center justify-between gap-2 pt-1">
+                <label class="inline-flex items-center gap-1.5 text-xs font-medium text-muted cursor-pointer select-none">
+                  <input type="checkbox" ${isCompared ? 'checked' : ''} onchange="toggleCompare('${o.id}')" class="w-3.5 h-3.5 rounded accent-blue-700" />
+                  <span>So sánh</span>
+                </label>
+
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="copyOrderForCTV('${o.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line text-xs font-semibold text-main hover:opacity-80 transition-opacity">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                    Copy tin CTV
+                  </button>
+                  <button type="button" onclick="openDetailModal('${o.id}')" class="btn-navy inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors">
+                    Chi tiết
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    function renderOfficersDirectory() {
+      const grid = document.getElementById("officers-grid");
+      grid.innerHTML = OFFICERS.map(off => {
+        const myOrders = orders.filter(o => o.officerId === off.id);
+        const myOpen = myOrders.filter(o => o.status !== "closed").length;
+
+        return `
+          <div class="surface-card border border-line rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-sm">
+            <div class="space-y-3.5">
+              <div class="flex items-start gap-3.5">
+                <div class="w-13 h-13 w-12 h-12 rounded-2xl text-white font-bold text-base flex items-center justify-center shrink-0 shadow-sm" style="background-color:${off.color};">
+                  ${escapeHtml(off.initials)}
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-base font-bold text-main">${escapeHtml(off.name)}</h3>
+                    <span class="badge-open px-2 py-0.5 rounded-md text-xs font-semibold tabular-nums">${myOpen} đơn đang tuyển</span>
+                  </div>
+                  <div class="text-xs font-medium text-muted mt-0.5">${escapeHtml(off.role)}</div>
+                  <div class="mt-2 flex flex-wrap gap-1.5">
+                    ${off.markets.map(m => `
+                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium surface-subtle border border-line text-main">
+                        ${COUNTRY_FLAGS[m] || ""} ${escapeHtml(m)}
+                      </span>
+                    `).join("")}
+                  </div>
+                </div>
+              </div>
+
+              <div class="p-3.5 rounded-xl surface-subtle border border-line space-y-2 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-muted">Hotline bảo mật:</span>
+                  <span class="font-bold text-sm text-main tabular-nums">
+                    ${escapeHtml(maskPhone(off.phoneRaw))}
+                  </span>
+                </div>
+                <div class="text-[11px] text-muted">
+                  Chỉ hiện số khi bấm <strong>Gọi</strong> trên điện thoại • Nhắn <strong>Zalo</strong> để tư vấn ngay
+                </div>
+                <div class="flex items-center justify-between gap-2 pt-1 border-t border-line">
+                  <span class="text-muted">Giờ hỗ trợ:</span>
+                  <span class="font-medium text-main">${escapeHtml(off.hours)}</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-muted">Kinh nghiệm:</span>
+                  <span class="font-medium text-main text-right">${escapeHtml(off.experience)}</span>
+                </div>
+              </div>
+
+              <p class="text-xs sm:text-sm text-muted leading-relaxed">${escapeHtml(off.note)}</p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 pt-3 border-t border-line">
+              <button type="button" onclick="handlePhoneCall('${off.id}')" title="Bấm Gọi trên điện thoại để hiện số" class="btn-call flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                Gọi ${escapeHtml(maskPhone(off.phoneRaw))}
+              </button>
+              <button type="button" onclick="openZaloConsult('${off.id}')" class="btn-zalo flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                Kết nối Zalo tư vấn
+              </button>
+              <button type="button" onclick="filterByOfficer('${off.id}')" class="w-full sm:w-auto px-3.5 py-2 rounded-xl border border-line text-xs font-semibold text-main hover:opacity-80">
+                Xem ${myOrders.length} đơn phụ trách
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // =========================================================================
+    // MODALS: DETAIL, COMPARE, POST ORDER
+    // =========================================================================
+    function openDetailModal(orderId) {
+      const o = orders.find(x => x.id === orderId);
+      if (!o) return;
+      const off = getOfficer(o.officerId);
+      const flag = COUNTRY_FLAGS[o.country] || "";
+
+      document.getElementById("detail-modal-header").innerHTML = `
+        <div class="min-w-0 space-y-1.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 text-xs font-bold text-main">${flag} ${escapeHtml(o.country)} • ${escapeHtml(o.city)}</span>
+            <span class="px-2 py-0.5 rounded-md text-xs font-mono surface-subtle border border-line text-muted">${escapeHtml(o.id)}</span>
+            ${getStatusBadge(o.status)}
+            ${o.coupleFriendly ? `<span class="badge-couple px-2 py-0.5 rounded-md text-xs font-semibold">Nhận cặp vợ chồng</span>` : ""}
+          </div>
+          <h3 class="text-lg sm:text-xl font-bold text-main leading-snug">${escapeHtml(o.title)}</h3>
+        </div>
+        <button type="button" onclick="closeModal('detail-modal')" class="p-2 rounded-lg text-muted hover:text-main shrink-0" aria-label="Đóng">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      `;
+
+      document.getElementById("detail-modal-body").innerHTML = `
+        <!-- Financial Summary -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl surface-subtle border border-line">
+          <div>
+            <div class="text-xs text-muted">Mức lương cơ bản (${escapeHtml(o.salaryType)})</div>
+            <div class="text-xl font-bold text-main tabular-nums mt-0.5">${formatEur(o.baseSalaryEur)}</div>
+            <div class="text-xs text-muted tabular-nums">${formatVndMillions(o.baseSalaryEur)} VNĐ / tháng</div>
+          </div>
+          <div class="sm:border-l sm:border-line sm:pl-4">
+            <div class="text-xs text-muted">Tổng thu nhập dự kiến (gồm tăng ca/phụ cấp)</div>
+            <div class="text-xl font-bold tabular-nums mt-0.5" style="color:#059669;">${Number(o.totalIncomeMinEur).toLocaleString("vi-VN")} – ${Number(o.totalIncomeMaxEur).toLocaleString("vi-VN")} EUR</div>
+            <div class="text-xs text-muted tabular-nums">${formatVndMillions(o.totalIncomeMinEur)} – ${formatVndMillions(o.totalIncomeMaxEur)} VNĐ / tháng</div>
+          </div>
+          <div class="sm:col-span-2 pt-2 border-t border-line text-xs text-muted">
+            <strong class="text-main">Chi tiết tăng ca &amp; thưởng:</strong> ${escapeHtml(o.overtimeNote)}
+          </div>
+        </div>
+
+        <!-- Eligibility Matrix -->
+        <div>
+          <h4 class="text-xs font-bold uppercase tracking-wider text-muted mb-2.5">Tiêu chuẩn tuyển chọn minh bạch</h4>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div class="p-3 rounded-xl surface-subtle border border-line">
+              <div class="text-muted">Giới tính</div>
+              <div class="font-bold text-main mt-0.5">${escapeHtml(o.gender)}</div>
+            </div>
+            <div class="p-3 rounded-xl surface-subtle border border-line">
+              <div class="text-muted">Độ tuổi</div>
+              <div class="font-bold text-main mt-0.5 tabular-nums">${o.ageMin} – ${o.ageMax} tuổi</div>
+            </div>
+            <div class="p-3 rounded-xl surface-subtle border border-line">
+              <div class="text-muted">Chiều cao</div>
+              <div class="font-bold text-main mt-0.5 tabular-nums">${formatHeightReq(o)}</div>
+            </div>
+            <div class="p-3 rounded-xl surface-subtle border border-line">
+              <div class="text-muted">Cân nặng</div>
+              <div class="font-bold text-main mt-0.5 tabular-nums">${formatWeightReq(o)}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Contract, Housing, Schedule -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
+          <div class="p-3.5 rounded-xl border border-line space-y-2">
+            <div class="font-bold text-main">Thông tin hợp đồng &amp; xuất cảnh</div>
+            <div><span class="text-muted">Chỉ tiêu:</span> <strong class="text-main">${o.status === 'closed' ? `Đã đủ ${o.totalSlots}/${o.totalSlots} suất` : `Còn ${o.remainingSlots}/${o.totalSlots} suất`}</strong></div>
+            <div><span class="text-muted">Thời hạn HĐ:</span> <span class="text-main">${escapeHtml(o.contractDuration)}</span></div>
+            <div><span class="text-muted">Thời gian bay:</span> <span class="text-main">${escapeHtml(o.departureTime)}</span></div>
+            <div><span class="text-muted">Lịch thi tuyển:</span> <span class="text-main">${escapeHtml(o.examDate)}</span></div>
+          </div>
+          <div class="p-3.5 rounded-xl border border-line space-y-2">
+            <div class="font-bold text-main">Chế độ ăn ở &amp; bảo hiểm</div>
+            <div><span class="text-muted">Ăn ở:</span> <span class="text-main">${escapeHtml(o.housingBenefit)}</span></div>
+            <div><span class="text-muted">Thuế &amp; BH:</span> <span class="text-main">${escapeHtml(o.insuranceTax)}</span></div>
+            <div><span class="text-muted">Cặp vợ chồng:</span> <strong class="text-main">${o.coupleFriendly ? "Có nhận cặp vợ chồng" : "Không áp dụng đơn cặp"}</strong></div>
+          </div>
+        </div>
+
+        <!-- Job Summary & Requirements -->
+        <div class="space-y-3">
+          <div>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-muted mb-1.5">Mô tả công việc</h4>
+            <p class="text-sm text-main leading-relaxed">${escapeHtml(o.summary)}</p>
+          </div>
+          <div>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-muted mb-1.5">Yêu cầu hồ sơ &amp; sức khỏe</h4>
+            <ul class="space-y-1.5">
+              ${o.requirements.map(r => `
+                <li class="flex items-start gap-2 text-sm text-main">
+                  <svg class="shrink-0 mt-1 text-emerald-600" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg>
+                  <span>${escapeHtml(r)}</span>
+                </li>
+              `).join("")}
+            </ul>
+          </div>
+          <div class="p-3.5 rounded-xl border border-amber-500/30" style="background-color: rgba(217, 119, 6, 0.08);">
+            <div class="text-xs font-bold text-amber-600 mb-1">Ghi chú minh bạch</div>
+            <p class="text-xs sm:text-sm text-main">${escapeHtml(o.transparencyNotes)}</p>
+          </div>
+        </div>
+
+        <!-- Direct Officer Box -->
+        <div class="p-4 rounded-xl border border-line surface-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-full text-white font-bold text-sm flex items-center justify-center shrink-0" style="background-color:${off.color};">
+              ${escapeHtml(off.initials)}
+            </div>
+            <div>
+              <div class="text-xs text-muted">Cán bộ phụ trách trực tiếp đơn này</div>
+              <div class="text-sm font-bold text-main">${escapeHtml(off.name)} — ${escapeHtml(off.role)}</div>
+              <div class="text-xs text-muted">Hotline bảo mật: <strong class="text-main tabular-nums">${escapeHtml(maskPhone(off.phoneRaw))}</strong> (chỉ hiện số khi gọi trên ĐT) • ${escapeHtml(off.hours)}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="handlePhoneCall('${off.id}')" title="Bấm Gọi trên điện thoại để hiện số" class="btn-call px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors">Gọi ngay</button>
+            <button type="button" onclick="openZaloConsult('${off.id}')" class="btn-zalo px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors">Zalo tư vấn</button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("detail-modal-footer").innerHTML = `
+        <button type="button" onclick="copyOrderForCTV('${o.id}')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-line surface-card text-xs sm:text-sm font-semibold text-main hover:opacity-85">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+          Sao chép tin chuẩn gửi Zalo/FB
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" onclick="openZaloConsult('${off.id}')" class="btn-zalo px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Kết nối Zalo tư vấn
+          </button>
+          <button type="button" onclick="closeModal('detail-modal')" class="btn-navy px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold">
+            Đóng
+          </button>
+        </div>
+      `;
+
+      document.getElementById("detail-modal").classList.remove("hidden");
+      document.body.style.overflow = "hidden";
+    }
+
+    function openCompareModal() {
+      const selected = compareIds.map(id => orders.find(o => o.id === id)).filter(Boolean);
+      if (selected.length < 2) {
+        showToast("Hãy chọn ít nhất 2 đơn hàng để so sánh");
+        return;
+      }
+
+      const rows = [
+        { label: "Thị trường", render: o => `<span class="inline-flex items-center gap-1.5 font-semibold">${COUNTRY_FLAGS[o.country] || ""} ${escapeHtml(o.country)} (${escapeHtml(o.city)})</span>` },
+        { label: "Trạng thái", render: o => getStatusBadge(o.status) },
+        { label: "Lương cơ bản", render: o => `<strong class="tabular-nums">${formatEur(o.baseSalaryEur)}</strong><div class="text-xs text-muted">${formatVndMillions(o.baseSalaryEur)} VNĐ</div>` },
+        { label: "Tổng thu nhập", render: o => `<strong class="tabular-nums" style="color:#059669;">${o.totalIncomeMinEur.toLocaleString("vi-VN")} – ${o.totalIncomeMaxEur.toLocaleString("vi-VN")} EUR</strong><div class="text-xs text-muted">${formatVndMillions(o.totalIncomeMinEur)} – ${formatVndMillions(o.totalIncomeMaxEur)} VNĐ</div>` },
+        { label: "Đơn cặp vợ chồng", render: o => o.coupleFriendly ? `<span class="badge-couple px-2 py-0.5 rounded-md text-xs font-semibold">Có nhận cặp VC</span>` : `<span class="text-muted">Không</span>` },
+        { label: "Giới tính", render: o => escapeHtml(o.gender) },
+        { label: "Độ tuổi", render: o => `<span class="tabular-nums">${o.ageMin} – ${o.ageMax} tuổi</span>` },
+        { label: "Chiều cao", render: o => `<span class="tabular-nums">${formatHeightReq(o)}</span>` },
+        { label: "Cân nặng", render: o => `<span class="tabular-nums">${formatWeightReq(o)}</span>` },
+        { label: "Chế độ ăn ở", render: o => `<span class="text-xs">${escapeHtml(o.housingBenefit)}</span>` },
+        { label: "Thời gian bay", render: o => escapeHtml(o.departureTime) },
+        { label: "Cán bộ phụ trách", render: o => {
+            const off = getOfficer(o.officerId);
+            return `<div class="font-semibold">${escapeHtml(off.name)}</div><div class="text-xs text-muted tabular-nums">${escapeHtml(maskPhone(off.phoneRaw))}</div>
+            <div class="mt-1.5 flex gap-1.5">
+              <button type="button" onclick="handlePhoneCall('${off.id}')" title="Bấm Gọi trên điện thoại để hiện số" class="btn-call px-2 py-1 rounded text-[11px] font-semibold">Gọi</button>
+              <button type="button" onclick="openZaloConsult('${off.id}')" class="btn-zalo px-2 py-1 rounded text-[11px] font-semibold">Zalo</button>
+            </div>`;
+          }
+        }
+      ];
+
+      document.getElementById("compare-modal-body").innerHTML = `
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm min-w-[600px]">
+            <thead>
+              <tr class="border-b border-line">
+                <th class="py-3 pr-4 text-xs uppercase text-muted font-bold w-40">Tiêu chí</th>
+                ${selected.map(o => `
+                  <th class="py-3 px-3 align-top border-l border-line">
+                    <div class="text-xs font-mono text-muted">${escapeHtml(o.id)}</div>
+                    <div class="font-bold text-main mt-0.5 leading-snug">${escapeHtml(o.title)}</div>
+                  </th>
+                `).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => `
+                <tr class="border-b border-line">
+                  <td class="py-3 pr-4 font-semibold text-muted align-top">${r.label}</td>
+                  ${selected.map(o => `<td class="py-3 px-3 align-top border-l border-line text-main">${r.render(o)}</td>`).join("")}
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+
+      document.getElementById("compare-modal").classList.remove("hidden");
+      document.body.style.overflow = "hidden";
+    }
+
+    function openPostModal() {
+      const sel = document.getElementById("post-officer-select");
+      sel.innerHTML = OFFICERS.map(o => `<option value="${o.id}">${escapeHtml(o.name)} — ${escapeHtml(maskPhone(o.phoneRaw))} (${o.markets.join(", ")})</option>`).join("");
+      document.getElementById("post-modal").classList.remove("hidden");
+      document.body.style.overflow = "hidden";
+    }
+
+    function handlePostOrder(event) {
+      event.preventDefault();
+      const fd = new FormData(event.target);
+      const country = fd.get("country");
+      const codeMap = { "Đức": "DE", "Ba Lan": "PL", "Hungary": "HU", "Romania": "RO", "CH Séc": "CZ", "Slovakia": "SK", "Hà Lan": "NL", "Hy Lạp": "GR", "Bulgaria": "BG" };
+      const prefix = codeMap[country] || "EU";
+      const id = `EU-${prefix}-${Math.floor(2620 + Math.random() * 700)}`;
+      const gender = fd.get("gender");
+      const base = Number(fd.get("baseSalaryEur"));
+      const maxTot = Math.max(base + 150, Number(fd.get("totalIncomeMaxEur")));
+      const minTot = Math.max(base, Math.round((base + maxTot) / 2));
+      const slots = Number(fd.get("totalSlots"));
+      const status = fd.get("status");
+
+      const newOrder = {
+        id,
+        country,
+        city: String(fd.get("city")).trim(),
+        title: String(fd.get("title")).trim(),
+        industry: "Đơn hàng mới cập nhật",
+        status,
+        gender,
+        coupleFriendly: fd.get("coupleFriendly") === "on",
+        ageMin: Number(fd.get("ageMin")),
+        ageMax: Number(fd.get("ageMax")),
+        heightMale: gender === "Nữ" ? null : Number(fd.get("heightMale") || 160),
+        heightFemale: gender === "Nam" ? null : Number(fd.get("heightFemale") || 150),
+        weightMale: gender === "Nữ" ? null : Number(fd.get("weightMale") || 52),
+        weightFemale: gender === "Nam" ? null : Number(fd.get("weightFemale") || 43),
+        baseSalaryEur: base,
+        salaryType: "Net (Thực lĩnh)",
+        totalIncomeMinEur: minTot,
+        totalIncomeMaxEur: maxTot,
+        overtimeNote: "Tăng ca theo quy định luật lao động nước sở tại & thưởng hiệu suất",
+        totalSlots: slots,
+        remainingSlots: status === "closed" ? 0 : slots,
+        contractDuration: "2 năm (gia hạn dài hạn)",
+        departureTime: "3 – 5 tháng",
+        examDate: "Tuyển liên tục — Liên hệ cán bộ phụ trách",
+        housingBenefit: String(fd.get("housingBenefit") || "Chủ bố trí chỗ ở & hỗ trợ ăn ca").trim(),
+        insuranceTax: "Đóng đầy đủ bảo hiểm y tế, BHXH theo luật Châu Âu",
+        requirements: [
+          "Đủ sức khỏe đi làm việc tại nước ngoài, không tiền án tiền sự",
+          "Chấp hành tốt nội quy lao động và hợp đồng ký kết"
+        ],
+        transparencyNotes: "Thông tin minh bạch, trực tiếp từ cán bộ phụ trách đơn hàng.",
+        summary: String(fd.get("summary") || "Đơn hàng Châu Âu mới cập nhật, vui lòng liên hệ trực tiếp SĐT/Zalo cán bộ phụ trách để nhận bảng lương chi tiết và lịch phỏng vấn.").trim(),
+        officerId: fd.get("officerId"),
+        postedDate: "Hôm nay"
+      };
+
+      orders.unshift(newOrder);
+      saveOrders();
+      event.target.reset();
+      closeModal("post-modal");
+      switchView("orders");
+      resetAllFilters(true);
+      showToast(`Đã đăng thành công đơn hàng ${id}!`);
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add("hidden");
+      document.body.style.overflow = "";
+    }
+
+    function closeModalOnBackdrop(e, id) {
+      if (e.target.id === id) closeModal(id);
+    }
+
+    // =========================================================================
+    // INTERACTIONS & ACTIONS
+    // =========================================================================
+    function applyFilters() {
+      filterState.search = document.getElementById("filter-search").value;
+      filterState.gender = document.getElementById("filter-gender").value;
+      filterState.age = document.getElementById("filter-age").value;
+      filterState.height = document.getElementById("filter-height").value;
+      filterState.weight = document.getElementById("filter-weight").value;
+      filterState.minBaseSalary = Number(document.getElementById("filter-base-salary").value);
+      filterState.minTotalIncome = Number(document.getElementById("filter-total-income").value);
+      filterState.sort = document.getElementById("filter-sort").value;
+
+      const clearBtn = document.getElementById("btn-clear-search");
+      clearBtn.classList.toggle("hidden", !filterState.search.trim());
+
+      renderStatusButtons();
+      renderMarketPills();
+      renderActiveChips();
+      renderOrdersGrid();
+    }
+
+    function setStatusFilter(st) {
+      filterState.status = st;
+      applyFilters();
+    }
+
+    function setMarketFilter(m) {
+      filterState.market = m;
+      applyFilters();
+    }
+
+    function setOfficerFilter(oid) {
+      filterState.officerId = oid;
+      applyFilters();
+    }
+
+    function filterByOfficer(oid) {
+      filterState.officerId = oid;
+      switchView("orders");
+      applyFilters();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function toggleCoupleFilter() {
+      filterState.coupleOnly = !filterState.coupleOnly;
+      applyFilters();
+    }
+
+    function clearSearch() {
+      document.getElementById("filter-search").value = "";
+      applyFilters();
+    }
+
+    function clearField(elId, defaultVal) {
+      document.getElementById(elId).value = defaultVal;
+      applyFilters();
+    }
+
+    function resetAllFilters(silent) {
+      document.getElementById("filter-search").value = "";
+      document.getElementById("filter-gender").value = "all";
+      document.getElementById("filter-age").value = "";
+      document.getElementById("filter-height").value = "";
+      document.getElementById("filter-weight").value = "";
+      document.getElementById("filter-base-salary").value = "0";
+      document.getElementById("filter-total-income").value = "0";
+      document.getElementById("filter-sort").value = "priority";
+
+      filterState.status = "all";
+      filterState.market = "all";
+      filterState.coupleOnly = false;
+      filterState.officerId = "all";
+      applyFilters();
+      if (!silent) showToast("Đã đặt lại toàn bộ bộ lọc");
+    }
+
+    function toggleMobileAdvancedFilters() {
+      mobileFiltersOpen = !mobileFiltersOpen;
+      const panel = document.getElementById("advanced-filters-panel");
+      if (mobileFiltersOpen) {
+        panel.classList.remove("hidden");
+      } else {
+        panel.classList.add("hidden");
+      }
+    }
+
+    function toggleCurrencyMode() {
+      currencyMode = currencyMode === "eur" ? "vnd" : "eur";
+      document.getElementById("currency-label").textContent = currencyMode === "eur" ? "Ưu tiên EUR" : "Ưu tiên VNĐ";
+      document.getElementById("mcurrency-label").textContent = currencyMode === "eur" ? "Ưu tiên EUR" : "Ưu tiên VNĐ";
+      renderOrdersGrid();
+      showToast(currencyMode === "eur" ? "Đang hiển thị ưu tiên theo EUR" : "Đang hiển thị ưu tiên theo VNĐ");
+    }
+
+    function switchView(view) {
+      currentView = view;
+      const ordersSec = document.getElementById("view-orders");
+      const officersSec = document.getElementById("view-officers");
+      const savedBanner = document.getElementById("saved-view-banner");
+
+      if (view === "officers") {
+        ordersSec.classList.add("hidden");
+        officersSec.classList.remove("hidden");
+        renderOfficersDirectory();
+      } else {
+        officersSec.classList.add("hidden");
+        ordersSec.classList.remove("hidden");
+        savedBanner.classList.toggle("hidden", view !== "saved");
+        applyFilters();
+      }
+
+      // Update active nav styling
+      const map = { orders: ["nav-orders", "mnav-orders"], officers: ["nav-officers", "mnav-officers"], saved: ["nav-saved", "mnav-saved"] };
+      document.querySelectorAll(".nav-tab, .mnav-tab").forEach(el => {
+        el.style.backgroundColor = "transparent";
+        el.style.color = "";
+      });
+      (map[view] || []).forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.style.backgroundColor = "#12315c";
+          el.style.color = "#ffffff";
+        }
+      });
+    }
+
+    function toggleSave(id) {
+      if (savedIds.includes(id)) {
+        savedIds = savedIds.filter(x => x !== id);
+        showToast("Đã bỏ lưu đơn hàng");
+      } else {
+        savedIds.push(id);
+        showToast("Đã lưu đơn hàng vào mục quan tâm");
+      }
+      persistSavedIds();
+      renderStats();
+      renderOrdersGrid();
+    }
+
+    function toggleCompare(id) {
+      if (compareIds.includes(id)) {
+        compareIds = compareIds.filter(x => x !== id);
+      } else {
+        if (compareIds.length >= 3) {
+          showToast("Chỉ chọn tối đa 3 đơn hàng để so sánh cùng lúc");
+          renderOrdersGrid();
+          return;
+        }
+        compareIds.push(id);
+      }
+      updateCompareBar();
+    }
+
+    function clearCompare() {
+      compareIds = [];
+      updateCompareBar();
+      renderOrdersGrid();
+    }
+
+    function updateCompareBar() {
+      const bar = document.getElementById("compare-bar");
+      if (compareIds.length === 0) {
+        bar.classList.add("hidden");
+        return;
+      }
+      bar.classList.remove("hidden");
+      document.getElementById("compare-count").textContent = compareIds.length;
+      const names = compareIds.map(id => {
+        const o = orders.find(x => x.id === id);
+        return o ? `${o.country} (${o.id})` : id;
+      }).join(", ");
+      document.getElementById("compare-summary-text").textContent = `So sánh (${compareIds.length}/3): ${names}`;
+    }
+
+    function copyOrderForCTV(orderId) {
+      const o = orders.find(x => x.id === orderId);
+      if (!o) return;
+      const off = getOfficer(o.officerId);
+      const statusText = o.status === "closed" ? "ĐÃ TUYỂN XONG" : (o.status === "urgent" ? "TUYỂN GẤP" : "ĐANG TUYỂN");
+      const text = [
+        `🇪🇺 [${statusText}] ĐƠN HÀNG ${o.country.toUpperCase()} — ${o.title.toUpperCase()}`,
+        `• Mã đơn: ${o.id} | Khu vực: ${o.city}, ${o.country}`,
+        `• Lương cơ bản: ${formatEur(o.baseSalaryEur)} (${formatVndMillions(o.baseSalaryEur)} VNĐ/tháng - ${o.salaryType})`,
+        `• Tổng thu nhập dự kiến: ${o.totalIncomeMinEur.toLocaleString("vi-VN")} – ${o.totalIncomeMaxEur.toLocaleString("vi-VN")} EUR (${formatVndMillions(o.totalIncomeMinEur)} – ${formatVndMillions(o.totalIncomeMaxEur)} VNĐ/tháng)`,
+        `• Tuyển: ${o.gender}${o.coupleFriendly ? " (CÓ NHẬN CẶP VỢ CHỒNG)" : ""} | Độ tuổi: ${o.ageMin} – ${o.ageMax} tuổi`,
+        `• Chiều cao: ${formatHeightReq(o)} | Cân nặng: ${formatWeightReq(o)}`,
+        `• Quyền lợi: ${o.housingBenefit}`,
+        `• Chỉ tiêu: ${o.status === 'closed' ? 'Đã đủ suất' : `Còn ${o.remainingSlots}/${o.totalSlots} suất`} | Bay dự kiến: ${o.departureTime}`,
+        `📞 Cán bộ phụ trách: ${off.name} (${maskPhone(off.phoneRaw)}) — Bấm Gọi trên điện thoại hoặc kết nối Zalo để được tư vấn trực tiếp`
+      ].join("\n");
+
+      copyText(text, `Đã sao chép tin đăng chuẩn CTV cho đơn ${o.id}!`);
+    }
+
+    function copyText(text, message) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(message)).catch(() => fallbackCopy(text, message));
+      } else {
+        fallbackCopy(text, message);
+      }
+    }
+
+    function fallbackCopy(text, message) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast(message);
+      } catch (e) {
+        showToast("Trình duyệt không hỗ trợ sao chép tự động");
+      }
+      document.body.removeChild(ta);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      document.getElementById("toast-message").textContent = msg;
+      el.classList.remove("hidden", "toast-enter");
+      void el.offsetWidth;
+      el.classList.add("toast-enter");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add("hidden");
+      }, 2800);
+    }
+
+    function resetSampleData() {
+      orders = JSON.parse(JSON.stringify(DEFAULT_ORDERS));
+      saveOrders();
+      renderStats();
+      resetAllFilters(true);
+      showToast("Đã khôi phục 12 đơn hàng Châu Âu mẫu!");
+    }
+
+    // Close modals with Escape key
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") {
+        ["detail-modal", "compare-modal", "post-modal", "call-desktop-modal"].forEach(id => closeModal(id));
+      }
+    });
+
+    // =========================================================================
+    // INITIALIZE
+    // =========================================================================
+    renderStats();
+    switchView("orders");
+  </script>
+</body>
+</html>
