@@ -8,6 +8,8 @@
   const LS_USERS = "twpro_static_users_v1";
   const LS_ORDERS = "twpro_static_orders_v1";
   const LS_LOGS = "twpro_static_logs_v1";
+  const LS_SOURCES = "twpro_static_sources_v1";
+  const LS_SCAN_META = "twpro_static_scan_meta_v1";
 
   const REGIONS = {
     "Đài Bắc": ["TP. Đài Bắc", "Tân Bắc", "Đào Viên", "Tân Trúc", "Cơ Long", "Nghi Lan", "Miêu Lật"],
@@ -82,9 +84,79 @@
   ];
 
   const SEED_LOGS = [
-    { id: 2, agent_type: "agent_zalo", source_ref: "Zalo:Nhóm Chủ Xưởng Đài Trung - Đài Nam", order_id: "MS 0099", status: "pending", message: "Nhận tin nhóm Zalo → bóc tách đơn MS 0099 (Chương Hóa) ở trạng thái Chờ duyệt", created_at: new Date(Date.now() - 300000).toISOString() },
-    { id: 1, agent_type: "agent_local", source_ref: "MS0088_QuangVinh_CNC_DaoVien.txt", order_id: "MS 0088", status: "urgent", message: "Agent A đồng bộ từ thư mục máy tính → Đơn MS 0088 (Đào Viên)", created_at: new Date(Date.now() - 900000).toISOString() }
+    { id: 3, agent_type: "ai_dedup", source_ref: "Thư mục Đơn Công Xưởng/MS0053_HangDieu_Copy.pdf", order_id: "MS 0053", status: "skipped_duplicate", message: "🛡️ AI chặn đơn trùng (99%): Trùng mã đơn MS 0053 đã có trên website (không đăng lại)", created_at: new Date(Date.now() - 180000).toISOString() },
+    { id: 2, agent_type: "agent_zalo", source_ref: "Zalo:Nhóm Chủ Xưởng Đài Trung - Đài Nam", order_id: "MS 0099", status: "pending", message: "✅ AI xác nhận đơn mới từ nhóm Zalo → MS 0099 (Chương Hóa) Chờ duyệt", created_at: new Date(Date.now() - 300000).toISOString() },
+    { id: 1, agent_type: "agent_local", source_ref: "Thư mục Đơn Công Xưởng/MS0088_QuangVinh_CNC.docx", order_id: "MS 0088", status: "urgent", message: "✅ AI xác nhận đơn mới từ file Word → Đơn MS 0088 (Đào Viên)", created_at: new Date(Date.now() - 900000).toISOString() }
   ];
+
+  const SEED_SOURCES = [
+    { id: "src-folder-1", officer_id: "off-hung", source_type: "folder", name: "Thư mục Đơn Công Xưởng & CNC (Word/PDF/Ảnh)", target: "D:\\DonHangDaiLoan\\CongXuong_Moi", file_types: ["word", "pdf", "image", "txt"], default_status: "open", interval_minutes: 30, enabled: true, ai_dedup: true, last_scanned_at: new Date(Date.now() - 420000).toISOString(), last_result: "Quét 4 file (Word/PDF/Ảnh) → Mới: 1 | Chặn trùng: 3", created_at: new Date(Date.now() - 86400000).toISOString() },
+    { id: "src-zalo-1", officer_id: "off-hung", source_type: "zalo", name: "Nhóm Zalo Kho Đơn Đài Bắc - CTV", target: "zalo-group-001", file_types: ["text", "image", "word", "pdf"], default_status: "open", interval_minutes: 30, enabled: true, ai_dedup: true, last_scanned_at: new Date(Date.now() - 420000).toISOString(), last_result: "Quét 6 tin nhóm → Mới: 0 | Chặn trùng: 2", created_at: new Date(Date.now() - 86400000).toISOString() },
+    { id: "src-zalo-2", officer_id: "off-maianh", source_type: "zalo", name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", target: "zalo-group-002", file_types: ["text", "image", "word", "pdf"], default_status: "pending", interval_minutes: 30, enabled: true, ai_dedup: true, last_scanned_at: new Date(Date.now() - 420000).toISOString(), last_result: "Quét 5 tin nhóm → Mới: 1 (MS 0099) | Chặn trùng: 1", created_at: new Date(Date.now() - 86400000).toISOString() }
+  ];
+
+  function tokenizeDedup(text) {
+    const stop = new Set(["cong","ty","nha","may","xuong","don","hang","dai","loan","tuyen","dung","lam","viec","tai","khu","huyen","thanh","pho","luong","co","ban","thang","tang","ca","gio","ngay","tuoi","chieu","cao","can","nang","yeu","cau","noi","cac","loai","cho","va","khong","duoc","phi","an","o","te","nt","form","pv","line","suat","nam","nu","nguoi"]);
+    return new Set(normVi(text || "").replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(w => w.length >= 2 && !stop.has(w)));
+  }
+  function jaccardSim(a, b) {
+    if (!a.size || !b.size) return 0;
+    let inter = 0;
+    for (const w of a) if (b.has(w)) inter++;
+    return inter / (a.size + b.size - inter);
+  }
+  function cleanCompName(s) {
+    return normVi(s || "").replace(/[（(][^）)]*[）)]/g, " ").replace(/\b(cong ty|nha may|cong xuong|tap doan|tnhh|co phan)\b/g, " ").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  }
+  function detectDuplicateBrowser(candidate, existingOrders, rawText) {
+    const cRawNorm = normVi(rawText || "").replace(/[^a-z0-9]/g, "");
+    let best = null;
+    for (const ex of existingOrders) {
+      const exNorm = normVi(`${ex.id} ${ex.company_name} ${ex.title} ${ex.summary}`).replace(/[^a-z0-9]/g, "");
+      if (cRawNorm.length > 40 && exNorm === cRawNorm) {
+        return { isDuplicate: true, isUpdate: false, matchedOrder: ex, similarity: 100, reason: `Nội dung giống hệt 100% đơn cũ ${ex.id}` };
+      }
+      const cCode = normVi(candidate.id || "").replace(/\s+/g, "");
+      const eCode = normVi(ex.id || "").replace(/\s+/g, "");
+      const realCode = /^(ms|tw)[a-z0-9-]+$/i.test(cCode) && !/^tw\d{4}$/.test(cCode);
+      if (realCode && cCode === eCode) {
+        const sameSal = Math.abs((Number(candidate.base_salary_ntd) || 0) - (Number(ex.base_salary_ntd) || 0)) <= 500;
+        const sameSlots = Number(candidate.total_slots || 0) === Number(ex.total_slots || 0);
+        const sameCounty = normVi(candidate.county) === normVi(ex.county);
+        if (sameSal && sameSlots && sameCounty) {
+          return { isDuplicate: true, isUpdate: false, matchedOrder: ex, similarity: 99, reason: `Trùng mã đơn ${ex.id} đã có trên website (không có thay đổi mới)` };
+        }
+        return { isDuplicate: true, isUpdate: true, matchedOrder: ex, similarity: 92, reason: `Mã đơn ${ex.id} đã tồn tại — phát hiện thông tin cập nhật mới` };
+      }
+      let score = 0;
+      const reasons = [];
+      const cComp = cleanCompName(candidate.company_name || candidate.title);
+      const eComp = cleanCompName(ex.company_name || ex.title);
+      let compMatch = false;
+      if (cComp && eComp && cComp.length >= 4 && eComp.length >= 4) {
+        if (cComp === eComp || cComp.includes(eComp) || eComp.includes(cComp)) { score += 0.44; compMatch = true; reasons.push("cùng nhà máy"); }
+        else if (jaccardSim(tokenizeDedup(cComp), tokenizeDedup(eComp)) >= 0.6) { score += 0.36; compMatch = true; reasons.push("tên nhà máy tương đồng"); }
+      }
+      const sameCounty = normVi(candidate.county) && normVi(candidate.county) === normVi(ex.county);
+      if (sameCounty) { score += 0.16; reasons.push(`cùng khu vực ${ex.county}`); }
+      if (normVi(candidate.industry) === normVi(ex.industry)) score += 0.12;
+      const sameSal = Math.abs((Number(candidate.base_salary_ntd) || 0) - (Number(ex.base_salary_ntd) || 0)) <= 600;
+      if (sameSal) { score += 0.10; reasons.push("cùng lương CB"); }
+      if (normVi(candidate.gender) === normVi(ex.gender)) score += 0.05;
+      const txtSim = jaccardSim(tokenizeDedup(`${candidate.title} ${candidate.summary}`), tokenizeDedup(`${ex.title} ${ex.summary}`));
+      score += Math.min(0.28, txtSim * 0.45);
+      if (txtSim >= 0.45) reasons.push(`nội dung khớp ${Math.round(txtSim * 100)}%`);
+      if (compMatch && sameCounty && sameSal) score = Math.max(score, 0.88);
+      if (!best || score > best.score) {
+        best = { score: Math.min(0.99, score), matchedOrder: ex, reason: reasons.length ? `Trùng với đơn ${ex.id} (${reasons.join(", ")})` : `Tương đồng với đơn ${ex.id}` };
+      }
+    }
+    if (best && best.score >= 0.76) {
+      const pct = Math.round(best.score * 100);
+      return { isDuplicate: true, isUpdate: false, matchedOrder: best.matchedOrder, similarity: pct, reason: `${best.reason} (độ trùng ${pct}%)` };
+    }
+    return { isDuplicate: false, similarity: best ? Math.round(best.score * 100) : 0 };
+  }
 
   function loadStore(key, fallback) {
     try { const r = localStorage.getItem(key); if (r) return JSON.parse(r); } catch {}
@@ -373,16 +445,194 @@
       const list = filterOrdersList(orders, users, q);
       return { count: list.length, orders: list };
     }
-    if (p === "/api/orders/ingest" && method === "POST") {
-      const parsed = parseRawText(body.raw_text || "", body.status, currentUser?.id);
+    const sources = loadStore(LS_SOURCES, SEED_SOURCES);
+    const scanMeta = loadStore(LS_SCAN_META, { intervalMinutes: 30, lastRunAt: "", nextRunAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() });
+
+    function ingestOneInDemo({ rawText, source, sourceRef, status, officerId, skipDedup }) {
+      const parsed = parseRawText(rawText || "", status, officerId || currentUser?.id);
+      if (!skipDedup) {
+        const dedup = detectDuplicateBrowser(parsed, orders, rawText || "");
+        if (dedup.isDuplicate && !dedup.isUpdate) {
+          logs.unshift({
+            id: Date.now() + Math.floor(Math.random() * 999),
+            agent_type: source || "ai_dedup",
+            source_ref: sourceRef || "AI Auto-Scan",
+            order_id: dedup.matchedOrder?.id || "",
+            status: "skipped_duplicate",
+            message: `🛡️ AI chặn đơn trùng (${dedup.similarity}%): ${dedup.reason}`,
+            created_at: new Date().toISOString()
+          });
+          saveStore(LS_LOGS, logs.slice(0, 60));
+          return { ok: true, duplicate: true, updated: false, matched_order_id: dedup.matchedOrder?.id || "", similarity: dedup.similarity, reason: dedup.reason };
+        }
+        if (dedup.isDuplicate && dedup.isUpdate && dedup.matchedOrder) {
+          Object.assign(dedup.matchedOrder, { ...parsed, id: dedup.matchedOrder.id, source: source || dedup.matchedOrder.source, source_ref: sourceRef || dedup.matchedOrder.source_ref });
+          saveStore(LS_ORDERS, orders);
+          logs.unshift({
+            id: Date.now() + Math.floor(Math.random() * 999),
+            agent_type: source || "ai_dedup",
+            source_ref: sourceRef || "AI Auto-Scan",
+            order_id: dedup.matchedOrder.id,
+            status: "updated",
+            message: `♻️ AI phát hiện đơn ${dedup.matchedOrder.id} có cập nhật mới → Đã cập nhật thay vì đăng trùng`,
+            created_at: new Date().toISOString()
+          });
+          saveStore(LS_LOGS, logs.slice(0, 60));
+          return { ok: true, duplicate: false, updated: true, order: dedup.matchedOrder, reason: dedup.reason };
+        }
+      }
       if (orders.some(o => o.id === parsed.id)) parsed.id = parsed.id + "-" + Math.floor(10 + Math.random() * 89);
-      const created = { ...parsed, source: body.source || "web_agent_paste", source_ref: body.source_ref || "Copy-Paste" };
+      const created = { ...parsed, source: source || "web_agent_paste", source_ref: sourceRef || "Copy-Paste" };
       orders.unshift(created);
       saveStore(LS_ORDERS, orders);
-      logs.unshift({ id: Date.now(), agent_type: created.source, source_ref: created.source_ref, order_id: created.id, status: created.status, message: `Đã bóc tách & lưu đơn ${created.id} (${created.county})`, created_at: new Date().toISOString() });
-      saveStore(LS_LOGS, logs);
-      return { ok: true, order: created, parser: "browser-nlp" };
+      logs.unshift({
+        id: Date.now() + Math.floor(Math.random() * 999),
+        agent_type: created.source,
+        source_ref: created.source_ref,
+        order_id: created.id,
+        status: created.status,
+        message: `✅ AI xác nhận đơn mới → Đã đăng ${created.id} (${created.county})`,
+        created_at: new Date().toISOString()
+      });
+      saveStore(LS_LOGS, logs.slice(0, 60));
+      return { ok: true, duplicate: false, updated: false, order: created, parser: "browser-nlp" };
     }
+
+    if (p === "/api/orders/ingest" && method === "POST") {
+      return ingestOneInDemo({
+        rawText: body.raw_text || "",
+        source: body.source || "web_agent_paste",
+        sourceRef: body.source_ref || "Copy-Paste",
+        status: body.status,
+        officerId: body.officer_id || currentUser?.id,
+        skipDedup: Boolean(body.force_publish)
+      });
+    }
+
+    if (p === "/api/watch-sources" && method === "GET") {
+      const visible = currentUser && currentUser.role !== "admin"
+        ? sources.filter(s => s.officer_id === currentUser.id)
+        : sources;
+      return { sources: visible, scanner: { intervalMinutes: 30, running: false, lastRunAt: scanMeta.lastRunAt, nextRunAt: scanMeta.nextRunAt } };
+    }
+
+    if (p === "/api/watch-sources" && method === "POST") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      if (!body.target || !String(body.target).trim()) throw new Error("Vui lòng nhập tên thư mục hoặc nhóm Zalo.");
+      const created = {
+        id: `src-${body.source_type === "zalo" ? "zalo" : "folder"}-${Date.now().toString(36)}`,
+        officer_id: currentUser.id,
+        source_type: body.source_type === "zalo" ? "zalo" : "folder",
+        name: String(body.name || body.target).trim(),
+        target: String(body.target).trim(),
+        file_types: Array.isArray(body.file_types) && body.file_types.length ? body.file_types : ["word", "pdf", "image", "txt"],
+        default_status: body.default_status || (body.source_type === "zalo" ? "pending" : "open"),
+        interval_minutes: Math.max(5, Number(body.interval_minutes) || 30),
+        enabled: true,
+        ai_dedup: body.ai_dedup !== false,
+        last_scanned_at: "",
+        last_result: "Đã lưu — tự động quét mỗi 30 phút",
+        created_at: new Date().toISOString()
+      };
+      sources.unshift(created);
+      saveStore(LS_SOURCES, sources);
+      return { source: created };
+    }
+
+    if (p === "/api/watch-sources/scan" && method === "POST") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const visible = currentUser.role === "admin" ? sources : sources.filter(s => s.officer_id === currentUser.id);
+      const targets = (body.source_id ? visible.filter(s => s.id === body.source_id) : visible).filter(s => s.enabled);
+
+      // Sample incoming payloads for interactive live testing of 30-min scan + AI duplicate blocking
+      const DEMO_INCOMING = [
+        {
+          type: "folder",
+          file: "MS0053_HangDieu_DaiNam_BanCu.pdf",
+          text: "MS 0053 – ĐẦY ĐỦ GIẤY TỜ , ĐÓNG VISA LUÔN\nCÔNG TY : HẰNG DIỆU (恒耀工業股份有限公司)\nĐịa điểm: KHU NHÂN ĐỨC , ĐÀI NAM ( 台南市仁德區)\nSố Lượng: 5 NAM\nTuổi: 20-35 tuổi , chiều cao: 165 cm trở lên\nNội dung công việc: Sản xuất các loại ốc vít, thao tác máy, đóng gói\nLương cơ bản: 30.900 Đài tệ/ tháng + TĂNG CA 3-4 H"
+        },
+        {
+          type: "folder",
+          file: "MS0126_ThienPhu_DienTu_DaoVien.docx",
+          text: "MS 0126 – ĐƠN MỚI CẬP NHẬT BAY NHANH\nCÔNG TY : THIÊN PHÚ ĐIỆN TỬ (天富電子科技)\nĐịa điểm: KHU QUY SƠN, ĐÀO VIÊN, ĐÀI BẮC (桃園市龜山區)\nSố Lượng: 12 NAM / NỮ (nhận cặp vợ chồng)\nTuổi: 19-38 tuổi, chiều cao: 155 cm trở lên, nhận thấp bé, lấy hình xăm kín\nNội dung công việc: Lắp ráp linh kiện điện tử phòng sạch điều hòa, kiểm tra bo mạch và đóng gói\nLương cơ bản: 29.500 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày\nPhí ăn ở: 2.500 đài tệ/tháng (bao 2 bữa) • Phí thấp ưu đãi\nHình thức tuyển dụng: Tuyển Form + PV Line"
+        },
+        {
+          type: "zalo",
+          file: "Tin nhắn CTV Minh Anh (Ảnh + Text)",
+          text: "MS 0128 – NHÓM ZALO ĐƠN MỚI PHÍ THẤP\nCÔNG TY : PHÚC THỊNH CƠ KHÍ CNC (福盛精密)\nĐịa điểm: KHU ĐẠI LÝ, TP. ĐÀI TRUNG (台中市大里區)\nSố Lượng: 8 NAM\nTuổi: 20-40 tuổi, chiều cao: 160 cm trở lên, lấy hình xăm, không yêu cầu kinh nghiệm\nNội dung công việc: Vận hành máy phay tiện CNC linh kiện ô tô, kiểm tra sản phẩm\nLương cơ bản: 30.200 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày\nPhí ăn ở: 2.500 đài tệ/tháng • Phí thấp, bay nhanh\nHình thức tuyển dụng: Tuyển Form lấy nhanh"
+        }
+      ];
+
+      const report = { startedAt: new Date().toISOString(), scannedSources: targets.length, scannedItems: 0, created: 0, updated: 0, duplicatesSkipped: 0, details: [] };
+
+      // If caller passed real items read from local browser Folder Picker / File Upload:
+      if (Array.isArray(body.items) && body.items.length > 0) {
+        const src = targets[0] || visible[0];
+        for (const it of body.items) {
+          report.scannedItems++;
+          const r = ingestOneInDemo({
+            rawText: it.text,
+            source: src?.source_type === "zalo" ? "agent_zalo" : "agent_local",
+            sourceRef: `${src?.name || "Thư mục máy tính"}/${it.fileName || "file"}`,
+            status: src?.default_status || "open",
+            officerId: src?.officer_id || currentUser.id,
+            skipDedup: src ? !src.ai_dedup : false
+          });
+          if (r.duplicate) report.duplicatesSkipped++;
+          else if (r.updated) report.updated++;
+          else report.created++;
+        }
+        if (src) {
+          src.last_scanned_at = new Date().toISOString();
+          src.last_result = `Quét ${report.scannedItems} file thật → Mới: ${report.created} | Cập nhật: ${report.updated} | Chặn trùng: ${report.duplicatesSkipped}`;
+        }
+      } else {
+        for (const src of targets) {
+          const matchingSamples = DEMO_INCOMING.filter(d => d.type === src.source_type);
+          let sc = 0, su = 0, sd = 0;
+          for (const sample of matchingSamples) {
+            report.scannedItems++;
+            const r = ingestOneInDemo({
+              rawText: sample.text,
+              source: src.source_type === "zalo" ? "agent_zalo" : "agent_local",
+              sourceRef: `${src.source_type === "zalo" ? "Zalo:" : ""}${src.name}/${sample.file}`,
+              status: src.default_status || (src.source_type === "zalo" ? "pending" : "open"),
+              officerId: src.officer_id || currentUser.id,
+              skipDedup: !src.ai_dedup
+            });
+            if (r.duplicate) { sd++; report.duplicatesSkipped++; }
+            else if (r.updated) { su++; report.updated++; }
+            else { sc++; report.created++; }
+          }
+          src.last_scanned_at = new Date().toISOString();
+          src.last_result = `Quét ${matchingSamples.length} mục → Mới: ${sc} | Cập nhật: ${su} | 🛡️ Chặn trùng: ${sd}`;
+          report.details.push({ sourceId: src.id, name: src.name, type: src.source_type, summary: src.last_result });
+        }
+      }
+
+      saveStore(LS_SOURCES, sources);
+      scanMeta.lastRunAt = new Date().toISOString();
+      scanMeta.nextRunAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+      saveStore(LS_SCAN_META, scanMeta);
+      return { ok: true, report, scanner: { intervalMinutes: 30, running: false, lastRunAt: scanMeta.lastRunAt, nextRunAt: scanMeta.nextRunAt } };
+    }
+
+    if (p.startsWith("/api/watch-sources/") && method === "PATCH") {
+      const id = decodeURIComponent(p.replace("/api/watch-sources/", ""));
+      const s = sources.find(x => x.id === id);
+      if (!s) throw new Error("Không tìm thấy nguồn theo dõi");
+      Object.assign(s, body);
+      saveStore(LS_SOURCES, sources);
+      return { source: s };
+    }
+
+    if (p.startsWith("/api/watch-sources/") && method === "DELETE") {
+      const id = decodeURIComponent(p.replace("/api/watch-sources/", ""));
+      const next = sources.filter(x => x.id !== id);
+      saveStore(LS_SOURCES, next);
+      return { deleted: true, id };
+    }
+
     if (p.startsWith("/api/orders/") && method === "GET") {
       const id = decodeURIComponent(p.replace("/api/orders/", ""));
       const o = filterOrdersList(orders, users, { includePending: "true" }).find(x => x.id === id);

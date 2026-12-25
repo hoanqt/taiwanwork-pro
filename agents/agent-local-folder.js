@@ -82,84 +82,146 @@ async function extractFileContent(filePath) {
   return null;
 }
 
+async function getConfiguredFolders(config) {
+  const cfgA = config.agentA || {};
+  const list = [];
+  if (Array.isArray(cfgA.watchFolders) && cfgA.watchFolders.length > 0) {
+    cfgA.watchFolders.forEach(f => list.push({
+      name: f.name || f.path,
+      path: f.path,
+      officerId: f.officerId || cfgA.officerId || "off-hung",
+      defaultStatus: f.defaultStatus || cfgA.defaultStatus || "open"
+    }));
+  } else if (cfgA.watchFolder) {
+    list.push({
+      name: "Thư mục mặc định",
+      path: cfgA.watchFolder,
+      officerId: cfgA.officerId || "off-hung",
+      defaultStatus: cfgA.defaultStatus || "open"
+    });
+  }
+
+  // Also pull folders configured by officers directly on the Website!
+  try {
+    const res = await fetch(`${config.webApiUrl}/api/watch-sources`, {
+      headers: { "x-agent-key": config.agentApiKey }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      (data.sources || []).filter(s => s.source_type === "folder" && s.enabled && s.target).forEach(s => {
+        if (!list.some(x => x.path === s.target)) {
+          list.push({
+            name: s.name,
+            path: s.target,
+            officerId: s.officer_id || cfgA.officerId || "off-hung",
+            defaultStatus: s.default_status || cfgA.defaultStatus || "open"
+          });
+        }
+      });
+    }
+  } catch {}
+  return list;
+}
+
 async function scanOnce() {
   const config = loadConfig();
   const state = loadState();
   const cfgA = config.agentA || {};
-  const watchDir = path.isAbsolute(cfgA.watchFolder || "")
-    ? cfgA.watchFolder
-    : path.resolve(ROOT_DIR, cfgA.watchFolder || "./agents/sample-inbox");
-
-  if (!fs.existsSync(watchDir)) {
-    fs.mkdirSync(watchDir, { recursive: true });
-    console.log(`[Agent A] Đã tạo thư mục theo dõi mới: ${watchDir}`);
-  }
-
-  const allowedExt = new Set((cfgA.supportedExtensions || [".txt", ".md", ".docx", ".pdf", ".png", ".jpg", ".jpeg"]).map(e => e.toLowerCase()));
-  const entries = fs.readdirSync(watchDir, { withFileTypes: true }).filter(e => e.isFile());
-  const candidates = entries.filter(e => allowedExt.has(path.extname(e.name).toLowerCase()));
-
-  console.log(`[Agent A] Quét thư mục: ${watchDir} — Tìm thấy ${candidates.length} file hợp lệ.`);
+  const allowedExt = new Set((cfgA.supportedExtensions || [".txt", ".md", ".docx", ".pdf", ".png", ".jpg", ".jpeg", ".webp"]).map(e => e.toLowerCase()));
+  const folders = await getConfiguredFolders(config);
 
   let syncedCount = 0;
-  for (const entry of candidates) {
-    const fullPath = path.join(watchDir, entry.name);
-    const hash = sha256File(fullPath);
+  let duplicateCount = 0;
 
-    if (state.syncedHashes[hash]) {
-      console.log(`  • Bỏ qua (đã đồng bộ trước đó): ${entry.name} → ${state.syncedHashes[hash].orderId}`);
-      continue;
+  for (const folder of folders) {
+    const watchDir = path.isAbsolute(folder.path || "")
+      ? folder.path
+      : path.resolve(ROOT_DIR, folder.path || "./agents/sample-inbox");
+
+    if (!fs.existsSync(watchDir)) {
+      fs.mkdirSync(watchDir, { recursive: true });
+      console.log(`[Agent A] Đã tạo thư mục theo dõi mới: ${watchDir}`);
     }
 
-    try {
-      const extracted = await extractFileContent(fullPath);
-      if (!extracted) continue;
+    const entries = fs.readdirSync(watchDir, { withFileTypes: true }).filter(e => e.isFile());
+    const candidates = entries.filter(e => allowedExt.has(path.extname(e.name).toLowerCase()));
 
-      const parsed = await parseOrderSmart(extracted.text, {
-        defaultStatus: cfgA.defaultStatus || "open",
-        officerId: cfgA.officerId || "off-hung",
-        geminiApiKey: config.llm?.geminiApiKey,
-        geminiModel: config.llm?.geminiModel,
-        openaiApiKey: config.llm?.openaiApiKey,
-        openaiModel: config.llm?.openaiModel,
-        imageBase64: extracted.imageBase64,
-        imageMimeType: extracted.imageMimeType
-      });
+    console.log(`[Agent A] Quét thư mục "${folder.name}" (${watchDir}) — ${candidates.length} file (Word/PDF/Ảnh/Text).`);
 
-      const res = await fetch(`${config.webApiUrl}/api/orders/ingest`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-agent-key": config.agentApiKey
-        },
-        body: JSON.stringify({
-          ...parsed,
-          source: "agent_local",
-          source_ref: entry.name,
-          officer_id: cfgA.officerId || parsed.officer_id
-        })
-      });
+    for (const entry of candidates) {
+      const fullPath = path.join(watchDir, entry.name);
+      const hash = sha256File(fullPath);
 
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || `HTTP ${res.status}`);
+      if (state.syncedHashes[hash]) {
+        duplicateCount++;
+        console.log(`  • Bỏ qua file cũ (hash đã đồng bộ): ${entry.name} → ${state.syncedHashes[hash].orderId}`);
+        continue;
       }
 
-      state.syncedHashes[hash] = {
-        fileName: entry.name,
-        orderId: json.order.id,
-        syncedAt: new Date().toISOString()
-      };
-      saveState(state);
-      syncedCount++;
-      console.log(`  ✓ Đã đồng bộ [${entry.name}] → Đơn ${json.order.id} (${json.order.county} | ${json.order.status} | parser=${parsed._parser})`);
-    } catch (err) {
-      console.error(`  ✗ Lỗi xử lý file ${entry.name}:`, err.message);
+      try {
+        const extracted = await extractFileContent(fullPath);
+        if (!extracted) continue;
+
+        const parsed = await parseOrderSmart(extracted.text, {
+          defaultStatus: folder.defaultStatus || "open",
+          officerId: folder.officerId || "off-hung",
+          geminiApiKey: config.llm?.geminiApiKey,
+          geminiModel: config.llm?.geminiModel,
+          openaiApiKey: config.llm?.openaiApiKey,
+          openaiModel: config.llm?.openaiModel,
+          imageBase64: extracted.imageBase64,
+          imageMimeType: extracted.imageMimeType
+        });
+
+        const res = await fetch(`${config.webApiUrl}/api/orders/ingest`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-agent-key": config.agentApiKey
+          },
+          body: JSON.stringify({
+            ...parsed,
+            raw_text: extracted.text,
+            source: "agent_local",
+            source_ref: `${folder.name}/${entry.name}`,
+            officer_id: folder.officerId || parsed.officer_id
+          })
+        });
+
+        const json = await res.json();
+        if (!res.ok) {
+          throw new Error(json.error || `HTTP ${res.status}`);
+        }
+
+        if (json.duplicate) {
+          duplicateCount++;
+          state.syncedHashes[hash] = {
+            fileName: entry.name,
+            orderId: json.matched_order_id || "duplicate",
+            skippedDuplicate: true,
+            syncedAt: new Date().toISOString()
+          };
+          saveState(state);
+          console.log(`  🛡️ AI chặn đơn trùng [${entry.name}]: ${json.reason}`);
+          continue;
+        }
+
+        state.syncedHashes[hash] = {
+          fileName: entry.name,
+          orderId: json.order.id,
+          syncedAt: new Date().toISOString()
+        };
+        saveState(state);
+        syncedCount++;
+        console.log(`  ✓ Đã đăng đơn mới [${entry.name}] → ${json.order.id} (${json.order.county} | ${json.order.status})`);
+      } catch (err) {
+        console.error(`  ✗ Lỗi xử lý file ${entry.name}:`, err.message);
+      }
     }
   }
 
-  console.log(`[Agent A] Hoàn tất lượt quét. Đồng bộ mới: ${syncedCount} đơn.\n`);
-  return syncedCount;
+  console.log(`[Agent A] Hoàn tất lượt quét. Đăng mới: ${syncedCount} | AI chặn trùng: ${duplicateCount}.\n`);
+  return { syncedCount, duplicateCount };
 }
 
 async function main() {
@@ -168,8 +230,8 @@ async function main() {
   if (once) return;
 
   const config = loadConfig();
-  const minutes = Math.max(1, Number(config.agentA?.intervalMinutes) || 15);
-  console.log(`[Agent A] Đang chạy nền — tự động quét lại mỗi ${minutes} phút. Nhấn Ctrl+C để dừng.`);
+  const minutes = Math.max(1, Number(config.agentA?.intervalMinutes) || 30);
+  console.log(`[Agent A] Đang chạy nền — tự động quét lại mỗi ${minutes} phút (Word/PDF/Ảnh). Nhấn Ctrl+C để dừng.`);
   setInterval(() => {
     scanOnce().catch(err => console.error("[Agent A] Lỗi chu kỳ quét:", err.message));
   }, minutes * 60 * 1000);

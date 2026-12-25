@@ -267,14 +267,36 @@
     <section id="view-admin" class="section-stack hidden">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
         <div>
-          <h2 style="margin:0;">Quản Trị Đơn Hàng, Cán Bộ &amp; Nhật Ký Agent</h2>
+          <h2 style="margin:0;">Quản Trị Đơn Hàng, Nguồn Tự Quét 30 Phút &amp; AI Chống Trùng</h2>
           <p id="admin-role-desc" style="margin:4px 0 0;font-size:13.5px;color:var(--text-muted);"></p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-agent" onclick="openAgentModal()">+ Agent Dán &amp; Bóc Tách Đơn</button>
-          <button class="btn btn-brand" onclick="openProfileModal()">Cập nhật Hồ sơ của tôi</button>
+          <button class="btn btn-agent" onclick="openAgentModal('paste')">+ Đăng đơn / Chọn Nguồn Quét</button>
+          <button class="btn btn-brand" onclick="openProfileModal()">Cập nhật Hồ sơ</button>
           <button id="btn-add-officer" class="btn btn-outline hidden" onclick="openCreateOfficerModal()">+ Thêm Cán bộ (Admin)</button>
         </div>
+      </div>
+
+      <!-- AI AUTO-SCAN 30 PHÚT & NGUỒN THƯ MỤC / NHÓM ZALO -->
+      <div class="card" style="padding:16px 18px;border-top:3px solid var(--brand);">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 style="margin:0;font-size:16px;">🤖 AI Agent Tự Quét Mỗi 30 Phút (Thư mục Word/PDF/Ảnh &amp; Nhóm Zalo)</h3>
+              <span class="badge b-open">🛡️ AI Chống Trùng: BẬT</span>
+              <span id="autoscan-countdown" class="badge b-pending tabular">Quét tự động sau: 30:00</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">
+              Hệ thống tự động quét file <strong>Ảnh, Word (.docx), PDF</strong> trong thư mục &amp; tin nhắn các <strong>Nhóm Zalo</strong> đã chọn. AI tự nhận diện và bỏ qua đơn cũ, chỉ đăng đơn mới cập nhật.
+            </div>
+          </div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="openAgentModal('folder')">📁 + Chọn Thư mục</button>
+            <button type="button" class="btn btn-zalo btn-sm" onclick="openAgentModal('zalo')">💬 + Chọn Nhóm Zalo</button>
+            <button type="button" id="btn-scan-now" class="btn btn-agent btn-sm" onclick="triggerAutoScanNow()">🔄 Quét ngay bây giờ</button>
+          </div>
+        </div>
+        <div id="watch-sources-grid" class="sources-grid"></div>
       </div>
 
       <div class="admin-grid">
@@ -300,9 +322,9 @@
           </div>
         </div>
 
-        <!-- Agent Ingestion Logs -->
+        <!-- Agent Ingestion & AI Dedup Logs -->
         <div class="card" style="padding:18px;">
-          <h3 style="margin:0 0 12px;font-size:16px;">Nhật ký đồng bộ Agent A (Local) &amp; Agent B (Zalo)</h3>
+          <h3 style="margin:0 0 12px;font-size:16px;">Nhật ký Quét 30 Phút &amp; AI Chặn Đơn Trùng</h3>
           <div id="admin-logs-list" style="display:flex;flex-direction:column;gap:8px;max-height:460px;overflow-y:auto;"></div>
         </div>
       </div>
@@ -311,8 +333,8 @@
 
   <footer>
     <div class="container" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-      <div>© 2026 TaiwanWork Pro — Hệ thống Tuyển dụng Đài Loan Full-stack + Agent Tự động + AI Chatbot.</div>
-      <div>Chạy tốt trên Windows 11, Cloudflare Tunnel &amp; Vercel.</div>
+      <div>© 2026 TaiwanWork — Cổng Thông Tin Đơn Hàng Đài Loan Minh Bạch &amp; AI Agent Tự Quét 30 Phút.</div>
+      <div>Chạy mượt trên Điện thoại, Máy tính Windows 11 &amp; Internet.</div>
     </div>
   </footer>
 
@@ -331,7 +353,7 @@
       <div class="modal-head">
         <div>
           <h3 style="margin:0;font-size:17px;">Đăng nhập Cán bộ / Quản trị viên</h3>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Đăng đơn, cập nhật hồ sơ Zalo/FB và duyệt đơn từ Agent</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Đăng đơn, chọn Thư mục / Nhóm Zalo tự quét 30 phút &amp; duyệt đơn</div>
         </div>
         <button class="close-x" onclick="closeModal('login-modal')">×</button>
       </div>
@@ -354,36 +376,137 @@
     </div>
   </div>
 
-  <!-- AGENT PASTE & INGEST MODAL -->
+  <!-- AGENT POSTING, FOLDER PICKER & ZALO GROUP AUTO-SCAN MODAL -->
   <div id="agent-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" onclick="backdropClose(event,'agent-modal')">
     <div class="modal-box lg">
       <div class="modal-head">
         <div>
-          <h3 style="margin:0;font-size:17px;">Agent Bóc Tách &amp; Đăng Đơn Tự Động (Copy &amp; Paste)</h3>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Dán tin đơn hàng thô (hỗ trợ MS 0053, chữ Hán, tăng ca 3-4h/ngày...) → Hệ thống tự bóc tách JSON và lưu vào SQLite</div>
+          <h3 style="margin:0;font-size:17px;">Đăng Đơn &amp; Cài Đặt Tự Quét 30 Phút (Thư Mục / Nhóm Zalo)</h3>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">AI Agent tự bóc tách file Word/PDF/Ảnh &amp; tin Zalo, tự nhận diện chặn đơn cũ trùng lặp, chỉ đăng đơn mới cập nhật</div>
         </div>
         <button class="close-x" onclick="closeModal('agent-modal')">×</button>
       </div>
       <div class="modal-body">
-        <div class="form-grid">
-          <div class="span-2">
-            <label class="filter-label">Dán nguyên văn tin đơn hàng từ Zalo / Word / PDF</label>
-            <textarea id="agent-raw" rows="8" class="textarea" placeholder="Dán tin đơn hàng Đài Loan tại đây..."></textarea>
-          </div>
-          <div>
-            <label class="filter-label">Trạng thái sau khi đăng</label>
-            <select id="agent-status" class="select">
-              <option value="open">Đăng công khai ngay</option>
-              <option value="urgent">Đăng Tuyển gấp</option>
-              <option value="pending">Lưu Chờ duyệt</option>
-            </select>
-          </div>
-          <div style="display:flex;align-items:flex-end;gap:8px;">
-            <button type="button" class="btn btn-outline" onclick="loadSampleHangDieu()">Dán thử mẫu MS 0053</button>
-            <button type="button" class="btn btn-agent" style="flex:1;" onclick="submitAgentIngest()">Phân tích &amp; Lưu vào Database</button>
-          </div>
+        <!-- 3 TABS -->
+        <div class="modal-tabs" role="tablist">
+          <button type="button" class="mtab-btn active" data-mtab="paste" onclick="switchAgentTab('paste')">📋 Đăng đơn ngay (Dán tin / File)</button>
+          <button type="button" class="mtab-btn" data-mtab="folder" onclick="switchAgentTab('folder')">📁 Chọn Thư mục (Quét 30 phút)</button>
+          <button type="button" class="mtab-btn" data-mtab="zalo" onclick="switchAgentTab('zalo')">💬 Chọn Nhóm Zalo (Quét 30 phút)</button>
         </div>
-        <div id="agent-result-preview" class="hidden card" style="padding:14px;background:var(--surface-subtle);font-size:13px;"></div>
+
+        <!-- TAB 1: PASTE OR UPLOAD FILE + ATTACH TO FOLDER / ZALO GROUP -->
+        <div id="atab-paste" class="atab-pane">
+          <div class="form-grid">
+            <div>
+              <label class="filter-label">Lưu / Gắn đơn vào Thư mục hoặc Nhóm Zalo</label>
+              <select id="agent-target-source" class="select">
+                <option value="">Đăng trực tiếp lên Website</option>
+              </select>
+            </div>
+            <div>
+              <label class="filter-label">Hoặc chọn file Word / PDF / Ảnh từ máy</label>
+              <input id="agent-file-input" type="file" multiple accept=".txt,.md,.docx,.pdf,.png,.jpg,.jpeg,.webp" class="input" style="padding:7px 10px;font-size:13px;" onchange="handleAgentFilePick(event)" />
+            </div>
+            <div class="span-2">
+              <label class="filter-label">Nội dung đơn hàng (dán từ Zalo / Word / PDF hoặc tự điền từ file)</label>
+              <textarea id="agent-raw" rows="7" class="textarea" placeholder="Dán tin đơn hàng Đài Loan tại đây... (AI sẽ tự kiểm tra xem đơn đã có trên web chưa để tránh đăng trùng)"></textarea>
+            </div>
+            <div>
+              <label class="filter-label">Trạng thái sau khi đăng</label>
+              <select id="agent-status" class="select">
+                <option value="open">Đăng công khai ngay</option>
+                <option value="urgent">Đăng Tuyển gấp</option>
+                <option value="pending">Lưu Chờ duyệt</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:flex-end;">
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;padding:10px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;width:100%;cursor:pointer;">
+                <input id="agent-ai-dedup" type="checkbox" checked style="width:16px;height:16px;" />
+                <span>🛡️ Bật AI Agent chặn đăng trùng đơn cũ</span>
+              </label>
+            </div>
+            <div class="span-2" style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline" onclick="loadSampleHangDieu()">Dán thử MS 0053 (Đơn cũ — test AI chặn trùng)</button>
+              <button type="button" class="btn btn-outline" onclick="loadSampleNewOrder()">Dán thử đơn mới 100%</button>
+              <button type="button" class="btn btn-agent" style="flex:1;min-width:200px;" onclick="submitAgentIngest(false)">🤖 AI Kiểm Tra Trùng &amp; Đăng Đơn</button>
+            </div>
+          </div>
+          <div id="agent-result-preview" class="hidden card" style="padding:14px;margin-top:12px;background:var(--surface-subtle);font-size:13px;"></div>
+        </div>
+
+        <!-- TAB 2: WATCH FOLDER CONFIG (WORD / PDF / IMAGE — 30 MIN) -->
+        <div id="atab-folder" class="atab-pane hidden">
+          <div class="card" style="padding:14px;background:#f8fafc;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <strong>📁 Thêm Thư mục lưu đơn mới (Tự quét mỗi 30 phút)</strong>
+              <button type="button" class="btn btn-brand btn-sm" onclick="pickBrowserFolder()">📂 Chọn thư mục trên máy tính</button>
+            </div>
+            <input id="hidden-dir-picker" type="file" webkitdirectory directory multiple class="hidden" onchange="handleFallbackDirPick(event)" />
+            <div class="form-grid">
+              <div>
+                <label class="filter-label">Tên gợi nhớ thư mục *</label>
+                <input id="src-folder-name" class="input" placeholder="VD: Kho Đơn Đài Bắc tháng 12" />
+              </div>
+              <div>
+                <label class="filter-label">Đường dẫn thư mục (Windows / Máy tính) *</label>
+                <input id="src-folder-path" class="input" placeholder="VD: D:\DonHangDaiLoan\ThuMucMoi" />
+              </div>
+              <div class="span-2">
+                <span class="filter-label">Loại file tự động quét mỗi 30 phút</span>
+                <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:600;">
+                  <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" class="src-ft" value="word" checked /> 📄 File Word (.docx)</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" class="src-ft" value="pdf" checked /> 📕 File PDF (.pdf)</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" class="src-ft" value="image" checked /> 🖼️ File Ảnh (.png/.jpg)</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" class="src-ft" value="txt" checked /> 📝 File Text (.txt)</label>
+                </div>
+              </div>
+              <div>
+                <label class="filter-label">Trạng thái khi AI đăng đơn mới</label>
+                <select id="src-folder-status" class="select">
+                  <option value="open">Đăng công khai ngay</option>
+                  <option value="urgent">Đăng Tuyển gấp</option>
+                  <option value="pending">Lưu Chờ duyệt</option>
+                </select>
+              </div>
+              <div style="display:flex;align-items:flex-end;">
+                <button type="button" class="btn btn-agent" style="width:100%;padding:10px;" onclick="saveWatchSource('folder')">💾 Lưu Thư mục tự quét 30 phút</button>
+              </div>
+            </div>
+          </div>
+          <div id="modal-folder-list" class="sources-grid"></div>
+        </div>
+
+        <!-- TAB 3: WATCH ZALO GROUP CONFIG (30 MIN) -->
+        <div id="atab-zalo" class="atab-pane hidden">
+          <div class="card" style="padding:14px;background:#f8fafc;margin-bottom:12px;">
+            <strong style="display:block;margin-bottom:10px;">💬 Chọn / Thêm Nhóm Zalo nguồn đơn (Tự quét mỗi 30 phút)</strong>
+            <div class="form-grid">
+              <div>
+                <label class="filter-label">Tên Nhóm Zalo *</label>
+                <input id="src-zalo-name" class="input" placeholder="VD: Nhóm CTV Đơn Xưởng Đài Trung" />
+              </div>
+              <div>
+                <label class="filter-label">ID Nhóm Zalo hoặc Link nhóm *</label>
+                <input id="src-zalo-target" class="input" placeholder="VD: zalo-group-003 hoặc https://zalo.me/g/..." />
+              </div>
+              <div>
+                <label class="filter-label">Trạng thái khi AI nhận đơn mới từ Zalo</label>
+                <select id="src-zalo-status" class="select">
+                  <option value="pending">Lưu Chờ duyệt (Khuyên dùng)</option>
+                  <option value="open">Đăng công khai ngay</option>
+                  <option value="urgent">Đăng Tuyển gấp</option>
+                </select>
+              </div>
+              <div style="display:flex;align-items:flex-end;">
+                <button type="button" class="btn btn-zalo" style="width:100%;padding:10px;" onclick="saveWatchSource('zalo')">💾 Lưu Nhóm Zalo tự quét 30 phút</button>
+              </div>
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:8px;">
+              🛡️ AI Agent sẽ quét tin nhắn, ảnh đơn &amp; file đính kèm trong các nhóm Zalo đã chọn mỗi 30 phút — tự động bỏ qua tin trùng đơn cũ trên web.
+            </div>
+          </div>
+          <div id="modal-zalo-list" class="sources-grid"></div>
+        </div>
       </div>
     </div>
   </div>

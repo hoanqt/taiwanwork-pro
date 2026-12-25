@@ -86,6 +86,7 @@ async function processZaloMessage({ group_id, group_name, sender_name, text }) {
     },
     body: JSON.stringify({
       ...parsed,
+      raw_text: text,
       status: targetStatus,
       source: "agent_zalo",
       source_ref: `Zalo:${matchedGroup.group_name} (${sender_name || "Thành viên"})`,
@@ -95,6 +96,18 @@ async function processZaloMessage({ group_id, group_name, sender_name, text }) {
 
   const json = await res.json();
   if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+
+  if (json.duplicate) {
+    state.messageHashes[msgHash] = {
+      groupId: group_id,
+      orderId: json.matched_order_id || "duplicate",
+      skippedDuplicate: true,
+      syncedAt: new Date().toISOString()
+    };
+    saveState(state);
+    console.log(`🛡️ [Agent B - Zalo] AI chặn đơn trùng từ "${matchedGroup.group_name}": ${json.reason}`);
+    return { ok: true, duplicate: true, reason: json.reason, matched_order_id: json.matched_order_id };
+  }
 
   state.messageHashes[msgHash] = {
     groupId: group_id,

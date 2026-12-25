@@ -8,20 +8,26 @@
     "openaiModel": "gpt-4o-mini"
   },
   "agentA": {
-    "description": "Quét thư mục máy tính định kỳ để tự động đọc .txt, .docx, .pdf, ảnh và đăng lên Web",
+    "description": "Quét các thư mục máy tính định kỳ mỗi 30 phút để tự động đọc file Word (.docx), PDF (.pdf), Ảnh (.png/.jpg) và Text, có AI Agent chống đăng trùng",
     "watchFolder": "./agents/sample-inbox",
-    "intervalMinutes": 15,
+    "watchFolders": [
+      { "name": "Kho Đơn Xưởng Đài Bắc (Word/PDF/Ảnh)", "path": "./agents/sample-inbox", "officerId": "off-hung", "defaultStatus": "open" }
+    ],
+    "intervalMinutes": 30,
     "officerId": "off-hung",
     "defaultStatus": "open",
+    "aiDedupEnabled": true,
     "supportedExtensions": [".txt", ".md", ".docx", ".pdf", ".png", ".jpg", ".jpeg", ".webp"]
   },
   "agentB": {
-    "description": "Theo dõi nhóm Zalo theo group_id & từ khóa đơn hàng, đẩy lên Web ở trạng thái Chờ duyệt hoặc Đã đăng",
+    "description": "Theo dõi các nhóm Zalo chỉ định định kỳ mỗi 30 phút & nhận webhook tức thời, có AI Agent chống đăng trùng đơn cũ",
     "mode": "webhook_listener",
     "listenerPort": 3099,
+    "intervalMinutes": 30,
     "officerId": "off-maianh",
     "defaultStatus": "pending",
     "autoPublish": false,
+    "aiDedupEnabled": true,
     "watchedGroups": [
       { "group_id": "zalo-group-001", "group_name": "Kho Đơn Đài Loan CTV Miền Bắc" },
       { "group_id": "zalo-group-002", "group_name": "Nhóm Chủ Xưởng Đài Trung - Đài Nam" }

@@ -189,7 +189,10 @@ async function boot() {
   renderRegionPills();
   renderIndustryPills();
   await loadOrders();
-  if (CURRENT_USER) await refreshPendingBadge();
+  if (CURRENT_USER) {
+    await refreshPendingBadge();
+    await loadWatchSources();
+  }
 }
 
 function syncAuthUI() {
@@ -924,6 +927,7 @@ async function handleLogin(e) {
     syncAuthUI();
     await loadOfficers();
     await refreshPendingBadge();
+    await loadWatchSources();
     showToast(`Chào mừng ${CURRENT_USER.name}!`);
   } catch (err) {
     errEl.textContent = err.message;
@@ -948,12 +952,283 @@ async function refreshPendingBadge() {
   } catch {}
 }
 
+let WATCH_SOURCES_CACHE = [];
+let NEXT_SCAN_AT = Date.now() + 30 * 60 * 1000;
+let SCAN_TICKER_ID = null;
+const BROWSER_DIR_HANDLES = new Map();
+let PENDING_UPLOAD_FILES = [];
+
+function formatCountdown(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  const m = String(Math.floor(sec / 60)).padStart(2, "0");
+  const s = String(sec % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+function startClientAutoScanTicker() {
+  if (SCAN_TICKER_ID) return;
+  SCAN_TICKER_ID = setInterval(() => {
+    const el = document.getElementById("autoscan-countdown");
+    const remain = NEXT_SCAN_AT - Date.now();
+    if (el) el.textContent = `Quét tự động sau: ${formatCountdown(remain)}`;
+    if (remain <= 0) {
+      NEXT_SCAN_AT = Date.now() + 30 * 60 * 1000;
+      if (CURRENT_USER) {
+        triggerAutoScanNow(null, true);
+      }
+    }
+  }, 1000);
+}
+
+function renderSourceCards(list) {
+  if (!list.length) {
+    return `<div style="grid-column:1/-1;font-size:13px;color:var(--text-muted);padding:8px 0;">Chưa có Thư mục hoặc Nhóm Zalo nào. Bấm nút <strong>+ Chọn Thư mục</strong> hoặc <strong>+ Chọn Nhóm Zalo</strong> để AI tự quét mỗi 30 phút.</div>`;
+  }
+  const typeLabel = { word: "Word", pdf: "PDF", image: "Ảnh", txt: "Text", text: "Tin nhắn" };
+  return list.map(s => {
+    const isZalo = s.source_type === "zalo";
+    const fts = (s.file_types || []).map(t => typeLabel[t] || t).join(" · ");
+    return `
+      <div class="source-card${s.enabled ? "" : " disabled"}">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>${isZalo ? "💬" : "📁"} ${esc(s.name)}</strong>
+            <span class="badge ${s.enabled ? "b-open" : "b-closed"}">${s.enabled ? `Tự quét ${s.interval_minutes || 30}p` : "Tạm dừng"}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;word-break:break-all;">
+            ${isZalo ? "ID/Link nhóm:" : "Thư mục:"} <code>${esc(s.target)}</code>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">
+            Định dạng: <strong>${esc(fts || "Word · PDF · Ảnh")}</strong> • Trạng thái: <strong>${esc(s.default_status === "pending" ? "Chờ duyệt" : (s.default_status === "urgent" ? "Tuyển gấp" : "Đăng ngay"))}</strong>
+          </div>
+          ${s.last_result ? `<div style="font-size:11.5px;color:var(--brand-dark);margin-top:5px;padding:5px 7px;background:#fff;border-radius:6px;border:1px solid var(--border);">${esc(s.last_result)}</div>` : ""}
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border);">
+          <button type="button" class="btn btn-agent btn-sm" style="flex:1;" onclick="triggerAutoScanNow('${esc(s.id)}')">🔄 Quét ngay</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="toggleWatchSource('${esc(s.id)}', ${!s.enabled})">${s.enabled ? "Tạm dừng" : "Bật lại"}</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="deleteWatchSourceItem('${esc(s.id)}')">Xóa</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function populateSourceDropdown() {
+  const sel = document.getElementById("agent-target-source");
+  if (!sel) return;
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">Đăng trực tiếp lên Website</option>` +
+    WATCH_SOURCES_CACHE.map(s => `<option value="${esc(s.id)}">${s.source_type === "zalo" ? "💬 Nhóm Zalo:" : "📁 Thư mục:"} ${esc(s.name)}</option>`).join("");
+  if (cur) sel.value = cur;
+}
+
+async function loadWatchSources() {
+  if (!CURRENT_USER) return;
+  try {
+    const res = await api("/api/watch-sources");
+    WATCH_SOURCES_CACHE = res.sources || [];
+    if (res.scanner?.nextRunAt) {
+      const ts = new Date(res.scanner.nextRunAt).getTime();
+      if (ts > Date.now()) NEXT_SCAN_AT = ts;
+    }
+    startClientAutoScanTicker();
+    const adminGrid = document.getElementById("watch-sources-grid");
+    if (adminGrid) adminGrid.innerHTML = renderSourceCards(WATCH_SOURCES_CACHE);
+    const folderGrid = document.getElementById("modal-folder-list");
+    if (folderGrid) folderGrid.innerHTML = renderSourceCards(WATCH_SOURCES_CACHE.filter(s => s.source_type === "folder"));
+    const zaloGrid = document.getElementById("modal-zalo-list");
+    if (zaloGrid) zaloGrid.innerHTML = renderSourceCards(WATCH_SOURCES_CACHE.filter(s => s.source_type === "zalo"));
+    populateSourceDropdown();
+  } catch (err) {
+    console.warn("loadWatchSources:", err.message);
+  }
+}
+
+async function saveWatchSource(type) {
+  if (!CURRENT_USER) return showToast("Vui lòng đăng nhập cán bộ trước!");
+  let payload;
+  if (type === "folder") {
+    const name = document.getElementById("src-folder-name").value.trim();
+    const target = document.getElementById("src-folder-path").value.trim();
+    const fileTypes = Array.from(document.querySelectorAll(".src-ft:checked")).map(el => el.value);
+    const defaultStatus = document.getElementById("src-folder-status").value;
+    if (!target && !name) return showToast("Vui lòng chọn thư mục hoặc nhập đường dẫn thư mục!");
+    payload = { source_type: "folder", name: name || target, target: target || name, file_types: fileTypes.length ? fileTypes : ["word", "pdf", "image", "txt"], default_status: defaultStatus, interval_minutes: 30, ai_dedup: true };
+  } else {
+    const name = document.getElementById("src-zalo-name").value.trim();
+    const target = document.getElementById("src-zalo-target").value.trim();
+    const defaultStatus = document.getElementById("src-zalo-status").value;
+    if (!target && !name) return showToast("Vui lòng nhập tên hoặc ID/Link nhóm Zalo!");
+    payload = { source_type: "zalo", name: name || target, target: target || name, file_types: ["text", "image", "word", "pdf"], default_status: defaultStatus, interval_minutes: 30, ai_dedup: true };
+  }
+  try {
+    const res = await api("/api/watch-sources", { method: "POST", body: JSON.stringify(payload) });
+    if (type === "folder" && window._lastPickedDirHandle && res.source?.id) {
+      BROWSER_DIR_HANDLES.set(res.source.id, window._lastPickedDirHandle);
+      window._lastPickedDirHandle = null;
+    }
+    if (type === "folder") {
+      document.getElementById("src-folder-name").value = "";
+      document.getElementById("src-folder-path").value = "";
+    } else {
+      document.getElementById("src-zalo-name").value = "";
+      document.getElementById("src-zalo-target").value = "";
+    }
+    showToast(`Đã lưu ${type === "folder" ? "Thư mục" : "Nhóm Zalo"} tự quét mỗi 30 phút (có AI chống trùng)!`);
+    await loadWatchSources();
+  } catch (err) {
+    showToast("Lỗi lưu nguồn: " + err.message);
+  }
+}
+
+async function toggleWatchSource(id, enabled) {
+  try {
+    await api(`/api/watch-sources/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+    showToast(enabled ? "Đã bật tự động quét 30 phút!" : "Đã tạm dừng nguồn quét.");
+    await loadWatchSources();
+  } catch (err) {
+    showToast("Lỗi cập nhật nguồn: " + err.message);
+  }
+}
+
+async function deleteWatchSourceItem(id) {
+  if (!confirm("Xóa nguồn tự quét này?")) return;
+  try {
+    await api(`/api/watch-sources/${encodeURIComponent(id)}`, { method: "DELETE" });
+    BROWSER_DIR_HANDLES.delete(id);
+    showToast("Đã xóa nguồn theo dõi.");
+    await loadWatchSources();
+  } catch (err) {
+    showToast("Lỗi xóa nguồn: " + err.message);
+  }
+}
+
+async function readBrowserFileToText(file) {
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  if (ext === "txt" || ext === "md") {
+    return { fileName: file.name, text: await file.text() };
+  }
+  const buf = await file.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  const base64 = btoa(binary);
+  const mime = file.type || (ext === "pdf" ? "application/pdf" : (ext === "png" ? "image/png" : "image/jpeg"));
+  // Try extracting readable UTF-8 text snippets if available
+  const decoded = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const cleanText = decoded.replace(/[^\x20-\x7E\u00C0-\u1EF9\n\r]/g, " ").replace(/\s+/g, " ").trim();
+  return {
+    fileName: file.name,
+    text: cleanText.length > 60 ? cleanText.slice(0, 3000) : `File đơn hàng (${ext.toUpperCase()}): ${file.name}`,
+    image_base64: base64,
+    image_mime_type: mime
+  };
+}
+
+async function pickBrowserFolder() {
+  if (typeof window.showDirectoryPicker === "function") {
+    try {
+      const handle = await window.showDirectoryPicker();
+      window._lastPickedDirHandle = handle;
+      document.getElementById("src-folder-name").value = `Thư mục: ${handle.name}`;
+      document.getElementById("src-folder-path").value = handle.name;
+      showToast(`Đã chọn thư mục "${handle.name}"! Bấm Lưu để kích hoạt tự quét mỗi 30 phút.`);
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+  }
+  const fallback = document.getElementById("hidden-dir-picker");
+  if (fallback) fallback.click();
+}
+
+async function handleFallbackDirPick(e) {
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+  const rel = files[0].webkitRelativePath || "";
+  const folderName = rel.split("/")[0] || "ThuMucDonHang";
+  document.getElementById("src-folder-name").value = `Thư mục: ${folderName}`;
+  document.getElementById("src-folder-path").value = folderName;
+  PENDING_UPLOAD_FILES = files;
+  showToast(`Đã nhận thư mục "${folderName}" (${files.length} file). Bấm Lưu để thêm vào danh sách quét 30 phút!`);
+}
+
+async function handleAgentFilePick(e) {
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+  PENDING_UPLOAD_FILES = files;
+  if (files.length === 1) {
+    const parsed = await readBrowserFileToText(files[0]);
+    document.getElementById("agent-raw").value = parsed.text;
+    showToast(`Đã đọc file "${files[0].name}". Bấm "AI Kiểm Tra Trùng & Đăng Đơn" để đăng!`);
+  } else {
+    showToast(`Đã chọn ${files.length} file (Word/PDF/Ảnh). Bấm "AI Kiểm Tra Trùng & Đăng Đơn" để quét hàng loạt!`);
+  }
+}
+
+async function collectFilesFromBrowserDirHandle(handle) {
+  const items = [];
+  const allowed = new Set(["txt", "md", "docx", "pdf", "png", "jpg", "jpeg", "webp"]);
+  for await (const entry of handle.values()) {
+    if (entry.kind !== "file") continue;
+    const ext = (entry.name.split(".").pop() || "").toLowerCase();
+    if (!allowed.has(ext)) continue;
+    const file = await entry.getFile();
+    items.push(await readBrowserFileToText(file));
+  }
+  return items;
+}
+
+async function triggerAutoScanNow(sourceId = null, isScheduled = false) {
+  if (!CURRENT_USER) return;
+  const btn = document.getElementById("btn-scan-now");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ AI đang quét..."; }
+  try {
+    let browserItems = [];
+    if (sourceId && BROWSER_DIR_HANDLES.has(sourceId)) {
+      browserItems = await collectFilesFromBrowserDirHandle(BROWSER_DIR_HANDLES.get(sourceId));
+    } else if (!sourceId && BROWSER_DIR_HANDLES.size > 0) {
+      for (const h of BROWSER_DIR_HANDLES.values()) {
+        const sub = await collectFilesFromBrowserDirHandle(h);
+        browserItems = browserItems.concat(sub);
+      }
+    }
+
+    const res = await api("/api/watch-sources/scan", {
+      method: "POST",
+      body: JSON.stringify({
+        source_id: sourceId || undefined,
+        items: browserItems.length ? browserItems : undefined
+      })
+    });
+    const r = res.report || {};
+    if (res.scanner?.nextRunAt) {
+      NEXT_SCAN_AT = new Date(res.scanner.nextRunAt).getTime();
+    } else {
+      NEXT_SCAN_AT = Date.now() + 30 * 60 * 1000;
+    }
+    const prefix = isScheduled ? "[Tự quét 30 phút] " : "";
+    showToast(`${prefix}Quét xong ${r.scannedItems || 0} mục → ✅ Mới: ${r.created || 0} | ♻️ Cập nhật: ${r.updated || 0} | 🛡️ AI chặn trùng: ${r.duplicatesSkipped || 0}`);
+    await loadWatchSources();
+    await loadAdminData();
+    await loadOrders();
+  } catch (err) {
+    showToast("Lỗi quét tự động: " + err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "🔄 Quét ngay bây giờ"; }
+  }
+}
+
 async function loadAdminData() {
   if (!CURRENT_USER) return;
   try {
     const [ordersRes, logsRes] = await Promise.all([
       api("/api/orders?includePending=true"),
-      api("/api/ingest-logs")
+      api("/api/ingest-logs"),
+      loadWatchSources()
     ]);
     const list = ordersRes.orders || [];
     const pendingCount = list.filter(o => o.status === "pending").length;
@@ -979,13 +1254,20 @@ async function loadAdminData() {
     `).join("");
 
     const logs = logsRes.logs || [];
+    const logBadge = st => {
+      if (st === "skipped_duplicate") return `<span class="badge b-dedup">🛡️ Chặn trùng</span>`;
+      if (st === "updated") return `<span class="badge b-short">♻️ Cập nhật</span>`;
+      if (st === "error") return `<span class="badge b-couple">Lỗi</span>`;
+      if (st === "pending") return `<span class="badge b-pending">Chờ duyệt</span>`;
+      return `<span class="badge b-open">✅ Đã đăng</span>`;
+    };
     document.getElementById("admin-logs-list").innerHTML = logs.length === 0
-      ? `<div style="font-size:13px;color:var(--text-muted);">Chưa có nhật ký chạy Agent. Hãy chạy <code>npm run agent:local:once</code> hoặc <code>npm run agent:zalo:test</code> để xem đồng bộ tự động!</div>`
+      ? `<div style="font-size:13px;color:var(--text-muted);">Chưa có nhật ký chạy AI Agent. Bấm <strong>🔄 Quét ngay bây giờ</strong> ở khung trên để chạy lượt quét đầu tiên!</div>`
       : logs.map(l => `
           <div style="padding:9px 11px;border-radius:9px;background:var(--surface-subtle);border:1px solid var(--border);font-size:12px;">
-            <div style="display:flex;justify-content:space-between;gap:6px;">
+            <div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">
               <strong>${esc(l.agent_type)}</strong>
-              <span class="badge ${l.status === 'error' ? 'b-couple' : (l.status === 'pending' ? 'b-pending' : 'b-open')}">${esc(l.status)}</span>
+              ${logBadge(l.status)}
             </div>
             <div style="margin-top:4px;">${esc(l.message)}</div>
             <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${esc(l.source_ref)} • ${new Date(l.created_at).toLocaleString("vi-VN")}</div>
@@ -1016,9 +1298,22 @@ async function removeOrder(id) {
   await loadOrders();
 }
 
-function openAgentModal() {
+function switchAgentTab(tab) {
+  ["paste", "folder", "zalo"].forEach(t => {
+    const pane = document.getElementById(`atab-${t}`);
+    if (pane) pane.classList.toggle("hidden", t !== tab);
+  });
+  document.querySelectorAll(".mtab-btn").forEach(b => b.classList.toggle("active", b.dataset.mtab === tab));
+}
+
+async function openAgentModal(initialTab = "paste") {
   document.getElementById("agent-result-preview").classList.add("hidden");
+  PENDING_UPLOAD_FILES = [];
+  const fInput = document.getElementById("agent-file-input");
+  if (fInput) fInput.value = "";
+  switchAgentTab(initialTab);
   openModal("agent-modal");
+  await loadWatchSources();
 }
 
 function loadSampleHangDieu() {
@@ -1036,25 +1331,101 @@ Có xe công ty đưa đón đi làm
 Hình thức tuyển dụng form + pv line`;
 }
 
-async function submitAgentIngest() {
+function loadSampleNewOrder() {
+  const num = Math.floor(200 + Math.random() * 750);
+  document.getElementById("agent-raw").value = `MS 0${num} – ĐƠN MỚI CẬP NHẬT BAY NHANH PHÍ THẤP
+CÔNG TY : ĐẠI THÀNH LINH KIỆN NHỰA (大成塑膠工業)
+Địa điểm: KHU VĨNH KHANG , ĐÀI NAM (台南市永康區)
+Số Lượng: 10 NAM / NỮ (nhận cặp vợ chồng)
+Tuổi: 20-40 tuổi , chiều cao: 155 cm trở lên, nhận thấp bé, lấy hình xăm kín
+Yêu cầu: Không yêu cầu kinh nghiệm, chăm chỉ, phối hợp tăng ca tốt
+Nội dung công việc: Thao tác máy ép nhựa tự động, kiểm tra chất lượng và đóng gói sản phẩm gia dụng.
+Lương cơ bản: 29.800 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày
+Phí ăn ở : 2.500 đài tệ / tháng (bao ăn 2 bữa) • Phí thấp ưu đãi
+Hình thức tuyển dụng: Tuyển Form + PV Line lấy nhanh`;
+}
+
+async function submitAgentIngest(forcePublish = false) {
   const raw = document.getElementById("agent-raw").value.trim();
   const status = document.getElementById("agent-status").value;
-  if (!raw) return showToast("Vui lòng dán nội dung đơn hàng trước!");
+  const aiDedupOn = document.getElementById("agent-ai-dedup")?.checked !== false;
+  const selectedSourceId = document.getElementById("agent-target-source")?.value || "";
+  const selectedSource = WATCH_SOURCES_CACHE.find(s => s.id === selectedSourceId);
+  const sourceType = selectedSource ? (selectedSource.source_type === "zalo" ? "agent_zalo" : "agent_local") : "web_agent_paste";
+  const sourceRef = selectedSource ? `${selectedSource.source_type === "zalo" ? "Zalo:" : "Thư mục:"}${selectedSource.name}` : "Đăng trực tiếp trên Web";
+  const box = document.getElementById("agent-result-preview");
+
+  // Batch multi-file upload support
+  if (PENDING_UPLOAD_FILES.length > 1 && !raw) {
+    let created = 0, updated = 0, dup = 0;
+    for (const file of PENDING_UPLOAD_FILES) {
+      const parsed = await readBrowserFileToText(file);
+      const r = await api("/api/orders/ingest", {
+        method: "POST",
+        body: JSON.stringify({
+          raw_text: parsed.text,
+          image_base64: parsed.image_base64,
+          image_mime_type: parsed.image_mime_type,
+          status,
+          source: sourceType,
+          source_ref: `${sourceRef}/${file.name}`,
+          force_publish: forcePublish || !aiDedupOn
+        })
+      });
+      if (r.duplicate) dup++;
+      else if (r.updated) updated++;
+      else created++;
+    }
+    PENDING_UPLOAD_FILES = [];
+    box.innerHTML = `<strong>🤖 Hoàn tất quét ${created + updated + dup} file:</strong> ✅ Đăng mới: <strong>${created}</strong> • ♻️ Cập nhật: <strong>${updated}</strong> • 🛡️ AI chặn trùng đơn cũ: <strong>${dup}</strong>`;
+    box.classList.remove("hidden");
+    showToast(`Quét file xong: Mới ${created}, AI chặn trùng ${dup}!`);
+    await loadOrders();
+    await loadAdminData();
+    return;
+  }
+
+  if (!raw) return showToast("Vui lòng dán nội dung đơn hàng hoặc chọn file Word/PDF/Ảnh trước!");
   try {
+    let extraFile = {};
+    if (PENDING_UPLOAD_FILES.length === 1) {
+      const fInfo = await readBrowserFileToText(PENDING_UPLOAD_FILES[0]);
+      extraFile = { image_base64: fInfo.image_base64, image_mime_type: fInfo.image_mime_type };
+    }
     const res = await api("/api/orders/ingest", {
       method: "POST",
       body: JSON.stringify({
         raw_text: raw,
+        ...extraFile,
         status,
-        source: "web_agent_paste",
-        source_ref: "Copy-Paste trên Web"
+        source: sourceType,
+        source_ref: sourceRef,
+        force_publish: forcePublish || !aiDedupOn
       })
     });
+
+    if (res.duplicate) {
+      box.innerHTML = `
+        <div style="color:#6d28d9;font-weight:800;margin-bottom:4px;">🛡️ AI Agent đã tự động CHẶN ĐƠN TRÙNG LẶP (${esc(res.similarity || 95)}%)</div>
+        <div>${esc(res.reason)}</div>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="openDetail('${esc(res.matched_order_id)}')">Xem đơn cũ (${esc(res.matched_order_id)})</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="submitAgentIngest(true)">Vẫn đăng mới (bỏ qua cảnh báo trùng)</button>
+        </div>
+      `;
+      box.classList.remove("hidden");
+      showToast(`🛡️ AI chặn đơn trùng: ${res.matched_order_id}`);
+      await loadAdminData();
+      return;
+    }
+
     const o = res.order;
-    const box = document.getElementById("agent-result-preview");
-    box.innerHTML = `<strong>✓ Agent đã bóc tách & lưu vào SQLite (${esc(res.parser)}):</strong><br>Mã: <strong>${esc(o.id)}</strong> • ${esc(o.title)} • ${esc(o.region)} (${esc(o.county)}) • Lương CB ${fmtNtd(o.base_salary_ntd)} • Trạng thái: <strong>${esc(o.status)}</strong>`;
+    box.innerHTML = res.updated
+      ? `<strong style="color:var(--sky);">♻️ AI phát hiện đơn cũ có cập nhật mới → Đã cập nhật đơn ${esc(o.id)}:</strong><br>${esc(o.title)} • ${esc(o.region)} (${esc(o.county)}) • Lương CB ${fmtNtd(o.base_salary_ntd)}`
+      : `<strong style="color:var(--emerald-dark);">✅ AI xác nhận đơn mới 100% &amp; đã đăng thành công:</strong><br>Mã: <strong>${esc(o.id)}</strong> • ${esc(o.title)} • ${esc(o.region)} (${esc(o.county)}) • Lương CB ${fmtNtd(o.base_salary_ntd)} • Nguồn: <strong>${esc(sourceRef)}</strong>`;
     box.classList.remove("hidden");
-    showToast(`Đã đăng đơn ${o.id} thành công!`);
+    PENDING_UPLOAD_FILES = [];
+    showToast(res.updated ? `Đã cập nhật đơn ${o.id}!` : `Đã đăng đơn mới ${o.id} thành công!`);
     await loadOrders();
     await loadAdminData();
   } catch (err) {

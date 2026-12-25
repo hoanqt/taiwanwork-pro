@@ -158,11 +158,31 @@ async function initDb() {
       message TEXT DEFAULT '',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS watch_sources (
+      id TEXT PRIMARY KEY,
+      officer_id TEXT NOT NULL,
+      source_type TEXT NOT NULL,
+      name TEXT NOT NULL,
+      target TEXT NOT NULL,
+      file_types_json TEXT DEFAULT '["word","pdf","image","txt"]',
+      default_status TEXT NOT NULL DEFAULT 'open',
+      interval_minutes INTEGER NOT NULL DEFAULT 30,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      ai_dedup INTEGER NOT NULL DEFAULT 1,
+      last_scanned_at TEXT DEFAULT '',
+      last_result TEXT DEFAULT '',
+      created_at TEXT NOT NULL
+    );
   `);
 
   const userCount = oneRow("SELECT COUNT(*) AS c FROM users");
   if (!userCount || userCount.c === 0) {
     seedInitialData();
+  }
+  const srcCount = oneRow("SELECT COUNT(*) AS c FROM watch_sources");
+  if (!srcCount || srcCount.c === 0) {
+    seedWatchSources();
   }
   persistDb();
   return dbInstance;
@@ -1165,6 +1185,139 @@ function deleteOrder(id) {
   return true;
 }
 
+function seedWatchSources() {
+  const now = new Date().toISOString();
+  const seeds = [
+    {
+      id: "src-folder-1",
+      officer_id: "off-hung",
+      source_type: "folder",
+      name: "Thư mục Đơn Công Xưởng & CNC (Word/PDF/Ảnh)",
+      target: "./agents/sample-inbox",
+      file_types: ["word", "pdf", "image", "txt"],
+      default_status: "open",
+      interval_minutes: 30,
+      enabled: 1
+    },
+    {
+      id: "src-zalo-1",
+      officer_id: "off-hung",
+      source_type: "zalo",
+      name: "Nhóm Zalo Kho Đơn Đài Bắc - CTV",
+      target: "zalo-group-001",
+      file_types: ["text", "image", "word", "pdf"],
+      default_status: "open",
+      interval_minutes: 30,
+      enabled: 1
+    },
+    {
+      id: "src-zalo-2",
+      officer_id: "off-maianh",
+      source_type: "zalo",
+      name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam",
+      target: "zalo-group-002",
+      file_types: ["text", "image", "word", "pdf"],
+      default_status: "pending",
+      interval_minutes: 30,
+      enabled: 1
+    }
+  ];
+  for (const s of seeds) {
+    runSql(
+      `INSERT OR IGNORE INTO watch_sources (id, officer_id, source_type, name, target, file_types_json, default_status, interval_minutes, enabled, ai_dedup, last_scanned_at, last_result, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '', 'Sẵn sàng tự quét mỗi 30 phút', ?)`,
+      [s.id, s.officer_id, s.source_type, s.name, s.target, JSON.stringify(s.file_types), s.default_status, s.interval_minutes, s.enabled, now]
+    );
+  }
+}
+
+function formatWatchSource(row) {
+  if (!row) return null;
+  let fileTypes = ["word", "pdf", "image", "txt"];
+  try { fileTypes = JSON.parse(row.file_types_json || "[]"); } catch {}
+  return {
+    id: row.id,
+    officer_id: row.officer_id,
+    source_type: row.source_type,
+    name: row.name,
+    target: row.target,
+    file_types: fileTypes,
+    default_status: row.default_status || "open",
+    interval_minutes: Number(row.interval_minutes) || 30,
+    enabled: Boolean(row.enabled),
+    ai_dedup: Boolean(row.ai_dedup),
+    last_scanned_at: row.last_scanned_at || "",
+    last_result: row.last_result || "",
+    created_at: row.created_at
+  };
+}
+
+function listWatchSources(officerId = null) {
+  const rows = officerId
+    ? allRows("SELECT * FROM watch_sources WHERE officer_id = ? ORDER BY created_at DESC", [officerId])
+    : allRows("SELECT * FROM watch_sources ORDER BY created_at DESC");
+  return rows.map(formatWatchSource);
+}
+
+function getWatchSourceById(id) {
+  return formatWatchSource(oneRow("SELECT * FROM watch_sources WHERE id = ?", [id]));
+}
+
+function createWatchSource(data) {
+  const id = data.id || `src-${data.source_type || "folder"}-${Date.now().toString(36)}`;
+  const now = new Date().toISOString();
+  const fileTypes = Array.isArray(data.file_types) && data.file_types.length
+    ? data.file_types
+    : ["word", "pdf", "image", "txt"];
+  runSql(
+    `INSERT INTO watch_sources (id, officer_id, source_type, name, target, file_types_json, default_status, interval_minutes, enabled, ai_dedup, last_scanned_at, last_result, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)`,
+    [
+      id,
+      data.officer_id || "admin-1",
+      data.source_type === "zalo" ? "zalo" : "folder",
+      String(data.name || data.target || "Nguồn mới").trim(),
+      String(data.target || "").trim(),
+      JSON.stringify(fileTypes),
+      data.default_status || "open",
+      Math.max(5, Number(data.interval_minutes) || 30),
+      data.enabled === false ? 0 : 1,
+      data.ai_dedup === false ? 0 : 1,
+      "Đã lưu — chờ lượt quét 30 phút",
+      now
+    ]
+  );
+  return getWatchSourceById(id);
+}
+
+function updateWatchSource(id, patch) {
+  const cur = getWatchSourceById(id);
+  if (!cur) return null;
+  runSql(
+    `UPDATE watch_sources SET name=?, target=?, file_types_json=?, default_status=?, interval_minutes=?, enabled=?, ai_dedup=?, last_scanned_at=?, last_result=? WHERE id=?`,
+    [
+      patch.name !== undefined ? patch.name : cur.name,
+      patch.target !== undefined ? patch.target : cur.target,
+      JSON.stringify(patch.file_types !== undefined ? patch.file_types : cur.file_types),
+      patch.default_status !== undefined ? patch.default_status : cur.default_status,
+      patch.interval_minutes !== undefined ? Math.max(5, Number(patch.interval_minutes) || 30) : cur.interval_minutes,
+      patch.enabled !== undefined ? (patch.enabled ? 1 : 0) : (cur.enabled ? 1 : 0),
+      patch.ai_dedup !== undefined ? (patch.ai_dedup ? 1 : 0) : (cur.ai_dedup ? 1 : 0),
+      patch.last_scanned_at !== undefined ? patch.last_scanned_at : cur.last_scanned_at,
+      patch.last_result !== undefined ? patch.last_result : cur.last_result,
+      id
+    ]
+  );
+  return getWatchSourceById(id);
+}
+
+function deleteWatchSource(id) {
+  const existing = oneRow("SELECT id FROM watch_sources WHERE id = ?", [id]);
+  if (!existing) return false;
+  runSql("DELETE FROM watch_sources WHERE id = ?", [id]);
+  return true;
+}
+
 function logIngest({ agent_type, source_ref, order_id, status, message }) {
   runSql(
     `INSERT INTO ingest_logs (agent_type, source_ref, order_id, status, message, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -1172,7 +1325,7 @@ function logIngest({ agent_type, source_ref, order_id, status, message }) {
   );
 }
 
-function listIngestLogs(limit = 30) {
+function listIngestLogs(limit = 40) {
   return allRows("SELECT * FROM ingest_logs ORDER BY id DESC LIMIT ?", [limit]);
 }
 
@@ -1191,6 +1344,11 @@ module.exports = {
   createOrder,
   updateOrder,
   deleteOrder,
+  listWatchSources,
+  getWatchSourceById,
+  createWatchSource,
+  updateWatchSource,
+  deleteWatchSource,
   logIngest,
   listIngestLogs
 };

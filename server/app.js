@@ -12,13 +12,14 @@ const {
   requireAdmin,
   requireAgentOrAuth
 } = require("./auth");
-const { parseOrderSmart, parseOrderOffline } = require("../agents/parser");
+const { parseOrderSmart } = require("../agents/parser");
 const { handleChatMessage } = require("./ai-chat");
+const { ingestWithAIDedup, scanWatchSources, getScannerStatus } = require("./scanner");
 
 function createApp() {
   const app = express();
   app.use(cors());
-  app.use(express.json({ limit: "8mb" }));
+  app.use(express.json({ limit: "15mb" }));
 
   // Ensure SQLite DB is initialized before handling API routes
   app.use("/api", async (_req, _res, next) => {
@@ -213,38 +214,19 @@ function createApp() {
       const officerId = body.officer_id || (req.user ? req.user.id : undefined);
       const defaultStatus = body.status || (source === "agent_zalo" ? "pending" : "open");
 
-      let structured = null;
-      if (body.raw_text && !body.title) {
-        structured = await parseOrderSmart(body.raw_text, {
-          defaultStatus,
-          officerId,
-          imageBase64: body.image_base64,
-          imageMimeType: body.image_mime_type
-        });
-      } else {
-        structured = {
-          ...parseOrderOffline(body.raw_text || body.summary || body.title || "", { defaultStatus, officerId }),
-          ...body,
-          status: body.status || defaultStatus,
-          officer_id: officerId || body.officer_id
-        };
-      }
-
-      const created = db.createOrder({
-        ...structured,
+      const result = await ingestWithAIDedup({
+        rawText: body.raw_text || "",
+        structuredBody: body.title ? body : null,
         source,
-        source_ref: sourceRef
+        sourceRef,
+        officerId,
+        defaultStatus,
+        imageBase64: body.image_base64,
+        imageMimeType: body.image_mime_type,
+        skipDedup: Boolean(body.force_publish)
       });
 
-      db.logIngest({
-        agent_type: source,
-        source_ref: sourceRef,
-        order_id: created.id,
-        status: created.status,
-        message: `Đã đồng bộ đơn ${created.id} (${created.county}) qua ${structured._parser || "agent"}`
-      });
-
-      res.status(201).json({ ok: true, order: created, parser: structured._parser || "structured" });
+      res.status(result.duplicate ? 200 : 201).json(result);
     } catch (err) {
       db.logIngest({
         agent_type: req.body?.source || "agent",
@@ -257,41 +239,97 @@ function createApp() {
     }
   });
 
-  // Zalo Webhook Receiver (cho Extension / Zalo Bot / Agent B forward trực tiếp)
+  // Zalo Webhook Receiver (cho Extension / Zalo Bot / Agent B forward trực tiếp, có AI chống trùng)
   app.post("/api/webhooks/zalo", requireAgentOrAuth, async (req, res) => {
-    const { group_id, group_name, sender_name, text, officer_id, auto_publish } = req.body || {};
-    if (!text || String(text).trim().length < 20) {
-      return res.json({ ignored: true, reason: "Tin nhắn quá ngắn, không phải đơn hàng." });
+    try {
+      const { group_id, group_name, sender_name, text, officer_id, auto_publish } = req.body || {};
+      if (!text || String(text).trim().length < 20) {
+        return res.json({ ignored: true, reason: "Tin nhắn quá ngắn, không phải đơn hàng." });
+      }
+      const keywords = ["tuyen", "luong", "dai bac", "dai trung", "dai nam", "tang ca", "dai te", "cong ty", "ms ", "dao vien", "cao hung"];
+      const norm = String(text).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+      const hitCount = keywords.filter(k => norm.includes(k)).length;
+      if (hitCount < 2) {
+        return res.json({ ignored: true, reason: "Không đủ từ khóa đơn hàng tuyển dụng." });
+      }
+
+      const defaultStatus = auto_publish ? "open" : "pending";
+      const result = await ingestWithAIDedup({
+        rawText: text,
+        source: "agent_zalo",
+        sourceRef: `Zalo:${group_name || group_id || "unknown"} (${sender_name || "CTV"})`,
+        officerId: officer_id,
+        defaultStatus
+      });
+
+      res.status(result.duplicate ? 200 : 201).json(result);
+    } catch (err) {
+      res.status(500).json({ error: "Lỗi xử lý tin Zalo: " + err.message });
     }
-    const keywords = ["tuyen", "luong", "dai bac", "dai trung", "dai nam", "tang ca", "dai te", "cong ty", "ms ", "dao vien", "cao hung"];
-    const norm = String(text).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
-    const hitCount = keywords.filter(k => norm.includes(k)).length;
-    if (hitCount < 2) {
-      return res.json({ ignored: true, reason: "Không đủ từ khóa đơn hàng tuyển dụng." });
+  });
+
+  // =========================================================================
+  // WATCH SOURCES (THƯ MỤC & NHÓM ZALO TỰ QUÉT MỖI 30 PHÚT)
+  // =========================================================================
+  app.get("/api/watch-sources", requireAgentOrAuth, (req, res) => {
+    const officerId = req.user && req.user.role !== "admin" ? req.user.id : null;
+    res.json({
+      sources: db.listWatchSources(officerId),
+      scanner: getScannerStatus()
+    });
+  });
+
+  app.post("/api/watch-sources", requireAuth, (req, res) => {
+    const { source_type, name, target, file_types, default_status, interval_minutes, ai_dedup } = req.body || {};
+    if (!target || !String(target).trim()) {
+      return res.status(400).json({ error: "Vui lòng nhập đường dẫn thư mục hoặc ID/Tên nhóm Zalo." });
     }
-
-    const defaultStatus = auto_publish ? "open" : "pending";
-    const parsed = await parseOrderSmart(text, { defaultStatus, officerId: officer_id });
-    const created = db.createOrder({
-      ...parsed,
-      status: defaultStatus,
-      source: "agent_zalo",
-      source_ref: `Zalo:${group_name || group_id || "unknown"} (${sender_name || "CTV"})`
+    const created = db.createWatchSource({
+      officer_id: req.user.id,
+      source_type: source_type === "zalo" ? "zalo" : "folder",
+      name: name || target,
+      target,
+      file_types: file_types || ["word", "pdf", "image", "txt"],
+      default_status: default_status || (source_type === "zalo" ? "pending" : "open"),
+      interval_minutes: Number(interval_minutes) || 30,
+      ai_dedup: ai_dedup !== false
     });
+    res.status(201).json({ source: created });
+  });
 
-    db.logIngest({
-      agent_type: "agent_zalo",
-      source_ref: `group=${group_id || "webhook"}`,
-      order_id: created.id,
-      status: created.status,
-      message: `Nhận từ nhóm Zalo ${group_name || group_id || ""} → ${created.status === "pending" ? "Chờ duyệt" : "Đã đăng"}`
-    });
+  app.patch("/api/watch-sources/:id", requireAuth, (req, res) => {
+    const cur = db.getWatchSourceById(req.params.id);
+    if (!cur) return res.status(404).json({ error: "Không tìm thấy nguồn theo dõi." });
+    if (req.user.role !== "admin" && cur.officer_id !== req.user.id) {
+      return res.status(403).json({ error: "Bạn không có quyền sửa nguồn của cán bộ khác." });
+    }
+    const updated = db.updateWatchSource(req.params.id, req.body || {});
+    res.json({ source: updated });
+  });
 
-    res.status(201).json({ ok: true, order: created });
+  app.delete("/api/watch-sources/:id", requireAuth, (req, res) => {
+    const cur = db.getWatchSourceById(req.params.id);
+    if (!cur) return res.status(404).json({ error: "Không tìm thấy nguồn theo dõi." });
+    if (req.user.role !== "admin" && cur.officer_id !== req.user.id) {
+      return res.status(403).json({ error: "Bạn không có quyền xóa nguồn này." });
+    }
+    db.deleteWatchSource(req.params.id);
+    res.json({ deleted: true, id: req.params.id });
+  });
+
+  app.post("/api/watch-sources/scan", requireAuth, async (req, res) => {
+    try {
+      const officerId = req.user.role === "admin" ? null : req.user.id;
+      const sourceId = req.body?.source_id || null;
+      const report = await scanWatchSources({ officerId, sourceId });
+      res.json({ ok: true, report, scanner: getScannerStatus() });
+    } catch (err) {
+      res.status(500).json({ error: "Lỗi quét nguồn tự động: " + err.message });
+    }
   });
 
   app.get("/api/ingest-logs", requireAuth, (_req, res) => {
-    res.json({ logs: db.listIngestLogs(40) });
+    res.json({ logs: db.listIngestLogs(50) });
   });
 
   // =========================================================================
