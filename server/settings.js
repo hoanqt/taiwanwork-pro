@@ -1,0 +1,84 @@
+const { AppError } = require("./errors");
+
+const REQUIRED_CHOICES = {
+  industry: "Ngành nghề", region: "Khu vực", total_slots: "Số lượng", base_salary_ntd: "Lương cơ bản",
+  company_name: "Nhà máy / chủ sử dụng", gender: "Giới tính", age_max: "Độ tuổi", fee_text: "Chi phí",
+  deadline: "Hạn nộp hồ sơ", approval_no: "Số phiếu chấp thuận"
+};
+
+const DEFAULTS = {
+  site_name: "TaiwanWork",
+  hotline_phone: "",
+  hotline_name: "",
+  auto_publish: false,
+  auto_scan_minutes: 0,
+  first_scan_days: 3,
+  near_duplicate_percent: 85,
+  required_fields: ["industry", "region", "total_slots", "base_salary_ntd"],
+  ntd_to_vnd: 800,
+  agent_enabled: true
+};
+
+const VALIDATORS = {
+  site_name: v => String(v).trim().slice(0, 60) || DEFAULTS.site_name,
+  hotline_phone: v => {
+    const d = String(v || "").replace(/\D/g, "");
+    if (d && !/^0\d{8,10}$/.test(d)) throw new AppError(400, "Số hotline không hợp lệ (ví dụ 0900000009).");
+    return d;
+  },
+  hotline_name: v => String(v || "").trim().slice(0, 60),
+  auto_publish: v => v === true,
+  auto_scan_minutes: v => int(v, 0, 1440, "Chu kỳ tự quét", [0, 15, 30, 60, 120, 240]),
+  first_scan_days: v => int(v, 1, 30, "Số ngày quét lần đầu"),
+  near_duplicate_percent: v => int(v, 60, 99, "Ngưỡng nghi trùng"),
+  required_fields: v => {
+    if (!Array.isArray(v) || !v.length || v.some(k => !REQUIRED_CHOICES[k])) throw new AppError(400, "Danh sách trường bắt buộc không hợp lệ.");
+    return [...new Set(v)];
+  },
+  ntd_to_vnd: v => int(v, 500, 1500, "Tỷ giá Đài tệ"),
+  agent_enabled: v => v === true
+};
+
+function int(v, min, max, label, choices = null) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max || (choices && !choices.includes(n))) {
+    throw new AppError(400, `${label} không hợp lệ.`);
+  }
+  return n;
+}
+
+class Settings {
+  constructor(db) { this.db = db; }
+  all() {
+    const out = { ...DEFAULTS };
+    for (const r of this.db.all("SELECT key, value FROM settings")) {
+      if (r.key in DEFAULTS) out[r.key] = JSON.parse(r.value);
+    }
+    return out;
+  }
+  get(key) { return this.all()[key]; }
+  update(patch) {
+    const clean = {};
+    for (const [k, v] of Object.entries(patch || {})) {
+      if (!VALIDATORS[k]) throw new AppError(400, `Không có cài đặt "${k}".`);
+      clean[k] = VALIDATORS[k](v);
+    }
+    this.db.tx(() => {
+      for (const [k, v] of Object.entries(clean)) this.setRaw(k, v);
+    });
+    return this.all();
+  }
+  setRaw(key, value) {
+    this.db.run(
+      "INSERT INTO settings (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+      key, JSON.stringify(value), new Date().toISOString()
+    );
+  }
+  getRaw(key) {
+    const r = this.db.get("SELECT value FROM settings WHERE key=?", key);
+    return r ? JSON.parse(r.value) : null;
+  }
+  removeRaw(key) { this.db.run("DELETE FROM settings WHERE key=?", key); }
+}
+
+module.exports = { Settings, DEFAULTS, REQUIRED_CHOICES };

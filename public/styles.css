@@ -1574,3 +1574,14 @@ footer {
   .form-grid { grid-template-columns: 1fr; }
   .span-2 { grid-column: span 1; }
 }
+
+/* Bổ sung phiên bản 2 */
+.notice-box { margin-top: 16px; padding: 14px 16px; border: 1px solid #fcd34d; background: #fffbeb; border-radius: 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 14.5px; }
+.chat-persona { display: flex; gap: 6px; margin-top: 6px; }
+.chat-persona button { border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff; border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.chat-persona button.active { background: #fff; color: var(--brand-dark); font-weight: 700; }
+.chat-draft { white-space: pre-wrap; font: inherit; font-size: 13px; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 8px 0; }
+.chat-sources { margin-top: 8px; font-size: 12px; color: var(--text-muted); }
+a.btn { display: inline-flex; align-items: center; }
+
+.who-btn { white-space: normal; min-width: 0; line-height: 1.2; }

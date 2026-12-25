@@ -1,876 +1,224 @@
 const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
-const cors = require("cors");
-require("dotenv").config();
+const mammoth = require("mammoth");
+const { AppError } = require("./errors");
+const { PERMISSIONS, ROLES, can } = require("./permissions");
+const { REGIONS, INDUSTRIES, GENDERS } = require("./constants");
+const { REQUIRED_CHOICES } = require("./settings");
+const { RateLimiter } = require("./security");
+const { splitOrders } = require("./parser");
+const { WINDOWS } = require("./scanner");
+const { scansToXlsx } = require("./export");
+const { missingTopics } = require("./agent");
 
-const db = require("./db");
-const {
-  verifyPassword,
-  signToken,
-  optionalAuth,
-  requireAuth,
-  requireAdmin,
-  requireAgentOrAuth,
-  maskPhone
-} = require("./auth");
-const { parseOrderSmart } = require("../agents/parser");
-const { handleChatMessage } = require("./ai-chat");
-const {
-  ingestWithAIDedup,
-  scanWatchSources,
-  scanZaloGroupHistory,
-  scanMultipleZaloGroupsHistory,
-  getScannerStatus
-} = require("./scanner");
+const page = (v, max = 100000) => Math.min(max, Math.max(1, parseInt(v, 10) || 1));
+const str = v => (typeof v === "string" ? v : "");
 
-function createApp() {
+/**
+ * Mỗi đường dẫn BẮT BUỘC khai báo quyền: "public", "auth" (đã đăng nhập) hoặc tên quyền trong permissions.js.
+ * Thiếu hoặc sai khai báo thì máy chủ không khởi động.
+ */
+function createApp(s) {
+  const { config, users, orders, groups, zalo, scanner, settings, audit, backup, agent, setup } = s;
   const app = express();
-  app.use(cors());
-  app.use(express.json({ limit: "15mb" }));
+  app.disable("x-powered-by");
+  app.set("trust proxy", "loopback, linklocal, uniquelocal");
+  const routes = [];
+  app.locals.routes = routes;
 
-  // Ephemeral in-memory stores for Zalo QR login sessions, Zalo OTP & Phone-Zalo Login OTP
-  const zaloQrSessions = new Map();
-  const zaloOtpChallenges = new Map();
-  const phoneLoginOtps = new Map();
+  const limits = {
+    chat: new RateLimiter({ max: 20, windowMs: 60e3 }), staffChat: new RateLimiter({ max: 60, windowMs: 60e3 }), contact: new RateLimiter({ max: 30, windowMs: 10 * 60e3 }),
+    apply: new RateLimiter({ max: 5, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 })
+  };
+  const limit = (name, key) => { const l = limits[name]; if (l.blocked(key)) throw new AppError(429, "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMIT"); l.hit(key); };
 
-  function requireZaloSetupForOfficer(req, res, next) {
-    if (req.isAgent || !req.user || req.user.role === "admin") return next();
-    const setup = db.getZaloSetupStatus(req.user);
-    if (!setup || !setup.ready) {
-      return res.status(428).json({
-        error: !setup?.connected
-          ? "Cán bộ tuyển dụng bắt buộc đăng nhập nick Zalo và chọn ít nhất 1 nhóm Zalo trước khi thao tác."
-          : "Cán bộ tuyển dụng bắt buộc chọn ít nhất 1 nhóm Zalo theo dõi trước khi thao tác.",
-        code: "ZALO_SETUP_REQUIRED",
-        zalo_setup: setup
-      });
-    }
+  app.use((req, res, next) => {
+    res.set({ "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "strict-origin-when-cross-origin", "Permissions-Policy": "camera=(), geolocation=(), microphone=(self)" });
+    if (req.secure) res.set("Strict-Transport-Security", "max-age=15552000");
     next();
-  }
+  });
 
-  function syncOfficerSelectedIds(userId) {
-    const conn = db.getZaloConnection(userId);
-    if (!conn.connected) return;
-    const enabledZaloTargets = db.listWatchSources(userId)
-      .filter(s => s.source_type === "zalo" && s.enabled)
-      .map(s => s.target);
-    db.saveZaloConnection(userId, { selected_group_ids: enabledZaloTargets });
-  }
+  const api = express.Router();
+  app.use("/api", (req, res, next) => {
+    const origin = req.headers.origin;
+    res.set("Cache-Control", "no-store"); res.vary("Origin");
+    if (origin && config.allowedOrigins.includes(origin)) {
+      res.set({ "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE", "Access-Control-Max-Age": "600", "Access-Control-Expose-Headers": "Content-Disposition" });
+    }
+    if (req.method === "OPTIONS") return res.sendStatus(204);
+    next();
+  }, express.json({ limit: "300kb" }), api);
 
-  // Ensure SQLite DB is initialized before handling API routes
-  app.use("/api", async (_req, _res, next) => {
-    try {
-      await db.initDb();
+  const readUser = req => {
+    const h = req.headers.authorization || "";
+    req.token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
+    const u = req.token ? users.authenticate(req.token) : null;
+    return u ? { ...u, ip: req.ip } : null;
+  };
+
+  function route(method, url, access, handler, { beforePasswordChange = false, body = null } = {}) {
+    if (access !== "public" && access !== "auth" && !PERMISSIONS[access]) throw new Error(`Đường dẫn ${method} ${url} chưa khai báo quyền hợp lệ`);
+    routes.push({ method, url: "/api" + url, access });
+    const guard = (req, _res, next) => {
+      req.user = readUser(req);
+      if (access === "public") return next();
+      if (!req.user) return next(new AppError(401, "Bạn chưa đăng nhập hoặc phiên đã hết hạn.", "UNAUTHENTICATED"));
+      if (req.user.must_change_password && !beforePasswordChange) return next(new AppError(403, "Bạn cần đổi mật khẩu trước khi tiếp tục.", "MUST_CHANGE_PASSWORD"));
+      if (access !== "auth" && !can(req.user.role, access)) return next(new AppError(403, "Vai trò của bạn không có quyền này.", "FORBIDDEN"));
       next();
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  // Health & metadata
-  app.get("/api/health", (_req, res) => {
-    res.json({
-      ok: true,
-      service: "TaiwanWork Pro",
-      regions: db.TAIWAN_REGIONS,
-      industries: db.INDUSTRIES,
-      llmEnabled: Boolean(process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY)
-    });
-  });
-
-  // =========================================================================
-  // AUTH & OFFICERS (MODULE 1 — PHONE-ZALO LOGIN & OFFICER APPLICATIONS)
-  // =========================================================================
-  app.post("/api/auth/login", (req, res) => {
-    const { identifier, phone, email, password } = req.body || {};
-    const loginKey = String(identifier || phone || email || "").trim();
-    if (!loginKey || !password) {
-      return res.status(400).json({ error: "Vui lòng nhập đầy đủ số điện thoại Zalo (hoặc email) và mật khẩu." });
-    }
-    const user = db.getUserByIdentifier(loginKey);
-    if (!user) {
-      const digits = db.normalizePhone(loginKey);
-      if (digits.length >= 9 && digits.length <= 11) {
-        const appRow = db.getLatestApplicationByPhone(digits);
-        if (appRow && appRow.status === "pending") {
-          return res.status(403).json({
-            error: `Số điện thoại Zalo ${digits} đã gửi yêu cầu đăng ký làm Cán bộ tuyển dụng và đang chờ Admin duyệt.`,
-            code: "APPLICATION_PENDING",
-            application: appRow
-          });
-        }
-        if (appRow && appRow.status === "rejected") {
-          return res.status(403).json({
-            error: `Yêu cầu đăng ký của SĐT Zalo ${digits} chưa được duyệt${appRow.reject_reason ? `: ${appRow.reject_reason}` : "."}`,
-            code: "APPLICATION_REJECTED",
-            application: appRow
-          });
-        }
-      }
-      return res.status(401).json({ error: "Số điện thoại Zalo / Email hoặc mật khẩu không đúng." });
-    }
-    if (!verifyPassword(password, user.password_hash)) {
-      return res.status(401).json({ error: "Số điện thoại Zalo / Email hoặc mật khẩu không đúng." });
-    }
-    const token = signToken({ id: user.id, email: user.email, role: user.role, name: user.name, phone: user.phone });
-    res.json({
-      token,
-      user: db.formatUserPublic(user, true),
-      zalo_setup: db.getZaloSetupStatus(user)
-    });
-  });
-
-  app.post("/api/auth/phone-zalo/request-otp", (req, res) => {
-    const digits = db.normalizePhone(req.body?.phone || "");
-    if (digits.length < 9 || digits.length > 11 || !digits.startsWith("0")) {
-      return res.status(400).json({ error: "Vui lòng nhập số điện thoại Việt Nam có đăng ký Zalo (VD: 09xxxxxxxx)." });
-    }
-    const user = db.getUserByPhone(digits);
-    if (!user) {
-      const appRow = db.getLatestApplicationByPhone(digits);
-      if (appRow && appRow.status === "pending") {
-        return res.status(403).json({
-          error: `Hồ sơ đăng ký Cán bộ của SĐT Zalo ${digits} (${appRow.name}) đang chờ Quản trị viên (Admin) duyệt.`,
-          code: "APPLICATION_PENDING",
-          application: appRow
-        });
-      }
-      if (appRow && appRow.status === "rejected") {
-        return res.status(403).json({
-          error: `Yêu cầu đăng ký Cán bộ của SĐT ${digits} đã bị từ chối${appRow.reject_reason ? `: ${appRow.reject_reason}` : "."} Bạn có thể gửi lại hồ sơ mới.`,
-          code: "APPLICATION_REJECTED",
-          application: appRow
-        });
-      }
-      return res.status(404).json({
-        error: `Số điện thoại Zalo ${digits} chưa được đăng ký làm Cán bộ tuyển dụng. Hãy chọn tab "Đăng ký làm Cán bộ" để gửi yêu cầu cho Admin duyệt.`,
-        code: "PHONE_NOT_REGISTERED"
-      });
-    }
-
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    const expiresAt = Date.now() + 180 * 1000;
-    phoneLoginOtps.set(digits, { phone: digits, userId: user.id, code, expiresAt });
-    res.json({
-      ok: true,
-      phone: digits,
-      phone_masked: maskPhone(digits),
-      user_name: user.name,
-      role: user.role,
-      zalo_url: user.zalo_url || `https://zalo.me/${digits}`,
-      expires_in: 180,
-      demo_otp: process.env.ZALO_SMS_PROD === "true" ? undefined : code
-    });
-  });
-
-  app.post("/api/auth/phone-zalo/verify-otp", (req, res) => {
-    const digits = db.normalizePhone(req.body?.phone || "");
-    const otp = String(req.body?.otp || "").trim();
-    const ch = phoneLoginOtps.get(digits);
-    if (!ch) {
-      return res.status(400).json({ error: "Chưa có mã OTP Zalo nào được gửi cho số điện thoại này. Vui lòng bấm Nhận mã OTP Zalo." });
-    }
-    if (Date.now() > ch.expiresAt) {
-      phoneLoginOtps.delete(digits);
-      return res.status(410).json({ error: "Mã OTP Zalo đã hết hạn. Vui lòng gửi lại mã mới." });
-    }
-    if (otp !== ch.code) {
-      return res.status(401).json({ error: "Mã OTP Zalo không đúng. Vui lòng kiểm tra lại." });
-    }
-    phoneLoginOtps.delete(digits);
-    const user = db.getUserById(ch.userId) || db.getUserByPhone(digits);
-    if (!user) return res.status(404).json({ error: "Tài khoản không còn tồn tại." });
-    const token = signToken({ id: user.id, email: user.email, role: user.role, name: user.name, phone: user.phone });
-    res.json({
-      token,
-      user: db.formatUserPublic(user, true),
-      zalo_setup: db.getZaloSetupStatus(user)
-    });
-  });
-
-  app.get("/api/auth/me", requireAuth, (req, res) => {
-    const user = db.getUserById(req.user.id);
-    if (!user) return res.status(404).json({ error: "Tài khoản không tồn tại." });
-    res.json({
-      user: db.formatUserPublic(user, true),
-      zalo_setup: db.getZaloSetupStatus(user)
-    });
-  });
-
-  // Public: Gửi yêu cầu đăng ký làm Cán bộ tuyển dụng (chờ Admin duyệt)
-  app.post("/api/officer-applications", (req, res) => {
-    try {
-      const created = db.createOfficerApplication(req.body || {});
-      res.status(201).json({
-        ok: true,
-        application: created,
-        message: "Đã gửi yêu cầu đăng ký làm Cán bộ tuyển dụng! Hồ sơ của bạn đang chờ Admin xét duyệt."
-      });
-    } catch (err) {
-      res.status(err.status || 400).json({ error: err.message });
-    }
-  });
-
-  // Public: Tra cứu trạng thái duyệt hồ sơ theo SĐT Zalo
-  app.get("/api/officer-applications/check", (req, res) => {
-    const digits = db.normalizePhone(req.query.phone || "");
-    if (digits.length < 9 || digits.length > 11) {
-      return res.status(400).json({ error: "Vui lòng nhập số điện thoại Zalo hợp lệ để tra cứu." });
-    }
-    const existingUser = db.getUserByPhone(digits);
-    const latestApp = db.getLatestApplicationByPhone(digits);
-    if (existingUser) {
-      return res.json({
-        status: "approved",
-        message: `Tài khoản Cán bộ "${existingUser.name}" (${digits}) đã được duyệt và sẵn sàng đăng nhập bằng SĐT Zalo!`,
-        officer_name: existingUser.name,
-        application: latestApp
-      });
-    }
-    if (!latestApp) {
-      return res.json({
-        status: "not_found",
-        message: `Chưa tìm thấy hồ sơ đăng ký nào với SĐT Zalo ${digits}.`
-      });
-    }
-    const msgMap = {
-      pending: `Hồ sơ của ${latestApp.name} (${digits}) đang CHỜ ADMIN DUYỆT.`,
-      approved: `Hồ sơ của ${latestApp.name} đã ĐƯỢC DUYỆT! Bạn có thể đăng nhập ngay bằng SĐT Zalo.`,
-      rejected: `Hồ sơ của ${latestApp.name} chưa được duyệt${latestApp.reject_reason ? `: ${latestApp.reject_reason}` : "."}`
     };
-    res.json({
-      status: latestApp.status,
-      message: msgMap[latestApp.status] || "Đã ghi nhận hồ sơ.",
-      application: latestApp
-    });
+    const run = async (req, res, next) => { try { const out = await handler(req, res); if (out !== undefined && !res.headersSent) res.json(out); } catch (err) { next(err); } };
+    api[method.toLowerCase()](url, guard, ...(body ? [body] : []), run);
+  }
+
+  // ===== Trang công khai =====
+  route("GET", "/health", "public", () => ({ ok: true }));
+  route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, has_hotline: !!c.hotline_phone, hotline_name: c.hotline_name }; });
+  route("GET", "/public/orders", "public", req => { const list = orders.queryPublic(req.query); return { count: list.length, orders: list.slice(0, 300) }; });
+  route("GET", "/public/orders/:id", "public", req => { const o = orders.publicById(req.params.id); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: o }; });
+  route("GET", "/public/officers", "public", () => { const open = orders.queryPublic({ status: "recruiting" }); return { officers: users.listPublic().map(u => ({ ...u, open_orders: open.filter(o => o.officer && o.officer.id === u.id).length })) }; });
+  route("POST", "/public/contact", "public", req => {
+    limit("contact", req.ip);
+    const { order_id, officer_id } = req.body || {};
+    const id = officer_id || (order_id ? (orders.publicById(order_id) || {}).officer?.id : null);
+    const u = id ? users.byId(str(id)) : null, c = settings.all();
+    if (u && u.status === "active" && u.show_public) return { name: u.name, phone: u.phone, zalo_url: `https://zalo.me/${u.phone}` };
+    if (c.hotline_phone) return { name: c.hotline_name || c.site_name, phone: c.hotline_phone, zalo_url: `https://zalo.me/${c.hotline_phone}` };
+    throw new AppError(503, "Công ty chưa cài số liên hệ trên web. Vui lòng quay lại sau.", "NO_CONTACT");
+  });
+  route("POST", "/public/applications", "public", async req => { limit("apply", req.ip); await users.apply(req.body || {}); return { message: "Đã nhận hồ sơ. Quản trị viên sẽ liên hệ sau khi xem xét." }; });
+
+  // ===== AI agent: vai trò lấy từ phiên đăng nhập =====
+  route("GET", "/agent/hello", "public", req => agent.hello(req.user && !req.user.must_change_password ? req.user : null, str(req.query.persona)));
+  route("POST", "/agent", "public", async req => {
+    const user = req.user && !req.user.must_change_password ? req.user : null;
+    if (user) limit("staffChat", user.id); else limit("chat", req.ip);
+    const b = req.body || {};
+    return agent.reply({ user, persona: str(b.persona), message: str(b.message), history: b.history, context: b.context });
   });
 
-  // Admin: Danh sách yêu cầu đăng ký Cán bộ tuyển dụng
-  app.get("/api/officer-applications", requireAuth, requireAdmin, (req, res) => {
-    const all = db.listOfficerApplications({ status: "all" });
-    const status = req.query.status || "all";
-    const applications = status === "all" ? all : all.filter(a => a.status === status);
-    const pendingCount = all.filter(a => a.status === "pending").length;
-    res.json({ count: applications.length, pending_count: pendingCount, applications });
+  // ===== Đăng nhập =====
+  route("GET", "/auth/state", "public", () => ({ needs_setup: !users.hasAnyAdmin() }));
+  route("POST", "/auth/setup", "public", async req => {
+    limit("setup", req.ip);
+    if (users.hasAnyAdmin()) throw new AppError(409, "Hệ thống đã được thiết lập.");
+    const { code, ...data } = req.body || {};
+    if (!setup.check(str(code).trim())) throw new AppError(403, "Mã thiết lập không đúng. Xem mã trong cửa sổ máy chủ hoặc tệp MA-THIET-LAP.txt.");
+    await users.create(null, { ...data, role: "super_admin" }, { firstAdmin: true });
+    setup.done();
+    return users.login({ phone: data.phone, password: data.password, ip: req.ip, userAgent: req.headers["user-agent"] });
+  });
+  route("POST", "/auth/login", "public", req => users.login({ phone: str(req.body?.phone), password: str(req.body?.password), ip: req.ip, userAgent: req.headers["user-agent"] }));
+  route("POST", "/auth/logout", "auth", req => { users.logout(req.token); return { ok: true }; }, { beforePasswordChange: true });
+  route("GET", "/auth/me", "auth", req => ({ user: users.meView(users.byId(req.user.id)) }), { beforePasswordChange: true });
+  route("POST", "/auth/password", "auth", async req => { await users.changePassword(req.user, { current: str(req.body?.current), next: str(req.body?.next) }, req.token); return { ok: true }; }, { beforePasswordChange: true });
+  route("PATCH", "/auth/me", "auth", req => ({ user: users.updateOwnProfile(req.user, req.body || {}) }));
+
+  // ===== Tổng quan =====
+  route("GET", "/admin/overview", "orders.view", req => {
+    const c = settings.all(), last = scanner.list({ size: 1 }).scans[0] || null, warnings = [];
+    if (!c.hotline_phone) warnings.push({ text: "Chưa cài số hotline. Đơn không có cán bộ phụ trách sẽ không có người nhận liên hệ.", page: "settings" });
+    if (!zalo.connected) warnings.push({ text: zalo.message || "Chưa kết nối Zalo, không nhận được tin mới.", page: "zalo" });
+    if (!groups.active().length) warnings.push({ text: "Chưa có nhóm Zalo nào đang dùng.", page: "groups" });
+    if (can(req.user.role, "backup.manage") && !backup.list().length) warnings.push({ text: "Chưa có bản sao lưu nào.", page: "settings" });
+    return { orders: orders.counts(), groups: groups.active().length, zalo: zalo.status(), last_scan: last, applications: can(req.user.role, "users.manage") ? users.pendingApplications() : null, auto_publish: c.auto_publish, auto_scan_minutes: c.auto_scan_minutes, warnings, agent_ai: !!agent.model };
+  });
+  route("GET", "/admin/meta", "auth", () => ({ roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.list().filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, show_public: u.show_public })) }));
+
+  // ===== Đơn hàng =====
+  route("GET", "/admin/orders", "orders.view", req => ({ ...orders.listStaff({ status: str(req.query.status) || "all", q: str(req.query.q), group: str(req.query.group), page: page(req.query.page), size: page(req.query.size || 20, 100) }), counts: orders.counts() }));
+  route("GET", "/admin/orders/:id", "orders.view", req => { const o = orders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return { order: orders.staffView(o) }; });
+  route("POST", "/admin/orders/preview", "orders.create", req => {
+    const text = str(req.body?.text).slice(0, 20000); const parts = splitOrders(text);
+    if (!parts.length) throw new AppError(422, "Nội dung không giống tin tuyển dụng. Hãy dán đủ tin gốc hoặc nhập tay.");
+    return { items: parts.slice(0, 20).map(t => ({ text: t, ...orders.preview(t) })) };
+  });
+  route("POST", "/admin/orders/read-file", "orders.create", async req => {
+    const name = str(req.query.name).toLowerCase();
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw new AppError(400, "Tệp trống.");
+    if (name.endsWith(".txt")) return { text: req.body.toString("utf8") };
+    if (name.endsWith(".docx")) { try { return { text: (await mammoth.extractRawText({ buffer: req.body })).value }; } catch { throw new AppError(422, "Không đọc được tệp Word này."); } }
+    throw new AppError(415, "Chỉ đọc được tệp .docx hoặc .txt. Với ảnh và PDF, hãy gõ hoặc dán nội dung.");
+  }, { body: express.raw({ type: "application/octet-stream", limit: "5mb" }) });
+  route("POST", "/admin/orders", "orders.create", (req, res) => { res.status(201); return { order: orders.createManual(req.user, req.body || {}) }; });
+  route("PATCH", "/admin/orders/:id", "orders.edit_unpublished", req => ({ order: orders.update(req.user, req.params.id, req.body || {}) }));
+  route("POST", "/admin/orders/:id/publish", "orders.publish", req => ({ order: orders.setStatus(req.user, req.params.id, "publish") }));
+  route("POST", "/admin/orders/:id/close", "orders.publish", req => ({ order: orders.setStatus(req.user, req.params.id, "close") }));
+  route("POST", "/admin/orders/:id/archive", "orders.archive", req => ({ order: orders.setStatus(req.user, req.params.id, "archive") }));
+  route("POST", "/admin/orders/:id/restore", "orders.archive", req => ({ order: orders.setStatus(req.user, req.params.id, "restore") }));
+  route("POST", "/admin/orders/bulk", "orders.publish", req => {
+    const { ids, action } = req.body || {};
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100) throw new AppError(400, "Hãy chọn từ 1 đến 100 đơn.");
+    if (!["publish", "archive"].includes(action)) throw new AppError(400, "Thao tác không hợp lệ.");
+    if (action === "archive" && !can(req.user.role, "orders.archive")) throw new AppError(403, "Vai trò của bạn không được lưu trữ đơn.", "FORBIDDEN");
+    const ok = [], failed = [];
+    for (const id of new Set(ids)) { try { ok.push(orders.setStatus(req.user, id, action).id); } catch (err) { if (!err.status) throw err; const o = orders.byId(id); failed.push({ id, code: o ? o.code : "", reason: err.message }); } }
+    return { ok: ok.length, failed };
   });
 
-  // Admin: Duyệt yêu cầu đăng ký làm Cán bộ tuyển dụng
-  app.post("/api/officer-applications/:id/approve", requireAuth, requireAdmin, (req, res) => {
-    try {
-      const result = db.approveOfficerApplication(req.params.id, req.user);
-      res.json({
-        ok: true,
-        ...result,
-        message: `Đã duyệt ${result.officer.name} (${result.application.phone}) trở thành Cán bộ tuyển dụng!`
-      });
-    } catch (err) {
-      res.status(err.status || 400).json({ error: err.message });
-    }
+  // ===== Nhóm Zalo =====
+  route("GET", "/admin/groups", "scan.view", () => ({ groups: groups.list(), zalo: zalo.status() }));
+  route("GET", "/admin/groups/available", "groups.manage", async req => { const joined = await zalo.listJoinedGroups({ refresh: req.query.refresh === "1" }); const used = new Set(groups.list().map(g => g.id)); return { groups: joined.map(g => ({ ...g, added: used.has(g.id) })).sort((a, b) => a.name.localeCompare(b.name, "vi")) }; });
+  route("POST", "/admin/groups", "groups.manage", req => groups.add(req.user, req.body?.ids, req.body?.officer_id));
+  route("PATCH", "/admin/groups/:id", "groups.manage", req => ({ group: groups.update(req.user, req.params.id, req.body || {}) }));
+  route("DELETE", "/admin/groups/:id", "groups.manage", req => groups.remove(req.user, req.params.id, { archive_orders: req.query.archive !== "0" }));
+
+  // ===== Kết nối Zalo =====
+  route("GET", "/admin/zalo", "scan.view", req => zalo.status({ withQr: can(req.user.role, "zalo.connect") }));
+  route("POST", "/admin/zalo/qr", "zalo.connect", req => zalo.startQr(req.user));
+  route("POST", "/admin/zalo/qr/cancel", "zalo.connect", () => { zalo.cancelQr(); return zalo.status(); });
+  route("POST", "/admin/zalo/reconnect", "zalo.connect", () => zalo.reconnect());
+  route("POST", "/admin/zalo/disconnect", "zalo.connect", req => { zalo.disconnect(req.user); return zalo.status(); });
+
+  // ===== Quét đơn =====
+  route("POST", "/admin/scans/estimate", "scan.run", req => scanner.estimate(req.body?.group_ids));
+  route("POST", "/admin/scans", "scan.run", (req, res) => { const v = scanner.start(req.user, req.body || {}); res.status(202); return v; });
+  route("GET", "/admin/scans/current", "scan.view", () => ({ scan: scanner.current() }));
+  route("GET", "/admin/scans", "scan.view", req => scanner.list({ page: page(req.query.page), size: page(req.query.size || 10, 50) }));
+  route("GET", "/admin/scans/export.xlsx", "scan.view", async (_req, res) => { const buf = await scansToXlsx(scanner.list({ size: 200 }).scans); res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="lich-su-quet.xlsx"' }); res.send(buf); });
+  route("GET", "/admin/scans/:id", "scan.view", req => scanner.view(req.params.id));
+  route("GET", "/admin/scans/:id/items", "scan.view", req => scanner.items(req.params.id, { group: str(req.query.group), result: str(req.query.result), page: page(req.query.page), size: page(req.query.size || 50, 100) }));
+  route("POST", "/admin/scans/:id/cancel", "scan.run", req => scanner.cancel(req.user, req.params.id));
+
+  // ===== Tài khoản =====
+  route("GET", "/admin/users", "users.manage", () => ({ users: users.list(), applications: users.listApplications() }));
+  route("POST", "/admin/users", "users.manage", async (req, res) => { const u = await users.create(req.user, req.body || {}); res.status(201); return { user: u }; });
+  route("PATCH", "/admin/users/:id", "users.manage", req => ({ user: users.update(req.user, req.params.id, req.body || {}) }));
+  route("POST", "/admin/users/:id/reset-password", "users.manage", async req => { await users.resetPassword(req.user, req.params.id, str(req.body?.password)); return { ok: true }; });
+  route("POST", "/admin/applications/:id/approve", "users.manage", async req => ({ user: await users.approveApplication(req.user, req.params.id, str(req.body?.role) || "recruiter") }));
+  route("POST", "/admin/applications/:id/reject", "users.manage", req => { users.rejectApplication(req.user, req.params.id, str(req.body?.reason)); return { ok: true }; });
+
+  // ===== Cài đặt, nhật ký, sao lưu =====
+  route("GET", "/admin/settings", "settings.manage", () => ({ settings: settings.all(), agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics() } }));
+  route("PATCH", "/admin/settings", "settings.manage", req => {
+    const before = settings.all(), after = settings.update(req.body || {}), changed = Object.keys(req.body || {}).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+    if (changed.length) audit.write(req.user, "Đổi cài đặt", changed.join(", "), Object.fromEntries(changed.map(k => [k, before[k]])), Object.fromEntries(changed.map(k => [k, after[k]])));
+    agent.enabled = after.agent_enabled;
+    return { settings: after };
   });
+  route("GET", "/admin/audit", "audit.view", req => audit.list({ q: str(req.query.q), page: page(req.query.page), size: 50 }));
+  route("GET", "/admin/backups", "backup.manage", () => ({ backups: backup.list() }));
+  route("POST", "/admin/backups", "backup.manage", req => { const b = backup.create(); audit.write(req.user, "Tạo bản sao lưu", b.name); return b; });
+  route("GET", "/admin/backups/:name", "backup.manage", (req, res) => new Promise((ok, fail) => { const f = backup.path(req.params.name); audit.write(req.user, "Tải bản sao lưu", req.params.name); res.download(f, req.params.name, err => (err && !res.headersSent ? fail(err) : ok())); }));
 
-  // Admin: Từ chối yêu cầu đăng ký làm Cán bộ tuyển dụng
-  app.post("/api/officer-applications/:id/reject", requireAuth, requireAdmin, (req, res) => {
-    try {
-      const updated = db.rejectOfficerApplication(req.params.id, req.user, req.body?.reason || "");
-      res.json({
-        ok: true,
-        application: updated,
-        message: `Đã từ chối yêu cầu đăng ký của ${updated.name}.`
-      });
-    } catch (err) {
-      res.status(err.status || 400).json({ error: err.message });
-    }
+  api.use((_req, _res, next) => next(new AppError(404, "Không có chức năng này.", "NOT_FOUND")));
+
+  // ===== Giao diện =====
+  const pub = path.join(config.root, "public");
+  const csp = inline => `default-src 'self'; script-src 'self'${inline ? " 'unsafe-inline'" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+  app.use(express.static(pub, { index: "index.html", setHeaders: (res, f) => { res.set("Cache-Control", "no-cache"); if (f.endsWith(".html")) res.set("Content-Security-Policy", csp(!f.endsWith("admin.html"))); } }));
+  app.get("/quan-tri", (_req, res) => res.redirect("/admin.html"));
+  app.use((_req, res) => res.status(404).type("text/plain; charset=utf-8").send("Không tìm thấy trang."));
+
+  app.use((err, req, res, _next) => {
+    if (err instanceof AppError) return res.status(err.status).json({ error: err.message, code: err.code || undefined, ...(err.extra || {}) });
+    if (err.type === "entity.too.large") return res.status(413).json({ error: "Nội dung gửi lên quá lớn." });
+    if (err.type === "entity.parse.failed" || err.status === 400) return res.status(400).json({ error: "Dữ liệu gửi lên không đúng định dạng." });
+    const ref = crypto.randomBytes(3).toString("hex");
+    s.log(`[LỖI ${ref}] ${req.method} ${req.path}:`, err);
+    res.status(500).json({ error: `Máy chủ gặp lỗi (mã ${ref}). Vui lòng thử lại hoặc báo quản trị viên.` });
   });
-
-  app.post("/api/auth/register", requireAuth, requireAdmin, (req, res) => {
-    const { email, password, name, phone, role, title, facebook_url, regions, bio, working_hours } = req.body || {};
-    const digits = db.normalizePhone(phone || "");
-    if (!name || digits.length < 9 || digits.length > 11) {
-      return res.status(400).json({ error: "Cần nhập họ tên và số điện thoại Zalo hợp lệ (9–11 chữ số)." });
-    }
-    if (db.getUserByPhone(digits)) {
-      return res.status(409).json({ error: "Số điện thoại này đã tồn tại trong hệ thống." });
-    }
-    const finalEmail = String(email || "").trim().toLowerCase() || `cb.${digits}@taiwanwork.vn`;
-    if (db.getUserByEmail(finalEmail)) {
-      return res.status(409).json({ error: "Email này đã tồn tại trong hệ thống." });
-    }
-    const created = db.createOfficer({
-      email: finalEmail,
-      password: password || "Canbo@123",
-      name,
-      phone: digits,
-      role,
-      title,
-      facebook_url,
-      regions,
-      bio,
-      working_hours
-    });
-    res.status(201).json({ officer: created });
-  });
-
-  app.get("/api/officers", optionalAuth, (req, res) => {
-    const includePrivate = Boolean(req.user);
-    const officers = db.listOfficers(includePrivate);
-    const allOrders = db.queryOrders({ includePending: includePrivate });
-    const enriched = officers.map(off => {
-      const mine = allOrders.filter(o => o.officer_id === off.id);
-      return {
-        ...off,
-        total_orders: mine.length,
-        open_orders: mine.filter(o => o.status === "open" || o.status === "urgent").length
-      };
-    });
-    res.json({ officers: enriched });
-  });
-
-  app.patch("/api/officers/:id", requireAuth, (req, res) => {
-    const targetId = req.params.id;
-    if (req.user.role !== "admin" && req.user.id !== targetId) {
-      return res.status(403).json({ error: "Bạn chỉ có thể cập nhật hồ sơ của chính mình." });
-    }
-    const updated = db.updateOfficer(targetId, req.body || {});
-    if (!updated) return res.status(404).json({ error: "Không tìm thấy cán bộ." });
-    res.json({ officer: updated });
-  });
-
-  // =========================================================================
-  // ORDERS CRUD & FILTERING (MODULE 1)
-  // =========================================================================
-  app.get("/api/orders", optionalAuth, (req, res) => {
-    const canSeePending = Boolean(req.user) && (req.query.includePending === "true" || req.query.status === "pending");
-    const orders = db.queryOrders({
-      q: req.query.q,
-      region: req.query.region,
-      county: req.query.county,
-      industry: req.query.industry,
-      status: req.query.status,
-      gender: req.query.gender,
-      age: req.query.age,
-      height: req.query.height,
-      weight: req.query.weight,
-      minBaseSalary: req.query.minBaseSalary,
-      minTotalIncome: req.query.minTotalIncome,
-      tattoo: req.query.tattoo,
-      short: req.query.short,
-      couple: req.query.couple,
-      returnee: req.query.returnee,
-      noExp: req.query.noExp,
-      lowFee: req.query.lowFee,
-      fastFlight: req.query.fastFlight,
-      officerId: req.query.officerId,
-      sort: req.query.sort,
-      includePending: canSeePending
-    });
-    const safeOrders = req.user
-      ? orders
-      : orders.map(({ source_group_name, source_group_id, source_sender_name, source_sender_zalo, ...pub }) => pub);
-    res.json({ count: safeOrders.length, orders: safeOrders });
-  });
-
-  app.get("/api/orders/:id", optionalAuth, (req, res) => {
-    const order = db.getOrderById(req.params.id);
-    if (!order) return res.status(404).json({ error: "Không tìm thấy đơn hàng." });
-    if (order.status === "pending" && !req.user) {
-      return res.status(403).json({ error: "Đơn hàng đang chờ kiểm duyệt." });
-    }
-    if (!req.user) {
-      const { source_group_name, source_group_id, source_sender_name, source_sender_zalo, ...pub } = order;
-      return res.json({ order: pub });
-    }
-    res.json({ order });
-  });
-
-  app.post("/api/orders", requireAuth, requireZaloSetupForOfficer, (req, res) => {
-    const payload = { ...(req.body || {}) };
-    if (!payload.title) {
-      return res.status(400).json({ error: "Thiếu tên đơn hàng." });
-    }
-    if (req.user.role !== "admin") {
-      payload.officer_id = req.user.id;
-    } else if (!payload.officer_id) {
-      payload.officer_id = req.user.id;
-    }
-    payload.source = payload.source || "web";
-    const order = db.createOrder(payload);
-    res.status(201).json({ order });
-  });
-
-  app.patch("/api/orders/:id", requireAuth, (req, res) => {
-    const existing = db.getOrderById(req.params.id);
-    if (!existing) return res.status(404).json({ error: "Không tìm thấy đơn hàng." });
-    if (req.user.role !== "admin" && existing.officer_id !== req.user.id) {
-      return res.status(403).json({ error: "Bạn không có quyền sửa đơn của cán bộ khác." });
-    }
-    const updated = db.updateOrder(req.params.id, req.body || {});
-    res.json({ order: updated });
-  });
-
-  app.delete("/api/orders/:id", requireAuth, (req, res) => {
-    const existing = db.getOrderById(req.params.id);
-    if (!existing) return res.status(404).json({ error: "Không tìm thấy đơn hàng." });
-    if (req.user.role !== "admin" && existing.officer_id !== req.user.id) {
-      return res.status(403).json({ error: "Bạn không có quyền xóa đơn này." });
-    }
-    db.deleteOrder(req.params.id);
-    res.json({ deleted: true, id: req.params.id });
-  });
-
-  // =========================================================================
-  // AGENT INGESTION & ZALO WEBHOOK (MODULE 2)
-  // =========================================================================
-  app.post("/api/orders/parse-preview", requireAuth, async (req, res) => {
-    const { rawText, defaultStatus, officerId } = req.body || {};
-    if (!rawText || !String(rawText).trim()) {
-      return res.status(400).json({ error: "Vui lòng dán nội dung đơn hàng." });
-    }
-    const chunks = String(rawText).split(/\n\s*(?:---|===)\s*\n/).map(c => c.trim()).filter(c => c.length > 12);
-    const parsed = [];
-    for (const chunk of chunks) {
-      parsed.push(await parseOrderSmart(chunk, { defaultStatus: defaultStatus || "open", officerId: officerId || req.user.id }));
-    }
-    res.json({ count: parsed.length, parsed });
-  });
-
-  app.post("/api/orders/ingest", requireAgentOrAuth, requireZaloSetupForOfficer, async (req, res) => {
-    try {
-      const body = req.body || {};
-      const source = body.source || "agent_local";
-      const sourceRef = body.source_ref || "";
-      const officerId = body.officer_id || (req.user ? req.user.id : undefined);
-      const defaultStatus = body.status || (source === "agent_zalo" ? "pending" : "open");
-
-      const result = await ingestWithAIDedup({
-        rawText: body.raw_text || "",
-        structuredBody: body.title ? body : null,
-        source,
-        sourceRef,
-        sourceGroupName: body.source_group_name || "",
-        sourceGroupId: body.source_group_id || "",
-        sourceSenderName: body.source_sender_name || (req.user ? req.user.name : ""),
-        sourceSenderZalo: body.source_sender_zalo || "",
-        officerId,
-        defaultStatus,
-        imageBase64: body.image_base64,
-        imageMimeType: body.image_mime_type,
-        skipDedup: Boolean(body.force_publish)
-      });
-
-      res.status(result.duplicate ? 200 : 201).json(result);
-    } catch (err) {
-      db.logIngest({
-        agent_type: req.body?.source || "agent",
-        source_ref: req.body?.source_ref || "",
-        order_id: "",
-        status: "error",
-        message: err.message
-      });
-      res.status(500).json({ error: "Lỗi xử lý đơn hàng từ Agent: " + err.message });
-    }
-  });
-
-  // Zalo Webhook Receiver (cho Extension / Zalo Bot / Agent B forward trực tiếp, có AI chống trùng)
-  app.post("/api/webhooks/zalo", requireAgentOrAuth, async (req, res) => {
-    try {
-      const { group_id, group_name, sender_name, sender_zalo, text, officer_id, auto_publish } = req.body || {};
-      if (!text || String(text).trim().length < 20) {
-        return res.json({ ignored: true, reason: "Tin nhắn quá ngắn, không phải đơn hàng." });
-      }
-      const keywords = ["tuyen", "luong", "dai bac", "dai trung", "dai nam", "tang ca", "dai te", "cong ty", "ms ", "dao vien", "cao hung"];
-      const norm = String(text).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
-      const hitCount = keywords.filter(k => norm.includes(k)).length;
-      if (hitCount < 2) {
-        return res.json({ ignored: true, reason: "Không đủ từ khóa đơn hàng tuyển dụng." });
-      }
-
-      const defaultStatus = auto_publish ? "open" : "pending";
-      const result = await ingestWithAIDedup({
-        rawText: text,
-        source: "agent_zalo",
-        sourceRef: `Zalo:${group_name || group_id || "unknown"} (${sender_name || "CTV"})`,
-        sourceGroupName: group_name || group_id || "Nhóm Zalo",
-        sourceGroupId: group_id || "",
-        sourceSenderName: sender_name || "Thành viên nhóm Zalo",
-        sourceSenderZalo: sender_zalo || "",
-        officerId: officer_id,
-        defaultStatus
-      });
-
-      res.status(result.duplicate ? 200 : 201).json(result);
-    } catch (err) {
-      res.status(500).json({ error: "Lỗi xử lý tin Zalo: " + err.message });
-    }
-  });
-
-  // =========================================================================
-  // ZALO ACCOUNT LOGIN, GROUP SELECTION & POSTING HISTORY
-  // =========================================================================
-  app.get("/api/zalo-auth/status", requireAuth, (req, res) => {
-    const user = db.getUserById(req.user.id) || req.user;
-    res.json({ zalo_setup: db.getZaloSetupStatus(user) });
-  });
-
-  app.post("/api/zalo-auth/qr/start", requireAuth, (req, res) => {
-    const sessionId = "zqr-" + crypto.randomBytes(8).toString("hex");
-    const expiresAt = Date.now() + 120 * 1000;
-    const qrPayload = `zalo://login/taiwanwork?sid=${sessionId}&uid=${encodeURIComponent(req.user.id)}&exp=${expiresAt}`;
-    zaloQrSessions.set(sessionId, {
-      sessionId,
-      officerId: req.user.id,
-      qrPayload,
-      expiresAt,
-      status: "waiting"
-    });
-    res.json({
-      ok: true,
-      session_id: sessionId,
-      qr_payload: qrPayload,
-      expires_in: 120,
-      expires_at: new Date(expiresAt).toISOString()
-    });
-  });
-
-  app.post("/api/zalo-auth/qr/confirm", requireAuth, (req, res) => {
-    const { session_id, zalo_name, zalo_phone } = req.body || {};
-    const sess = session_id ? zaloQrSessions.get(session_id) : null;
-    if (!sess || sess.officerId !== req.user.id) {
-      return res.status(400).json({ error: "Phiên mã QR Zalo không tồn tại hoặc đã hết hạn. Vui lòng tạo mã QR mới." });
-    }
-    if (Date.now() > sess.expiresAt) {
-      zaloQrSessions.delete(session_id);
-      return res.status(410).json({ error: "Mã QR Zalo đã hết hạn. Vui lòng tạo mã QR mới." });
-    }
-    const officer = db.getUserById(req.user.id);
-    const digits = String(zalo_phone || officer?.phone || "").replace(/\D/g, "");
-    const cleanName = String(zalo_name || officer?.name || req.user.name).trim();
-    const uid = "zalo_" + crypto.createHash("sha1").update(`${req.user.id}:${digits || cleanName}`).digest("hex").slice(0, 10);
-    const sessionToken = "zsess_" + crypto.randomBytes(16).toString("hex");
-    zaloQrSessions.delete(session_id);
-
-    const conn = db.saveZaloConnection(req.user.id, {
-      zalo_name: cleanName,
-      zalo_phone: digits,
-      zalo_uid: uid,
-      login_method: "qr",
-      session_token: sessionToken,
-      logged_in_at: new Date().toISOString(),
-      mode: "zalo_qr_session",
-      connected: true
-    });
-    const groups = db.listDiscoveredZaloGroups(req.user.id);
-    res.json({
-      ok: true,
-      connection: conn,
-      groups,
-      zalo_setup: db.getZaloSetupStatus(officer || req.user)
-    });
-  });
-
-  app.post("/api/zalo-auth/otp/request", requireAuth, (req, res) => {
-    const { zalo_phone, zalo_name } = req.body || {};
-    const digits = String(zalo_phone || "").replace(/\D/g, "");
-    if (digits.length < 9 || digits.length > 11) {
-      return res.status(400).json({ error: "Vui lòng nhập số điện thoại nick Zalo hợp lệ (9–11 chữ số)." });
-    }
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    const expiresAt = Date.now() + 180 * 1000;
-    zaloOtpChallenges.set(req.user.id, {
-      phone: digits,
-      zalo_name: String(zalo_name || "").trim(),
-      code,
-      expiresAt
-    });
-    res.json({
-      ok: true,
-      phone_masked: maskPhone(digits),
-      expires_in: 180,
-      demo_otp: process.env.ZALO_SMS_PROD === "true" ? undefined : code
-    });
-  });
-
-  app.post("/api/zalo-auth/otp/verify", requireAuth, (req, res) => {
-    const { zalo_phone, otp, zalo_name } = req.body || {};
-    const ch = zaloOtpChallenges.get(req.user.id);
-    if (!ch) {
-      return res.status(400).json({ error: "Chưa có mã OTP nào được gửi. Vui lòng bấm Nhận mã xác thực Zalo." });
-    }
-    if (Date.now() > ch.expiresAt) {
-      zaloOtpChallenges.delete(req.user.id);
-      return res.status(410).json({ error: "Mã OTP Zalo đã hết hạn. Vui lòng yêu cầu mã mới." });
-    }
-    const digits = String(zalo_phone || ch.phone).replace(/\D/g, "");
-    if (digits !== ch.phone || String(otp || "").trim() !== ch.code) {
-      return res.status(401).json({ error: "Mã OTP Zalo không đúng. Vui lòng kiểm tra lại." });
-    }
-    zaloOtpChallenges.delete(req.user.id);
-    const officer = db.getUserById(req.user.id);
-    const cleanName = String(zalo_name || ch.zalo_name || officer?.name || req.user.name).trim();
-    const uid = "zalo_" + crypto.createHash("sha1").update(`${req.user.id}:${digits}`).digest("hex").slice(0, 10);
-    const sessionToken = "zsess_" + crypto.randomBytes(16).toString("hex");
-
-    const conn = db.saveZaloConnection(req.user.id, {
-      zalo_name: cleanName,
-      zalo_phone: digits,
-      zalo_uid: uid,
-      login_method: "otp",
-      session_token: sessionToken,
-      logged_in_at: new Date().toISOString(),
-      mode: "zalo_otp_session",
-      connected: true
-    });
-    const groups = db.listDiscoveredZaloGroups(req.user.id);
-    res.json({
-      ok: true,
-      connection: conn,
-      groups,
-      zalo_setup: db.getZaloSetupStatus(officer || req.user)
-    });
-  });
-
-  app.post("/api/zalo-auth/cookie", requireAuth, (req, res) => {
-    const { zalo_name, zalo_phone, imei, cookie } = req.body || {};
-    if (!cookie || String(cookie).trim().length < 10) {
-      return res.status(400).json({ error: "Vui lòng dán Cookie phiên Zalo Web hợp lệ (tối thiểu 10 ký tự)." });
-    }
-    const officer = db.getUserById(req.user.id);
-    const digits = String(zalo_phone || officer?.phone || "").replace(/\D/g, "");
-    const cleanName = String(zalo_name || officer?.name || req.user.name).trim();
-    const uid = "zalo_" + crypto.createHash("sha1").update(`${req.user.id}:${imei || digits || cleanName}`).digest("hex").slice(0, 10);
-    const sessionToken = "zca_" + crypto.createHash("sha256").update(String(cookie)).digest("hex").slice(0, 24);
-
-    const conn = db.saveZaloConnection(req.user.id, {
-      zalo_name: cleanName,
-      zalo_phone: digits,
-      zalo_uid: uid,
-      login_method: "cookie",
-      session_token: sessionToken,
-      logged_in_at: new Date().toISOString(),
-      mode: "zca_unofficial",
-      connected: true
-    });
-    const groups = db.listDiscoveredZaloGroups(req.user.id);
-    res.json({
-      ok: true,
-      connection: conn,
-      groups,
-      zalo_setup: db.getZaloSetupStatus(officer || req.user)
-    });
-  });
-
-  app.post("/api/zalo-auth/logout", requireAuth, (req, res) => {
-    const officer = db.getUserById(req.user.id) || req.user;
-    const conn = db.disconnectZaloConnection(req.user.id);
-    res.json({
-      ok: true,
-      connection: conn,
-      zalo_setup: db.getZaloSetupStatus(officer)
-    });
-  });
-
-  app.get("/api/zalo-auth/groups", requireAuth, (req, res) => {
-    const conn = db.getZaloConnection(req.user.id);
-    if (!conn.connected) {
-      return res.status(400).json({
-        error: "Vui lòng đăng nhập nick Zalo trước để tải danh sách nhóm Zalo.",
-        code: "ZALO_NOT_LOGGED_IN"
-      });
-    }
-    const groups = db.listDiscoveredZaloGroups(req.user.id);
-    const officer = db.getUserById(req.user.id) || req.user;
-    res.json({
-      ok: true,
-      connection: conn,
-      groups,
-      zalo_setup: db.getZaloSetupStatus(officer)
-    });
-  });
-
-  app.post("/api/zalo-auth/select-groups", requireAuth, async (req, res) => {
-    try {
-      const { groups, auto_scan_30m, ai_dedup, scan_days, rescan_history } = req.body || {};
-      if (auto_scan_30m !== undefined || ai_dedup !== undefined) {
-        db.saveZaloConnection(req.user.id, {
-          auto_scan_30m: auto_scan_30m !== false,
-          ai_dedup: ai_dedup !== false
-        });
-      }
-      const result = db.syncSelectedZaloGroups(req.user.id, groups);
-      const days = Math.max(1, Math.min(30, Number(scan_days) || 3));
-      const toScan = rescan_history
-        ? result.selected_groups
-        : (result.newly_added_groups && result.newly_added_groups.length > 0 ? result.newly_added_groups : []);
-      const history_scan = toScan.length > 0
-        ? await scanMultipleZaloGroupsHistory(toScan, { days, publishDirectly: true })
-        : {
-            days,
-            cutoffAt: new Date(Date.now() - days * 86400000).toISOString(),
-            scannedGroups: 0,
-            scannedMessages: 0,
-            olderSkipped: 0,
-            created: 0,
-            updated: 0,
-            duplicatesSkipped: 0,
-            publishedOrders: [],
-            details: []
-          };
-      const refreshedSelected = result.selected_groups.map(s => db.getWatchSourceById(s.id) || s);
-      const officer = db.getUserById(req.user.id) || req.user;
-      res.json({
-        ok: true,
-        connection: result.connection,
-        selected_groups: refreshedSelected,
-        newly_added_count: (result.newly_added_groups || []).length,
-        history_scan,
-        zalo_setup: db.getZaloSetupStatus(officer)
-      });
-    } catch (err) {
-      res.status(400).json({ error: err.message });
-    }
-  });
-
-  app.get("/api/zalo-connection", requireAuth, (req, res) => {
-    const officer = db.getUserById(req.user.id) || req.user;
-    res.json({
-      connection: db.getZaloConnection(req.user.id),
-      zalo_setup: db.getZaloSetupStatus(officer)
-    });
-  });
-
-  app.post("/api/zalo-connection", requireAuth, (req, res) => {
-    const conn = db.saveZaloConnection(req.user.id, req.body || {});
-    const officer = db.getUserById(req.user.id) || req.user;
-    res.json({
-      ok: true,
-      connection: conn,
-      zalo_setup: db.getZaloSetupStatus(officer)
-    });
-  });
-
-  app.get("/api/posting-history", requireAuth, (req, res) => {
-    const officerId = req.user.role === "admin" ? null : req.user.id;
-    const history = db.queryPostingHistory({
-      q: req.query.q || "",
-      group: req.query.group || "",
-      status: req.query.status || "all",
-      officerId
-    });
-    res.json({ count: history.length, history });
-  });
-
-  // =========================================================================
-  // WATCH SOURCES (THƯ MỤC & NHÓM ZALO TỰ QUÉT MỖI 30 PHÚT)
-  // =========================================================================
-  app.get("/api/watch-sources", requireAgentOrAuth, (req, res) => {
-    const officerId = req.user && req.user.role !== "admin" ? req.user.id : null;
-    res.json({
-      sources: db.listWatchSources(officerId),
-      scanner: getScannerStatus()
-    });
-  });
-
-  app.post("/api/watch-sources", requireAuth, async (req, res) => {
-    try {
-      const { source_type, name, target, file_types, default_status, interval_minutes, ai_dedup, scan_days } = req.body || {};
-      if (!target || !String(target).trim()) {
-        return res.status(400).json({ error: "Vui lòng nhập đường dẫn thư mục hoặc ID/Tên nhóm Zalo." });
-      }
-      const isZalo = source_type === "zalo";
-      const created = db.createWatchSource({
-        officer_id: req.user.id,
-        source_type: isZalo ? "zalo" : "folder",
-        name: name || target,
-        target,
-        file_types: file_types || ["word", "pdf", "image", "txt"],
-        default_status: default_status || "open",
-        interval_minutes: Number(interval_minutes) || 30,
-        ai_dedup: ai_dedup !== false
-      });
-      let history_scan = null;
-      let latestSource = created;
-      if (isZalo) {
-        syncOfficerSelectedIds(req.user.id);
-        const days = Math.max(1, Math.min(30, Number(scan_days) || 3));
-        history_scan = await scanZaloGroupHistory({ source: created, days, publishDirectly: true });
-        latestSource = db.getWatchSourceById(created.id) || created;
-      }
-      const officer = db.getUserById(req.user.id) || req.user;
-      res.status(201).json({
-        source: latestSource,
-        history_scan,
-        zalo_setup: db.getZaloSetupStatus(officer)
-      });
-    } catch (err) {
-      res.status(500).json({ error: "Lỗi thêm nguồn theo dõi: " + err.message });
-    }
-  });
-
-  app.patch("/api/watch-sources/:id", requireAuth, (req, res) => {
-    const cur = db.getWatchSourceById(req.params.id);
-    if (!cur) return res.status(404).json({ error: "Không tìm thấy nguồn theo dõi." });
-    if (req.user.role !== "admin" && cur.officer_id !== req.user.id) {
-      return res.status(403).json({ error: "Bạn không có quyền sửa nguồn của cán bộ khác." });
-    }
-    const updated = db.updateWatchSource(req.params.id, req.body || {});
-    if (cur.source_type === "zalo") syncOfficerSelectedIds(cur.officer_id);
-    const officer = db.getUserById(req.user.id) || req.user;
-    res.json({ source: updated, zalo_setup: db.getZaloSetupStatus(officer) });
-  });
-
-  app.delete("/api/watch-sources/:id", requireAuth, (req, res) => {
-    const cur = db.getWatchSourceById(req.params.id);
-    if (!cur) return res.status(404).json({ error: "Không tìm thấy nguồn theo dõi." });
-    if (req.user.role !== "admin" && cur.officer_id !== req.user.id) {
-      return res.status(403).json({ error: "Bạn không có quyền xóa nguồn này." });
-    }
-    db.deleteWatchSource(req.params.id);
-    if (cur.source_type === "zalo") syncOfficerSelectedIds(cur.officer_id);
-    const officer = db.getUserById(req.user.id) || req.user;
-    res.json({ deleted: true, id: req.params.id, zalo_setup: db.getZaloSetupStatus(officer) });
-  });
-
-  app.post("/api/watch-sources/scan", requireAuth, requireZaloSetupForOfficer, async (req, res) => {
-    try {
-      const officerId = req.user.role === "admin" ? null : req.user.id;
-      const sourceId = req.body?.source_id || null;
-      const report = await scanWatchSources({ officerId, sourceId });
-      res.json({ ok: true, report, scanner: getScannerStatus() });
-    } catch (err) {
-      res.status(500).json({ error: "Lỗi quét nguồn tự động: " + err.message });
-    }
-  });
-
-  app.get("/api/ingest-logs", requireAuth, (_req, res) => {
-    res.json({ logs: db.listIngestLogs(50) });
-  });
-
-  // =========================================================================
-  // AI CHATBOT & NATURAL LANGUAGE FILTERING (MODULE 4)
-  // =========================================================================
-  app.post("/api/chat", async (req, res) => {
-    try {
-      const { message, history } = req.body || {};
-      const result = await handleChatMessage(message, Array.isArray(history) ? history : []);
-      res.json(result);
-    } catch (err) {
-      res.status(500).json({ error: "Trợ lý AI đang bận, vui lòng thử lại: " + err.message });
-    }
-  });
-
-  // Serve Static Frontend
-  const publicDir = path.join(__dirname, "..", "public");
-  app.use(express.static(publicDir));
-  app.get("*", (_req, res) => {
-    res.sendFile(path.join(publicDir, "index.html"));
-  });
-
-  // Error handler
-  app.use((err, _req, res, _next) => {
-    console.error("[Server Error]", err);
-    res.status(500).json({ error: err.message || "Internal server error" });
-  });
-
   return app;
 }
 

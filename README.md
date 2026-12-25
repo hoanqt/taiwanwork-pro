@@ -1,84 +1,72 @@
-# TaiwanWork Pro — Web Tuyển Dụng Đài Loan & Hệ Thống Agent Tự Động
+# TaiwanWork: web tuyển dụng đi Đài Loan
 
-Hệ thống Full-stack gọn nhẹ, chạy mượt trên **Windows 11** (không cần biên dịch C++ / Visual Studio Build Tools), gồm đủ **4 module cốt lõi**:
+Gồm trang công khai cho người lao động và cộng tác viên, trang quản trị (`/admin.html`), bộ quét đơn từ nhóm Zalo và trợ lý.
 
-1. **Module 1 — Web App & Quản lý Cán bộ / Đơn hàng (Express + SQLite `sql.js`):**
-   - Đăng nhập & phân quyền **Admin** và **Cán bộ tuyển dụng**.
-   - Hồ sơ cán bộ đầy đủ: Họ tên, SĐT/Zalo, Facebook, Khu vực phụ trách, Ảnh đại diện.
-   - Bảo mật số điện thoại hiển thị dạng `09xxxxxxxx` (chỉ hiện số khi bấm Gọi trên điện thoại; trên máy tính điều hướng kết nối Zalo & Facebook).
-   - Bộ lọc chuyên sâu Đài Loan: **Đài Bắc / Đài Trung / Đài Nam / Đông Đài Loan**, **18 huyện/TP**, **10 ngành nghề** (*Công xưởng, Điện tử, CNC, Xây dựng, Dệt may, Nông nghiệp, Chăn nuôi, Nấu ăn, Hộ lý, Giúp việc gia đình*), **Lấy hình xăm**, **Nhận thấp bé**, **Đơn cặp vợ chồng**, **Đi về rồi**, **Không yêu cầu kinh nghiệm**, tuổi, chiều cao, cân nặng, mức lương cơ bản & tổng thu nhập.
-2. **Module 2 — 2 Background Agent tự động quét đơn (`agents/`):**
-   - **Agent A (`agents/agent-local-folder.js`):** Quét thư mục máy tính định kỳ (mặc định 15 phút/lần), hỗ trợ `.txt`, `.md`, `.docx`, `.pdf`, ảnh; bóc tách JSON (Gemini/OpenAI API hoặc Offline NLP) rồi tự động `POST` lên Web API chống trùng lặp bằng SHA-256.
-   - **Agent B (`agents/agent-zalo-watcher.js`):** Lắng nghe tin nhắn nhóm Zalo theo danh sách `group_id` và từ khóa đơn hàng trong `agents/config.json`, tự bóc tách JSON và đẩy lên Web ở trạng thái **Chờ duyệt (`pending`)** hoặc **Đã đăng (`open`)**.
-3. **Module 3 — Triển khai thật & Tên miền miễn phí (`deploy/` + `vercel.json`):**
-   - Script **Cloudflare Tunnel (`deploy/cloudflare-tunnel.ps1`)** public ngay từ Windows 11 ra link HTTPS miễn phí (`*.trycloudflare.com` hoặc tên miền riêng).
-   - Cấu hình sẵn **Vercel (`vercel.json`)** và **Cloudflare Pages (`deploy/wrangler.toml`)**.
-4. **Module 4 — AI Chatbot Tư vấn & Lọc đơn bằng giọng nói (Floating Widget):**
-   - Khung chat AI nổi góc dưới bên phải trang Web.
-   - Hỗ trợ **Function Calling / Tool Use** (Gemini API + Offline Vietnamese Tool-Calling Engine chạy không cần API key): tự hiểu câu tự nhiên như *"Nam 28 tuổi, cao 1m65, không có kinh nghiệm muốn tìm đơn Đài Trung lương trên 28.000 đài tệ"*, lọc SQLite và trả về thẻ đơn hàng ngay trong khung chat + nút đồng bộ bộ lọc ra màn hình chính.
-   - Tích hợp nút **Micro (Voice-to-Text `vi-VN`)** qua Web Speech API miễn phí trên Chrome/Edge.
+## Chạy thử trên máy tính Windows (khoảng 5 phút)
 
----
+1. Cài Node.js bản LTS tại https://nodejs.org (cần từ 22.13).
+2. Mở thư mục này, bấm đúp **CHAY-WEB.bat**. Lần đầu máy tự tải thư viện.
+3. Cửa sổ đen hiện **mã thiết lập 8 số**. Trình duyệt tự mở trang quản trị, nhập mã để tạo tài khoản Super Admin.
+4. Vào **Cài đặt**, điền số hotline.
+5. Vào **Kết nối Zalo**, lấy mã QR và quét bằng ứng dụng Zalo trên điện thoại. **Dùng số Zalo phụ.**
+6. Vào **Nhóm Zalo**, chọn đúng những nhóm muốn lấy đơn.
+7. Vào **Quét đơn**, bấm **Bắt đầu quét**. Quét xong, duyệt đơn trong mục **Đơn hàng**.
 
-## Chạy 1 chạm trên Windows 11 PowerShell
+Đóng cửa sổ đen là web dừng. Chạy trên máy tính cá nhân thì chỉ máy đó xem được. Muốn mọi người xem, cần máy chủ (phần dưới).
 
-### Yêu cầu duy nhất
-- Cài **Node.js LTS (v20 hoặc v22)** tại [nodejs.org](https://nodejs.org).
+## Điều cần biết trước khi dùng thật
 
-### Khởi động nhanh (Copy-Paste vào PowerShell)
-```powershell
-# 1. Di chuyển vào thư mục dự án
-cd taiwan-recruiter-pro
+- **Rủi ro Zalo:** phần đọc nhóm dùng thư viện không chính thức `zca-js`, mô phỏng Zalo Web. Zalo có thể khóa tài khoản. Không dùng số hotline của công ty. Hệ thống chỉ đọc tin, không gửi tin.
+- Zalo chỉ cho lấy lại một phần tin cũ. Tin nhận đầy đủ nhất là từ lúc kết nối trở đi, nên hãy để máy chủ chạy liên tục.
+- Tin chỉ có ảnh không đọc được tự động. Báo cáo quét ghi số ảnh để người xem tay.
+- Mặc định đơn quét được nằm ở **Chờ duyệt**, không tự lên web. Bật tự đăng trong Cài đặt khi đã tin kết quả.
+- Trợ lý không trả lời về chi phí, visa, hồ sơ… cho đến khi công ty duyệt nội dung (danh sách trong mục Cài đặt, tệp `server/agent/knowledge.js`).
 
-# 2. Chạy Web App ngay (tự tạo .env, cài npm nếu thiếu và mở trình duyệt)
-.\start-windows.ps1
+## Đưa lên máy chủ thật
+
+Cần một máy chủ (VPS) Ubuntu đã cài Docker và một tên miền trỏ về máy chủ đó. Mức khởi điểm: 2 GB RAM. Chạy thêm AI tại chỗ thì nên có thêm khoảng 8 GB.
+
+```bash
+git clone -b claude/he-thong-that https://github.com/hoanqt/taiwanwork-pro.git
+cd taiwanwork-pro
+cp .env.example .env
+nano .env                       # điền DOMAIN
+docker compose up -d --build
+docker compose logs web         # xem mã thiết lập
 ```
 
-### Khởi động trọn bộ (Web + Agent A + Agent B + Public HTTPS Cloudflare Tunnel)
-```powershell
-.\start-windows.ps1 -WithAgents -WithTunnel
+Mở `https://TEN-MIEN/admin.html`. Chứng chỉ HTTPS được cấp tự động.
+
+Muốn trang https://hoanqt.github.io/taiwanwork-pro/ dùng chung dữ liệu: điền `https://TEN-MIEN` vào `docs/config.js`. Khi tệp này còn trống, trang đó chỉ báo đang nâng cấp.
+
+## Trợ lý AI: ba cách chạy
+
+| Cách | Khóa API | Chi phí | Mức thông minh |
+|---|---|---|---|
+| Theo luật (mặc định) | Không | Không | Lọc đơn, soạn tin, đọc tin tuyển dụng, trả lời theo nội dung đã duyệt |
+| Ollama trên máy chủ | Không | Máy chủ mạnh hơn | Hiểu câu nói tự do hơn, chậm nếu không có card đồ họa |
+| Claude API | Có | Theo lượt dùng | Hiểu tốt nhất |
+
+Ollama: điền `LOCAL_AI_MODEL=qwen3:8b` vào `.env`, rồi:
+
+```bash
+docker compose --profile ai up -d
+docker compose exec ollama ollama pull qwen3:8b
 ```
 
-*(Nếu Windows PowerShell báo chặn script lần đầu, chạy lệnh này 1 lần trước: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`)*
+AI chỉ được đọc dữ liệu. Nó lỗi hoặc nói số liệu không có trong đơn thì hệ thống tự quay về trả lời theo luật.
 
----
+## Sự cố thường gặp
 
-## Tài khoản Demo mặc định (Đăng nhập bằng SĐT có đăng ký Zalo)
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Quên mật khẩu Super Admin | Bấm đúp **CUU-HO.bat**, chọn 1. Trên máy chủ: `docker compose exec web node scripts/quan-tri.js dat-lai-mat-khau SO_DIEN_THOAI` |
+| Lỡ xóa, hỏng dữ liệu | Tắt web, bấm **CUU-HO.bat**, chọn 3. Trên máy chủ: `docker compose stop web`, rồi `docker compose run --rm web node scripts/quan-tri.js khoi-phuc TEN_BAN`, rồi `docker compose start web` |
+| Zalo báo hết phiên | Vào Kết nối Zalo, quét lại mã QR |
+| "Cổng 3000 đang có chương trình khác dùng" | Web đã mở ở cửa sổ khác, dùng cửa sổ đó |
 
-| Vai trò | SĐT đăng nhập (Zalo) | Mật khẩu | Quyền hạn |
-| :--- | :--- | :--- | :--- |
-| **Admin** | `0968267813` | `Dailoan@123` | Duyệt yêu cầu đăng ký Cán bộ, duyệt đơn từ Agent A/B, sửa/xóa mọi đơn, thêm tài khoản Cán bộ |
-| **Cán bộ (Đài Bắc)** | `0985412668` | `Canbo@123` | Đăng nhập nick Zalo, chọn nhóm (tự quét đơn 3 ngày gần nhất), đăng/sửa đơn của mình |
-| **Cán bộ (Đài Trung)** | `0973628119` | `Canbo@123` | Đăng/sửa đơn của mình, cập nhật hồ sơ |
-| **Cán bộ (Đài Nam)** | `0918745332` | `Canbo@123` | Phụ trách đơn mẫu `MS 0053 — Hằng Diệu` |
+Toàn bộ dữ liệu nằm trong thư mục `data/` (Docker: ổ `tw-data`). Hệ thống tự sao lưu mỗi ngày, giữ 14 bản trong `data/sao-luu`. Mỗi tuần nên tải một bản về nơi khác.
 
----
+## Cho người sửa code
 
-## Cấu hình & Kiểm thử 2 Agent (Module 2)
-
-Mở file `agents/config.json` để chỉnh sửa:
-- `agentA.watchFolder`: Đường dẫn thư mục chứa đơn hàng trên máy bạn (VD trên Windows: `"C:\\DonHangDaiLoan\\Inbox"`).
-- `agentA.intervalMinutes`: Chu kỳ quét tự động (mặc định `15` phút).
-- `agentB.watchedGroups`: Danh sách `group_id` nhóm Zalo cần theo dõi và `defaultStatus` (`"pending"` để chờ Admin duyệt hoặc `"open"` để đăng ngay).
-- `llm.geminiApiKey` / `llm.openaiApiKey`: *(Tùy chọn)* Nhập API key để đọc OCR từ ảnh/PDF và bật Gemini Function Calling; nếu để trống, hệ thống vẫn chạy tốt bằng bộ phân tích tiếng Việt tích hợp sẵn.
-
-### Lệnh test nhanh từng phần
-```powershell
-# Test tự động API (Auth, CRUD SQLite, AI Chatbot lọc đơn)
-npm run test:api
-
-# Test Agent A quét 1 lượt thư mục agents/sample-inbox
-npm run agent:local:once
-
-# Test Agent B giả lập nhận 1 tin nhắn từ nhóm Zalo (đẩy lên trạng thái Chờ duyệt)
-npm run agent:zalo:test
-
-# Chạy nền liên tục Agent A (15 phút/lần) & Agent B (Webhook :3099/zalo-event)
-npm run agent:local
-npm run agent:zalo
-```
-
----
-
-## Public lên Internet & Tên miền miễn phí
-Xem hướng dẫn copy-paste chi tiết tại [`deploy/DEPLOY_GUIDE.md`](./deploy/DEPLOY_GUIDE.md) (hỗ trợ cả **Cloudflare Tunnel `cloudflared`** và **Vercel**).
+Đọc `AGENTS.md`. Chạy kiểm thử: `npm test`. Sửa giao diện xong: `npm run dong-bo-docs`.

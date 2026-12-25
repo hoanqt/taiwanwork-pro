@@ -1,0 +1,26 @@
+/** Zalo giả lập, CHỈ dùng trong thư mục kiểm thử. Mã chạy thật không bao giờ nạp tệp này. */
+class FakeSession {
+  constructor(world) { this.world = world; this.stopped = false; }
+  async account() { return { uid: "1", name: "Zalo Phụ Thử" }; }
+  currentCredentials() { return { cookie: "bi-mat-cookie", imei: "x", userAgent: "y" }; }
+  async listGroups() { return this.world.joined.map(g => ({ ...g })); }
+  async fetchPage(groupId, cursor) {
+    this.world.fetchCalls.push(groupId);
+    if (this.world.delay) await new Promise(r => setTimeout(r, this.world.delay));
+    if (this.world.failGroups.has(groupId)) throw new Error("Zalo lỗi");
+    const all = this.world.messages.filter(m => m.group_id === groupId).sort((a, b) => b.ts - a.ts), at = cursor || 0;
+    return { messages: all.slice(at, at + 50), next: at + 50 < all.length ? at + 50 : null };
+  }
+  listen(h) { this.h = h; this.world.session = this; h.onConnected(); }
+  stop() { this.stopped = true; }
+}
+class FakeZalo {
+  constructor() { Object.assign(this, { joined: [], messages: [], fetchCalls: [], failGroups: new Set(), delay: 0, session: null, autoLogin: true, restoreFails: false }); }
+  async loginQr({ onQr, onScanned }) { onQr("data:image/png;base64,iVBORw0KGgo="); if (!this.autoLogin) await new Promise(r => { this.finish = r; }); onScanned("Zalo Phụ Thử"); return new FakeSession(this); }
+  cancelQr() {}
+  async restore() { if (this.restoreFails) throw new Error("hết phiên"); return new FakeSession(this); }
+}
+let n = 0;
+const msg = (group_id, text, hoursAgo = 1, extra = {}) => ({ group_id, msg_id: `m${++n}`, ts: Date.now() - hoursAgo * 3600e3, sender_uid: "u1", sender_name: "Chị Đầu Mối", kind: "text", text, ...extra });
+const order = (o = {}) => [`${o.code || `MS 7${100 + ++n}`}`, `Công ty: ${o.company || `Xưởng Thử ${n}`}`, `Địa điểm: ${o.place || "Đào Viên"}`, `Số lượng: ${o.slots || "8 nam"}`, "Tuổi: 20-38", `Nội dung công việc: ${o.work || `đứng máy ép nhựa số ${n}`}`, o.salary === null ? "Lương thỏa thuận" : `Lương cơ bản: ${o.salary || "31.000"} đài tệ`, o.extra || "", "LH: chị Hoa 0988 777 666"].filter(Boolean).join("\n");
+module.exports = { FakeZalo, msg, order };

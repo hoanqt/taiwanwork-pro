@@ -1,0 +1,353 @@
+/** Trang quản trị. Giao diện chỉ ẩn/hiện cho gọn; quyền thật được máy chủ kiểm tra ở từng yêu cầu. */
+(() => {
+  const API = String((window.TW_CONFIG || {}).apiBase || "").replace(/\/+$/, "");
+  const NO_SERVER = !API && (location.hostname.endsWith("github.io") || location.protocol === "file:");
+  const KEY = "tw_phien";
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const store = { get() { try { return localStorage.getItem(KEY) || ""; } catch { return mem; } }, set(v) { mem = v; try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch { /* trình duyệt chặn lưu */ } } };
+  let mem = "", me = null, meta = null, page = "overview", timer = null, seq = 0;
+
+  const nf = n => Number(n || 0).toLocaleString("vi-VN");
+  const when = iso => (iso ? new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" }) : "");
+  const dur = ms => { if (ms === null || ms === undefined) return ""; const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} giây` : `${Math.floor(s / 60)} phút ${s % 60 ? `${s % 60} giây` : ""}`.trim(); };
+  const day = d => (d ? d.split("-").reverse().join("/") : "");
+  const may = p => me && me.permissions.includes(p);
+  const opt = (v, l, cur) => `<option value="${esc(v)}"${String(v) === String(cur ?? "") ? " selected" : ""}>${esc(l)}</option>`;
+
+  async function api(method, url, body, { raw = false, blob = false } = {}) {
+    if (NO_SERVER) throw new Error("Trang này chưa được nối với máy chủ.");
+    const t = store.get(); let res;
+    try { res = await fetch(API + "/api" + url, { method, headers: { ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(raw ? { "Content-Type": "application/octet-stream" } : body ? { "Content-Type": "application/json" } : {}) }, body: raw ? body : body ? JSON.stringify(body) : undefined }); }
+    catch { throw new Error("Mất kết nối tới máy chủ. Kiểm tra mạng rồi thử lại."); }
+    if (blob && res.ok) return res.blob();
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const e = new Error(d.error || "Máy chủ không phản hồi đúng."); Object.assign(e, { status: res.status, code: d.code, data: d });
+      if (res.status === 401 && me) { me = null; store.set(""); stopTimer(); $("#dlg").close(); login("Phiên đăng nhập đã hết hạn hoặc tài khoản bị khóa."); }
+      if (d.code === "MUST_CHANGE_PASSWORD") forcePassword();
+      throw e;
+    }
+    return d;
+  }
+  async function download(url, name) { const b = await api("GET", url, null, { blob: true }); const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+
+  let tt; function toast(m) { const e = $("#toast"); e.textContent = m; e.classList.remove("hidden"); clearTimeout(tt); tt = setTimeout(() => e.classList.add("hidden"), 4000); }
+  const stopTimer = () => { clearTimeout(timer); timer = null; };
+
+  // ---------- Hộp thoại ----------
+  function dialog({ title, body, foot = "", small = false, onSubmit }) {
+    const d = $("#dlg"); d.className = small ? "small" : "";
+    d.innerHTML = `<form method="dialog" novalidate><div class="dlg-h"><h2>${esc(title)}</h2><button type="button" class="close-x" data-close aria-label="Đóng">×</button></div><div class="dlg-b">${body}<div class="err" role="alert" hidden></div></div>${foot ? `<div class="dlg-f">${foot}</div>` : ""}</form>`;
+    const f = $("form", d);
+    f.onsubmit = async e => {
+      e.preventDefault(); if (!onSubmit) return;
+      const btns = $$("button", f); btns.forEach(b => { b.disabled = true; }); $(".err", f).hidden = true;
+      try { if ((await onSubmit(f, e.submitter?.value || "")) !== false) d.close(); }
+      catch (err) { const x = $(".err", f); x.textContent = err.message; x.hidden = false; x.scrollIntoView({ block: "nearest" }); }
+      finally { btns.forEach(b => { b.disabled = false; }); }
+    };
+    if (!d.open) d.showModal();
+    return d;
+  }
+  $("#dlg").addEventListener("click", e => { if (e.target.closest("[data-close]")) $("#dlg").close(); });
+  const confirmBox = (title, text, label, run, extra = "") => dialog({ title, small: true, body: `<p style="margin:0;">${esc(text)}</p>${extra}`, foot: `<button type="button" class="btn btn-outline" data-close>Không</button><button class="btn btn-brand">${esc(label)}</button>`, onSubmit: run });
+  const val = (f, n) => { const e = f.elements[n]; return e ? (e.type === "checkbox" ? e.checked : e.value.trim()) : undefined; };
+
+  // ---------- Đăng nhập ----------
+  const field = (name, label, type = "text", extra = "") => `<div class="f"><label for="i-${name}">${label}</label><input class="input" id="i-${name}" name="${name}" type="${type}" ${extra}></div>`;
+  function authForm({ title, sub, fields, button, submit, after = "", note = "" }) {
+    stopTimer(); $("#app").innerHTML = `<div class="auth"><div class="panel"><h1>${title}</h1><div class="muted">${sub}</div>${note ? `<div class="warn" style="margin:14px 0 0;">${esc(note)}</div>` : ""}<form>${fields}<div class="err" role="alert" hidden></div><button class="btn btn-brand" style="padding:12px;justify-content:center;">${button}</button></form>${after}</div></div>`;
+    const f = $("form");
+    f.onsubmit = async e => { e.preventDefault(); const b = $("button", f); b.disabled = true; $(".err", f).hidden = true; try { await submit(f); } catch (err) { const x = $(".err"); if (x) { x.textContent = err.message; x.hidden = false; } } finally { b.disabled = false; } };
+    const first = $("input", f); if (first) first.focus();
+  }
+  async function enter(r) { store.set(r.token); me = r.user; if (me.must_change_password) return forcePassword(); await start(); }
+  function login(note = "") {
+    authForm({ title: "Đăng nhập quản trị", sub: "Dùng số điện thoại và mật khẩu do công ty cấp.", note, button: "Đăng nhập", fields: field("phone", "Số điện thoại", "tel", 'autocomplete="username" required') + field("password", "Mật khẩu", "password", 'autocomplete="current-password" required'),
+      submit: async f => enter(await api("POST", "/auth/login", { phone: val(f, "phone"), password: f.elements.password.value })), after: `<p class="muted" style="margin:16px 0 0;">Chưa có tài khoản? <button class="link" id="to-apply">Đăng ký làm cán bộ</button><br>Quên mật khẩu: nhờ Super Admin đặt lại.</p>` });
+    $("#to-apply").onclick = apply;
+  }
+  function apply() {
+    authForm({ title: "Đăng ký làm cán bộ", sub: "Quản trị viên duyệt xong bạn mới đăng nhập được.", button: "Gửi đăng ký", fields: field("name", "Họ và tên") + field("phone", "Số điện thoại có Zalo", "tel") + field("password", "Đặt mật khẩu (từ 10 ký tự, có chữ và số)", "password", 'autocomplete="new-password"') + field("note", "Giới thiệu ngắn"),
+      submit: async f => { const r = await api("POST", "/public/applications", { name: val(f, "name"), phone: val(f, "phone"), password: f.elements.password.value, note: val(f, "note") }); login(r.message); }, after: `<p class="muted" style="margin:16px 0 0;"><button class="link" id="to-login">Quay lại đăng nhập</button></p>` });
+    $("#to-login").onclick = () => login();
+  }
+  function setup() {
+    authForm({ title: "Thiết lập lần đầu", sub: "Tạo tài khoản Super Admin. Mã thiết lập nằm trong cửa sổ máy chủ hoặc tệp MA-THIET-LAP.txt.", button: "Tạo tài khoản và vào trang quản trị", fields: field("code", "Mã thiết lập (8 số)", "text", 'inputmode="numeric" autocomplete="one-time-code"') + field("name", "Họ và tên") + field("phone", "Số điện thoại", "tel", 'autocomplete="username"') + field("password", "Mật khẩu (từ 10 ký tự, có chữ và số)", "password", 'autocomplete="new-password"') + field("again", "Nhập lại mật khẩu", "password", 'autocomplete="new-password"'),
+      submit: async f => { if (f.elements.password.value !== f.elements.again.value) throw new Error("Hai lần nhập mật khẩu không giống nhau."); await enter(await api("POST", "/auth/setup", { code: val(f, "code"), name: val(f, "name"), phone: val(f, "phone"), password: f.elements.password.value })); } });
+  }
+  function forcePassword() {
+    authForm({ title: "Đổi mật khẩu", sub: "Đây là mật khẩu tạm. Hãy đặt mật khẩu của riêng bạn trước khi dùng.", button: "Lưu mật khẩu mới", fields: field("current", "Mật khẩu hiện tại", "password", 'autocomplete="current-password"') + field("next", "Mật khẩu mới (từ 10 ký tự, có chữ và số)", "password", 'autocomplete="new-password"'),
+      submit: async f => { await api("POST", "/auth/password", { current: f.elements.current.value, next: f.elements.next.value }); me = (await api("GET", "/auth/me")).user; await start(); } });
+  }
+
+  // ---------- Khung trang ----------
+  const PAGES = [["overview", "Tổng quan", "orders.view"], ["scan", "Quét đơn", "scan.view"], ["orders", "Đơn hàng", "orders.view"], ["assistant", "Trợ lý AI", "orders.view"], ["groups", "Nhóm Zalo", "scan.view"], ["zalo", "Kết nối Zalo", "zalo.connect"], ["users", "Tài khoản", "users.manage"], ["settings", "Cài đặt", "settings.manage"], ["audit", "Nhật ký", "audit.view"]];
+  async function start() {
+    meta = await api("GET", "/admin/meta");
+    $("#app").innerHTML = `<div class="shell"><nav class="side" aria-label="Quản trị"><div class="side-brand">TaiwanWork</div>${PAGES.filter(p => may(p[2])).map(([id, name]) => `<button data-page="${id}">${name}<span class="count hidden" data-count="${id}"></span></button>`).join("")}<div class="side-foot"><div><strong>${esc(me.name)}</strong><br>${esc(me.role_name)}</div><button data-page="me">Tài khoản của tôi</button><button id="out">Đăng xuất</button></div></nav><main class="main" id="main"></main></div>`;
+    $("#out").onclick = async () => { try { await api("POST", "/auth/logout"); } catch { /* vẫn thoát */ } me = null; store.set(""); login(); };
+    $(".side").addEventListener("click", e => { const b = e.target.closest("[data-page]"); if (b) go(b.dataset.page); });
+    go(PAGES.some(p => p[0] === location.hash.slice(1) && may(p[2])) ? location.hash.slice(1) : "overview");
+  }
+  async function go(p, arg) {
+    stopTimer(); page = p; const my = ++seq; history.replaceState(null, "", "#" + p);
+    $$(".side [data-page]").forEach(b => (b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+    const m = $("#main"); m.onclick = m.onchange = m.oninput = m.onsubmit = null; m.innerHTML = '<p class="muted">Đang tải...</p>';
+    try { await VIEW[p](m, arg, () => my === seq); } catch (err) { if (my === seq && me) { m.innerHTML = `<div class="warn bad"><span>${esc(err.message)}</span><button class="btn btn-outline btn-sm" id="retry">Thử lại</button></div>`; $("#retry").onclick = () => go(p, arg); } }
+  }
+  const badge = (id, n) => { const e = $(`[data-count="${id}"]`); if (e) { e.textContent = n; e.classList.toggle("hidden", !n); } };
+  const act = (m, map) => { m.onclick = async e => { const b = e.target.closest("[data-act]"); if (!b || b.disabled) return; const fn = map[b.dataset.act]; if (!fn) return; b.disabled = true; try { await fn(b.dataset, b); } catch (err) { toast(err.message); } finally { b.disabled = false; } }; };
+  const S = { running: "Đang quét", done: "Hoàn tất", cancelled: "Đã hủy", error: "Lỗi", interrupted: "Bị ngắt", partial: "Thiếu một phần", skipped: "Bỏ qua", waiting: "Chờ", fetching: "Đang tải tin", fetched: "Đã tải tin", processing: "Đang đọc đơn", published: "Đang đăng", pending: "Chờ duyệt", closed: "Đã đóng", archived: "Lưu trữ", active: "Đang dùng", paused: "Tạm dừng", locked: "Đã khóa" };
+  const st = (s, label) => `<span class="pill-s s-${esc(s)}">${esc(label || S[s] || s)}</span>`;
+
+  // ---------- Bảng kết quả quét ----------
+  const COLS = [["found", "Quét được", ""], ["published", "Đã đăng", "published"], ["duplicate", "Trùng", "duplicate"], ["pending", "Chờ duyệt", "pending"], ["expired", "Hết hạn", "expired"], ["error", "Lỗi", "error"]];
+  function scanTable(v) {
+    const num = (n, g, r) => (n ? `<button class="link" data-act="items" data-scan="${v.id}" data-group="${esc(g)}" data-result="${r}">${nf(n)}</button>` : "0");
+    const line = (g, id) => `<td class="n" data-l="Tin đã đọc">${nf(g.messages)}</td>${COLS.map(([k, l, r]) => `<td class="n" data-l="${l}">${num(g[k], id, r)}</td>`).join("")}`;
+    return `<div class="tablewrap"><table class="t stack"><thead><tr><th>Nhóm</th><th class="n">Tin đã đọc</th>${COLS.map(c => `<th class="n">${c[1]}</th>`).join("")}<th>Trạng thái</th></tr></thead><tbody>${v.groups.map(g => `<tr><td class="name"><strong>${esc(g.name)}</strong>${g.note ? `<div class="muted">${esc(g.note)}</div>` : ""}${g.images ? `<div class="muted">${g.images} ảnh không có chữ, cần xem tay trên Zalo</div>` : ""}</td>${line(g, g.group_id)}<td data-l="Trạng thái">${st(g.status)}</td></tr>`).join("")}<tr class="sum"><td class="name">TỔNG ${v.groups.length} nhóm</td>${line(v.total, "")}<td></td></tr></tbody></table></div>`;
+  }
+  const RES = { published: "Đã đăng", duplicate: "Trùng, không đăng", pending: "Chờ duyệt", expired: "Hết hạn, không đăng", error: "Lỗi" };
+  async function showItems({ scan, group, result }, p = 1) {
+    const r = await api("GET", `/admin/scans/${scan}/items?group=${encodeURIComponent(group)}&result=${result}&page=${p}`);
+    dialog({ title: `${result ? RES[result] : "Tất cả đơn quét được"} (${nf(r.total)})`, body: r.items.map(i => `<div style="border-bottom:1px solid var(--border);padding-bottom:12px;"><div class="row">${st(i.result, RES[i.result])}<span class="muted">${esc(i.group_name)} • ${esc(i.sender_name)} • ${when(i.msg_ts)}</span></div><strong>${esc(i.title)}</strong>${i.reason ? `<div class="muted">${esc(i.reason)}</div>` : ""}<div class="row" style="margin-top:6px;">${i.order_id ? `<button type="button" class="btn btn-outline btn-sm" data-open="${i.order_id}">Mở đơn ${esc(i.order_code)}</button>` : ""}${i.duplicate_of ? `<button type="button" class="btn btn-outline btn-sm" data-open="${i.duplicate_of}">Mở đơn gốc ${esc(i.dup_code)}</button>` : ""}</div><details><summary class="muted">Tin gốc</summary><pre class="raw">${esc(i.excerpt)}</pre></details></div>`).join("") || "Không có đơn nào.",
+      foot: r.total > r.page * r.size || p > 1 ? `${p > 1 ? '<button type="button" class="btn btn-outline" data-pg="-1">Trang trước</button>' : ""}${r.total > r.page * r.size ? '<button type="button" class="btn btn-outline" data-pg="1">Trang sau</button>' : ""}` : "" });
+    $("#dlg form").onclick = e => { const o = e.target.closest("[data-open]"), g = e.target.closest("[data-pg]"); if (o) editOrder(o.dataset.open).catch(err => toast(err.message)); if (g) showItems({ scan, group, result }, p + Number(g.dataset.pg)); };
+  }
+
+  // ---------- Đơn hàng ----------
+  const TRI = [["accepts_tattoo", "Nhận hình xăm"], ["accepts_short", "Nhận thấp bé"], ["couple_friendly", "Nhận cặp vợ chồng"], ["accepts_returnee", "Nhận người đi về"], ["experience_required", "Yêu cầu kinh nghiệm"]];
+  function orderForm(o, missing = []) {
+    const miss = k => (missing.includes(meta.required_choices[k]) ? " miss" : "");
+    const t = (n, l, wide) => `<div class="f${wide ? " wide" : ""}"><label for="o-${n}">${l}</label><input class="input${miss(n)}" id="o-${n}" name="${n}" value="${esc(o[n])}"></div>`;
+    const num = (n, l) => `<div class="f"><label for="o-${n}">${l}</label><input class="input${miss(n)}" id="o-${n}" name="${n}" type="number" inputmode="numeric" value="${esc(o[n])}"></div>`;
+    const area = (n, l, rows = 3) => `<div class="f wide"><label for="o-${n}">${l}</label><textarea class="textarea" id="o-${n}" name="${n}" rows="${rows}">${esc(o[n])}</textarea></div>`;
+    const sel = (n, l, list) => `<div class="f"><label for="o-${n}">${l}</label><select class="select${miss(n)}" id="o-${n}" name="${n}">${opt("", "Chưa rõ", o[n])}${list.map(x => (Array.isArray(x) ? opt(x[0], x[1], o[n]) : opt(x, x, o[n]))).join("")}</select></div>`;
+    const date = (n, l) => `<div class="f"><label for="o-${n}">${l}</label><input class="input${miss(n)}" id="o-${n}" name="${n}" type="date" value="${esc(o[n])}"></div>`;
+    return `<div class="form">${t("title", "Tên đơn hàng", 1)}${t("code", "Mã đơn (bỏ trống thì tự đánh số)")}${t("company_name", "Nhà máy / chủ sử dụng")}${sel("industry", "Ngành nghề", meta.industries)}${sel("region", "Khu vực", Object.keys(meta.regions))}${sel("county", "Huyện / thành phố", Object.values(meta.regions).flat())}${t("location_detail", "Địa điểm chi tiết")}
+      ${num("base_salary_ntd", "Lương cơ bản (Đài tệ)")}${num("total_income_min_ntd", "Tổng thu nhập từ")}${num("total_income_max_ntd", "Tổng thu nhập đến")}${num("total_slots", "Số lượng")}${sel("gender", "Giới tính", meta.genders)}${num("age_min", "Tuổi từ")}${num("age_max", "Tuổi đến")}
+      ${num("height_male", "Cao tối thiểu nam (cm)")}${num("height_female", "Cao tối thiểu nữ (cm)")}${num("weight_male", "Nặng tối thiểu nam (kg)")}${num("weight_female", "Nặng tối thiểu nữ (kg)")}${date("deadline", "Hạn nộp hồ sơ")}${date("interview_date", "Ngày phỏng vấn")}
+      ${t("overtime_text", "Tăng ca")}${t("housing_text", "Ăn ở")}${t("fee_text", "Chi phí")}${t("contract_text", "Hợp đồng")}${t("interview_type", "Hình thức tuyển")}${t("approval_no", "Số phiếu chấp thuận")}
+      ${TRI.map(([n, l]) => sel(n, l, [["1", "Có"], ["0", "Không"]])).join("")}${sel("officer_id", "Cán bộ phụ trách", meta.officers.map(u => [u.id, u.show_public ? u.name : `${u.name} (chưa hiện trên web)`]))}
+      <label class="check"><input type="checkbox" name="urgent" ${o.urgent ? "checked" : ""}> Tuyển gấp</label><label class="check"><input type="checkbox" name="fast_visa" ${o.fast_visa ? "checked" : ""}> Bay nhanh, đủ giấy tờ</label>${area("summary", "Nội dung công việc")}${area("requirements", "Yêu cầu", 2)}</div>`;
+  }
+  function readOrder(f) {
+    const o = {}, nums = ["base_salary_ntd", "total_income_min_ntd", "total_income_max_ntd", "total_slots", "age_min", "age_max", "height_male", "height_female", "weight_male", "weight_female"];
+    for (const e of f.elements) if (e.name) o[e.name] = e.type === "checkbox" ? e.checked : e.value.trim();
+    for (const k of nums) o[k] = o[k] === "" ? null : Number(o[k]);
+    for (const [k] of TRI) o[k] = o[k] === "" ? null : o[k] === "1";
+    for (const k of ["industry", "region", "county", "gender", "deadline", "interview_date", "officer_id"]) o[k] = o[k] || null;
+    return o;
+  }
+  const NAMES = { title: "Tên đơn", company_name: "Nhà máy", region: "Khu vực", county: "Huyện", industry: "Ngành", gender: "Giới tính", total_slots: "Số lượng", age_min: "Tuổi từ", age_max: "Tuổi đến", base_salary_ntd: "Lương cơ bản", fee_text: "Chi phí", housing_text: "Ăn ở", overtime_text: "Tăng ca", deadline: "Hạn nộp", summary: "Công việc" };
+  function compare(o) {
+    if (!o.similar || !o.similar.order) return "";
+    const d = Object.keys(NAMES).filter(k => (o[k] ?? "") !== (o.similar.order[k] ?? ""));
+    return `<details open><summary><strong>So với đơn ${esc(o.similar.code)} đang có (giống ${o.similar.score}%)</strong></summary><div class="tablewrap"><table class="t cmp"><thead><tr><th></th><th>Đơn đang có</th><th>Đơn này</th></tr></thead><tbody>${d.map(k => `<tr><td>${NAMES[k]}</td><td>${esc(o.similar.order[k] ?? "Chưa ghi")}</td><td>${esc(o[k] ?? "Chưa ghi")}</td></tr>`).join("") || '<tr><td colspan="3">Các trường chính giống nhau.</td></tr>'}</tbody></table></div></details>`;
+  }
+  async function editOrder(id, done) {
+    const { order: o } = await api("GET", `/admin/orders/${id}`);
+    const editable = o.status !== "archived" && may(o.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published"), pub = may("orders.publish") && o.status === "pending";
+    dialog({ title: `${o.code} (#${o.id})`, body: `<div class="row">${st(o.status)}${o.group_name ? `<span class="muted">Nhóm ${esc(o.group_name)} • ${esc(o.sender_name)} • ${when(o.msg_ts)}</span>` : '<span class="muted">Nhập tay</span>'}</div>${o.pending_reasons.length ? `<ul class="reasons">${o.pending_reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}${compare(o)}${o.raw_text ? `<details><summary><strong>Tin gốc trong nhóm</strong> <span class="muted">(chỉ nội bộ thấy)</span></summary><pre class="raw">${esc(o.raw_text)}</pre></details>` : ""}<fieldset ${editable ? "" : "disabled"} style="border:0;padding:0;margin:0;">${orderForm(o, o.missing)}</fieldset>`,
+      foot: `<button type="button" class="btn btn-outline" data-close>Đóng</button>${editable ? `<button class="btn btn-outline" value="save">Lưu</button>` : ""}${editable && pub ? `<button class="btn btn-brand" value="publish">Lưu và đăng</button>` : ""}`,
+      onSubmit: async (f, how) => { await api("PATCH", `/admin/orders/${id}`, { ...readOrder(f), version: o.version }); if (how === "publish") await api("POST", `/admin/orders/${id}/publish`); toast(how === "publish" ? "Đã đăng đơn lên web." : "Đã lưu."); (done || refresh)(); } });
+  }
+  const refresh = () => { if (["orders", "overview"].includes(page)) go(page, ordersState); };
+  function newOrder(draft = {}, done) {
+    dialog({ title: "Tạo đơn", body: orderForm(draft, []), foot: `<button type="button" class="btn btn-outline" data-close>Đóng</button><button class="btn btn-outline" value="save">Lưu vào Chờ duyệt</button>${may("orders.publish") ? '<button class="btn btn-brand" value="publish">Đăng ngay</button>' : ""}`,
+      onSubmit: async (f, how) => { const r = await api("POST", "/admin/orders", { ...readOrder(f), publish: how === "publish" }); toast(`Đã ${how === "publish" ? "đăng" : "lưu"} đơn ${r.order.code}.`); (done || refresh)(); } });
+  }
+  function pasteOrder() {
+    dialog({ title: "Tạo đơn từ tin có sẵn", body: `<div class="f"><label for="p-text">Dán tin tuyển dụng</label><textarea class="textarea" id="p-text" name="text" rows="10" placeholder="Dán nguyên tin từ Zalo vào đây"></textarea></div><div class="f"><label for="p-file">Hoặc chọn tệp Word (.docx) hoặc .txt</label><input type="file" id="p-file" accept=".docx,.txt"></div><div class="muted">Hệ thống chỉ điền thông tin có trong tin. Mục nào thiếu sẽ được tô vàng.</div>`, foot: `<button type="button" class="btn btn-outline" id="p-blank">Nhập tay từ đầu</button><button class="btn btn-brand">Đọc tin</button>`,
+      onSubmit: async f => { const r = await api("POST", "/admin/orders/preview", { text: f.elements.text.value }); pickDraft(r.items); return false; } });
+    $("#p-blank").onclick = () => newOrder();
+    $("#p-file").onchange = async e => { const x = e.target.files[0]; if (!x) return; try { $("#p-text").value = (await api("POST", `/admin/orders/read-file?name=${encodeURIComponent(x.name)}`, x, { raw: true })).text; } catch (err) { toast(err.message); } };
+  }
+  function pickDraft(items) {
+    if (items.length === 1) return newOrder(items[0].order);
+    dialog({ title: `Tin có ${items.length} đơn`, body: items.map((d, i) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:10px;"><div class="grow"><strong>${esc(d.order.title)}</strong><div class="muted">${d.missing.length ? `Thiếu: ${esc(d.missing.join(", "))}` : "Đủ thông tin bắt buộc"}${d.similar ? ` • Giống ${esc(d.similar.code)} (${d.similar.score}%)` : ""}</div></div><button type="button" class="btn btn-brand btn-sm" data-i="${i}">Mở</button></div>`).join("") });
+    $("#dlg form").onclick = e => { const b = e.target.closest("[data-i]"); if (b) newOrder(items[b.dataset.i].order, () => setTimeout(() => pickDraft(items), 0)); };
+  }
+
+  let ordersState = { status: "pending", q: "", group: "", page: 1 };
+  const VIEW = {
+    async overview(m, _a, ok) {
+      const o = await api("GET", "/admin/overview"); if (!ok()) return;
+      badge("orders", o.orders.pending); badge("users", o.applications || 0);
+      m.innerHTML = `<div class="head"><h1>Tổng quan</h1><div class="row">${may("orders.create") ? '<button class="btn btn-outline" data-act="paste">Tạo đơn</button>' : ""}${may("scan.run") ? '<button class="btn btn-brand" data-act="scan">Quét đơn</button>' : ""}</div></div>
+        ${o.warnings.map(w => `<div class="warn"><span>${esc(w.text)}</span>${PAGES.some(p => p[0] === w.page && may(p[2])) ? `<button class="btn btn-outline btn-sm" data-act="to" data-p="${w.page}">Xử lý</button>` : ""}</div>`).join("")}
+        <div class="nums" style="margin-top:14px;">${[["published", "Đơn đang đăng"], ["pending", "Chờ duyệt"], ["closed", "Đã đóng"], ["archived", "Lưu trữ"]].map(([k, l]) => `<button data-act="list" data-s="${k}"><b>${nf(o.orders[k])}</b><span>${l}</span></button>`).join("")}<div><b>${nf(o.groups)}</b><span>Nhóm Zalo đang dùng</span></div></div>
+        <div class="panel"><h2>Lần quét gần nhất</h2>${o.last_scan ? `<p class="muted" style="margin-top:0;">${st(o.last_scan.status)} ${when(o.last_scan.started_at)} • ${esc(o.last_scan.user_name)}${o.last_scan.duration_ms !== null ? ` • ${dur(o.last_scan.duration_ms)}` : ""}</p>${scanTable(o.last_scan)}` : '<p class="muted">Chưa có lần quét nào.</p>'}</div>
+        <p class="muted">Tự động đăng: <strong>${o.auto_publish ? "bật" : "tắt"}</strong>. Tự quét: <strong>${o.auto_scan_minutes ? `mỗi ${o.auto_scan_minutes} phút` : "tắt"}</strong>. Trợ lý: <strong>${o.agent_ai ? "có dùng AI" : "trả lời theo luật, không cần khóa AI"}</strong>.</p>`;
+      act(m, { paste: pasteOrder, scan: () => go("scan"), to: d => go(d.p), list: d => go("orders", { status: d.s, q: "", group: "", page: 1 }), items: showItems });
+    },
+
+    async scan(m, arg, ok) {
+      const [g, cur, hist] = await Promise.all([api("GET", "/admin/groups"), api("GET", "/admin/scans/current"), api("GET", "/admin/scans?size=10")]); if (!ok()) return;
+      const active = g.groups.filter(x => x.status === "active"), can = may("scan.run");
+      m.innerHTML = `<div class="head"><h1>Quét đơn từ nhóm Zalo</h1></div><div id="live"></div>
+        ${can ? `<div class="panel" id="startbox"><h2>Quét mới</h2>${!active.length ? '<p>Chưa có nhóm nào đang dùng. Hãy thêm nhóm trong mục Nhóm Zalo trước.</p>' : `<div class="form"><div class="wide" id="gl"><label class="check"><input type="checkbox" id="all" checked> <strong>Tất cả ${active.length} nhóm đang dùng</strong></label>${active.map(x => `<label class="check"><input type="checkbox" class="g" value="${esc(x.id)}" checked> <span>${esc(x.name)} <span class="muted">${x.last_scan_at ? `quét lần trước ${when(x.last_scan_at)}` : "chưa quét lần nào"}</span></span></label>`).join("")}</div><div class="f"><label for="win">Khoảng thời gian</label><select class="select" id="win">${Object.entries(meta.windows).map(([k, l]) => opt(k, l, "new")).join("")}</select></div></div><p id="est" class="muted">Đang tính thời gian dự kiến...</p><button class="btn btn-brand" style="padding:12px 22px;font-size:15px;" data-act="start" ${g.zalo.state === "connected" ? "" : "disabled"}>Bắt đầu quét</button>${g.zalo.state === "connected" ? "" : `<div class="warn bad" style="margin-top:12px;"><span>${esc(g.zalo.message || "Chưa kết nối Zalo nên chưa quét được.")}</span></div>`}`}</div>` : ""}
+        <div class="panel"><div class="head" style="margin-bottom:6px;"><h2 style="margin:0;">Lịch sử quét</h2><button class="btn btn-outline btn-sm" data-act="xlsx">Tải Excel</button></div><div id="hist"></div></div>`;
+      const drawHist = h => { $("#hist").innerHTML = h.scans.filter(s => s.status !== "running").map((s, i) => `<details ${i === 0 && !(arg && arg.done) ? "open" : ""} style="border-top:1px solid var(--border);padding:10px 0;"><summary style="cursor:pointer;">${st(s.status)} <strong>${when(s.started_at)}</strong> • ${esc(s.user_name)} • ${esc(s.window_name)} • quét được ${s.total.found}, đăng ${s.total.published}, trùng ${s.total.duplicate}</summary>${s.message ? `<p class="muted">${esc(s.message)}</p>` : ""}${scanTable(s)}</details>`).join("") || '<p class="muted">Chưa có lần quét nào.</p>'; };
+      drawHist(hist);
+      const picked = () => $$(".g", m).filter(x => x.checked).map(x => x.value);
+      const est = async () => { const e = $("#est"); if (!e) return; const ids = picked(); const b = $('[data-act="start"]'); if (!ids.length) { e.textContent = "Hãy chọn ít nhất một nhóm."; b.disabled = true; return; } b.disabled = g.zalo.state !== "connected"; try { const r = await api("POST", "/admin/scans/estimate", { group_ids: ids }); e.innerHTML = r.estimated_ms ? `Dự kiến xong trong khoảng <strong>${dur(r.estimated_ms)}</strong> cho ${r.groups} nhóm.` : "Chưa có lần quét nào để tính thời gian. Lần đầu hệ thống sẽ báo thời gian khi đang chạy."; } catch (err) { e.textContent = err.message; } };
+      m.onchange = e => { if (e.target.id === "all") $$(".g", m).forEach(x => { x.checked = e.target.checked; }); else if (e.target.classList.contains("g")) $("#all").checked = $$(".g", m).every(x => x.checked); est(); };
+      let watching = null;
+      const drawLive = v => {
+        const p = v.progress, L = $("#live");
+        L.innerHTML = `<div class="panel live" aria-live="polite"><div class="head" style="margin-bottom:0;"><h2 style="margin:0;">Đang quét nhóm ${p.group_index}/${p.group_total}: ${esc(p.group_name)}</h2>${can ? `<button class="btn btn-danger btn-sm" data-act="cancel" data-id="${v.id}" ${p.cancelling ? "disabled" : ""}>${p.cancelling ? "Đang dừng..." : "Hủy quét"}</button>` : ""}</div>
+          <div class="bar" role="progressbar" aria-valuenow="${p.percent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.percent}%"></i></div>
+          <p style="margin:0 0 12px;">${p.percent}% • Đã chạy ${dur(p.elapsed_ms)} • ${p.eta_ms === null ? "Đang tính thời gian còn lại..." : `Còn khoảng ${dur(p.eta_ms)}`} <span class="muted">• ${p.phase === "fetch" ? `đang tải tin từ Zalo (${nf(p.fetched)} tin)` : `đang đọc tin ${nf(p.processed)}/${nf(p.to_process)}`}</span></p>
+          <div class="nums" style="margin:0;">${[["found", "Đơn quét được"], ["published", "Đã đăng"], ["duplicate", "Trùng, không đăng"], ["pending", "Chờ duyệt"], ["expired", "Hết hạn"], ["error", "Lỗi"]].map(([k, l]) => `<div><b>${nf(v.total[k])}</b><span>${l}</span></div>`).join("")}</div></div>`;
+      };
+      const poll = async () => {
+        if (!ok()) return;
+        try {
+          const c = (await api("GET", "/admin/scans/current")).scan; if (!ok()) return;
+          if (c) { watching = c.id; drawLive(c); const s = $("#startbox"); if (s) s.classList.add("hidden"); }
+          else if (watching) {
+            toast("Đã quét xong."); return go("scan", { done: watching });
+          }
+        } catch (err) { if (ok() && me) toast(err.message); }
+        if (ok() && me) timer = setTimeout(poll, watching ? 1500 : 6000);
+      };
+      act(m, { start: async () => { const all = $("#all").checked; await api("POST", "/admin/scans", { group_ids: all ? [] : picked(), window: $("#win").value }); stopTimer(); await poll(); }, cancel: async d => { drawLive(await api("POST", `/admin/scans/${d.id}/cancel`)); }, items: showItems, review: () => go("orders", { status: "pending", q: "", group: "", page: 1 }), xlsx: () => download("/admin/scans/export.xlsx", "lich-su-quet.xlsx") });
+      if (can && active.length) est();
+      if (arg && arg.done) {
+        const v = await api("GET", `/admin/scans/${arg.done}`); if (!ok()) return;
+        $("#live").innerHTML = `<div class="panel"><div class="warn ${v.status === "done" ? "okbox" : "bad"}"><strong>${v.status === "done" ? "Quét xong" : S[v.status]} ${v.groups.length} nhóm trong ${dur(v.duration_ms)}: quét được ${v.total.found} đơn, đã đăng ${v.total.published}, trùng không đăng ${v.total.duplicate}, chờ duyệt ${v.total.pending}${v.total.expired ? `, hết hạn ${v.total.expired}` : ""}${v.total.error ? `, lỗi ${v.total.error}` : ""}.</strong>${v.total.pending ? '<button class="btn btn-brand btn-sm" data-act="review">Xem đơn chờ duyệt</button>' : ""}</div>${v.message ? `<p>${esc(v.message)}</p>` : ""}${scanTable(v)}</div>`;
+      }
+      if (cur.scan) watching = cur.scan.id; await poll();
+    },
+
+    async orders(m, arg, ok) {
+      if (arg) ordersState = { ...ordersState, ...arg }; const q = ordersState;
+      const [r, g] = await Promise.all([api("GET", `/admin/orders?${new URLSearchParams({ status: q.status, q: q.q, group: q.group, page: q.page })}`), api("GET", "/admin/groups")]); if (!ok()) return;
+      badge("orders", r.counts.pending);
+      const btn = (o, a, l, c = "btn-outline") => `<button class="btn ${c} btn-sm" data-act="${a}" data-id="${o.id}">${l}</button>`;
+      const bulk = q.status === "pending" && may("orders.publish") && r.orders.length > 0;
+      m.innerHTML = `<div class="head"><h1>Đơn hàng</h1>${may("orders.create") ? '<button class="btn btn-brand" data-act="paste">Tạo đơn</button>' : ""}</div>
+        <div class="tabs" role="tablist">${["pending", "published", "closed", "archived"].map(s => `<button role="tab" aria-selected="${s === q.status}" data-act="tab" data-s="${s}">${S[s]} (${nf(r.counts[s])})</button>`).join("")}</div>
+        <div class="row" style="margin-bottom:14px;"><input class="input grow" id="q" type="search" placeholder="Tìm mã đơn, nhà máy, người đăng..." value="${esc(q.q)}" aria-label="Tìm đơn"><select class="select" id="fg" style="width:auto;max-width:260px;" aria-label="Lọc theo nhóm">${opt("", "Tất cả nguồn", q.group)}${g.groups.map(x => opt(x.id, x.name, q.group)).join("")}</select></div>
+        ${bulk ? `<div class="row" style="margin-bottom:10px;"><label class="check"><input type="checkbox" id="ca"> Chọn cả trang</label><button class="btn btn-brand btn-sm" data-act="bulk">Đăng các đơn đã chọn</button></div>` : ""}
+        <div class="panel">${r.orders.map(o => `<div class="item">${bulk ? `<input type="checkbox" class="c" value="${o.id}" aria-label="Chọn đơn ${esc(o.code)}">` : "<span></span>"}<div><div class="row">${st(o.status)}<strong>${esc(o.code)}</strong><span class="muted">${esc(o.group_name || "Nhập tay")}${o.sender_name ? ` • ${esc(o.sender_name)}` : ""} • ${when(o.updated_at)}</span></div><h3>${esc(o.title)}</h3><div class="muted">${esc([o.county || o.region || "Chưa rõ nơi làm", o.industry || "Chưa rõ ngành", o.total_slots ? `${o.total_slots} ${o.gender || "người"}` : "Chưa ghi số lượng", o.base_salary_ntd ? `${nf(o.base_salary_ntd)} NT$` : "Chưa ghi lương", o.deadline ? `hạn ${day(o.deadline)}` : ""].filter(Boolean).join(" • "))}</div>${o.status === "pending" && o.pending_reasons.length ? `<ul class="reasons">${o.pending_reasons.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${o.status === "archived" ? `<div class="muted">${esc(o.archived_reason)}</div>` : ""}</div>
+          <div class="acts">${btn(o, "open", "Xem, sửa")}${o.status === "pending" && may("orders.publish") ? btn(o, "publish", "Đăng", "btn-brand") : ""}${o.status === "published" && may("orders.publish") ? btn(o, "close", "Đã tuyển xong") : ""}${o.status === "closed" && may("orders.publish") ? btn(o, "publish", "Đăng lại") : ""}${o.status === "archived" && may("orders.archive") ? btn(o, "restore", "Khôi phục") : ""}${o.status !== "archived" && may("orders.archive") ? btn(o, "archive", "Lưu trữ") : ""}</div></div>`).join("") || '<p class="muted" style="margin:0;">Không có đơn nào ở mục này.</p>'}</div>
+        ${r.total > r.size ? `<div class="row" style="justify-content:center;"><button class="btn btn-outline" data-act="pg" data-d="-1" ${q.page <= 1 ? "disabled" : ""}>Trang trước</button><span>Trang ${q.page}/${Math.ceil(r.total / r.size)}</span><button class="btn btn-outline" data-act="pg" data-d="1" ${q.page * r.size >= r.total ? "disabled" : ""}>Trang sau</button></div>` : ""}`;
+      const does = (a, msg) => async d => { await api("POST", `/admin/orders/${d.id}/${a}`); toast(msg); go("orders"); };
+      act(m, { paste: pasteOrder, open: d => editOrder(d.id), tab: d => go("orders", { status: d.s, page: 1 }), pg: d => go("orders", { page: q.page + Number(d.d) }), publish: does("publish", "Đã đăng đơn."), close: does("close", "Đã đánh dấu tuyển xong."), restore: does("restore", "Đã khôi phục về Chờ duyệt."), archive: d => { confirmBox("Lưu trữ đơn?", "Đơn sẽ rời khỏi web nhưng vẫn khôi phục được trong mục Lưu trữ.", "Lưu trữ", () => does("archive", "Đã lưu trữ.")(d)); },
+        bulk: () => { const ids = $$(".c", m).filter(x => x.checked).map(x => Number(x.value)); if (!ids.length) return toast("Hãy chọn ít nhất một đơn."); confirmBox(`Đăng ${ids.length} đơn?`, "Các đơn này sẽ hiện công khai trên web. Đơn thiếu thông tin hoặc hết hạn sẽ không được đăng.", "Đăng", async () => { const x = await api("POST", "/admin/orders/bulk", { ids, action: "publish" }); go("orders"); if (x.failed.length) { dialog({ title: `Đã đăng ${x.ok} đơn, ${x.failed.length} đơn chưa đăng được`, body: `<ul>${x.failed.map(y => `<li><strong>${esc(y.code)}</strong>: ${esc(y.reason)}</li>`).join("")}</ul>` }); return false; } toast(`Đã đăng ${x.ok} đơn.`); }); } });
+      let deb; $("#q").oninput = e => { clearTimeout(deb); deb = setTimeout(async () => { await go("orders", { q: e.target.value, page: 1 }); const i = $("#q"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 450); };
+      $("#fg").onchange = e => go("orders", { group: e.target.value, page: 1 });
+      if (bulk) $("#ca").onchange = e => $$(".c", m).forEach(x => { x.checked = e.target.checked; });
+    },
+
+    async assistant(m, _a, ok) {
+      const h = await api("GET", "/agent/hello"); if (!ok()) return; let ctx = {}, hist = [], drafts = [], copies = [], busy = false;
+      m.innerHTML = `<div class="head"><h1>${esc(h.name)}</h1></div><div class="panel chat"><div class="log" aria-live="polite"><div class="ai">${esc(h.reply)}</div></div><div class="tabs" id="qk" style="margin:0 0 10px;">${h.quick_replies.map(t => `<button data-q>${esc(t)}</button>`).join("")}</div><form><textarea class="textarea" name="t" maxlength="8000" placeholder="Hỏi, hoặc dán tin tuyển dụng vào đây" aria-label="Tin nhắn"></textarea><button class="btn btn-brand">Gửi</button></form></div><p class="muted">Trợ lý chỉ đọc và soạn nháp. Đơn chỉ được lưu khi bạn bấm nút.</p>`;
+      const log = $(".log", m), add = (c, html) => { const d = document.createElement("div"); d.className = c; d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; };
+      const send = async text => {
+        if (!text || busy) return; busy = true; add("me", esc(text)); const w = add("ai", "Đang xử lý...");
+        try {
+          const r = await api("POST", "/agent", { message: text, history: hist.slice(-8), context: ctx }); ctx = r.context; hist.push({ role: "user", text }, { role: "assistant", text: r.reply });
+          w.innerHTML = esc(r.reply) + r.proposals.map(p => { drafts.push(p.order); return `<div class="draft"><strong>${esc(p.order.title)}</strong><div class="muted">${p.missing.length ? `Thiếu: ${esc(p.missing.join(", "))}` : "Đủ thông tin bắt buộc"}</div>${p.blocked ? `<div class="err">${esc(p.blocked)}</div>` : `<div class="row" style="margin-top:8px;"><button class="btn btn-brand btn-sm" data-act="save" data-i="${drafts.length - 1}">Lưu vào Chờ duyệt</button><button class="btn btn-outline btn-sm" data-act="edit" data-i="${drafts.length - 1}">Sửa trước</button></div>`}</div>`; }).join("")
+            + (r.draft ? (copies.push(r.draft.text), `<div class="draft"><pre class="raw">${esc(r.draft.text)}</pre><button class="btn btn-outline btn-sm" data-act="copy" data-i="${copies.length - 1}">Sao chép</button></div>`) : "") + r.staff_orders.slice(0, 5).map(o => `<div style="margin-top:6px;"><button class="link" data-act="open" data-id="${o.id}">Mở ${esc(o.code)}</button></div>`).join("");
+        } catch (err) { w.textContent = err.message; } finally { busy = false; log.scrollTop = log.scrollHeight; }
+      };
+      const f = $("form", m), ta = f.elements.t; f.onsubmit = e => { e.preventDefault(); const v = ta.value.trim(); ta.value = ""; send(v); }; ta.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit(); } };
+      $("#qk").onclick = e => { if (e.target.matches("[data-q]")) send(e.target.textContent); };
+      act(m, { save: async (d, b) => { const r = await api("POST", "/admin/orders", { ...drafts[d.i], publish: false }); b.parentElement.innerHTML = `<strong>Đã lưu đơn ${esc(r.order.code)} vào Chờ duyệt.</strong>`; }, edit: d => newOrder(drafts[d.i], () => {}), open: d => editOrder(d.id, () => {}), copy: async d => { await navigator.clipboard.writeText(copies[d.i]); toast("Đã sao chép."); } });
+    },
+
+    async groups(m, _a, ok) {
+      const r = await api("GET", "/admin/groups"); if (!ok()) return; const can = may("groups.manage");
+      m.innerHTML = `<div class="head"><h1>Nhóm Zalo</h1>${can ? `<button class="btn btn-brand" data-act="add" ${r.zalo.state === "connected" ? "" : "disabled"}>Thêm nhóm</button>` : ""}</div><p class="muted">Hệ thống chỉ đọc các nhóm trong danh sách này. Mọi nhóm khác của tài khoản Zalo đều bị bỏ qua, không lưu tin.</p>${r.zalo.state === "connected" ? "" : `<div class="warn bad"><span>${esc(r.zalo.message || "Chưa kết nối Zalo nên chưa thêm được nhóm.")}</span></div>`}
+        <div class="panel">${r.groups.map(g => `<div class="item"><span></span><div><div class="row">${st(g.status)}<strong>${esc(g.name)}</strong></div><div class="muted">${g.member_count ? `${nf(g.member_count)} thành viên • ` : ""}${nf(g.order_count)} đơn, ${nf(g.published_count)} đang đăng • ${g.last_scan_at ? `quét ${when(g.last_scan_at)}` : "chưa quét"}${g.data_from ? ` • có dữ liệu từ ${when(g.data_from)}` : ""}<br>Phụ trách: ${esc(g.officer_name || "chưa gán, dùng hotline")} • Thêm bởi ${esc(g.added_by)} ngày ${when(g.added_at)}</div></div>${can ? `<div class="acts"><button class="btn btn-outline btn-sm" data-act="officer" data-id="${esc(g.id)}">Gán phụ trách</button><button class="btn btn-outline btn-sm" data-act="toggle" data-id="${esc(g.id)}" data-s="${g.status === "active" ? "paused" : "active"}">${g.status === "active" ? "Tạm dừng" : "Dùng lại"}</button><button class="btn btn-danger btn-sm" data-act="del" data-id="${esc(g.id)}">Gỡ nhóm</button></div>` : ""}</div>`).join("") || '<p class="muted" style="margin:0;">Chưa có nhóm nào. Bấm Thêm nhóm để chọn từ danh sách nhóm của tài khoản Zalo.</p>'}</div>`;
+      const byId = id => r.groups.find(g => g.id === id), off = cur => `<div class="f"><label for="of">Cán bộ phụ trách đơn của nhóm</label><select class="select" name="officer" id="of">${opt("", "Không gán, dùng hotline", cur)}${meta.officers.map(u => opt(u.id, u.name, cur)).join("")}</select></div>`;
+      act(m, {
+        add: async () => {
+          const a = (await api("GET", "/admin/groups/available?refresh=1")).groups;
+          dialog({ title: "Chọn nhóm để quét", body: `<input class="input" id="gs" type="search" placeholder="Tìm tên nhóm..." aria-label="Tìm nhóm"><div style="max-height:320px;overflow:auto;">${a.map(g => `<label class="check" data-n="${esc(g.name.toLowerCase())}"><input type="checkbox" name="g" value="${esc(g.id)}" ${g.added ? "checked disabled" : ""}> <span>${esc(g.name)} <span class="muted">${g.added ? "đã thêm" : g.member_count ? `${nf(g.member_count)} thành viên` : ""}</span></span></label>`).join("") || "Tài khoản Zalo này chưa tham gia nhóm nào."}</div>${off("")}`, foot: '<button class="btn btn-brand">Thêm các nhóm đã chọn</button>',
+            onSubmit: async f => { const ids = $$('[name="g"]:checked:not(:disabled)', f).map(x => x.value); if (!ids.length) throw new Error("Hãy chọn ít nhất một nhóm."); const x = await api("POST", "/admin/groups", { ids, officer_id: val(f, "officer") || null }); toast(`Đã thêm ${x.added} nhóm.`); go("groups"); } });
+          $("#gs").oninput = e => $$("[data-n]", $("#dlg")).forEach(l => l.classList.toggle("hidden", !l.dataset.n.includes(e.target.value.toLowerCase())));
+        },
+        officer: d => { dialog({ title: byId(d.id).name, small: true, body: off(byId(d.id).officer_id), foot: '<button class="btn btn-brand">Lưu</button>', onSubmit: async f => { await api("PATCH", `/admin/groups/${encodeURIComponent(d.id)}`, { officer_id: val(f, "officer") || null }); go("groups"); } }); },
+        toggle: async d => { await api("PATCH", `/admin/groups/${encodeURIComponent(d.id)}`, { status: d.s }); go("groups"); },
+        del: d => { const g = byId(d.id); confirmBox(`Gỡ nhóm ${g.name}?`, "Hệ thống sẽ ngừng đọc nhóm này và xóa các tin đã lưu của nhóm.", "Gỡ nhóm", async f => { const x = await api("DELETE", `/admin/groups/${encodeURIComponent(d.id)}?archive=${val(f, "arc") ? 1 : 0}`); toast(`Đã gỡ nhóm, lưu trữ ${x.archived} đơn.`); go("groups"); }, `<label class="check"><input type="checkbox" name="arc" checked> <span>Gỡ ${nf(g.order_count)} đơn của nhóm khỏi web, chuyển vào Lưu trữ (khôi phục được)</span></label>`); }
+      });
+    },
+
+    async zalo(m, _a, ok) {
+      let last = "";
+      const draw = async () => {
+        const z = await api("GET", "/admin/zalo"); if (!ok()) return;
+        const sig = JSON.stringify(z); if (sig !== last) {
+          last = sig; const busy = ["connecting", "waiting_qr", "scanned"].includes(z.state);
+          m.innerHTML = `<div class="head"><h1>Kết nối Zalo</h1></div><div class="panel">${z.state === "connected" ? `<p>${st("connected", "Đang kết nối")} Tài khoản: <strong>${esc(z.account.name)}</strong></p><p class="muted">Tin mới trong các nhóm đã thêm được nhận ngay khi có người đăng.</p><button class="btn btn-danger" data-act="off">Ngắt kết nối</button>` : `<p>${st(z.state === "error" ? "error" : "pending", busy ? "Đang kết nối" : z.state === "error" ? "Có lỗi" : "Chưa kết nối")} ${esc(z.message)}</p>${z.qr ? `<img class="qr" src="${esc(z.qr)}" alt="Mã QR đăng nhập Zalo">` : ""}<div class="row" style="margin-top:12px;">${busy ? '<button class="btn btn-outline" data-act="stop">Hủy</button>' : `${z.has_saved_session ? '<button class="btn btn-outline" data-act="again">Kết nối lại phiên cũ</button>' : ""}<button class="btn btn-brand" data-act="qr">Lấy mã QR</button>`}</div>`}</div>
+            <div class="warn bad"><span><strong>Rủi ro cần biết:</strong> phần này dùng thư viện không chính thức mô phỏng Zalo Web, Zalo có thể khóa tài khoản. Hãy dùng một số Zalo phụ, không dùng số hotline của công ty. Hệ thống chỉ đọc tin, không gửi tin nào.</span></div>`;
+        }
+        timer = setTimeout(() => draw().catch(() => {}), z.state === "connected" ? 8000 : 2000);
+      };
+      const now = async p => { await p; stopTimer(); last = ""; await draw(); };
+      act(m, { qr: () => now(api("POST", "/admin/zalo/qr")), stop: () => now(api("POST", "/admin/zalo/qr/cancel")), again: () => now(api("POST", "/admin/zalo/reconnect")), off: () => { confirmBox("Ngắt kết nối Zalo?", "Hệ thống sẽ ngừng nhận tin và quên phiên đăng nhập này. Muốn dùng lại phải quét mã QR.", "Ngắt kết nối", () => now(api("POST", "/admin/zalo/disconnect"))); } });
+      await draw();
+    },
+
+    async users(m, _a, ok) {
+      const r = await api("GET", "/admin/users"); if (!ok()) return; const wait = r.applications.filter(a => a.status === "pending"); badge("users", wait.length);
+      const roleSel = (cur, name = "role") => `<div class="f"><label for="r-${name}">Vai trò</label><select class="select" name="${name}" id="r-${name}">${Object.entries(meta.roles).map(([k, l]) => opt(k, l, cur)).join("")}</select></div>`;
+      m.innerHTML = `<div class="head"><h1>Tài khoản</h1><button class="btn btn-brand" data-act="new">Thêm tài khoản</button></div>
+        ${wait.length ? `<div class="panel"><h2>Hồ sơ đăng ký chờ duyệt</h2>${wait.map(a => `<div class="item"><span></span><div><strong>${esc(a.name)}</strong> • ${esc(a.phone)}<div class="muted">${when(a.created_at)}${a.note ? ` • ${esc(a.note)}` : ""}</div></div><div class="acts"><button class="btn btn-brand btn-sm" data-act="yes" data-id="${a.id}">Duyệt</button><button class="btn btn-outline btn-sm" data-act="no" data-id="${a.id}">Từ chối</button></div></div>`).join("")}</div>` : ""}
+        <div class="panel">${r.users.map(u => `<div class="item"><span></span><div><div class="row"><strong>${esc(u.name)}</strong>${st("role", u.role_name)}${u.status === "locked" ? st("locked") : ""}</div><div class="muted">${esc(u.phone)} • ${u.last_login_at ? `đăng nhập ${when(u.last_login_at)}` : "chưa đăng nhập lần nào"} • ${u.show_public ? "hiện trên web" : "không hiện trên web"}</div></div><div class="acts"><button class="btn btn-outline btn-sm" data-act="edit" data-id="${u.id}">Sửa</button>${u.id === me.id ? "" : `<button class="btn btn-outline btn-sm" data-act="pw" data-id="${u.id}">Đặt lại mật khẩu</button><button class="btn ${u.status === "active" ? "btn-danger" : "btn-outline"} btn-sm" data-act="lock" data-id="${u.id}" data-s="${u.status === "active" ? "locked" : "active"}">${u.status === "active" ? "Khóa" : "Mở khóa"}</button>`}</div></div>`).join("")}</div>
+        <div class="panel"><h2>Vai trò làm được gì</h2><div class="tablewrap"><table class="t"><tbody><tr><td><strong>Super Admin</strong></td><td>Toàn quyền: tài khoản, kết nối Zalo, cài đặt, sao lưu</td></tr><tr><td><strong>Quản lý</strong></td><td>Thêm và gỡ nhóm, quét, đăng, lưu trữ đơn, xem nhật ký</td></tr><tr><td><strong>Nhân viên tuyển dụng</strong></td><td>Quét, tạo và sửa đơn chờ duyệt; không tự đăng</td></tr><tr><td><strong>Biên tập</strong></td><td>Sửa, duyệt và đăng đơn; không quét</td></tr><tr><td><strong>Chỉ xem</strong></td><td>Xem đơn và kết quả quét</td></tr></tbody></table></div></div>`;
+      const fields = u => `<div class="form">${field("name", "Họ và tên", "text", `value="${esc(u.name)}"`)}${field("phone", "Số điện thoại có Zalo", "tel", `value="${esc(u.phone)}"`)}${u.id === me.id ? "" : roleSel(u.role || "recruiter")}${field("title", "Chức danh hiện trên web", "text", `value="${esc(u.title)}"`)}${field("working_hours", "Giờ hỗ trợ", "text", `value="${esc(u.working_hours)}" placeholder="8:00 – 21:00"`)}${field("facebook_url", "Link Facebook", "url", `value="${esc(u.facebook_url)}"`)}<div class="wide f"><label for="i-bio">Giới thiệu</label><textarea class="textarea" name="bio" id="i-bio" rows="2">${esc(u.bio)}</textarea></div><label class="check wide"><input type="checkbox" name="show_public" ${u.show_public ? "checked" : ""}> <span>Hiện người này trên web để khách liên hệ <span class="muted">(số điện thoại chỉ hiện khi khách bấm Liên hệ)</span></span></label></div>`;
+      const read = f => Object.fromEntries(["name", "phone", "role", "title", "working_hours", "facebook_url", "bio", "show_public"].map(k => [k, val(f, k)]).filter(x => x[1] !== undefined));
+      const u = id => r.users.find(x => x.id === id), pw = () => field("password", "Mật khẩu tạm (từ 10 ký tự, có chữ và số)", "text", 'autocomplete="off"');
+      const reload = async msg => { meta = await api("GET", "/admin/meta"); toast(msg); go("users"); };
+      act(m, { new: () => { dialog({ title: "Thêm tài khoản", body: fields({}) + pw() + '<div class="muted">Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên.</div>', foot: '<button class="btn btn-brand">Tạo tài khoản</button>', onSubmit: async f => { await api("POST", "/admin/users", { ...read(f), password: f.elements.password.value }); await reload("Đã tạo tài khoản."); } }); },
+        edit: d => { dialog({ title: "Sửa tài khoản", body: fields(u(d.id)), foot: '<button class="btn btn-brand">Lưu</button>', onSubmit: async f => { await api("PATCH", `/admin/users/${d.id}`, read(f)); await reload("Đã lưu."); } }); },
+        pw: d => { dialog({ title: `Đặt lại mật khẩu cho ${u(d.id).name}`, small: true, body: pw() + '<div class="muted">Mọi thiết bị đang đăng nhập của người này sẽ bị thoát.</div>', foot: '<button class="btn btn-brand">Đặt lại</button>', onSubmit: async f => { await api("POST", `/admin/users/${d.id}/reset-password`, { password: f.elements.password.value }); toast("Đã đặt lại mật khẩu."); } }); },
+        lock: d => { const lock = d.s === "locked"; confirmBox(`${lock ? "Khóa" : "Mở khóa"} ${u(d.id).name}?`, lock ? "Người này bị thoát ngay và không đăng nhập được nữa." : "Người này sẽ đăng nhập lại được.", lock ? "Khóa" : "Mở khóa", async () => { await api("PATCH", `/admin/users/${d.id}`, { status: d.s }); await reload("Đã cập nhật."); }); },
+        yes: d => { dialog({ title: "Duyệt hồ sơ", small: true, body: roleSel("recruiter"), foot: '<button class="btn btn-brand">Duyệt</button>', onSubmit: async f => { await api("POST", `/admin/applications/${d.id}/approve`, { role: val(f, "role") }); await reload("Đã duyệt."); } }); },
+        no: d => { dialog({ title: "Từ chối hồ sơ", small: true, body: field("reason", "Lý do"), foot: '<button class="btn btn-brand">Từ chối</button>', onSubmit: async f => { await api("POST", `/admin/applications/${d.id}/reject`, { reason: val(f, "reason") }); go("users"); } }); } });
+    },
+
+    async settings(m, _a, ok) {
+      const [r, b] = await Promise.all([api("GET", "/admin/settings"), api("GET", "/admin/backups")]); if (!ok()) return; const c = r.settings;
+      m.innerHTML = `<div class="head"><h1>Cài đặt</h1></div><form class="panel" id="sf"><h2>Liên hệ trên web</h2><div class="form">${field("site_name", "Tên web", "text", `value="${esc(c.site_name)}"`)}${field("hotline_phone", "Số hotline (có Zalo)", "tel", `value="${esc(c.hotline_phone)}"`)}${field("hotline_name", "Tên hiển thị của hotline", "text", `value="${esc(c.hotline_name)}"`)}${field("ntd_to_vnd", "1 Đài tệ = bao nhiêu đồng", "number", `value="${c.ntd_to_vnd}"`)}</div>
+        <h2 style="margin-top:22px;">Quét và đăng đơn</h2><label class="check"><input type="checkbox" name="auto_publish" ${c.auto_publish ? "checked" : ""}> <span><strong>Tự động đăng đơn đủ thông tin và không trùng</strong><br><span class="muted">Nên để tắt trong 2 tuần đầu để có người kiểm tra từng đơn.</span></span></label>
+        <div class="form"><div class="f"><label for="asm">Tự quét định kỳ</label><select class="select" name="auto_scan_minutes" id="asm">${[[0, "Tắt"], [15, "Mỗi 15 phút"], [30, "Mỗi 30 phút"], [60, "Mỗi giờ"], [120, "Mỗi 2 giờ"], [240, "Mỗi 4 giờ"]].map(x => opt(x[0], x[1], c.auto_scan_minutes)).join("")}</select></div>${field("first_scan_days", "Lần quét đầu của nhóm đọc lại mấy ngày", "number", `value="${c.first_scan_days}"`)}${field("near_duplicate_percent", "Giống từ bao nhiêu % thì chờ duyệt", "number", `value="${c.near_duplicate_percent}"`)}</div>
+        <div style="margin-top:10px;"><strong>Trường bắt buộc để được đăng</strong><div class="form">${Object.entries(meta.required_choices).map(([k, l]) => `<label class="check"><input type="checkbox" class="rq" value="${k}" ${c.required_fields.includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div></div>
+        <h2 style="margin-top:22px;">Trợ lý AI</h2><label class="check"><input type="checkbox" name="agent_enabled" ${c.agent_enabled ? "checked" : ""}> <span><strong>Bật trợ lý trên web và trang quản trị</strong><br><span class="muted">${r.agent.ai ? "Đang dùng mô hình AI." : "Đang trả lời theo luật, không cần khóa API."}</span></span></label>
+        <details><summary>${r.agent.missing_topics.length} chủ đề trợ lý chưa được phép trả lời vì chưa có nội dung duyệt</summary><ul>${r.agent.missing_topics.map(t => `<li><strong>${esc(t.title)}</strong>: ${esc(t.need)}</li>`).join("")}</ul></details>
+        <div class="err" role="alert" hidden></div><p><button class="btn btn-brand" style="padding:11px 22px;">Lưu cài đặt</button></p></form>
+        <div class="panel"><div class="head" style="margin-bottom:4px;"><h2 style="margin:0;">Sao lưu dữ liệu</h2><button class="btn btn-outline btn-sm" data-act="bk">Sao lưu ngay</button></div><p class="muted">Tự sao lưu mỗi ngày, giữ 14 bản gần nhất. Bản tải về chứa số điện thoại của mọi người, hãy cất ở nơi an toàn.</p>${b.backups.map(x => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--border);padding:8px 0;"><span>${when(x.created_at)} <span class="muted">${nf(Math.round(x.size / 1024))} KB</span></span><button class="link" data-act="dl" data-n="${esc(x.name)}">Tải về</button></div>`).join("") || '<p class="muted">Chưa có bản sao lưu.</p>'}</div>`;
+      $("#sf").onsubmit = async e => { e.preventDefault(); const f = e.target, x = $(".err", f); x.hidden = true; try { await api("PATCH", "/admin/settings", { site_name: val(f, "site_name"), hotline_phone: val(f, "hotline_phone"), hotline_name: val(f, "hotline_name"), ntd_to_vnd: Number(val(f, "ntd_to_vnd")), auto_publish: val(f, "auto_publish"), auto_scan_minutes: Number(val(f, "auto_scan_minutes")), first_scan_days: Number(val(f, "first_scan_days")), near_duplicate_percent: Number(val(f, "near_duplicate_percent")), agent_enabled: val(f, "agent_enabled"), required_fields: $$(".rq", f).filter(i => i.checked).map(i => i.value) }); toast("Đã lưu cài đặt."); } catch (err) { x.textContent = err.message; x.hidden = false; } };
+      act(m, { bk: async () => { await api("POST", "/admin/backups"); toast("Đã sao lưu."); go("settings"); }, dl: d => download(`/admin/backups/${d.n}`, d.n) });
+    },
+
+    async audit(m, arg, ok) {
+      const a = { q: "", page: 1, ...arg }, r = await api("GET", `/admin/audit?${new URLSearchParams(a)}`); if (!ok()) return;
+      const show = o => (o ? Object.entries(o).map(([k, v]) => `${NAMES[k] || k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ") : "");
+      m.innerHTML = `<div class="head"><h1>Nhật ký hoạt động</h1><input class="input" id="aq" type="search" style="width:260px;" placeholder="Tìm người, thao tác, mã đơn" value="${esc(a.q)}" aria-label="Tìm nhật ký"></div><div class="panel tablewrap"><table class="t log"><thead><tr><th>Lúc</th><th>Người</th><th>Thao tác</th><th>Đối tượng</th><th>Trước, sau</th></tr></thead><tbody>${r.rows.map(x => `<tr><td style="white-space:nowrap;">${when(x.at)}</td><td>${esc(x.user_name)}</td><td>${esc(x.action)}</td><td>${esc(x.target)}</td><td class="muted">${x.before ? `Trước: ${esc(show(x.before))}<br>` : ""}${x.after ? `Sau: ${esc(show(x.after))}` : ""}</td></tr>`).join("")}</tbody></table></div><div class="row" style="justify-content:center;"><button class="btn btn-outline" data-act="pg" data-d="-1" ${a.page <= 1 ? "disabled" : ""}>Trang trước</button><span>Trang ${a.page}/${Math.max(1, Math.ceil(r.total / r.size))}</span><button class="btn btn-outline" data-act="pg" data-d="1" ${a.page * r.size >= r.total ? "disabled" : ""}>Trang sau</button></div>`;
+      act(m, { pg: d => go("audit", { ...a, page: a.page + Number(d.d) }) }); $("#aq").onchange = e => go("audit", { q: e.target.value, page: 1 });
+    },
+
+    async me(m) {
+      m.innerHTML = `<div class="head"><h1>Tài khoản của tôi</h1></div><form class="panel" id="pf"><h2>Thông tin</h2><p class="muted">${esc(me.phone)} • ${esc(me.role_name)}</p><div class="form">${field("name", "Họ và tên", "text", `value="${esc(me.name)}"`)}${field("title", "Chức danh", "text", `value="${esc(me.title)}"`)}${field("working_hours", "Giờ hỗ trợ", "text", `value="${esc(me.working_hours)}"`)}${field("facebook_url", "Link Facebook", "url", `value="${esc(me.facebook_url)}"`)}</div><div class="err" hidden></div><p><button class="btn btn-brand">Lưu</button></p></form><form class="panel" id="pw"><h2>Đổi mật khẩu</h2><div class="form">${field("current", "Mật khẩu hiện tại", "password", 'autocomplete="current-password"')}${field("next", "Mật khẩu mới (từ 10 ký tự, có chữ và số)", "password", 'autocomplete="new-password"')}</div><div class="err" hidden></div><p><button class="btn btn-brand">Đổi mật khẩu</button></p></form>`;
+      const bind = (id, fn) => { $(id).onsubmit = async e => { e.preventDefault(); const x = $(".err", e.target); x.hidden = true; try { await fn(e.target); } catch (err) { x.textContent = err.message; x.hidden = false; } }; };
+      bind("#pf", async f => { me = (await api("PATCH", "/auth/me", { name: val(f, "name"), title: val(f, "title"), working_hours: val(f, "working_hours"), facebook_url: val(f, "facebook_url") })).user; toast("Đã lưu."); });
+      bind("#pw", async f => { await api("POST", "/auth/password", { current: f.elements.current.value, next: f.elements.next.value }); f.reset(); toast("Đã đổi mật khẩu. Các thiết bị khác đã bị thoát."); });
+    }
+  };
+
+  (async () => {
+    if (NO_SERVER) { $("#app").innerHTML = '<div class="auth"><div class="panel"><h1>Chưa nối với máy chủ</h1><p>Trang quản trị cần máy chủ thật để kiểm tra tài khoản. Khi máy chủ chạy, điền địa chỉ vào tệp <strong>docs/config.js</strong>.</p></div></div>'; return; }
+    try {
+      if (store.get()) { try { me = (await api("GET", "/auth/me")).user; if (me.must_change_password) return forcePassword(); return await start(); } catch (err) { if (err.status !== 401) throw err; store.set(""); me = null; } }
+      if ((await api("GET", "/auth/state")).needs_setup) setup(); else login();
+    } catch (err) { $("#app").innerHTML = `<div class="auth"><div class="warn bad"><span>${esc(err.message)}</span><button class="btn btn-outline btn-sm" id="again">Thử lại</button></div></div>`; $("#again").onclick = () => location.reload(); }
+  })();
+})();

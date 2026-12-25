@@ -1,0 +1,40 @@
+# Chạy: docker compose up -d --build        Xem mã thiết lập: docker compose logs web
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://hoanqt.github.io}
+      SECRET_KEY: ${SECRET_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_MAX_CALLS_PER_DAY: ${AI_MAX_CALLS_PER_DAY:-500}
+      LOCAL_AI_MODEL: ${LOCAL_AI_MODEL:-}
+      LOCAL_AI_URL: ${LOCAL_AI_URL:-http://ollama:11434}
+    volumes:
+      - tw-data:/app/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [web]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?Hãy điền DOMAIN trong tệp .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+  # AI chạy tại chỗ, không cần khóa API: docker compose --profile ai up -d
+  ollama:
+    image: ollama/ollama
+    profiles: [ai]
+    restart: unless-stopped
+    volumes:
+      - ollama-data:/root/.ollama
+
+volumes:
+  tw-data:
+  caddy-data:
+  ollama-data:

@@ -1,6 +1,6 @@
 node_modules/
+data/
 .env
-server/data/*.sqlite
-agents/state/*.json
-.vercel/
 *.log
+*.sqlite
+*.sqlite-*

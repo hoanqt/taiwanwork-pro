@@ -1,0 +1,288 @@
+const { AppError } = require("./errors");
+const { isUniqueError } = require("./db");
+const { REGIONS, INDUSTRIES, GENDERS, regionOfCounty } = require("./constants");
+const { can } = require("./permissions");
+const { normalizeVi, stripContacts, parseOrder } = require("./parser");
+const { contentKey, similarity } = require("./dedup");
+const { REQUIRED_CHOICES } = require("./settings");
+
+const TEXT = { title: 140, company_name: 160, location_detail: 200, overtime_text: 200, housing_text: 200, fee_text: 200, contract_text: 100, interview_type: 120, approval_no: 60, requirements: 800, summary: 1500 };
+const INTS = {
+  total_slots: [1, 500, "Số lượng"], age_min: [16, 65, "Tuổi từ"], age_max: [16, 65, "Tuổi đến"], height_male: [135, 200, "Chiều cao nam"], height_female: [135, 200, "Chiều cao nữ"],
+  weight_male: [35, 120, "Cân nặng nam"], weight_female: [35, 120, "Cân nặng nữ"], base_salary_ntd: [10000, 150000, "Lương cơ bản"],
+  total_income_min_ntd: [10000, 250000, "Tổng thu nhập từ"], total_income_max_ntd: [10000, 250000, "Tổng thu nhập đến"], overtime_hours: [0, 200, "Giờ tăng ca/tháng"]
+};
+const TRI = ["accepts_tattoo", "accepts_short", "couple_friendly", "accepts_returnee", "experience_required"];
+const FIELDS = [...Object.keys(TEXT), ...Object.keys(INTS), ...TRI, "code", "region", "county", "industry", "gender", "deadline", "interview_date", "officer_id", "urgent", "fast_visa"];
+
+const vnToday = (now = Date.now()) => new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
+
+function cleanInput(data, { partial = false } = {}) {
+  const out = {};
+  const has = k => data[k] !== undefined;
+  for (const [k, max] of Object.entries(TEXT)) if (has(k)) out[k] = stripContacts(String(data[k] ?? "")).slice(0, max);
+  for (const [k, [min, max, label]] of Object.entries(INTS)) if (has(k)) {
+    if (data[k] === null || data[k] === "") { out[k] = null; continue; }
+    const n = Number(data[k]);
+    if (!Number.isInteger(n) || n < min || n > max) throw new AppError(400, `${label} phải là số từ ${min.toLocaleString("vi-VN")} đến ${max.toLocaleString("vi-VN")}.`);
+    out[k] = n;
+  }
+  for (const k of TRI) if (has(k)) out[k] = data[k] === true || data[k] === 1 ? 1 : data[k] === false || data[k] === 0 ? 0 : null;
+  for (const k of ["urgent", "fast_visa"]) if (has(k)) out[k] = data[k] === true || data[k] === 1 ? 1 : 0;
+  const oneOf = (k, listOk, label) => { if (has(k)) { if (data[k] && !listOk.includes(data[k])) throw new AppError(400, `${label} không hợp lệ.`); out[k] = data[k] || null; } };
+  oneOf("industry", INDUSTRIES, "Ngành nghề"); oneOf("gender", GENDERS, "Giới tính");
+  oneOf("region", Object.keys(REGIONS), "Khu vực"); oneOf("county", Object.values(REGIONS).flat(), "Huyện / thành phố");
+  if (out.county) out.region = regionOfCounty(out.county);
+  for (const [k, label] of [["deadline", "Hạn nộp hồ sơ"], ["interview_date", "Ngày phỏng vấn"]]) if (has(k)) {
+    const v = data[k] || null;
+    if (v && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v)))) throw new AppError(400, `${label} không hợp lệ.`);
+    out[k] = v;
+  }
+  if (has("code")) out.code = String(data.code || "").trim().toUpperCase().slice(0, 30);
+  if (has("officer_id")) out.officer_id = data.officer_id || null;
+  if (!partial && !out.title) throw new AppError(400, "Vui lòng nhập tên đơn hàng.");
+  if (partial && has("title") && !out.title) throw new AppError(400, "Tên đơn hàng không được để trống.");
+  return out;
+}
+
+class OrderService {
+  constructor({ db, audit, settings, users, now = Date.now }) {
+    Object.assign(this, { db, audit, settings, users, now });
+  }
+
+  byId(id) { return this.db.get("SELECT * FROM orders WHERE id=?", Number(id) || 0); }
+
+  missingFields(o, required = this.settings.get("required_fields")) {
+    return required.filter(k => o[k] === null || o[k] === undefined || o[k] === "").map(k => REQUIRED_CHOICES[k]);
+  }
+
+  findExact(key, exceptId = 0) { return this.db.get("SELECT * FROM orders WHERE content_key=? AND status<>'archived' AND id<>?", key, exceptId); }
+  findByMessage(groupId, msgId, index) { return this.db.get("SELECT * FROM orders WHERE group_id=? AND msg_id=? AND item_index=? AND source='zalo'", groupId, msgId, index); }
+
+  /** Đơn đã được người quản lý lưu trữ (không phải do gỡ nhóm) cũng được tính là đã có. */
+  findArchivedByHand(key) { return this.db.get("SELECT * FROM orders WHERE content_key=? AND status='archived' AND archived_reason NOT LIKE 'Gỡ nhóm%' ORDER BY id DESC LIMIT 1", key); }
+
+  findSimilar(o, exceptId = 0) {
+    const threshold = this.settings.get("near_duplicate_percent");
+    const rows = this.db.all("SELECT * FROM orders WHERE status IN ('published','pending') AND id<>? AND (region IS NULL OR ? IS NULL OR region=? OR code=?)", exceptId, o.region, o.region, o.code || "");
+    let best = null;
+    for (const r of rows) {
+      const sameCode = !!o.code && !o.code_auto && !r.code_auto && o.code === r.code;
+      const score = similarity(o, r);
+      if (!sameCode && score < threshold) continue;
+      if (!best || (sameCode && !best.sameCode) || (sameCode === best.sameCode && score > best.score)) best = { order: r, score, sameCode };
+    }
+    return best;
+  }
+
+  _nextCode() {
+    const n = this.db.get("SELECT COALESCE(MAX(CAST(SUBSTR(code,4) AS INTEGER)),0)+1 AS n FROM orders WHERE code_auto=1").n;
+    return `TW-${String(n).padStart(5, "0")}`;
+  }
+
+  insert(row) {
+    const now = new Date(this.now()).toISOString();
+    const o = { ...row };
+    if (!o.code) { o.code = this._nextCode(); o.code_auto = 1; }
+    o.content_key = o.content_key || contentKey(o);
+    const id = this.db.insert("orders", { ...o, created_at: now, updated_at: now, published_at: o.status === "published" ? now : null });
+    return this.byId(id);
+  }
+
+  // ---------- Đọc tin dán tay ----------
+  preview(text) {
+    const o = parseOrder(text, { refTs: this.now() });
+    const row = { ...cleanInput(o), code: o.code || "" };
+    const sim = this.findSimilar(row);
+    const same = this.findExact(contentKey(row));
+    return {
+      order: row, missing: this.missingFields(row),
+      similar: same ? { id: same.id, code: same.code, title: same.title, score: 100 } : sim ? { id: sim.order.id, code: sim.order.code, title: sim.order.title, score: sim.score } : null
+    };
+  }
+
+  createManual(actor, data) {
+    const o = cleanInput(data);
+    this._checkOfficer(o);
+    const publish = data.publish === true;
+    if (publish && !can(actor.role, "orders.publish")) throw new AppError(403, "Vai trò của bạn không được đăng đơn. Hãy lưu ở mục Chờ duyệt.");
+    if (publish) this._assertReady(o);
+    try {
+      return this.db.tx(() => {
+        const row = this.insert({
+          ...o, source: "manual", status: publish ? "published" : "pending", created_by: actor.name, published_by: publish ? actor.name : null,
+          pending_reasons_json: JSON.stringify(publish ? [] : ["Đơn nhập tay, chờ duyệt"])
+        });
+        this.audit.write(actor, publish ? "Tạo và đăng đơn" : "Tạo đơn chờ duyệt", `${row.code} (#${row.id})`, null, o);
+        return this.staffView(row);
+      });
+    } catch (err) { throw this._dupError(err, o); }
+  }
+
+  _checkOfficer(o) {
+    if (!o.officer_id) return;
+    const u = this.users.byId(o.officer_id);
+    if (!u || u.status !== "active") throw new AppError(400, "Cán bộ phụ trách không tồn tại hoặc đang bị khóa.");
+  }
+  _assertReady(o) {
+    const miss = this.missingFields(o);
+    if (miss.length) throw new AppError(422, `Chưa đăng được vì thiếu: ${miss.join(", ")}.`, "MISSING_FIELDS");
+    if (o.age_min && o.age_max && o.age_min > o.age_max) throw new AppError(400, "Tuổi từ đang lớn hơn tuổi đến.");
+    if (o.deadline && o.deadline < vnToday(this.now())) throw new AppError(422, "Đơn đã quá hạn nộp hồ sơ nên không đăng được.", "EXPIRED");
+  }
+  _dupError(err, o) {
+    if (!isUniqueError(err)) return err;
+    const same = this.findExact(contentKey(o));
+    return new AppError(409, `Trùng nội dung với đơn ${same ? `${same.code} (#${same.id})` : "đã có"}.`, "DUPLICATE", same ? { order_id: same.id } : null);
+  }
+
+  update(actor, id, patch) {
+    const cur = this.byId(id);
+    if (!cur) throw new AppError(404, "Không tìm thấy đơn hàng.");
+    if (cur.status === "archived") throw new AppError(409, "Đơn đang lưu trữ. Hãy khôi phục trước khi sửa.");
+    const perm = cur.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published";
+    if (!can(actor.role, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng.");
+    if (patch.version !== undefined && Number(patch.version) !== cur.version) throw new AppError(409, "Đơn này vừa được người khác sửa. Hãy mở lại để xem bản mới nhất.", "STALE");
+    const next = cleanInput(Object.fromEntries(FIELDS.filter(k => patch[k] !== undefined).map(k => [k, patch[k]])), { partial: true });
+    if (next.code !== undefined) {
+      if (!next.code || next.code === cur.code) delete next.code; else next.code_auto = 0;
+    }
+    this._checkOfficer(next);
+    const merged = { ...cur, ...next };
+    if (cur.status === "published") this._assertReady(merged);
+    next.content_key = contentKey(merged);
+    try {
+      return this.db.tx(() => {
+        this.db.update("orders", { ...next, version: cur.version + 1, updated_at: new Date(this.now()).toISOString() }, "id=?", cur.id);
+        const before = {}, after = {};
+        for (const k of FIELDS) if (next[k] !== undefined && next[k] !== cur[k]) { before[k] = cur[k]; after[k] = next[k]; }
+        if (Object.keys(after).length) this.audit.write(actor, "Sửa đơn", `${cur.code} (#${cur.id})`, before, after);
+        return this.staffView(this.byId(cur.id));
+      });
+    } catch (err) { throw this._dupError(err, merged); }
+  }
+
+  setStatus(actor, id, action) {
+    return this.db.tx(() => {
+      const o = this.byId(id);
+      if (!o) throw new AppError(404, "Không tìm thấy đơn hàng.");
+      const now = new Date(this.now()).toISOString();
+      const bad = () => new AppError(409, "Trạng thái đơn đã thay đổi, hãy tải lại trang.");
+      let next, label;
+      if (action === "publish") {
+        if (!["pending", "closed"].includes(o.status)) throw bad();
+        this._assertReady(o);
+        next = { status: "published", published_by: actor.name, published_at: now, pending_reasons_json: "[]" }; label = "Đăng đơn";
+      } else if (action === "close") {
+        if (o.status !== "published") throw bad();
+        next = { status: "closed" }; label = "Đánh dấu đã tuyển xong";
+      } else if (action === "archive") {
+        if (o.status === "archived") throw bad();
+        next = { status: "archived", status_before_archive: o.status, archived_reason: "Người quản lý lưu trữ" }; label = "Lưu trữ đơn";
+      } else if (action === "restore") {
+        if (o.status !== "archived") throw bad();
+        const same = this.findExact(o.content_key, o.id);
+        if (same) throw new AppError(409, `Không khôi phục được vì đã có đơn giống hệt: ${same.code} (#${same.id}).`, "DUPLICATE", { order_id: same.id });
+        // Luôn về Chờ duyệt để có người kiểm tra lại trước khi lên web.
+        next = { status: "pending", archived_reason: "", status_before_archive: null, pending_reasons_json: JSON.stringify(["Khôi phục từ lưu trữ, cần kiểm tra lại"]) }; label = "Khôi phục đơn";
+      } else throw new AppError(400, "Thao tác không hợp lệ.");
+      this.db.update("orders", { ...next, version: o.version + 1, updated_at: now }, "id=?", o.id);
+      this.audit.write(actor, label, `${o.code} (#${o.id})`, { status: o.status }, { status: next.status });
+      return this.staffView(this.byId(o.id));
+    });
+  }
+
+  /** Lưu trữ đơn quét từ một nhóm vừa bị gỡ. Gọi bên trong giao dịch. */
+  archiveGroup(groupId, groupName) {
+    return this.db.run(
+      "UPDATE orders SET status_before_archive=status, status='archived', archived_reason=?, version=version+1, updated_at=? WHERE group_id=? AND source='zalo' AND status<>'archived'",
+      `Gỡ nhóm ${groupName}`, new Date(this.now()).toISOString(), groupId
+    ).changes;
+  }
+
+  closeExpired() {
+    return Number(this.db.run("UPDATE orders SET status='closed', version=version+1, updated_at=? WHERE status='published' AND deadline IS NOT NULL AND deadline < ?",
+      new Date(this.now()).toISOString(), vnToday(this.now())).changes);
+  }
+
+  counts() {
+    const out = { published: 0, pending: 0, closed: 0, archived: 0 };
+    for (const r of this.db.all("SELECT status, COUNT(*) AS n FROM orders GROUP BY status")) out[r.status] = r.n;
+    return out;
+  }
+
+  // ---------- Danh sách cho trang quản trị ----------
+  listStaff({ status = "all", q = "", group = "", page = 1, size = 20 } = {}) {
+    let rows = this.db.all("SELECT * FROM orders WHERE (?='all' OR status=?) AND (?='' OR group_id=?) ORDER BY updated_at DESC, id DESC", status, status, group, group);
+    const nq = normalizeVi(q).trim();
+    if (nq) rows = rows.filter(o => normalizeVi(`${o.code} #${o.id} ${o.title} ${o.company_name} ${o.region} ${o.county} ${o.group_name} ${o.sender_name} ${o.summary}`).includes(nq));
+    return { total: rows.length, page, size, orders: rows.slice((page - 1) * size, page * size).map(o => this.staffView(o)) };
+  }
+
+  staffView(o) {
+    const { content_key, pending_reasons_json, region, ...rest } = o;
+    const sim = o.similar_order_id ? this.byId(o.similar_order_id) : null;
+    return {
+      ...rest, region, pending_reasons: JSON.parse(pending_reasons_json), missing: this.missingFields(o),
+      similar: sim ? { id: sim.id, code: sim.code, title: sim.title, status: sim.status, score: o.similar_score, order: comparable(sim) } : null
+    };
+  }
+
+  // ---------- Trang công khai ----------
+  publicView(o, officers) {
+    const text = normalizeVi(`${o.fee_text} ${o.housing_text}`);
+    const expired = o.deadline && o.deadline < vnToday(this.now());
+    return {
+      id: o.id, code: o.code, title: o.title, company_name: o.company_name, region: o.region, county: o.county, location_detail: o.location_detail,
+      industry: o.industry, status: o.status === "closed" || expired ? "closed" : o.urgent ? "urgent" : "open", gender: o.gender, total_slots: o.total_slots,
+      age_min: o.age_min, age_max: o.age_max, height_male: o.height_male, height_female: o.height_female, weight_male: o.weight_male, weight_female: o.weight_female,
+      accepts_tattoo: tri(o.accepts_tattoo), accepts_short: tri(o.accepts_short), couple_friendly: tri(o.couple_friendly), accepts_returnee: tri(o.accepts_returnee), experience_required: tri(o.experience_required),
+      base_salary_ntd: o.base_salary_ntd, total_income_min_ntd: o.total_income_min_ntd, total_income_max_ntd: o.total_income_max_ntd, overtime_hours: o.overtime_hours,
+      overtime_text: o.overtime_text, housing_text: o.housing_text, fee_text: o.fee_text, contract_text: o.contract_text, interview_type: o.interview_type, interview_date: o.interview_date,
+      deadline: o.deadline, approval_no: o.approval_no, is_low_fee: /phi (?:sieu |cuc )?thap|phi re|no phi|tra gop|ho tro (?:vay|phi)/.test(text), is_fast_flight: !!o.fast_visa,
+      requirements: o.requirements, summary: o.summary, officer: officers.get(o.officer_id) || null, published_at: o.published_at
+    };
+  }
+
+  queryPublic(f = {}) {
+    const officers = new Map(this.users.listPublic().map(u => [u.id, u]));
+    const since = new Date(this.now() - 30 * 86400e3).toISOString();
+    let list = this.db.all("SELECT * FROM orders WHERE status='published' OR (status='closed' AND updated_at>=?) ORDER BY published_at DESC, id DESC", since).map(o => this.publicView(o, officers));
+    const on = v => v === true || v === "true" || v === "1";
+    const val = k => (f[k] && f[k] !== "all" ? f[k] : null);
+    const num = k => { const n = Number(f[k]); return Number.isFinite(n) && n > 0 ? n : null; };
+    if (val("status")) list = list.filter(o => (f.status === "recruiting" ? o.status !== "closed" : o.status === f.status));
+    for (const k of ["region", "county", "industry"]) if (val(k)) list = list.filter(o => o[k] === f[k]);
+    for (const [k, col] of [["tattoo", "accepts_tattoo"], ["short", "accepts_short"], ["couple", "couple_friendly"], ["returnee", "accepts_returnee"], ["lowFee", "is_low_fee"], ["fastFlight", "is_fast_flight"]]) if (on(f[k])) list = list.filter(o => o[col] === true);
+    if (on(f.noExp)) list = list.filter(o => o.experience_required === false);
+    const g = val("gender");
+    if (g === "Nam") list = list.filter(o => o.gender !== "Nữ");
+    else if (g === "Nữ") list = list.filter(o => o.gender !== "Nam");
+    else if (g === "both") list = list.filter(o => o.gender === "Nam / Nữ");
+    // Điều kiện mà đơn không ghi thì vẫn giữ lại, người lao động hỏi thêm cán bộ.
+    const age = num("age"); if (age) list = list.filter(o => (!o.age_min || age >= o.age_min) && (!o.age_max || age <= o.age_max));
+    for (const [k, m, w] of [["height", "height_male", "height_female"], ["weight", "weight_male", "weight_female"]]) {
+      const v = num(k); if (!v) continue;
+      list = list.filter(o => { const mins = (g === "Nam" ? [o[m]] : g === "Nữ" ? [o[w]] : [o[m], o[w]]).filter(Boolean); return !mins.length || v >= Math.min(...mins); });
+    }
+    const base = num("minBaseSalary"); if (base) list = list.filter(o => o.base_salary_ntd && o.base_salary_ntd >= base);
+    const tot = num("minTotalIncome"); if (tot) list = list.filter(o => o.total_income_max_ntd && o.total_income_max_ntd >= tot);
+    const q = normalizeVi(f.q || "").trim();
+    if (q) list = list.filter(o => normalizeVi(`${o.code} ${o.company_name} ${o.title} ${o.region} ${o.county} ${o.location_detail} ${o.industry} ${o.summary} ${o.housing_text}`).includes(q));
+    const rank = { urgent: 0, open: 1, closed: 2 };
+    const by = { total_desc: "total_income_max_ntd", base_desc: "base_salary_ntd", ot_desc: "overtime_hours" }[f.sort];
+    list.sort((a, b) => (by ? (b[by] || 0) - (a[by] || 0) : rank[a.status] - rank[b.status]) || String(b.published_at).localeCompare(String(a.published_at)));
+    return list;
+  }
+
+  publicById(id) {
+    const o = this.byId(id);
+    if (!o || !["published", "closed"].includes(o.status)) return null;
+    return this.publicView(o, new Map(this.users.listPublic().map(u => [u.id, u])));
+  }
+}
+
+const tri = v => (v === null || v === undefined ? null : !!v);
+const comparable = o => Object.fromEntries(FIELDS.map(k => [k, o[k]]));
+
+module.exports = { OrderService, cleanInput, vnToday, FIELDS };

@@ -1,0 +1,60 @@
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const { Database } = require("./db");
+const { AuditLog } = require("./audit");
+const { Settings } = require("./settings");
+const { UserService } = require("./users");
+const { OrderService } = require("./orders");
+const { GroupService } = require("./groups");
+const { ZaloService } = require("./zalo/service");
+const { ScanService } = require("./scanner");
+const { BackupService } = require("./backup");
+const { Agent } = require("./agent");
+const { modelFromEnv } = require("./agent/llm");
+const { loadSecretKey } = require("./security");
+
+/** Mã thiết lập một lần, để người lạ không tạo được Super Admin đầu tiên. */
+class SetupCode {
+  constructor(dir, needed) {
+    this.file = path.join(dir, "MA-THIET-LAP.txt"); this.code = "";
+    if (needed) { this.code = crypto.randomInt(0, 1e8).toString().padStart(8, "0"); fs.writeFileSync(this.file, `Mã thiết lập Super Admin đầu tiên: ${this.code}\nMở trang /admin.html và nhập mã này. Mã đổi mỗi lần khởi động và hết hiệu lực sau khi thiết lập.\n`, { mode: 0o600 }); }
+    else fs.rmSync(this.file, { force: true });
+  }
+  check(v) { return !!this.code && v.length === this.code.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(this.code)); }
+  done() { this.code = ""; fs.rmSync(this.file, { force: true }); }
+}
+
+/** Ghép các phần của hệ thống. adapter và model có thể thay khi kiểm thử. */
+function createSystem(config, { adapter, model, log = console.error, env = process.env, zaloOptions = {} } = {}) {
+  fs.mkdirSync(config.dataDir, { recursive: true });
+  const db = new Database(path.join(config.dataDir, "taiwanwork.sqlite"));
+  const secretKey = loadSecretKey(config);
+  const audit = new AuditLog(db), settings = new Settings(db);
+  const users = new UserService({ db, audit });
+  const orders = new OrderService({ db, audit, settings, users });
+  const groups = new GroupService({ db, audit, orders, users });
+  if (!adapter) { const { ZcaAdapter } = require("./zalo/zca-adapter"); adapter = new ZcaAdapter(); }
+  const zalo = new ZaloService({ db, settings, audit, groups, adapter, secretKey, onLog: log, ...zaloOptions });
+  groups.zalo = zalo;
+  const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, onLog: log });
+  const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
+  if (model === undefined) model = modelFromEnv(env);
+  const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, log: e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); } });
+  agent.enabled = settings.get("agent_enabled");
+  const setup = new SetupCode(config.dataDir, !users.hasAnyAdmin());
+
+  let timers = [], lastAuto = Date.now();
+  const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
+  const jobs = {
+    hourly: () => { safe("đóng đơn hết hạn", () => orders.closeExpired()); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
+    minute: () => safe("tự quét", () => { const m = settings.get("auto_scan_minutes"); if (!m || Date.now() - lastAuto < m * 60e3 || scanner.live || !zalo.connected || !groups.active().length) return; lastAuto = Date.now(); scanner.start(null, { window: "new", trigger: "auto" }); })
+  };
+  return {
+    config, db, audit, settings, users, orders, groups, zalo, scanner, backup, agent, setup, log, jobs,
+    startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); },
+    async stop() { timers.forEach(clearInterval); if (scanner.live) { scanner.live.cancel = true; await scanner.promise; } zalo.shutdown(); db.close(); }
+  };
+}
+
+module.exports = { createSystem };

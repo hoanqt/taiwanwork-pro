@@ -1,0 +1,324 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs"), os = require("os"), path = require("path");
+const { createSystem } = require("../server/system");
+const { createApp } = require("../server/app");
+const { loadConfig } = require("../server/config");
+const { mapMessage } = require("../server/zalo/zca-adapter");
+const { LocalModel } = require("../server/agent/llm");
+const { Agent } = require("../server/agent");
+const { BackupService } = require("../server/backup");
+const { FakeZalo, msg, order } = require("./zalo-gia");
+
+const PASS = "mat-ma-thu-8642";
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+async function boot({ dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-")), zalo = new FakeZalo(), setup = true } = {}) {
+  const config = { ...loadConfig({}), dataDir: dir };
+  const errors = [];
+  const sys = createSystem(config, { adapter: zalo, model: null, env: {}, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
+  const server = createApp(sys).listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const call = async (method, url, { token, body, headers = {}, raw } = {}) => {
+    const r = await fetch(base + url, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}), ...headers }, body: raw || (body ? JSON.stringify(body) : undefined) });
+    const type = r.headers.get("content-type") || "";
+    return { status: r.status, headers: r.headers, data: type.includes("json") ? await r.json() : Buffer.from(await r.arrayBuffer()) };
+  };
+  const w = { dir, zalo, sys, call, base, errors, tokens: {}, users: {} };
+  w.login = async (phone, password = PASS) => (await call("POST", "/auth/login", { body: { phone, password } })).data.token;
+  if (setup) {
+    const r = await call("POST", "/auth/setup", { body: { code: sys.setup.code, name: "Giám Đốc Thử", phone: "0900000001", password: PASS } });
+    assert.equal(r.status, 200, JSON.stringify(r.data)); w.tokens.super_admin = r.data.token; w.users.super_admin = r.data.user;
+  }
+  w.mk = async (role, phone) => {
+    const c = await call("POST", "/admin/users", { token: w.tokens.super_admin, body: { name: `Người ${role}`, phone, role, password: PASS } }); assert.equal(c.status, 201, JSON.stringify(c.data));
+    const t = await w.login(phone); const p = await call("POST", "/auth/password", { token: t, body: { current: PASS, next: PASS + "x" } }); assert.equal(p.status, 200, JSON.stringify(p.data));
+    w.tokens[role] = t; w.users[role] = c.data.user;
+  };
+  w.connect = async () => { await call("POST", "/admin/zalo/qr", { token: w.tokens.super_admin }); for (let i = 0; i < 50 && !sys.zalo.connected; i++) await wait(5); assert.ok(sys.zalo.connected); };
+  w.addGroups = ids => call("POST", "/admin/groups", { token: w.tokens.super_admin, body: { ids } });
+  w.scan = async (body = {}, token = w.tokens.super_admin) => { const r = await call("POST", "/admin/scans", { token, body }); if (r.status !== 202) return r; await sys.scanner.promise; return (await call("GET", `/admin/scans/${r.data.id}`, { token })).data; };
+  w.stop = async () => { server.close(); server.closeAllConnections(); await sys.stop(); };
+  w.set = body => call("PATCH", "/admin/settings", { token: w.tokens.super_admin, body });
+  return w;
+}
+const balanced = v => { for (const g of [...v.groups, v.total]) assert.equal(g.found, g.published + g.duplicate + g.pending + g.expired + g.error, JSON.stringify(g)); };
+
+test("Thiết lập lần đầu cần đúng mã và chỉ làm được một lần", async () => {
+  const w = await boot({ setup: false });
+  const body = { name: "Kẻ Lạ", phone: "0911111111", password: PASS };
+  assert.equal((await w.call("POST", "/auth/setup", { body: { ...body, code: "00000000" } })).status, 403);
+  assert.equal((await w.call("POST", "/auth/setup", { body: { ...body, code: w.sys.setup.code, password: "12345678" } })).status, 400);
+  const code = w.sys.setup.code;
+  assert.equal((await w.call("POST", "/auth/setup", { body: { ...body, code } })).status, 200);
+  assert.equal((await w.call("POST", "/auth/setup", { body: { ...body, phone: "0922222222", code } })).status, 409);
+  assert.ok(!fs.existsSync(path.join(w.dir, "MA-THIET-LAP.txt")));
+  await w.stop();
+});
+
+test("Phân quyền: mọi API đều chặn khách và chặn đúng vai trò", async t => {
+  const w = await boot();
+  let i = 2; for (const r of ["manager", "recruiter", "editor", "viewer"]) await w.mk(r, `090000000${i++}`);
+  const { PERMISSIONS } = require("../server/permissions");
+  const app = createApp(w.sys); const routes = app.locals.routes;
+  assert.ok(routes.length > 50);
+  await t.test("khách không đăng nhập: 401 ở mọi API nội bộ", async () => {
+    for (const r of routes.filter(r => r.access !== "public")) {
+      const res = await w.call(r.method, r.url.replace("/api", "").replace(/:\w+/g, "999999"), { body: r.method === "GET" || r.method === "DELETE" ? undefined : {} });
+      assert.equal(res.status, 401, `${r.method} ${r.url}`);
+    }
+    const open = routes.filter(r => r.access === "public").map(r => r.url);
+    assert.ok(open.every(u => /^\/api\/(health|public|agent|auth\/(state|setup|login))/.test(u)), open.join());
+  });
+  await t.test("vai trò không có quyền: 403 ở máy chủ", async () => {
+    let checked = 0;
+    for (const r of routes.filter(r => PERMISSIONS[r.access])) for (const role of ["manager", "recruiter", "editor", "viewer"]) {
+      if (PERMISSIONS[r.access].includes(role)) continue;
+      const res = await w.call(r.method, r.url.replace("/api", "").replace(/:\w+/g, "999999"), { token: w.tokens[role], body: r.method === "GET" || r.method === "DELETE" ? undefined : {} });
+      assert.equal(res.status, 403, `${role} ${r.method} ${r.url}`); checked++;
+    }
+    assert.ok(checked > 50);
+  });
+  await t.test("khóa tài khoản đang đăng nhập: mất quyền ngay", async () => {
+    assert.equal((await w.call("GET", "/admin/orders", { token: w.tokens.viewer })).status, 200);
+    await w.call("PATCH", `/admin/users/${w.users.viewer.id}`, { token: w.tokens.super_admin, body: { status: "locked" } });
+    assert.equal((await w.call("GET", "/admin/orders", { token: w.tokens.viewer })).status, 401);
+    assert.equal((await w.call("POST", "/auth/login", { body: { phone: "0900000005", password: PASS + "x" } })).status, 403);
+  });
+  await t.test("đổi vai trò có hiệu lực ngay với phiên đang mở", async () => {
+    assert.equal((await w.call("GET", "/admin/audit", { token: w.tokens.manager })).status, 200);
+    await w.call("PATCH", `/admin/users/${w.users.manager.id}`, { token: w.tokens.super_admin, body: { role: "viewer" } });
+    assert.equal((await w.call("GET", "/admin/audit", { token: w.tokens.manager })).status, 403);
+  });
+  await t.test("không tự nâng quyền, không mất Super Admin cuối cùng", async () => {
+    const me = await w.call("PATCH", "/auth/me", { token: w.tokens.recruiter, body: { role: "super_admin", status: "active", name: "Tên Mới" } });
+    assert.equal(me.data.user.role, "recruiter"); assert.equal(me.data.user.name, "Tên Mới");
+    const id = w.users.super_admin.id;
+    for (const body of [{ role: "viewer" }, { status: "locked" }]) assert.equal((await w.call("PATCH", `/admin/users/${id}`, { token: w.tokens.super_admin, body })).status, 403);
+    w.sys.users.update; const other = { id: "khac", name: "Khác" };
+    assert.throws(() => w.sys.users.update(other, id, { role: "viewer" }), /ít nhất một Super Admin/);
+    assert.equal(w.sys.users.byId(id).role, "super_admin");
+  });
+  await t.test("nhân viên tuyển dụng tạo được đơn chờ duyệt nhưng không đăng được", async () => {
+    const o = { title: "Đơn thử", industry: "CNC", region: "Đài Trung", total_slots: 3, base_salary_ntd: 31000 };
+    assert.equal((await w.call("POST", "/admin/orders", { token: w.tokens.recruiter, body: { ...o, publish: true } })).status, 403);
+    const c = await w.call("POST", "/admin/orders", { token: w.tokens.recruiter, body: o }); assert.equal(c.data.order.status, "pending");
+    await w.call("POST", `/admin/orders/${c.data.order.id}/publish`, { token: w.tokens.editor });
+    assert.equal((await w.call("PATCH", `/admin/orders/${c.data.order.id}`, { token: w.tokens.recruiter, body: { title: "Sửa lén" } })).status, 403);
+  });
+  await t.test("mật khẩu không bao giờ lộ và nhật ký không sửa được", async () => {
+    const all = JSON.stringify([(await w.call("GET", "/admin/users", { token: w.tokens.super_admin })).data, (await w.call("GET", "/admin/audit", { token: w.tokens.super_admin })).data]);
+    assert.doesNotMatch(all, /scrypt\$|password_hash|mat-ma-thu/);
+    assert.throws(() => w.sys.db.run("DELETE FROM audit_logs"), /chỉ được thêm/); assert.throws(() => w.sys.db.run("UPDATE audit_logs SET action='x'"), /chỉ được thêm/);
+  });
+  await w.stop();
+});
+
+test("Đăng nhập sai nhiều lần bị chặn, kể cả gửi song song", async () => {
+  const w = await boot();
+  const r = await Promise.all(Array.from({ length: 12 }, () => w.call("POST", "/auth/login", { body: { phone: "0900000001", password: "sai-mat-khau-1" } })));
+  assert.equal(r.filter(x => x.status === 401).length, 5); assert.equal(r.filter(x => x.status === 429).length, 7);
+  await w.stop();
+});
+
+test("Quét: chỉ nhóm được thêm, đếm đúng, báo cáo từng nhóm", async t => {
+  const w = await boot(); const z = w.zalo;
+  z.joined = [{ id: "A", name: "Nhóm A", member_count: 10 }, { id: "B", name: "Nhóm B", member_count: 5 }, { id: "C", name: "Nhóm Trống", member_count: 2 }, { id: "LA", name: "Nhóm Lạ", member_count: 99 }];
+  assert.equal((await w.scan()).status, 409, "chưa có nhóm thì không quét");
+  await w.connect();
+  assert.equal((await w.addGroups(["KHONG-CO"])).status, 400);
+  await w.addGroups(["A", "B", "C"]);
+  const same = order({ code: "MS 5001", company: "Xưởng Trùng" });
+  z.messages = [msg("A", same, 5), msg("A", order({ salary: null }), 4), msg("A", "Chào cả nhà buổi sáng"), msg("A", "", 3, { kind: "image" }), msg("A", order({ extra: "Hạn nộp hồ sơ: 01/01/2025" })),
+    msg("B", same + "\n🔥🔥", 2), msg("B", `${order({ code: "MS 5101" })}\n\n${order({ code: "MS 5102" })}`), msg("LA", order({ code: "MS 6666", company: "NHÓM LẠ" }))];
+  z.session.h.onMessage(msg("LA", order({ code: "MS 6667" })));
+  let first;
+  await t.test("tự động đăng tắt: đơn đủ thông tin nằm ở Chờ duyệt", async () => {
+    first = await w.scan(); balanced(first);
+    const g = Object.fromEntries(first.groups.map(x => [x.name, x]));
+    assert.deepEqual([g["Nhóm A"].found, g["Nhóm A"].pending, g["Nhóm A"].expired, g["Nhóm A"].ignored, g["Nhóm A"].images], [3, 2, 1, 1, 1]);
+    assert.deepEqual([g["Nhóm B"].found, g["Nhóm B"].pending, g["Nhóm B"].duplicate], [3, 2, 1]);
+    assert.deepEqual([g["Nhóm Trống"].found, g["Nhóm Trống"].messages, g["Nhóm Trống"].status], [0, 0, "done"], "nhóm trống phải ra 0, không tự sinh đơn");
+    assert.equal(first.total.published, 0);
+  });
+  await t.test("nhóm ngoài danh sách không được đọc và không được lưu", () => {
+    assert.ok(!z.fetchCalls.includes("LA"));
+    assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM zalo_messages WHERE group_id='LA'").n, 0);
+    assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM orders WHERE raw_text LIKE '%NHÓM LẠ%' OR code LIKE 'MS 666%'").n, 0);
+  });
+  await t.test("thiếu lương thì chờ duyệt, không tự điền số", () => {
+    const o = w.sys.db.get("SELECT * FROM orders WHERE base_salary_ntd IS NULL"); assert.equal(o.status, "pending"); assert.match(o.pending_reasons_json, /Lương cơ bản/); assert.equal(o.total_income_min_ntd, null);
+  });
+  await t.test("quét lại cùng dữ liệu: 0 đơn mới", async () => {
+    const a = await w.scan(); assert.equal(a.total.found, 0);
+    const b = await w.scan({ window: "7d" }); balanced(b); assert.equal(b.total.published + b.total.pending, 0); assert.equal(b.total.duplicate, 5);
+  });
+  await t.test("bấm vào con số xem được danh sách và đơn gốc", async () => {
+    const r = await w.call("GET", `/admin/scans/${first.id}/items?group=B&result=duplicate`, { token: w.tokens.super_admin });
+    assert.equal(r.data.total, 1); assert.equal(r.data.items[0].dup_code, "MS 5001"); assert.match(r.data.items[0].reason, /Nhóm A/);
+  });
+  await t.test("bật tự động đăng: đơn đủ và mới thì lên web, không lộ người đăng", async () => {
+    await w.set({ auto_publish: true }); z.messages.push(msg("A", order({ code: "MS 5200" }), 0.1));
+    const v = await w.scan(); assert.equal(v.total.published, 1);
+    const pub = JSON.stringify((await w.call("GET", "/public/orders")).data);
+    assert.match(pub, /MS 5200/); assert.doesNotMatch(pub, /0988|777 ?666|chị Hoa|Đầu Mối|Nhóm A|raw_text|group_/);
+  });
+  await t.test("lương dưới mức tối thiểu, cùng mã khác nội dung: không tự đăng", async () => {
+    z.messages.push(msg("A", order({ code: "MS 5300", salary: "28.590" }), 0.05), msg("A", order({ code: "MS 5200", salary: "33.000" }), 0.04));
+    const v = await w.scan(); assert.equal(v.total.pending, 2); assert.equal(v.total.published, 0);
+    const it = (await w.call("GET", `/admin/scans/${v.id}/items`, { token: w.tokens.super_admin })).data.items.map(i => i.reason).join("|");
+    assert.match(it, /tối thiểu/); assert.match(it, /Cùng mã với đơn MS 5200/);
+    assert.equal(w.sys.db.get("SELECT base_salary_ntd AS n FROM orders WHERE code='MS 5200' AND status='published'").n, 31000, "không ghi đè đơn đang đăng");
+  });
+  await t.test("gỡ nhóm: đơn vào Lưu trữ, rời web, khôi phục được, quét lại không mọc lại", async () => {
+    const r = await w.call("DELETE", "/admin/groups/A", { token: w.tokens.super_admin }); assert.ok(r.data.archived >= 3);
+    assert.equal((await w.call("GET", "/public/orders")).data.count, 0);
+    assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM zalo_messages WHERE group_id='A'").n, 0);
+    const o = w.sys.db.get("SELECT id FROM orders WHERE code='MS 5200' AND base_salary_ntd=31000");
+    const back = await w.call("POST", `/admin/orders/${o.id}/restore`, { token: w.tokens.super_admin }); assert.equal(back.data.order.status, "pending");
+    assert.equal((await w.call("POST", `/admin/orders/${o.id}/publish`, { token: w.tokens.super_admin })).data.order.status, "published");
+  });
+  await t.test("xuất Excel mở được", async () => {
+    const x = await w.call("GET", "/admin/scans/export.xlsx", { token: w.tokens.super_admin }); assert.equal(x.status, 200); assert.equal(x.data.subarray(0, 2).toString(), "PK");
+  });
+  assert.deepEqual(w.errors, []);
+  await w.stop();
+});
+
+test("Quét: một tiến trình, tiến độ, hủy, nhóm lỗi, thời gian dự kiến", async t => {
+  const w = await boot(); const z = w.zalo; await w.mk("recruiter", "0900000009");
+  z.joined = ["A", "B", "C"].map(id => ({ id, name: `Nhóm ${id}`, member_count: 1 })); await w.connect(); await w.addGroups(["A", "B", "C"]);
+  for (const g of ["A", "B", "C"]) for (let i = 0; i < 4; i++) z.messages.push(msg(g, order(), i + 1));
+  const tk = w.tokens.super_admin;
+  assert.equal((await w.call("POST", "/admin/scans/estimate", { token: tk, body: {} })).data.estimated_ms, null, "chưa có dữ liệu thì không bịa thời gian");
+  await t.test("hai người bấm cùng lúc: chỉ một lần quét", async () => {
+    z.delay = 30;
+    const r = await Promise.all([w.call("POST", "/admin/scans", { token: tk, body: {} }), w.call("POST", "/admin/scans", { token: w.tokens.recruiter, body: {} })]);
+    assert.deepEqual(r.map(x => x.status).sort(), [202, 409]);
+    await wait(45);
+    const cur = (await w.call("GET", "/admin/scans/current", { token: w.tokens.recruiter })).data.scan;
+    assert.equal(cur.status, "running"); assert.ok(cur.progress.percent >= 0 && cur.progress.elapsed_ms > 0 && cur.progress.group_total === 3);
+    await w.sys.scanner.promise; assert.equal((await w.call("GET", "/admin/scans/current", { token: tk })).data.scan, null);
+    const v = (await w.call("GET", `/admin/scans/${cur.id}`, { token: tk })).data; balanced(v); assert.equal(v.total.found, 12); assert.ok(v.duration_ms >= 0);
+  });
+  await t.test("có dữ liệu rồi thì đưa ra thời gian dự kiến", async () => { assert.ok((await w.call("POST", "/admin/scans/estimate", { token: tk, body: {} })).data.estimated_ms >= 1000); });
+  await t.test("một nhóm lỗi: các nhóm khác vẫn xong", async () => {
+    z.delay = 0; z.failGroups.add("B"); z.messages.push(msg("C", order(), 0.1));
+    const v = await w.scan(); const g = Object.fromEntries(v.groups.map(x => [x.group_id, x]));
+    assert.equal(v.status, "done"); assert.equal(g.B.status, "error"); assert.match(g.B.note, /Zalo không trả tin cũ/); assert.equal(g.A.status, "done"); assert.equal(g.C.found, 1); z.failGroups.clear();
+  });
+  await t.test("hủy giữa chừng: dừng và có báo cáo phần đã làm", async () => {
+    z.delay = 40; const s = (await w.call("POST", "/admin/scans", { token: tk, body: { window: "7d" } })).data;
+    await wait(50); assert.equal((await w.call("POST", `/admin/scans/${s.id}/cancel`, { token: tk })).status, 200); await w.sys.scanner.promise;
+    const v = (await w.call("GET", `/admin/scans/${s.id}`, { token: tk })).data; assert.equal(v.status, "cancelled"); balanced(v); assert.ok(v.groups.some(g => g.status === "cancelled"));
+    assert.equal((await w.call("POST", `/admin/scans/${s.id}/cancel`, { token: tk })).status, 409); z.delay = 0;
+  });
+  await t.test("tạm dừng nhóm thì không quét nhóm đó", async () => {
+    await w.call("PATCH", "/admin/groups/A", { token: tk, body: { status: "paused" } }); z.fetchCalls.length = 0;
+    const v = await w.scan(); assert.deepEqual(v.groups.map(g => g.group_id), ["B", "C"]); assert.ok(!z.fetchCalls.includes("A"));
+    z.session.h.onMessage(msg("A", order())); assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM zalo_messages WHERE group_id='A' AND processed_at IS NULL").n, 0);
+    assert.equal((await w.call("POST", "/admin/scans", { token: tk, body: { group_ids: ["A"] } })).status, 400);
+  });
+  await w.stop();
+});
+
+test("Zalo: phiên được mã hóa, tự nối lại, bị đá thì báo rõ", async () => {
+  const w = await boot(); const z = w.zalo, tk = w.tokens.super_admin; await w.connect();
+  const raw = w.sys.db.get("SELECT value FROM settings WHERE key='zalo_session'").value; assert.doesNotMatch(raw, /bi-mat-cookie/);
+  assert.doesNotMatch(JSON.stringify((await w.call("GET", "/admin/zalo", { token: tk })).data), /cookie/);
+  z.session.h.onClosed("network"); assert.equal(w.sys.zalo.connected, false); await wait(60); assert.equal(w.sys.zalo.connected, true, "tự nối lại");
+  z.session.h.onClosed("duplicate"); assert.match(w.sys.zalo.message, /Zalo Web ở nơi khác/); await wait(60); assert.equal(w.sys.zalo.connected, false, "không giành kết nối");
+  assert.equal((await w.scan()).status, 409);
+  assert.equal((await w.call("POST", "/admin/zalo/reconnect", { token: tk })).data.state, "connected");
+  z.session.h.onClosed("kicked"); assert.equal(w.sys.zalo.hasSavedSession(), false);
+  await w.stop();
+});
+
+test("Tắt máy rồi bật lại: dữ liệu còn nguyên, lần quét dở được đánh dấu", async () => {
+  const w = await boot(); w.zalo.joined = [{ id: "A", name: "Nhóm A", member_count: 1 }]; await w.connect(); await w.addGroups(["A"]);
+  w.zalo.messages = [msg("A", order({ code: "MS 5900" }))]; await w.scan();
+  await w.stop();
+  const { Database } = require("../server/db"); const d = new Database(path.join(w.dir, "taiwanwork.sqlite")); d.insert("scans", { status: "running", window: "new", started_at: new Date().toISOString() }); d.close();
+  const w2 = await boot({ dir: w.dir, zalo: w.zalo, setup: false });
+  const t2 = await w2.login("0900000001");
+  assert.equal((await w2.call("GET", "/admin/orders", { token: t2 })).data.counts.pending, 1);
+  const scans = (await w2.call("GET", "/admin/scans", { token: t2 })).data; assert.equal(scans.total, 2); assert.equal(scans.scans[0].status, "interrupted");
+  assert.equal((await w2.call("GET", "/auth/me", { token: w.tokens.super_admin })).status, 200, "phiên đăng nhập còn hiệu lực");
+  await w2.sys.zalo.reconnect(); assert.ok(w2.sys.zalo.connected, "dùng lại phiên Zalo đã lưu");
+  await w2.stop();
+});
+
+test("Sao lưu tạo được, kiểm tra được, tên lạ bị chặn", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin;
+  const b = await w.call("POST", "/admin/backups", { token: tk }); assert.equal(b.status, 200, JSON.stringify(b.data));
+  BackupService.verify(w.sys.backup.path(b.data.name));
+  const dl = await w.call("GET", `/admin/backups/${b.data.name}`, { token: tk }); assert.equal(dl.data.subarray(0, 15).toString(), "SQLite format 3");
+  assert.equal((await w.call("GET", `/admin/backups/${encodeURIComponent("../secret.key")}`, { token: tk })).status, 400);
+  await w.stop();
+});
+
+test("Đơn: sửa cùng lúc, trùng khi nhập tay, hết hạn tự đóng, liên hệ công khai", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin;
+  const o = { code: "ms 1", title: "Đơn A", company_name: "Xưởng A", industry: "CNC", region: "Đài Trung", total_slots: 3, base_salary_ntd: 31000, publish: true, deadline: "2099-01-01" };
+  const a = (await w.call("POST", "/admin/orders", { token: tk, body: o })).data.order;
+  const dup = await w.call("POST", "/admin/orders", { token: tk, body: o }); assert.equal(dup.status, 409); assert.equal(dup.data.order_id, a.id);
+  assert.equal((await w.call("PATCH", `/admin/orders/${a.id}`, { token: tk, body: { version: a.version, title: "Đơn A2" } })).status, 200);
+  assert.equal((await w.call("PATCH", `/admin/orders/${a.id}`, { token: tk, body: { version: a.version, title: "Đơn A3" } })).data.code, "STALE");
+  assert.equal((await w.call("PATCH", `/admin/orders/${a.id}`, { token: tk, body: { base_salary_ntd: null } })).data.code, "MISSING_FIELDS");
+  assert.equal((await w.call("POST", "/public/contact", { body: { order_id: a.id } })).status, 503);
+  await w.set({ hotline_phone: "0900000009", hotline_name: "Tư vấn" });
+  assert.equal((await w.call("POST", "/public/contact", { body: { order_id: a.id } })).data.phone, "0900000009");
+  w.sys.db.run("UPDATE orders SET deadline='2020-01-01' WHERE id=?", a.id); w.sys.jobs.hourly(); assert.equal(w.sys.orders.byId(a.id).status, "closed");
+  await w.stop();
+});
+
+test("Đăng ký cán bộ: chờ duyệt, không dò được số đã có tài khoản", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin;
+  const a = await w.call("POST", "/public/applications", { body: { name: "Người Mới", phone: "0933333333", password: PASS } }), b = await w.call("POST", "/public/applications", { body: { name: "Dò Số", phone: "0900000001", password: PASS } });
+  assert.deepEqual([a.status, a.data], [b.status, b.data]);
+  assert.equal(await w.login("0933333333"), undefined, "chưa duyệt thì chưa đăng nhập được");
+  const apps = (await w.call("GET", "/admin/users", { token: tk })).data.applications; assert.equal(apps.length, 1);
+  assert.equal((await w.call("POST", `/admin/applications/${apps[0].id}/approve`, { token: tk, body: { role: "recruiter" } })).status, 200); assert.ok(await w.login("0933333333"));
+  await w.stop();
+});
+
+test("Agent qua API: khách và cán bộ nhận đúng vai, tắt được từ cài đặt", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin;
+  await w.call("POST", "/admin/orders", { token: tk, body: { code: "MS 77", title: "Đơn Nữ", company_name: "Xưởng Nữ", industry: "Điện tử", region: "Đài Nam", gender: "Nữ", age_min: 20, age_max: 40, total_slots: 3, base_salary_ntd: 31000, publish: true } });
+  const g = (await w.call("POST", "/agent", { body: { message: "nữ 30 tuổi đi Đài Nam", persona: "quan_tri" } })).data; assert.equal(g.face, "lao_dong"); assert.equal(g.orders[0].code, "MS 77");
+  assert.equal((await w.call("POST", "/agent", { token: tk, body: { message: "tình hình hôm nay" } })).data.face, "quan_tri");
+  assert.equal((await w.call("POST", "/agent", { token: "gia-mao", body: { message: "tình hình hôm nay" } })).data.face, "lao_dong");
+  await w.set({ agent_enabled: false }); assert.equal((await w.call("POST", "/agent", { body: { message: "tìm đơn" } })).data.mode, "tat");
+  const many = await Promise.all(Array.from({ length: 25 }, () => w.call("POST", "/agent", { body: { message: "a" } }))); assert.ok(many.some(r => r.status === 429));
+  await w.stop();
+});
+
+test("Mô hình AI chạy tại chỗ (không cần khóa API): đổi định dạng đúng", async () => {
+  const w = await boot(); await w.call("POST", "/admin/orders", { token: w.tokens.super_admin, body: { code: "MS 78", title: "Đơn Thử", company_name: "X", industry: "CNC", region: "Đài Trung", total_slots: 3, base_salary_ntd: 31000, publish: true } });
+  const seen = [], replies = [{ message: { role: "assistant", content: "", tool_calls: [{ function: { name: "tim_don", arguments: { region: "Đài Trung" } } }] } }, { message: { role: "assistant", content: "<think>nghĩ</think>Có đơn MS 78, lương 31.000 NT$." } }];
+  const model = new LocalModel({ model: "thu", fetchImpl: async (url, o) => { seen.push({ url, body: JSON.parse(o.body) }); return { ok: true, json: async () => replies.shift() }; } });
+  const r = await new Agent({ ...w.sys, model }).reply({ message: "có đơn nào ở Đài Trung" });
+  assert.equal(r.mode, "ai"); assert.equal(r.reply, "Có đơn MS 78, lương 31.000 NT$."); assert.equal(seen[0].url, "http://127.0.0.1:11434/api/chat");
+  assert.equal(seen[1].body.messages.at(-1).role, "tool"); assert.equal(seen[1].body.messages.at(-1).tool_name, "tim_don"); await w.stop();
+});
+
+test("CORS chỉ cho tên miền của web; lỗi máy chủ không lộ chi tiết", async () => {
+  const w = await boot();
+  const ok = await w.call("GET", "/public/orders", { headers: { origin: "https://hoanqt.github.io" } }), bad = await w.call("GET", "/public/orders", { headers: { origin: "https://ke-xau.example" } });
+  assert.equal(ok.headers.get("access-control-allow-origin"), "https://hoanqt.github.io"); assert.equal(bad.headers.get("access-control-allow-origin"), null);
+  w.sys.orders.queryPublic = () => { throw new Error("bí mật nội bộ"); }; const e = await w.call("GET", "/public/orders"); assert.equal(e.status, 500); assert.doesNotMatch(JSON.stringify(e.data), /bí mật/);
+  await w.stop();
+});
+
+test("Đọc tin zca-js: văn bản, ảnh có chú thích, tin riêng bị bỏ", () => {
+  const d = { msgId: "9", uidFrom: "5", dName: "Lan", ts: "1700000000000" };
+  assert.deepEqual(mapMessage({ type: 1, threadId: "G", data: { ...d, msgType: "webchat", content: "xin chào" } }), { group_id: "G", msg_id: "9", ts: 1700000000000, sender_uid: "5", sender_name: "Lan", kind: "text", text: "xin chào" });
+  const p = mapMessage({ type: 1, threadId: "G", data: { ...d, msgType: "chat.photo", content: { title: "Tuyển 5 nam", href: "https://x" } } }); assert.equal(p.kind, "image"); assert.equal(p.text, "Tuyển 5 nam");
+  assert.equal(mapMessage({ type: 0, threadId: "U", data: { ...d, content: "tin riêng" } }), null); assert.equal(mapMessage({ type: 1, threadId: "G", data: { content: "x" } }), null);
+});
+
+test("Mã nguồn và giao diện không còn mật khẩu mẫu, OTP demo, đơn mẫu", () => {
+  const root = path.join(__dirname, ".."), bad = /Dailoan@123|Canbo@123|tw-agent-secret|demo_otp|fillDemo|ZALO_GROUP_HISTORY|buildCustomGroupRecent|DEMO_INCOMING|TWPRO_STATIC_API|zalo-gia/;
+  const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+  for (const f of ["server", "public", "docs", "scripts"].map(x => path.join(root, x)).filter(fs.existsSync).flatMap(walk)) assert.doesNotMatch(fs.readFileSync(f, "utf8"), bad, f);
+});

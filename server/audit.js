@@ -1,0 +1,38 @@
+const SECRET_FIELDS = /password|token|cookie|secret|credential/i;
+
+function scrub(value) {
+  if (value === undefined || value === null) return null;
+  return JSON.stringify(value, (k, v) => (SECRET_FIELDS.test(k) ? "[ẩn]" : v));
+}
+
+class AuditLog {
+  constructor(db) { this.db = db; }
+
+  write(actor, action, target = "", before = null, after = null) {
+    this.db.insert("audit_logs", {
+      at: new Date().toISOString(),
+      user_id: actor?.id || null,
+      user_name: actor?.name || "Hệ thống",
+      action,
+      target: String(target || ""),
+      before_json: scrub(before),
+      after_json: scrub(after),
+      ip: actor?.ip || ""
+    });
+  }
+
+  list({ q = "", page = 1, size = 50 } = {}) {
+    const like = `%${String(q).trim()}%`;
+    const where = "(? = '%%' OR user_name LIKE ? OR action LIKE ? OR target LIKE ?)";
+    const args = [like, like, like, like];
+    const total = this.db.get(`SELECT COUNT(*) AS n FROM audit_logs WHERE ${where}`, ...args).n;
+    const rows = this.db.all(
+      `SELECT * FROM audit_logs WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, ...args, size, (page - 1) * size
+    ).map(({ before_json, after_json, ...r }) => ({
+      ...r, before: before_json ? JSON.parse(before_json) : null, after: after_json ? JSON.parse(after_json) : null
+    }));
+    return { total, page, size, rows };
+  }
+}
+
+module.exports = { AuditLog };

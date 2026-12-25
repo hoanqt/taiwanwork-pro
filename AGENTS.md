@@ -1,0 +1,38 @@
+# Quy tắc cho trợ lý lập trình (Antigravity, Claude Code...)
+
+Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, nói rõ cái gì đã thử và cái gì chưa.
+
+## Trước khi sửa
+1. `git pull` nhánh đang làm. Không làm trên bản cũ.
+2. Đọc tệp liên quan và `tests/` của phần đó.
+
+## Không được làm
+- Không đưa lại dữ liệu mẫu, đơn giả, tin Zalo giả vào `server/`, `public/`, `docs/`. Lớp Zalo giả chỉ nằm trong `tests/`.
+- Không ghi mật khẩu, khóa, token, số điện thoại thật vào code, tài liệu hay git. Khóa chỉ nằm trong `.env`.
+- Không để trình duyệt quyết định quyền. Mọi đường dẫn API khai báo quyền trong `route()` ở `server/app.js`, danh sách quyền ở `server/permissions.js`.
+- Không đọc, lưu tin của nhóm Zalo chưa được thêm trong mục Nhóm Zalo. Không gửi tin Zalo.
+- Không cho trợ lý AI công cụ ghi dữ liệu. Nó chỉ đề xuất, người dùng bấm nút mới lưu.
+- Không bịa số: chưa biết thời gian còn lại thì trả `null`, thiếu thông tin đơn thì để trống và báo thiếu.
+- Không xóa cứng đơn hàng. Dùng Lưu trữ.
+- Không sửa một bước migration đã có trong `server/db.js`. Thêm bước mới ở cuối.
+- `public/admin.html` không được có script hay `onclick` viết thẳng trong HTML (bị CSP chặn).
+- Không gộp vào `main` khi chủ dự án chưa đồng ý. `main` đang chạy trang GitHub Pages.
+
+## Bản đồ
+| Phần | Nơi |
+|---|---|
+| Khởi động, ghép hệ thống | `server/index.js`, `server/system.js` |
+| API và quyền | `server/app.js`, `server/permissions.js` |
+| Đọc tin tuyển dụng, chống trùng | `server/parser.js`, `server/dedup.js` |
+| Quét, tiến độ, báo cáo | `server/scanner.js` |
+| Zalo | `server/zalo/` |
+| Trợ lý | `server/agent/`, chỉ dẫn trong `server/agent/chi-dan/` |
+| Trang công khai | `public/index.html`, `public/app.js` |
+| Trang quản trị | `public/admin.html`, `public/admin.js`, `public/admin.css` |
+| Bản GitHub Pages | `docs/` chép từ `public/`, trừ `docs/config.js` và `docs/euro.html` |
+
+## Trước khi báo xong
+1. `npm test` đạt toàn bộ. Sửa lỗi thì thêm ca kiểm thử tái hiện lỗi đó.
+2. Sửa `public/` thì chạy `npm run dong-bo-docs`.
+3. Sửa trợ lý thì chạy lại cả bộ đề `tests/bo-de-agent.js`, không chỉ ca vừa sửa.
+4. Mở trình duyệt thử ở khổ máy tính và khổ điện thoại 390px.
