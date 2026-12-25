@@ -1,7 +1,7 @@
 name: Thử máy chủ
 on:
   push:
-    paths: [scripts/may-chu/**, scripts/chuyen-may-chu.js, scripts/mo-link.js, .github/workflows/thu-may-chu.yml]
+    paths: [scripts/may-chu/**, tests/thu-may-chu.sh, scripts/chuyen-may-chu.js, scripts/mo-link.js, .github/workflows/thu-may-chu.yml]
 permissions:
   contents: read
 jobs:

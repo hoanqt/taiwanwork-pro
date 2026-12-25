@@ -17,8 +17,8 @@ sudo bash KHOI-TAO.sh; song; bao $? "cài xong bằng một tệp duy nhất, we
 dangnhap; bao $? "tài khoản cũ đăng nhập được trên máy chủ"
 curl -fsS http://127.0.0.1:3000/api/public/orders | grep -q "Đơn mang từ máy cũ sang"; bao $? "đơn cũ còn nguyên"
 for i in $(seq 1 60); do sudo test -f /opt/taiwanwork/LINK-NHAN-VIEN.txt && break; sleep 2; done
-L=$(sudo grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /opt/taiwanwork/LINK-NHAN-VIEN.txt | head -1); curl -fsS -m 10 "$L/api/health" | grep -q true; bao $? "vào được từ internet mà không mở cổng nào"
-[ "$(sudo stat -c %a /var/lib/taiwanwork)" = 750 ] && ! sudo -u nobody cat /var/lib/taiwanwork/secret.key 2>/dev/null; bao $? "người dùng khác trên máy không đọc được khóa"
+L=$(sudo grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /opt/taiwanwork/LINK-NHAN-VIEN.txt | head -1); V=1; for i in $(seq 1 20); do curl -fsS -m 10 "$L/api/health" 2>/dev/null | grep -q true && V=0 && break; sleep 5; done; bao $V "vào được từ internet mà không mở cổng nào"
+[ "$(sudo stat -c %a /var/lib/taiwanwork)" = 700 ] && ! sudo -u nobody cat /var/lib/taiwanwork/secret.key 2>/dev/null; bao $? "người dùng khác trên máy không đọc được khóa"
 sudo systemctl stop taiwanwork-cap-nhat.timer
 g() { sudo runuser -u taiwanwork -- git -C /opt/taiwanwork "$@"; }
 HEAD=$(g rev-parse HEAD); G=/var/lib/taiwanwork/thu.git; sudo runuser -u taiwanwork -- git clone -q --bare /opt/taiwanwork $G; g remote set-url origin $G
