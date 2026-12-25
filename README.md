@@ -23,16 +23,21 @@ Bấm đúp **MO-LINK-INTERNET.bat** (thay cho CHAY-WEB.bat). Lần đầu, tạ
 - Nhân viên bấm "Đăng ký làm cán bộ", anh duyệt trong mục Tài khoản.
 - Cloudflare ghi rõ kiểu link này chỉ để thử, không cam kết luôn chạy.
 
-## Tên miền cố định, chạy trên máy của mình
+## Tên miền cố định miễn phí: donhangxkld.dpdns.org
 
-1. Tạo tài khoản miễn phí tại https://dash.cloudflare.com và thêm tên miền của công ty (gói Free).
-2. Kiểm tra Cloudflare đã chép đủ bản ghi của web cũ, rồi đổi máy chủ tên miền (nameserver) tại nhà đăng ký theo hai địa chỉ Cloudflare đưa ra. Chờ trạng thái Active.
-3. Trong Cloudflare: **Networking → Tunnels → Create Tunnel**, đặt tên, chép câu lệnh có mã bắt đầu bằng `eyJ`. Mã này như mật khẩu, không gửi cho ai.
-4. Trong đường hầm vừa tạo: **Add route → Published application**, chọn tên miền phụ (ví dụ `dailoan`), Service URL điền `http://localhost:3000`.
-5. Bấm đúp **KET-NOI-TEN-MIEN.bat**, nhập tên miền và dán mã.
-6. Từ đó bấm **MO-LINK-INTERNET.bat** là web luôn chạy tại đúng tên miền.
+Đăng ký bằng email cá nhân, không cần giấy tờ công ty. Làm trên điện thoại hay máy tính đều được, trừ bước 4 và 5.
 
-Muốn web chạy cả khi tắt máy, dùng máy chủ ở phần "Đưa lên máy chủ thật".
+1. **Cloudflare:** tạo tài khoản tại https://dash.cloudflare.com/sign-up, xác nhận email. Bấm **Add a domain**, nhập `donhangxkld.dpdns.org`, chọn gói **Free**. Chép hai địa chỉ nameserver (dạng `ten.ns.cloudflare.com`).
+2. **DigitalPlat:** tạo tài khoản tại https://dash.domain.digitalplat.org, xác nhận email. Nếu được hỏi xác minh, liên kết tài khoản GitHub.
+3. Vào **Register**, nhập `donhangxkld`, chọn `.dpdns.org`, dán hai địa chỉ ở bước 1 vào NS1 và NS2, chọn suất miễn phí rồi đăng ký. Quay lại Cloudflare chờ trạng thái **Active**.
+4. Trên máy Windows, bấm đúp **KET-NOI-TEN-MIEN.bat** rồi Enter. Tệp tự kiểm tra hai bước trên đã xong chưa và chỉ ra chỗ còn thiếu. Khi trình duyệt mở, đăng nhập Cloudflare, chọn tên miền, bấm **Authorize**. Phần còn lại tự làm.
+5. Bấm đúp **MO-LINK-INTERNET.bat**. Web chạy tại https://donhangxkld.dpdns.org
+
+Cần nhớ:
+- Tên miền miễn phí phải **gia hạn định kỳ** trong trang DigitalPlat. Đặt lịch nhắc theo ngày hết hạn ghi ở đó.
+- Nhà cung cấp không cam kết giữ tên miền này lâu dài và khuyên không dùng làm địa chỉ chính thức duy nhất. Khi có khách thật, nên có thêm tên miền của công ty.
+- Tên miền khác (kể cả tên miền phụ của công ty) cũng nối được bằng tệp này, miễn là tên miền đó đang do Cloudflare quản lý.
+- Tắt máy hoặc đóng cửa sổ là web dừng. Muốn chạy cả ngày đêm, dùng máy chủ ở phần "Đưa lên máy chủ thật".
 
 ## Điều cần biết trước khi dùng thật
 

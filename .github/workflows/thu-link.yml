@@ -1,7 +1,7 @@
 name: Thử link internet
 on:
   push:
-    paths: [tests/thu-link-that.js, tests/thu-link-chrome.ps1, scripts/mo-link.js, scripts/chuan-bi.bat, MO-LINK-INTERNET.bat, .github/workflows/thu-link.yml]
+    paths: [tests/thu-ten-mien.js, scripts/ket-noi-ten-mien.js, KET-NOI-TEN-MIEN.bat, tests/thu-link-that.js, tests/thu-link-chrome.ps1, scripts/mo-link.js, scripts/chuan-bi.bat, MO-LINK-INTERNET.bat, .github/workflows/thu-link.yml]
 permissions:
   contents: read
 jobs:
@@ -23,3 +23,5 @@ jobs:
           Get-Content out.txt, err.txt -Encoding utf8
           taskkill /T /F /PID $p.Id
           exit $code
+      - name: Thử lệnh nối tên miền với công cụ Cloudflare thật
+        run: node --disable-warning=ExperimentalWarning tests/thu-ten-mien.js

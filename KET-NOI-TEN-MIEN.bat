@@ -6,5 +6,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-node scripts/ket-noi-ten-mien.js
+node --disable-warning=ExperimentalWarning scripts/ket-noi-ten-mien.js
 pause

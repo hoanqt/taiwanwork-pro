@@ -1,7 +1,7 @@
 /**
  * Đưa web đang chạy trên máy này ra internet qua Cloudflare Tunnel.
  * - Chưa khai báo tên miền: dùng Quick Tunnel, không cần tài khoản, mỗi lần mở lại là một link mới.
- * - Đã chạy KET-NOI-TEN-MIEN.bat (có TEN_MIEN và TUNNEL_TOKEN trong .env): luôn dùng đúng tên miền đó.
+ * - Đã chạy KET-NOI-TEN-MIEN.bat (có TEN_MIEN trong .env và data/cloudflare/config.yml): luôn dùng đúng tên miền đó.
  * Link chỉ sống khi cửa sổ này còn mở và máy không ngủ.
  */
 const fs = require("fs");
@@ -77,8 +77,8 @@ Lưu ý: đây là bản thử${fixed ? "" : ", link có thể đổi"}. Đừng
 
 async function main() {
   if (fs.existsSync(path.join(ROOT, ".env"))) process.loadEnvFile(path.join(ROOT, ".env"));
-  const { port } = loadConfig(), local = `http://127.0.0.1:${port}`;
-  const token = process.env.TUNNEL_TOKEN || "", fixed = token && process.env.TEN_MIEN ? `https://${process.env.TEN_MIEN}` : "";
+  const { port, dataDir } = loadConfig(), local = `http://127.0.0.1:${port}`;
+  const tunnelConfig = path.join(dataDir, "cloudflare", "config.yml"), fixed = process.env.TEN_MIEN && fs.existsSync(tunnelConfig) ? `https://${process.env.TEN_MIEN}` : "";
   let server = null, tunnel = null, stopping = false;
   fs.rmSync(LINK_FILE, { force: true });
   const stop = code => {
@@ -106,9 +106,7 @@ async function main() {
     for (let round = 0; !stopping; round++) {
       if (round) { console.log("\nLink cũ đã mất kết nối, đang mở link mới..."); fs.rmSync(LINK_FILE, { force: true }); await wait(Math.min(60, 5 * round) * 1000); }
       let log = "", exited = false;
-      // Mã kết nối truyền qua biến môi trường để không lộ trong danh sách tiến trình.
-      const { TUNNEL_TOKEN, ...env } = process.env;
-      tunnel = spawn(tool, fixed ? ["tunnel", "--no-autoupdate", "run"] : ["tunnel", "--no-autoupdate", "--url", local], { stdio: ["ignore", "pipe", "pipe"], env: fixed ? { ...env, TUNNEL_TOKEN } : env });
+      tunnel = spawn(tool, fixed ? ["tunnel", "--no-autoupdate", "--config", tunnelConfig, "run"] : ["tunnel", "--no-autoupdate", "--url", local], { stdio: ["ignore", "pipe", "pipe"] });
       tunnel.once("exit", () => { exited = true; }); tunnel.once("error", () => { exited = true; });
       const read = d => { log = (log + d).slice(-20000); }; tunnel.stdout.on("data", read); tunnel.stderr.on("data", read);
       console.log(fixed ? `Đang nối ${fixed} vào máy này...` : "Đang mở link ra internet...");
@@ -116,7 +114,7 @@ async function main() {
       for (let i = 0; i < 60 && !exited && !stopping; i++) { link = link || findLink(log); if (link && /Registered tunnel connection/.test(log)) break; await wait(500); }
       let ok = false;
       for (let i = 0; link && i < 30 && !exited && !stopping; i++) { if ((ok = await reachable(link))) break; await wait(2000); }
-      if (!ok) { if (!stopping) console.error((fixed ? "Chưa vào được tên miền. Kiểm tra trên Cloudflare: tên miền đã Active, đường hầm trỏ về http://localhost:" + port + ".\n" : "Chưa mở được link. Kiểm tra mạng, sẽ thử lại.\n") + log.split("\n").filter(l => / ERR /.test(l)).slice(-3).join("\n")); tunnel.kill(); if (round >= 5) throw new Error("Đã thử nhiều lần không được. Mạng này có thể chặn Cloudflare, hãy thử mạng khác (ví dụ phát 4G)."); continue; }
+      if (!ok) { if (!stopping) console.error((fixed ? "Chưa vào được tên miền. Kiểm tra trên Cloudflare tên miền đã Active chưa. Nếu rồi, chạy lại KET-NOI-TEN-MIEN.bat.\n" : "Chưa mở được link. Kiểm tra mạng, sẽ thử lại.\n") + log.split("\n").filter(l => / ERR /.test(l)).slice(-3).join("\n")); tunnel.kill(); if (round >= 5) throw new Error("Đã thử nhiều lần không được. Mạng này có thể chặn Cloudflare, hãy thử mạng khác (ví dụ phát 4G)."); continue; }
       round = 0;
       fs.writeFileSync(LINK_FILE, "\ufeff" + messageFor(link, !!fixed).replace(/\n/g, "\r\n"));
       console.log(`\n${"=".repeat(64)}\n  LINK CHO NHÂN VIÊN:  ${link}\n  LINK CHO CÁN BỘ:     ${link}/admin.html\n${"=".repeat(64)}\nTin nhắn soạn sẵn nằm trong tệp LINK-NHAN-VIEN.txt, chép gửi vào nhóm Zalo.\nGIỮ CỬA SỔ NÀY MỞ và tắt chế độ ngủ của máy. Đóng cửa sổ là link tắt.\n`);
