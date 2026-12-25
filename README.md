@@ -31,13 +31,13 @@ Bấm đúp **MO-LINK-INTERNET.bat** (thay cho CHAY-WEB.bat). Lần đầu, tạ
 2. **DigitalPlat:** tạo tài khoản tại https://dash.domain.digitalplat.org, xác nhận email. Nếu được hỏi xác minh, liên kết tài khoản GitHub.
 3. Vào **Register**, nhập `donhangxkld`, chọn `.dpdns.org`, dán hai địa chỉ ở bước 1 vào NS1 và NS2 (các ô NS còn lại để trống, giữ "External nameservers only"), chọn **Use Free Slot** rồi bấm **Register**. Quay lại Cloudflare chờ trạng thái **Active**, thường vài phút, lâu nhất khoảng một ngày.
 4. Trên máy Windows, bấm đúp **KET-NOI-TEN-MIEN.bat**. Tệp tự kiểm tra hai bước trên đã xong chưa và chỉ ra chỗ còn thiếu. Khi trình duyệt mở, đăng nhập Cloudflare, chọn tên miền, bấm **Authorize**. Phần còn lại tự làm và web mở luôn tại https://donhangxkld.dpdns.org
-5. Những lần sau chỉ cần bấm đúp **MO-LINK-INTERNET.bat**.
+5. Từ đó bấm đúp **CHAY-NGAM.bat** một lần: web chạy trong nền, không cần giữ cửa sổ, tự bật lại mỗi khi đăng nhập Windows. Tắt hẳn bằng **DUNG-WEB.bat**.
 
 Cần nhớ:
 - Tên miền hết hạn ngày **25/12/2027**. Gia hạn miễn phí trong trang DigitalPlat khi còn dưới 120 ngày (từ khoảng 27/8/2027).
 - Nhà cung cấp không cam kết giữ tên miền này lâu dài và khuyên không dùng làm địa chỉ chính thức duy nhất. Khi có khách thật, nên có thêm tên miền của công ty.
 - Tên miền khác (kể cả tên miền phụ của công ty) cũng nối được, miễn là đang do Cloudflare quản lý: mở `KET-NOI-TEN-MIEN.bat` bằng Notepad, thay tên miền ở dòng có `ket-noi-ten-mien.js`.
-- Tắt máy hoặc đóng cửa sổ là web dừng. Muốn chạy cả ngày đêm, dùng máy chủ ở phần "Đưa lên máy chủ thật".
+- Tắt máy hoặc để máy ngủ là web dừng. Muốn chạy cả ngày đêm, dùng máy chủ ở phần "Đưa lên máy chủ thật".
 
 ## Điều cần biết trước khi dùng thật
 
@@ -87,6 +87,7 @@ AI chỉ được đọc dữ liệu. Nó lỗi hoặc nói số liệu không c
 |---|---|
 | Quên mật khẩu Super Admin | Bấm đúp **CUU-HO.bat**, chọn 1. Trên máy chủ: `docker compose exec web node scripts/quan-tri.js dat-lai-mat-khau SO_DIEN_THOAI` |
 | Lỡ xóa, hỏng dữ liệu | Tắt web, bấm **CUU-HO.bat**, chọn 3. Trên máy chủ: `docker compose stop web`, rồi `docker compose run --rm web node scripts/quan-tri.js khoi-phuc TEN_BAN`, rồi `docker compose start web` |
+| Trang báo **Error 1033** hoặc 502 | Web trên máy đang tắt hoặc máy đang ngủ. Bấm đúp **CHAY-NGAM.bat**, chờ nửa phút rồi tải lại trang. Vẫn lỗi thì gửi tệp `data/nhat-ky-chay-ngam.txt` cho người hỗ trợ |
 | Zalo báo hết phiên | Vào Kết nối Zalo, quét lại mã QR |
 | "Cổng 3000 đang có chương trình khác dùng" | Web đã mở ở cửa sổ khác, dùng cửa sổ đó |
 

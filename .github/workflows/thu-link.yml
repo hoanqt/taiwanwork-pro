@@ -1,7 +1,7 @@
 name: Thử link internet
 on:
   push:
-    paths: [tests/thu-ten-mien.js, scripts/ket-noi-ten-mien.js, KET-NOI-TEN-MIEN.bat, tests/thu-link-that.js, tests/thu-link-chrome.ps1, scripts/mo-link.js, scripts/chuan-bi.bat, MO-LINK-INTERNET.bat, .github/workflows/thu-link.yml]
+    paths: [scripts/chay-ngam.js, server/index.js, CHAY-NGAM.bat, DUNG-WEB.bat, tests/thu-ten-mien.js, scripts/ket-noi-ten-mien.js, KET-NOI-TEN-MIEN.bat, tests/thu-link-that.js, tests/thu-link-chrome.ps1, scripts/mo-link.js, scripts/chuan-bi.bat, MO-LINK-INTERNET.bat, .github/workflows/thu-link.yml]
 permissions:
   contents: read
 jobs:
@@ -25,3 +25,28 @@ jobs:
           exit $code
       - name: Thử lệnh nối tên miền với công cụ Cloudflare thật
         run: node --disable-warning=ExperimentalWarning tests/thu-ten-mien.js
+      - name: Chạy ngầm bằng CHAY-NGAM.bat rồi tắt bằng DUNG-WEB.bat
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tuChay = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\TaiwanWork-tu-chay.bat"
+          function Song { try { (Invoke-WebRequest http://127.0.0.1:3000/api/health -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { $false } }
+          function Bao($ok, $viec) { if ($ok) { "ĐẠT: $viec" } else { "TRƯỢT: $viec"; Get-Content data/nhat-ky-chay-ngam.txt -Encoding utf8 -ErrorAction SilentlyContinue; exit 1 } }
+          $p = Start-Process cmd -ArgumentList '/c','CHAY-NGAM.bat khong-dung' -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput ngam.txt
+          Get-Content ngam.txt -Encoding utf8
+          Bao ($p.ExitCode -eq 0) "CHAY-NGAM.bat mở được link"
+          Start-Sleep 5
+          Bao (Song) "cửa sổ đã đóng mà web vẫn chạy"
+          $link = ([regex]'https://[a-z0-9-]+\.trycloudflare\.com').Match((Get-Content LINK-NHAN-VIEN.txt -Raw)).Value
+          node -e "fetch('$link/api/health').then(r=>r.json()).then(d=>process.exit(d.ok?0:1),()=>process.exit(1))"
+          Bao ($LASTEXITCODE -eq 0) "vào được từ internet khi chạy ngầm"
+          Bao (Test-Path $tuChay) "đã thêm vào mục tự chạy khi mở máy"
+          Get-Process node | Where-Object { $_.CommandLine -match 'server.index' } | Stop-Process -Force
+          $lai = $false; for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; if (Song) { $lai = $true; break } }
+          Bao $lai "web bị tắt ngang thì tự bật lại"
+          Start-Process cmd -ArgumentList '/c','DUNG-WEB.bat khong-dung' -Wait -WindowStyle Hidden -RedirectStandardOutput dung.txt
+          Get-Content dung.txt -Encoding utf8
+          Start-Sleep 3
+          Bao (-not (Song)) "DUNG-WEB.bat tắt được web"
+          Bao (-not (Get-Process cloudflared*, *cloudflared* -ErrorAction SilentlyContinue)) "không còn tiến trình đường hầm sót lại"
+          Bao (-not (Test-Path $tuChay)) "đã bỏ khỏi mục tự chạy"

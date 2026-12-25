@@ -27,7 +27,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 | Quét, tiến độ, báo cáo | `server/scanner.js` |
 | Zalo | `server/zalo/` |
 | Trợ lý | `server/agent/`, chỉ dẫn trong `server/agent/chi-dan/` |
-| Mở link internet, tên miền | `scripts/mo-link.js`, `scripts/ket-noi-ten-mien.js` |
+| Mở link internet, tên miền | `scripts/mo-link.js`, `scripts/ket-noi-ten-mien.js`, chạy ngầm `scripts/chay-ngam.js` |
 | Trang công khai | `public/index.html`, `public/app.js` |
 | Trang quản trị | `public/admin.html`, `public/admin.js`, `public/admin.css` |
 | Bản GitHub Pages | `docs/` chép từ `public/`, trừ `docs/config.js` và `docs/euro.html` |

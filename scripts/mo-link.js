@@ -83,15 +83,16 @@ async function main() {
   fs.rmSync(LINK_FILE, { force: true });
   const stop = code => {
     if (stopping) return; stopping = true; fs.rmSync(LINK_FILE, { force: true });
-    if (tunnel) tunnel.kill(); if (server && server.exitCode === null) { server.once("exit", () => process.exit(code)); server.kill("SIGTERM"); setTimeout(() => process.exit(code), 8000); } else process.exit(code);
+    if (tunnel) tunnel.kill(); if (server && server.exitCode === null) { server.once("exit", () => process.exit(code)); if (server.connected) server.send("dung"); else server.kill("SIGTERM"); setTimeout(() => process.exit(code), 8000); } else process.exit(code);
   };
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => stop(0));
+  if (process.send) { process.on("message", m => { if (m === "dung") stop(0); }); process.on("disconnect", () => stop(0)); }
   const openUrl = u => { if (!quiet && process.platform === "win32") spawn("cmd", ["/c", "start", "", u], { stdio: "ignore", detached: true }).unref(); };
   const healthy = async () => { const r = await get(`${local}/api/health`); return r.status === 200 && !!(r.data && r.data.ok); };
 
   try {
     if (!(await healthy())) {
-      server = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(ROOT, "server", "index.js")], { cwd: ROOT, stdio: "inherit" });
+      server = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(ROOT, "server", "index.js")], { cwd: ROOT, windowsHide: quiet, stdio: ["inherit", "inherit", "inherit", "ipc"] });
       server.once("exit", c => { if (!stopping) { console.error("Web đã dừng nên link cũng tắt."); stop(c || 1); } });
       for (let i = 0; !(await healthy()); i++) { if (i > 60) throw new Error("Web không khởi động được."); await wait(500); }
     }
@@ -106,7 +107,7 @@ async function main() {
     for (let round = 0; !stopping; round++) {
       if (round) { console.log("\nLink cũ đã mất kết nối, đang mở link mới..."); fs.rmSync(LINK_FILE, { force: true }); await wait(Math.min(60, 5 * round) * 1000); }
       let log = "", exited = false;
-      tunnel = spawn(tool, fixed ? ["tunnel", "--no-autoupdate", "--config", tunnelConfig, "run"] : ["tunnel", "--no-autoupdate", "--url", local], { stdio: ["ignore", "pipe", "pipe"] });
+      tunnel = spawn(tool, fixed ? ["tunnel", "--no-autoupdate", "--config", tunnelConfig, "run"] : ["tunnel", "--no-autoupdate", "--url", local], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
       tunnel.once("exit", () => { exited = true; }); tunnel.once("error", () => { exited = true; });
       const read = d => { log = (log + d).slice(-20000); }; tunnel.stdout.on("data", read); tunnel.stderr.on("data", read);
       console.log(fixed ? `Đang nối ${fixed} vào máy này...` : "Đang mở link ra internet...");
@@ -117,9 +118,9 @@ async function main() {
       if (!ok) { if (!stopping) console.error((fixed ? "Chưa vào được tên miền. Kiểm tra trên Cloudflare tên miền đã Active chưa. Nếu rồi, chạy lại KET-NOI-TEN-MIEN.bat.\n" : "Chưa mở được link. Kiểm tra mạng, sẽ thử lại.\n") + log.split("\n").filter(l => / ERR /.test(l)).slice(-3).join("\n")); tunnel.kill(); if (round >= 5) throw new Error("Đã thử nhiều lần không được. Mạng này có thể chặn Cloudflare, hãy thử mạng khác (ví dụ phát 4G)."); continue; }
       round = 0;
       fs.writeFileSync(LINK_FILE, "\ufeff" + messageFor(link, !!fixed).replace(/\n/g, "\r\n"));
-      console.log(`\n${"=".repeat(64)}\n  LINK CHO NHÂN VIÊN:  ${link}\n  LINK CHO CÁN BỘ:     ${link}/admin.html\n${"=".repeat(64)}\nTin nhắn soạn sẵn nằm trong tệp LINK-NHAN-VIEN.txt, chép gửi vào nhóm Zalo.\nGIỮ CỬA SỔ NÀY MỞ và tắt chế độ ngủ của máy. Đóng cửa sổ là link tắt.\n`);
+      console.log(`\n${"=".repeat(64)}\n  LINK CHO NHÂN VIÊN:  ${link}\n  LINK CHO CÁN BỘ:     ${link}/admin.html\n${"=".repeat(64)}\nTin nhắn soạn sẵn nằm trong tệp LINK-NHAN-VIEN.txt, chép gửi vào nhóm Zalo.\nGIỮ CỬA SỔ NÀY MỞ, đóng là web tắt. Muốn chạy không cần cửa sổ: bấm đúp CHAY-NGAM.bat\n`);
       if (!quiet && process.platform === "win32") spawn("notepad", [LINK_FILE], { stdio: "ignore", detached: true }).unref();
-      for (let bad = 0; !exited && !stopping && bad < 5;) { await wait(30000); if (exited || stopping) break; bad = (await reachable(link)) ? 0 : bad + 1; if (bad === 2) console.log("Link đang chập chờn, kiểm tra mạng của máy này."); }
+      for (let bad = 0; !exited && !stopping && bad < 5;) { await wait(30000); if (exited || stopping) break; if (!(await healthy()) && !(await healthy())) throw new Error("Web trên máy này đã dừng."); bad = (await reachable(link)) ? 0 : bad + 1; if (bad === 2) console.log("Link đang chập chờn, kiểm tra mạng của máy này."); }
       if (!stopping) tunnel.kill();
     }
   } catch (err) { console.error("\n" + err.message); stop(1); }
