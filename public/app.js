@@ -213,6 +213,8 @@ function switchView(view) {
     const nav = document.getElementById(`nav-${v}`);
     if (nav) nav.classList.toggle("active", v === view);
   });
+  const spotBand = document.getElementById("top-spotlight-band");
+  if (spotBand) spotBand.classList.toggle("hidden", view !== "orders");
   if (view === "officers") renderOfficersDirectory();
   if (view === "admin") loadAdminData();
 }
