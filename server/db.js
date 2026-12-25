@@ -179,11 +179,35 @@ async function initDb() {
       officer_id TEXT PRIMARY KEY,
       zalo_name TEXT DEFAULT '',
       zalo_phone TEXT DEFAULT '',
+      zalo_uid TEXT DEFAULT '',
+      login_method TEXT DEFAULT '',
+      session_token TEXT DEFAULT '',
+      logged_in_at TEXT DEFAULT '',
+      selected_group_ids_json TEXT DEFAULT '[]',
       mode TEXT DEFAULT 'zalo_web_bridge',
       connected INTEGER NOT NULL DEFAULT 0,
       auto_scan_30m INTEGER NOT NULL DEFAULT 1,
       ai_dedup INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS officer_applications (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      zalo_name TEXT DEFAULT '',
+      email TEXT DEFAULT '',
+      password_hash TEXT NOT NULL,
+      title TEXT DEFAULT 'Cán bộ tuyển dụng Đài Loan',
+      facebook_url TEXT DEFAULT '',
+      regions_json TEXT DEFAULT '[]',
+      bio TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      reject_reason TEXT DEFAULT '',
+      reviewed_by TEXT DEFAULT '',
+      reviewed_at TEXT DEFAULT '',
+      created_user_id TEXT DEFAULT '',
+      created_at TEXT NOT NULL
     );
   `);
 
@@ -194,16 +218,36 @@ async function initDb() {
     "ALTER TABLE orders ADD COLUMN source_sender_name TEXT DEFAULT ''",
     "ALTER TABLE orders ADD COLUMN source_sender_zalo TEXT DEFAULT ''",
     "ALTER TABLE ingest_logs ADD COLUMN source_group_name TEXT DEFAULT ''",
-    "ALTER TABLE ingest_logs ADD COLUMN source_sender_name TEXT DEFAULT ''"
+    "ALTER TABLE ingest_logs ADD COLUMN source_sender_name TEXT DEFAULT ''",
+    "ALTER TABLE zalo_connections ADD COLUMN zalo_uid TEXT DEFAULT ''",
+    "ALTER TABLE zalo_connections ADD COLUMN login_method TEXT DEFAULT ''",
+    "ALTER TABLE zalo_connections ADD COLUMN session_token TEXT DEFAULT ''",
+    "ALTER TABLE zalo_connections ADD COLUMN logged_in_at TEXT DEFAULT ''",
+    "ALTER TABLE zalo_connections ADD COLUMN selected_group_ids_json TEXT DEFAULT '[]'"
   ].forEach(sql => { try { dbInstance.run(sql); } catch {} });
 
   const userCount = oneRow("SELECT COUNT(*) AS c FROM users");
   if (!userCount || userCount.c === 0) {
     seedInitialData();
+  } else {
+    // Migrate default admin account to configured phone/password if still on legacy seed
+    const existingAdmin = oneRow("SELECT id, phone FROM users WHERE id = 'admin-1'");
+    if (existingAdmin && existingAdmin.phone === "0988001122") {
+      const adminPhone = "0968267813";
+      const adminPass = process.env.DEFAULT_ADMIN_PASSWORD || "Dailoan@123";
+      dbInstance.run(
+        "UPDATE users SET phone = ?, zalo_url = ?, password_hash = ? WHERE id = 'admin-1'",
+        [adminPhone, `https://zalo.me/${adminPhone}`, hashPassword(adminPass)]
+      );
+    }
   }
   const srcCount = oneRow("SELECT COUNT(*) AS c FROM watch_sources");
   if (!srcCount || srcCount.c === 0) {
     seedWatchSources();
+  }
+  const appCount = oneRow("SELECT COUNT(*) AS c FROM officer_applications");
+  if (!appCount || appCount.c === 0) {
+    seedOfficerApplications();
   }
   persistDb();
   return dbInstance;
@@ -215,12 +259,12 @@ function seedInitialData() {
     {
       id: "admin-1",
       email: "admin@taiwanwork.vn",
-      password: process.env.DEFAULT_ADMIN_PASSWORD || "Admin@123",
+      password: process.env.DEFAULT_ADMIN_PASSWORD || "Dailoan@123",
       role: "admin",
       name: "Quản trị viên Hệ thống",
       title: "Giám đốc Điều hành & Kiểm duyệt Đơn hàng",
-      phone: "0988001122",
-      zalo_url: "https://zalo.me/0988001122",
+      phone: "0968267813",
+      zalo_url: "https://zalo.me/0968267813",
       facebook_url: "https://facebook.com/taiwanwork.vn",
       regions: ["Đài Bắc", "Đài Trung", "Đài Nam", "Đông Đài Loan"],
       avatar_color: "#072930",
@@ -886,8 +930,30 @@ function listOfficers(includePrivate = false) {
   return rows.map(r => formatUserPublic(r, includePrivate));
 }
 
+function normalizePhone(raw) {
+  let digits = String(raw || "").replace(/\D/g, "");
+  if (digits.startsWith("84") && digits.length === 11) {
+    digits = "0" + digits.slice(2);
+  }
+  return digits;
+}
+
 function getUserByEmail(email) {
-  return oneRow("SELECT * FROM users WHERE lower(email) = lower(?)", [email]);
+  return oneRow("SELECT * FROM users WHERE lower(email) = lower(?)", [String(email || "").trim()]);
+}
+
+function getUserByPhone(phone) {
+  const digits = normalizePhone(phone);
+  if (!digits) return null;
+  const rows = allRows("SELECT * FROM users");
+  return rows.find(r => normalizePhone(r.phone) === digits) || null;
+}
+
+function getUserByIdentifier(identifier) {
+  const raw = String(identifier || "").trim();
+  if (!raw) return null;
+  if (raw.includes("@")) return getUserByEmail(raw);
+  return getUserByPhone(raw) || getUserByEmail(raw);
 }
 
 function getUserById(id) {
@@ -1348,6 +1414,15 @@ function deleteWatchSource(id) {
   return true;
 }
 
+const DEFAULT_ZALO_GROUP_CATALOG = [
+  { group_id: "zalo-group-001", name: "Nhóm Zalo Kho Đơn Đài Bắc - CTV", region: "Đài Bắc", members: 186, last_active: "2 phút trước", default_status: "open" },
+  { group_id: "zalo-group-002", name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", region: "Đài Trung", members: 142, last_active: "5 phút trước", default_status: "pending" },
+  { group_id: "zalo-group-003", name: "Nhóm Chủ Xưởng Đài Nam - Cao Hùng", region: "Đài Nam", members: 118, last_active: "12 phút trước", default_status: "open" },
+  { group_id: "zalo-group-004", name: "Nhóm Hộ Lý & Giúp Việc Đài Loan", region: "Toàn Đài Loan", members: 94, last_active: "18 phút trước", default_status: "open" },
+  { group_id: "zalo-group-005", name: "Nhóm Đơn CNC & Điện Tử Đào Viên - Tân Trúc", region: "Đài Bắc", members: 164, last_active: "25 phút trước", default_status: "urgent" },
+  { group_id: "zalo-group-006", name: "Nhóm Đơn Xây Dựng & Phí Thấp Bay Nhanh", region: "Đài Nam", members: 89, last_active: "40 phút trước", default_status: "open" }
+];
+
 function getZaloConnection(officerId) {
   const row = oneRow("SELECT * FROM zalo_connections WHERE officer_id = ?", [officerId]);
   if (!row) {
@@ -1355,6 +1430,10 @@ function getZaloConnection(officerId) {
       officer_id: officerId,
       zalo_name: "",
       zalo_phone: "",
+      zalo_uid: "",
+      login_method: "",
+      logged_in_at: "",
+      selected_group_ids: [],
       mode: "zalo_web_bridge",
       connected: false,
       auto_scan_30m: true,
@@ -1362,10 +1441,16 @@ function getZaloConnection(officerId) {
       updated_at: ""
     };
   }
+  let selectedIds = [];
+  try { selectedIds = JSON.parse(row.selected_group_ids_json || "[]"); } catch {}
   return {
     officer_id: row.officer_id,
     zalo_name: row.zalo_name || "",
     zalo_phone: row.zalo_phone || "",
+    zalo_uid: row.zalo_uid || "",
+    login_method: row.login_method || "",
+    logged_in_at: row.logged_in_at || "",
+    selected_group_ids: Array.isArray(selectedIds) ? selectedIds : [],
     mode: row.mode || "zalo_web_bridge",
     connected: Boolean(row.connected),
     auto_scan_30m: Boolean(row.auto_scan_30m),
@@ -1376,21 +1461,192 @@ function getZaloConnection(officerId) {
 
 function saveZaloConnection(officerId, data = {}) {
   const cur = getZaloConnection(officerId);
+  const existingRow = oneRow("SELECT session_token FROM zalo_connections WHERE officer_id = ?", [officerId]);
   const now = new Date().toISOString();
+  const nextConnected = data.connected !== undefined ? (data.connected ? 1 : 0) : (cur.connected ? 1 : 0);
+  const nextSelectedIds = Array.isArray(data.selected_group_ids) ? data.selected_group_ids : cur.selected_group_ids;
   const next = {
     zalo_name: data.zalo_name !== undefined ? String(data.zalo_name).trim() : cur.zalo_name,
     zalo_phone: data.zalo_phone !== undefined ? String(data.zalo_phone).trim() : cur.zalo_phone,
+    zalo_uid: data.zalo_uid !== undefined ? String(data.zalo_uid).trim() : cur.zalo_uid,
+    login_method: data.login_method !== undefined ? String(data.login_method).trim() : cur.login_method,
+    session_token: data.session_token !== undefined ? String(data.session_token) : (existingRow?.session_token || ""),
+    logged_in_at: data.logged_in_at !== undefined ? String(data.logged_in_at) : (nextConnected ? (cur.logged_in_at || now) : ""),
+    selected_group_ids_json: JSON.stringify(nextSelectedIds),
     mode: data.mode !== undefined ? String(data.mode) : cur.mode,
-    connected: data.connected !== undefined ? (data.connected ? 1 : 0) : (cur.connected ? 1 : 0),
+    connected: nextConnected,
     auto_scan_30m: data.auto_scan_30m !== undefined ? (data.auto_scan_30m ? 1 : 0) : (cur.auto_scan_30m ? 1 : 0),
     ai_dedup: data.ai_dedup !== undefined ? (data.ai_dedup ? 1 : 0) : (cur.ai_dedup ? 1 : 0)
   };
   runSql(
-    `INSERT OR REPLACE INTO zalo_connections (officer_id, zalo_name, zalo_phone, mode, connected, auto_scan_30m, ai_dedup, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [officerId, next.zalo_name, next.zalo_phone, next.mode, next.connected, next.auto_scan_30m, next.ai_dedup, now]
+    `INSERT OR REPLACE INTO zalo_connections (
+      officer_id, zalo_name, zalo_phone, zalo_uid, login_method, session_token, logged_in_at,
+      selected_group_ids_json, mode, connected, auto_scan_30m, ai_dedup, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      officerId, next.zalo_name, next.zalo_phone, next.zalo_uid, next.login_method,
+      next.session_token, next.logged_in_at, next.selected_group_ids_json,
+      next.mode, next.connected, next.auto_scan_30m, next.ai_dedup, now
+    ]
   );
   return getZaloConnection(officerId);
+}
+
+function disconnectZaloConnection(officerId) {
+  const conn = saveZaloConnection(officerId, {
+    connected: false,
+    session_token: "",
+    logged_in_at: "",
+    selected_group_ids: []
+  });
+  runSql("UPDATE watch_sources SET enabled = 0 WHERE officer_id = ? AND source_type = 'zalo'", [officerId]);
+  return conn;
+}
+
+function listDiscoveredZaloGroups(officerId) {
+  const conn = getZaloConnection(officerId);
+  const existingZaloSources = listWatchSources(officerId).filter(s => s.source_type === "zalo");
+  const selectedSet = new Set(conn.selected_group_ids || []);
+  const byTarget = new Map();
+
+  for (const cat of DEFAULT_ZALO_GROUP_CATALOG) {
+    byTarget.set(cat.group_id, {
+      group_id: cat.group_id,
+      name: cat.name,
+      region: cat.region,
+      members: cat.members,
+      last_active: cat.last_active,
+      default_status: cat.default_status,
+      selected: false,
+      source_id: ""
+    });
+  }
+
+  for (const s of existingZaloSources) {
+    const prev = byTarget.get(s.target);
+    const isSelected = conn.connected && s.enabled && selectedSet.has(s.target);
+    if (prev) {
+      prev.name = s.name || prev.name;
+      prev.default_status = s.default_status || prev.default_status;
+      prev.selected = isSelected;
+      prev.source_id = s.id;
+    } else {
+      byTarget.set(s.target, {
+        group_id: s.target,
+        name: s.name,
+        region: "Nhóm riêng",
+        members: 45,
+        last_active: "Vừa thêm",
+        default_status: s.default_status || "open",
+        selected: isSelected,
+        source_id: s.id
+      });
+    }
+  }
+
+  return Array.from(byTarget.values());
+}
+
+function syncSelectedZaloGroups(officerId, groups = []) {
+  const conn = getZaloConnection(officerId);
+  if (!conn.connected) {
+    throw new Error("Vui lòng đăng nhập nick Zalo trước khi chọn nhóm.");
+  }
+  const normalized = [];
+  const seen = new Set();
+  for (const g of Array.isArray(groups) ? groups : []) {
+    const gid = String(g.group_id || g.target || "").trim();
+    const gname = String(g.name || gid).trim();
+    if (!gid || seen.has(gid)) continue;
+    seen.add(gid);
+    normalized.push({
+      group_id: gid,
+      name: gname,
+      default_status: ["open", "pending", "urgent"].includes(g.default_status) ? g.default_status : "open"
+    });
+  }
+  if (normalized.length === 0) {
+    throw new Error("Cán bộ tuyển dụng phải chọn ít nhất 1 nhóm Zalo theo dõi.");
+  }
+
+  const existingZalo = listWatchSources(officerId).filter(s => s.source_type === "zalo");
+  const existingByTarget = new Map(existingZalo.map(s => [s.target, s]));
+
+  // Disable previously enabled Zalo groups for this officer that are not in the new selection
+  for (const s of existingZalo) {
+    if (!seen.has(s.target) && s.enabled) {
+      updateWatchSource(s.id, { enabled: false });
+    }
+  }
+
+  const prevSelectedSet = new Set(conn.selected_group_ids || []);
+  const selectedSources = [];
+  const newlyAddedSources = [];
+  for (const item of normalized) {
+    const cur = existingByTarget.get(item.group_id);
+    if (cur) {
+      const wasActive = Boolean(cur.enabled && prevSelectedSet.has(item.group_id));
+      const updated = updateWatchSource(cur.id, {
+        name: item.name,
+        default_status: item.default_status,
+        enabled: true,
+        ai_dedup: conn.ai_dedup !== false
+      });
+      selectedSources.push(updated);
+      if (!wasActive) newlyAddedSources.push(updated);
+    } else {
+      const created = createWatchSource({
+        officer_id: officerId,
+        source_type: "zalo",
+        name: item.name,
+        target: item.group_id,
+        file_types: ["text", "image", "word", "pdf"],
+        default_status: item.default_status,
+        interval_minutes: 30,
+        enabled: true,
+        ai_dedup: conn.ai_dedup !== false
+      });
+      selectedSources.push(created);
+      newlyAddedSources.push(created);
+    }
+  }
+
+  const updatedConn = saveZaloConnection(officerId, {
+    connected: true,
+    selected_group_ids: normalized.map(x => x.group_id)
+  });
+
+  return {
+    connection: updatedConn,
+    selected_groups: selectedSources,
+    newly_added_groups: newlyAddedSources
+  };
+}
+
+function getZaloSetupStatus(user) {
+  if (!user) return null;
+  const conn = getZaloConnection(user.id);
+  const myZaloSources = listWatchSources(user.id).filter(s => s.source_type === "zalo" && s.enabled);
+  const selectedIds = new Set(conn.selected_group_ids || []);
+  const selectedGroups = conn.connected
+    ? myZaloSources.filter(s => selectedIds.size === 0 || selectedIds.has(s.target))
+    : [];
+  const selectedCount = conn.connected && selectedIds.size > 0 ? selectedGroups.length : 0;
+  const required = user.role === "officer";
+  const ready = Boolean(conn.connected && selectedCount > 0);
+  return {
+    required,
+    ready,
+    connected: Boolean(conn.connected),
+    zalo_name: conn.zalo_name || "",
+    zalo_phone: conn.zalo_phone || "",
+    zalo_uid: conn.zalo_uid || "",
+    login_method: conn.login_method || "",
+    logged_in_at: conn.logged_in_at || "",
+    selected_count: selectedCount,
+    selected_groups: selectedGroups,
+    connection: conn
+  };
 }
 
 function logIngest({ agent_type, source_ref, source_group_name, source_sender_name, order_id, status, message }) {
@@ -1479,12 +1735,228 @@ function queryPostingHistory({ q = "", group = "", status = "all", officerId = n
   return filtered;
 }
 
+function seedOfficerApplications() {
+  const now = new Date(Date.now() - 25 * 60 * 1000).toISOString();
+  runSql(
+    `INSERT OR IGNORE INTO officer_applications (
+      id, name, phone, zalo_name, email, password_hash, title, facebook_url, regions_json, bio,
+      status, reject_reason, reviewed_by, reviewed_at, created_user_id, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', '', '', ?)`,
+    [
+      "app-seed-1",
+      "Phạm Minh Tuấn",
+      "0936889911",
+      "Minh Tuấn XKLĐ Đài Loan",
+      "tuantuyen@taiwanwork.vn",
+      hashPassword("Canbo@123"),
+      "Chuyên viên Tuyển dụng Đơn Công Xưởng & CNC",
+      "https://facebook.com/minhtuan.xkld.dailoan",
+      JSON.stringify(["Đài Bắc", "Đài Trung"]),
+      "5 năm tuyển dụng lao động Đài Loan khu vực Đào Viên & Đài Trung, có sẵn 4 nhóm Zalo chủ xưởng & CTV.",
+      now
+    ]
+  );
+}
+
+function formatOfficerApplication(row) {
+  if (!row) return null;
+  let regions = [];
+  try { regions = JSON.parse(row.regions_json || "[]"); } catch {}
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    phone_masked: maskPhone(row.phone),
+    zalo_name: row.zalo_name || row.name,
+    zalo_url: `https://zalo.me/${row.phone}`,
+    email: row.email || "",
+    title: row.title || "Cán bộ tuyển dụng Đài Loan",
+    facebook_url: row.facebook_url || "",
+    regions: Array.isArray(regions) ? regions : [],
+    bio: row.bio || "",
+    status: row.status || "pending",
+    reject_reason: row.reject_reason || "",
+    reviewed_by: row.reviewed_by || "",
+    reviewed_at: row.reviewed_at || "",
+    created_user_id: row.created_user_id || "",
+    created_at: row.created_at
+  };
+}
+
+function getOfficerApplicationById(id) {
+  return formatOfficerApplication(oneRow("SELECT * FROM officer_applications WHERE id = ?", [id]));
+}
+
+function getLatestApplicationByPhone(phone) {
+  const digits = normalizePhone(phone);
+  if (!digits) return null;
+  const rows = allRows("SELECT * FROM officer_applications ORDER BY created_at DESC");
+  const found = rows.find(r => normalizePhone(r.phone) === digits);
+  return formatOfficerApplication(found);
+}
+
+function listOfficerApplications({ status = "all" } = {}) {
+  const rows = allRows("SELECT * FROM officer_applications ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, created_at DESC");
+  let list = rows.map(formatOfficerApplication);
+  if (status && status !== "all") {
+    list = list.filter(a => a.status === status);
+  }
+  return list;
+}
+
+function createOfficerApplication(data = {}) {
+  const name = String(data.name || "").trim();
+  const digits = normalizePhone(data.phone || "");
+  if (!name || name.length < 2) {
+    const err = new Error("Vui lòng nhập họ và tên đầy đủ của cán bộ tuyển dụng.");
+    err.status = 400;
+    throw err;
+  }
+  if (digits.length < 9 || digits.length > 11 || !digits.startsWith("0")) {
+    const err = new Error("Vui lòng nhập số điện thoại Việt Nam hợp lệ có đăng ký Zalo (VD: 09xxxxxxxx).");
+    err.status = 400;
+    throw err;
+  }
+  if (getUserByPhone(digits)) {
+    const err = new Error("Số điện thoại Zalo này đã là tài khoản Cán bộ/Admin trong hệ thống. Vui lòng đăng nhập ngay.");
+    err.status = 409;
+    throw err;
+  }
+  const existingApp = getLatestApplicationByPhone(digits);
+  if (existingApp && existingApp.status === "pending") {
+    const err = new Error("Số điện thoại Zalo này đã gửi yêu cầu đăng ký và đang chờ Admin duyệt.");
+    err.status = 409;
+    throw err;
+  }
+
+  const email = String(data.email || "").trim().toLowerCase();
+  if (email && getUserByEmail(email)) {
+    const err = new Error("Email này đã tồn tại trong hệ thống. Bạn có thể bỏ trống email hoặc dùng email khác.");
+    err.status = 409;
+    throw err;
+  }
+
+  const regions = Array.isArray(data.regions)
+    ? data.regions.filter(Boolean)
+    : String(data.regions || "Đài Bắc").split(",").map(s => s.trim()).filter(Boolean);
+  const id = `app-${Date.now().toString(36)}-${Math.floor(100 + Math.random() * 899)}`;
+  const now = new Date().toISOString();
+  const rawPass = String(data.password || "").trim() || "Canbo@123";
+
+  runSql(
+    `INSERT INTO officer_applications (
+      id, name, phone, zalo_name, email, password_hash, title, facebook_url, regions_json, bio,
+      status, reject_reason, reviewed_by, reviewed_at, created_user_id, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', '', '', ?)`,
+    [
+      id,
+      name,
+      digits,
+      String(data.zalo_name || name).trim(),
+      email,
+      hashPassword(rawPass),
+      String(data.title || "Cán bộ tuyển dụng Đài Loan").trim(),
+      String(data.facebook_url || "").trim(),
+      JSON.stringify(regions.length ? regions : ["Đài Bắc"]),
+      String(data.bio || "").trim(),
+      now
+    ]
+  );
+  return getOfficerApplicationById(id);
+}
+
+function approveOfficerApplication(id, adminUser) {
+  const row = oneRow("SELECT * FROM officer_applications WHERE id = ?", [id]);
+  if (!row) {
+    const err = new Error("Không tìm thấy yêu cầu đăng ký cán bộ.");
+    err.status = 404;
+    throw err;
+  }
+  if (row.status === "approved") {
+    const existing = row.created_user_id ? getUserById(row.created_user_id) : getUserByPhone(row.phone);
+    return {
+      application: formatOfficerApplication(row),
+      officer: formatUserPublic(existing, true)
+    };
+  }
+  if (getUserByPhone(row.phone)) {
+    const err = new Error("Số điện thoại Zalo này đã có tài khoản trong hệ thống.");
+    err.status = 409;
+    throw err;
+  }
+
+  const now = new Date().toISOString();
+  const newUserId = `off-${Date.now().toString(36)}`;
+  const digits = normalizePhone(row.phone);
+  let userEmail = String(row.email || "").trim().toLowerCase();
+  if (!userEmail || getUserByEmail(userEmail)) {
+    userEmail = `cb.${digits}@taiwanwork.vn`;
+    if (getUserByEmail(userEmail)) {
+      userEmail = `cb.${digits}.${Date.now().toString(36)}@taiwanwork.vn`;
+    }
+  }
+  const palette = ["#0d434e", "#0f766e", "#b45309", "#1d4ed8", "#9f1239", "#4338ca"];
+  const color = palette[Math.floor(Math.random() * palette.length)];
+
+  runSql(
+    `INSERT INTO users (id, email, password_hash, role, name, title, phone, zalo_url, facebook_url, regions_json, avatar_url, avatar_color, bio, working_hours, created_at)
+     VALUES (?, ?, ?, 'officer', ?, ?, ?, ?, ?, ?, '', ?, ?, '08:00 – 21:30 (T2 – CN)', ?)`,
+    [
+      newUserId,
+      userEmail,
+      row.password_hash,
+      row.name,
+      row.title || "Cán bộ tuyển dụng Đài Loan",
+      digits,
+      `https://zalo.me/${digits}`,
+      row.facebook_url || "",
+      row.regions_json || '["Đài Bắc"]',
+      color,
+      row.bio || "",
+      now
+    ]
+  );
+
+  runSql(
+    `UPDATE officer_applications SET status='approved', reject_reason='', reviewed_by=?, reviewed_at=?, created_user_id=? WHERE id=?`,
+    [adminUser?.name || "Admin", now, newUserId, id]
+  );
+
+  return {
+    application: getOfficerApplicationById(id),
+    officer: formatUserPublic(getUserById(newUserId), true)
+  };
+}
+
+function rejectOfficerApplication(id, adminUser, reason = "") {
+  const row = oneRow("SELECT * FROM officer_applications WHERE id = ?", [id]);
+  if (!row) {
+    const err = new Error("Không tìm thấy yêu cầu đăng ký cán bộ.");
+    err.status = 404;
+    throw err;
+  }
+  if (row.status === "approved") {
+    const err = new Error("Yêu cầu này đã được duyệt thành tài khoản Cán bộ.");
+    err.status = 400;
+    throw err;
+  }
+  const now = new Date().toISOString();
+  runSql(
+    `UPDATE officer_applications SET status='rejected', reject_reason=?, reviewed_by=?, reviewed_at=? WHERE id=?`,
+    [String(reason || "Hồ sơ chưa đạt yêu cầu xác minh.").trim(), adminUser?.name || "Admin", now, id]
+  );
+  return getOfficerApplicationById(id);
+}
+
 module.exports = {
   TAIWAN_REGIONS,
   INDUSTRIES,
   initDb,
+  normalizePhone,
   listOfficers,
   getUserByEmail,
+  getUserByPhone,
+  getUserByIdentifier,
   getUserById,
   formatUserPublic,
   createOfficer,
@@ -1501,6 +1973,16 @@ module.exports = {
   deleteWatchSource,
   getZaloConnection,
   saveZaloConnection,
+  disconnectZaloConnection,
+  listDiscoveredZaloGroups,
+  syncSelectedZaloGroups,
+  getZaloSetupStatus,
+  createOfficerApplication,
+  listOfficerApplications,
+  getOfficerApplicationById,
+  getLatestApplicationByPhone,
+  approveOfficerApplication,
+  rejectOfficerApplication,
   logIngest,
   listIngestLogs,
   queryPostingHistory

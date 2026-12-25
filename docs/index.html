@@ -102,16 +102,23 @@
     <section id="view-orders" class="section-stack">
       <!-- THANH THAO TÁC NHANH CHO CÁN BỘ / ADMIN (CHỈ HIỆN KHI ĐĂNG NHẬP) -->
       <div id="staff-quick-bar" class="card staff-quick-bar hidden" aria-label="Công cụ nhanh cho Cán bộ và Admin">
+        <div id="staff-zalo-alert" class="zalo-required-banner hidden">
+          <div>
+            <strong>⚠️ Yêu cầu hoàn tất kết nối Zalo Cán bộ:</strong>
+            <span id="staff-zalo-alert-text">Vui lòng đăng nhập nick Zalo và chọn ít nhất 1 nhóm Zalo theo dõi để mở khóa đăng đơn &amp; tự động quét AI.</span>
+          </div>
+          <button type="button" class="btn btn-zalo btn-sm" onclick="openZaloOnboardingModal()">🔐 Đăng nhập nick Zalo &amp; Chọn nhóm</button>
+        </div>
         <div class="staff-quick-head">
           <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
             <strong style="font-size:13.5px;color:var(--brand-dark);">🔐 Công cụ Cán bộ / Admin</strong>
-            <span id="staff-zalo-status-pill" class="badge b-open">💬 Zalo: Đã kết nối</span>
+            <span id="staff-zalo-status-pill" class="badge b-closed">💬 Zalo: Chưa đăng nhập</span>
             <span id="staff-autoscan-pill" class="badge b-pending tabular">🤖 Quét 30p: 30:00</span>
           </div>
           <span style="font-size:11.5px;color:var(--text-muted);">Nguồn nhóm Zalo &amp; người đăng chỉ hiện với Cán bộ/Admin</span>
         </div>
         <div class="staff-quick-actions">
-          <button type="button" class="btn btn-zalo btn-sm" onclick="openAgentModal('zalo')">💬 Kết nối &amp; Chọn nhóm Zalo</button>
+          <button type="button" class="btn btn-zalo btn-sm" onclick="openZaloOnboardingModal()">💬 Nick Zalo &amp; Chọn nhóm</button>
           <button type="button" class="btn btn-agent btn-sm" onclick="openAgentModal('paste')">➕ Đăng đơn mới</button>
           <button type="button" class="btn btn-brand btn-sm" onclick="openAgentModal('history')">📜 Lịch sử &amp; Tra nguồn Zalo</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="triggerAutoScanNow()">🔄 Quét AI ngay</button>
@@ -295,6 +302,29 @@
         </div>
       </div>
 
+      <!-- ADMIN DUYỆT YÊU CẦU ĐĂNG KÝ LÀM CÁN BỘ TUYỂN DỤNG -->
+      <div id="admin-applications-card" class="card hidden" style="padding:16px 18px;border-top:3px solid #f59e0b;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 style="margin:0;font-size:16px;">🪪 Yêu Cầu Đăng Ký Làm Cán Bộ Tuyển Dụng (Admin duyệt)</h3>
+              <span id="admin-apps-pending-badge" class="badge b-urgent tabular">0 chờ duyệt</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">
+              Người đăng ký mới chỉ có thể đăng nhập bằng SĐT Zalo sau khi Admin bấm <strong>Duyệt &amp; Cấp tài khoản</strong>.
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-outline btn-sm app-filter-btn active" data-appst="pending" onclick="setAdminAppsFilter('pending')">⏳ Chờ duyệt</button>
+            <button type="button" class="btn btn-outline btn-sm app-filter-btn" data-appst="approved" onclick="setAdminAppsFilter('approved')">✅ Đã duyệt</button>
+            <button type="button" class="btn btn-outline btn-sm app-filter-btn" data-appst="rejected" onclick="setAdminAppsFilter('rejected')">✕ Từ chối</button>
+            <button type="button" class="btn btn-outline btn-sm app-filter-btn" data-appst="all" onclick="setAdminAppsFilter('all')">Tất cả</button>
+            <button type="button" class="btn btn-brand btn-sm" onclick="loadOfficerApplications()">↻ Làm mới</button>
+          </div>
+        </div>
+        <div id="admin-applications-list" class="app-review-grid"></div>
+      </div>
+
       <!-- AI AUTO-SCAN 30 PHÚT & NGUỒN THƯ MỤC / NHÓM ZALO -->
       <div class="card" style="padding:16px 18px;border-top:3px solid var(--brand);">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
@@ -305,11 +335,11 @@
               <span id="autoscan-countdown" class="badge b-pending tabular">Quét tự động sau: 30:00</span>
             </div>
             <div style="font-size:12.5px;color:var(--text-muted);margin-top:4px;">
-              Hệ thống tự động quét file <strong>Ảnh, Word (.docx), PDF</strong> trong thư mục &amp; tin nhắn các <strong>Nhóm Zalo</strong> đã chọn. AI tự nhận diện và bỏ qua đơn cũ, chỉ đăng đơn mới cập nhật.
+              Khi thêm <strong>Nhóm Zalo</strong> mới, hệ thống tự động quét đơn hàng trong <strong>3 ngày gần nhất</strong> và đăng trực tiếp lên website. Sau đó AI tiếp tục tự quét định kỳ mỗi 30 phút &amp; lọc đơn trùng.
             </div>
           </div>
           <div style="display:flex;gap:7px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-zalo btn-sm" onclick="openAgentModal('zalo')">💬 Kết nối &amp; Chọn Nhóm Zalo</button>
+            <button type="button" class="btn btn-zalo btn-sm" onclick="openZaloOnboardingModal()">💬 Nick Zalo &amp; Chọn Nhóm</button>
             <button type="button" class="btn btn-brand btn-sm" onclick="openAgentModal('history')">📜 Lịch sử &amp; Tra nguồn</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="openAgentModal('folder')">📁 + Chọn Thư mục</button>
             <button type="button" id="btn-scan-now" class="btn btn-agent btn-sm" onclick="triggerAutoScanNow()">🔄 Quét ngay bây giờ</button>
@@ -343,7 +373,7 @@
 
         <!-- Agent Ingestion & AI Dedup Logs -->
         <div class="card" style="padding:18px;">
-          <h3 style="margin:0 0 12px;font-size:16px;">Nhật ký Quét 30 Phút &amp; AI Chặn Đơn Trùng</h3>
+          <h3 style="margin:0 0 12px;font-size:16px;">Nhật ký Quét 3 Ngày / 30 Phút &amp; AI Chặn Đơn Trùng</h3>
           <div id="admin-logs-list" style="display:flex;flex-direction:column;gap:8px;max-height:460px;overflow-y:auto;"></div>
         </div>
       </div>
@@ -366,32 +396,137 @@
     </div>
   </div>
 
-  <!-- LOGIN MODAL -->
+  <!-- LOGIN (PHONE ZALO) & OFFICER REGISTRATION MODAL -->
   <div id="login-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" onclick="backdropClose(event,'login-modal')">
-    <div class="modal-box sm">
+    <div class="modal-box md mobile-sheet">
       <div class="modal-head">
         <div>
-          <h3 style="margin:0;font-size:17px;">Đăng nhập Cán bộ / Quản trị viên</h3>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Đăng đơn, chọn Thư mục / Nhóm Zalo tự quét 30 phút &amp; duyệt đơn</div>
+          <h3 style="margin:0;font-size:17px;">Cổng Cán Bộ Tuyển Dụng &amp; Quản Trị Viên</h3>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Đăng nhập bằng Số điện thoại có đăng ký Zalo hoặc gửi yêu cầu làm Cán bộ để Admin duyệt</div>
         </div>
         <button class="close-x" onclick="closeModal('login-modal')">×</button>
       </div>
-      <form class="modal-body" onsubmit="handleLogin(event)">
-        <div>
-          <label class="filter-label">Email đăng nhập</label>
-          <input id="login-email" type="email" required class="input" placeholder="admin@taiwanwork.vn" />
+      <div class="modal-body">
+        <!-- MAIN AUTH TABS -->
+        <div class="auth-tabs" role="tablist">
+          <button type="button" class="auth-tab active" data-authtab="login" onclick="switchAuthTab('login')">📱 Đăng nhập bằng SĐT Zalo</button>
+          <button type="button" class="auth-tab" data-authtab="register" onclick="switchAuthTab('register')">📝 Đăng ký làm Cán bộ</button>
         </div>
-        <div>
-          <label class="filter-label">Mật khẩu</label>
-          <input id="login-pass" type="password" required class="input" placeholder="••••••••" />
+
+        <!-- TAB 1: ĐĂNG NHẬP BẰNG SỐ ĐIỆN THOẠI CÓ ĐĂNG KÝ ZALO -->
+        <div id="auth-pane-login">
+          <div class="zalo-login-notice" style="margin-bottom:12px;">
+            💬 <strong>Đăng nhập bằng SĐT có đăng ký Zalo:</strong> Sau khi đăng nhập, Cán bộ tuyển dụng kết nối <strong>nick Zalo</strong> và chọn <strong>nhóm Zalo</strong> — hệ thống tự quét đơn <strong>3 ngày gần nhất</strong> và đăng trực tiếp lên website.
+          </div>
+
+          <div class="auth-subtabs" role="tablist">
+            <button type="button" class="auth-subtab active" data-lmode="pass" onclick="switchLoginSubMode('pass')">🔑 SĐT Zalo &amp; Mật khẩu</button>
+            <button type="button" class="auth-subtab" data-lmode="otp" onclick="switchLoginSubMode('otp')">💬 SĐT &amp; Mã OTP Zalo</button>
+          </div>
+
+          <!-- SUB-MODE A: SĐT + MẬT KHẨU -->
+          <form id="login-mode-pass" onsubmit="handleLogin(event)" style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+              <label class="filter-label" for="login-phone">Số điện thoại có đăng ký Zalo *</label>
+              <input id="login-phone" type="tel" inputmode="numeric" required class="input tabular" placeholder="VD: 0968267813 hoặc 0985412668" autocomplete="tel" />
+            </div>
+            <div>
+              <label class="filter-label" for="login-pass">Mật khẩu *</label>
+              <input id="login-pass" type="password" required class="input" placeholder="Nhập mật khẩu..." autocomplete="current-password" />
+            </div>
+            <div id="login-err" class="hidden" style="color:#b91c1c;font-size:12.5px;font-weight:600;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;"></div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('0968267813','Dailoan@123')">Điền mẫu Admin (0968267813)</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('0985412668','Canbo@123')">Điền mẫu Cán bộ Hùng</button>
+            </div>
+            <button type="submit" class="btn btn-brand" style="width:100%;padding:11px;">Đăng nhập bằng SĐT Zalo</button>
+          </form>
+
+          <!-- SUB-MODE B: SĐT + MÃ OTP ZALO -->
+          <div id="login-mode-otp" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+              <label class="filter-label" for="login-otp-phone">Số điện thoại có đăng ký Zalo *</label>
+              <input id="login-otp-phone" type="tel" inputmode="numeric" class="input tabular" placeholder="VD: 0985412668 hoặc 0968267813" />
+            </div>
+            <button type="button" id="btn-req-login-otp" class="btn btn-zalo" style="width:100%;padding:10px;" onclick="requestPhoneZaloLoginOtp()">📩 Gửi mã OTP xác thực qua Zalo</button>
+            <div id="login-otp-verify-box" class="hidden" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px dashed var(--border-strong);">
+              <div id="login-otp-hint" class="zalo-login-notice"></div>
+              <div>
+                <label class="filter-label" for="login-otp-code">Nhập mã OTP 6 chữ số từ Zalo *</label>
+                <input id="login-otp-code" type="text" inputmode="numeric" maxlength="6" class="input tabular" placeholder="Nhập 6 chữ số OTP..." />
+              </div>
+              <button type="button" class="btn btn-brand" style="width:100%;padding:11px;" onclick="verifyPhoneZaloLoginOtp()">✅ Xác thực OTP &amp; Đăng nhập</button>
+            </div>
+            <div id="login-otp-err" class="hidden" style="color:#b91c1c;font-size:12.5px;font-weight:600;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;"></div>
+          </div>
+
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);text-align:center;font-size:12.5px;color:var(--text-muted);">
+            Chưa có tài khoản Cán bộ tuyển dụng?
+            <button type="button" style="background:none;border:none;color:var(--brand);font-weight:700;cursor:pointer;text-decoration:underline;padding:0 4px;" onclick="switchAuthTab('register')">Gửi yêu cầu đăng ký làm Cán bộ →</button>
+          </div>
         </div>
-        <div id="login-err" class="hidden" style="color:#b91c1c;font-size:12.5px;font-weight:600;"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('admin@taiwanwork.vn','Admin@123')">Điền mẫu Admin</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="fillDemo('hung@taiwanwork.vn','Canbo@123')">Điền mẫu Cán bộ Hùng</button>
+
+        <!-- TAB 2: ĐĂNG KÝ LÀM CÁN BỘ TUYỂN DỤNG (CHỜ ADMIN DUYỆT) -->
+        <div id="auth-pane-register" class="hidden">
+          <div class="zalo-login-notice" style="margin-bottom:12px;background:#fffbeb;border-color:#fde68a;border-left-color:#f59e0b;color:#78350f;">
+            🪪 <strong>Quy trình duyệt Cán bộ:</strong> Điền thông tin SĐT có đăng ký Zalo bên dưới. Sau khi <strong>Admin duyệt</strong>, bạn dùng chính SĐT Zalo &amp; mật khẩu này để đăng nhập, kết nối nick Zalo và đồng bộ đơn.
+          </div>
+
+          <form id="officer-register-form" onsubmit="handleOfficerRegisterSubmit(event)" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="form-grid">
+              <div>
+                <label class="filter-label" for="reg-name">Họ và tên đầy đủ *</label>
+                <input id="reg-name" required class="input" placeholder="VD: Nguyễn Minh Anh" />
+              </div>
+              <div>
+                <label class="filter-label" for="reg-phone">SĐT có đăng ký Zalo *</label>
+                <input id="reg-phone" type="tel" inputmode="numeric" required class="input tabular" placeholder="VD: 0912345678" />
+              </div>
+              <div>
+                <label class="filter-label" for="reg-zalo-name">Tên nick Zalo của bạn</label>
+                <input id="reg-zalo-name" class="input" placeholder="VD: Minh Anh XKLĐ Đài Loan" />
+              </div>
+              <div>
+                <label class="filter-label" for="reg-pass">Mật khẩu đăng nhập *</label>
+                <input id="reg-pass" type="password" required minlength="6" class="input" placeholder="Tối thiểu 6 ký tự" />
+              </div>
+              <div>
+                <label class="filter-label" for="reg-title">Chức vụ / Chuyên môn</label>
+                <input id="reg-title" class="input" placeholder="VD: Cán bộ tuyển dụng Đơn Công Xưởng" />
+              </div>
+              <div>
+                <label class="filter-label" for="reg-fb">Link Facebook (tùy chọn)</label>
+                <input id="reg-fb" class="input" placeholder="https://facebook.com/..." />
+              </div>
+              <div class="span-2">
+                <span class="filter-label">Khu vực Đài Loan phụ trách</span>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:13px;font-weight:600;margin-top:4px;">
+                  <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" class="reg-region-cb" value="Đài Bắc" checked /> Đài Bắc</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" class="reg-region-cb" value="Đài Trung" /> Đài Trung</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" class="reg-region-cb" value="Đài Nam" /> Đài Nam</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" class="reg-region-cb" value="Đông Đài Loan" /> Đông Đài Loan</label>
+                </div>
+              </div>
+              <div class="span-2">
+                <label class="filter-label" for="reg-bio">Giới thiệu kinh nghiệm / Nhóm Zalo nguồn đơn</label>
+                <textarea id="reg-bio" rows="2" class="textarea" placeholder="VD: Có 3 năm tuyển đơn CNC & điện tử khu vực Đào Viên, có sẵn 5 nhóm Zalo chủ xưởng..."></textarea>
+              </div>
+            </div>
+            <div id="reg-msg" class="hidden" style="font-size:12.5px;font-weight:600;padding:9px 11px;border-radius:8px;"></div>
+            <button type="submit" id="btn-reg-submit" class="btn btn-brand" style="width:100%;padding:11px;">📨 Gửi yêu cầu đăng ký Cán bộ (Chờ Admin duyệt)</button>
+          </form>
+
+          <!-- TRA CỨU TRẠNG THÁI HỒ SƠ -->
+          <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border-strong);">
+            <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;color:var(--text);">🔍 Đã gửi hồ sơ? Tra cứu trạng thái duyệt bằng SĐT Zalo:</div>
+            <div style="display:flex;gap:7px;">
+              <input id="check-app-phone" type="tel" inputmode="numeric" class="input tabular" style="flex:1;" placeholder="Nhập SĐT đã đăng ký (VD: 0936889911)" />
+              <button type="button" class="btn btn-outline btn-sm" onclick="checkOfficerApplicationStatus()">Tra cứu</button>
+            </div>
+            <div id="check-app-result" class="hidden" style="margin-top:8px;font-size:12.5px;padding:8px 10px;border-radius:8px;"></div>
+          </div>
         </div>
-        <button type="submit" class="btn btn-brand" style="width:100%;padding:11px;">Đăng nhập ngay</button>
-      </form>
+      </div>
     </div>
   </div>
 
@@ -400,7 +535,7 @@
     <div class="modal-box lg mobile-sheet">
       <div class="modal-head">
         <div>
-          <h3 style="margin:0;font-size:16.5px;">Đăng Đơn, Kết Nối Nhóm Zalo &amp; Lịch Sử Nguồn Đơn</h3>
+          <h3 style="margin:0;font-size:16.5px;">Đăng Đơn, Nick &amp; Nhóm Zalo &amp; Lịch Sử Nguồn Đơn</h3>
           <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">AI Agent tự quét nhóm Zalo &amp; thư mục mỗi 30 phút • Chặn đơn trùng • Lưu rõ nhóm Zalo &amp; người đăng</div>
         </div>
         <button class="close-x" onclick="closeModal('agent-modal')">×</button>
@@ -408,52 +543,56 @@
       <div class="modal-body">
         <!-- 4 MOBILE-FRIENDLY TABS -->
         <div class="modal-tabs" role="tablist">
-          <button type="button" class="mtab-btn active" data-mtab="zalo" onclick="switchAgentTab('zalo')">💬 Kết nối &amp; Chọn nhóm Zalo</button>
+          <button type="button" class="mtab-btn active" data-mtab="zalo" onclick="switchAgentTab('zalo')">💬 Nick &amp; Nhóm Zalo</button>
           <button type="button" class="mtab-btn" data-mtab="paste" onclick="switchAgentTab('paste')">➕ Đăng đơn ngay</button>
           <button type="button" class="mtab-btn" data-mtab="history" onclick="switchAgentTab('history')">📜 Lịch sử &amp; Tra nguồn</button>
           <button type="button" class="mtab-btn" data-mtab="folder" onclick="switchAgentTab('folder')">📁 Thư mục 30p</button>
         </div>
 
-        <!-- TAB 1: KẾT NỐI ZALO & TÍCH CHỌN NHÓM ZALO (MẶC ĐỊNH MỞ NHANH TRÊN ĐT) -->
+        <!-- TAB 1: NICK ZALO ĐÃ ĐĂNG NHẬP & DANH SÁCH NHÓM ZALO ĐANG THEO DÕI -->
         <div id="atab-zalo" class="atab-pane">
-          <!-- Khung Kết nối tài khoản Zalo -->
-          <div class="card zalo-connect-box">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <strong style="font-size:14.5px;color:#0052cc;">🔗 Kết nối tài khoản Zalo Cán bộ / Admin</strong>
-                <span id="zalo-conn-badge" class="badge b-open">🟢 Đã kết nối</span>
+          <!-- Khung Trạng thái Nick Zalo đã đăng nhập -->
+          <div id="agent-zalo-session-box" class="card zalo-connect-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong style="font-size:14.5px;color:#0052cc;">💬 Tài khoản Nick Zalo Cán bộ</strong>
+                  <span id="zalo-conn-badge" class="badge b-closed">⚪ Chưa đăng nhập nick Zalo</span>
+                </div>
+                <div id="zalo-conn-detail" style="font-size:12.5px;color:var(--text-muted);margin-top:5px;">
+                  Chưa đăng nhập nick Zalo. Bấm nút bên phải để quét mã QR hoặc xác thực OTP Zalo.
+                </div>
               </div>
-              <button type="button" id="btn-zalo-toggle-conn" class="btn btn-zalo btn-sm" onclick="saveZaloConnectionUI()">💾 Lưu kết nối Zalo</button>
+              <div style="display:flex;gap:7px;flex-wrap:wrap;">
+                <button type="button" id="btn-zalo-open-wizard" class="btn btn-zalo btn-sm" onclick="closeModal('agent-modal');openZaloOnboardingModal()">🔐 Đăng nhập nick Zalo &amp; Chọn nhóm</button>
+                <button type="button" id="btn-zalo-logout-tab" class="btn btn-outline btn-sm hidden" onclick="handleZaloLogout()">🚪 Đăng xuất nick Zalo</button>
+              </div>
             </div>
-            <div class="form-grid">
-              <div>
-                <label class="filter-label">Tên Zalo của bạn</label>
-                <input id="zc-name" class="input" placeholder="VD: Nguyễn Văn Hùng (Zalo)" />
-              </div>
-              <div>
-                <label class="filter-label">SĐT Zalo kết nối</label>
-                <input id="zc-phone" class="input tabular" placeholder="09xxxxxxxx" />
-              </div>
-              <div class="span-2" style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px;font-weight:600;">
-                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input id="zc-auto30" type="checkbox" checked /> ⏱ Tự động quét nhóm Zalo mỗi 30 phút</label>
-                <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input id="zc-dedup" type="checkbox" checked /> 🛡️ AI Agent lọc đơn trùng lặp, chỉ đăng đơn mới</label>
-              </div>
+            <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;font-weight:600;margin-top:10px;padding-top:10px;border-top:1px solid #bfdbfe;">
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input id="zc-auto30" type="checkbox" checked onchange="saveZaloPreferencesUI()" /> ⏱ Tự động quét nhóm Zalo mỗi 30 phút</label>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input id="zc-dedup" type="checkbox" checked onchange="saveZaloPreferencesUI()" /> 🛡️ AI Agent lọc đơn trùng lặp, chỉ đăng đơn mới</label>
             </div>
           </div>
 
           <!-- Danh sách Tích chọn các nhóm Zalo -->
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0 8px;">
             <div>
-              <strong style="font-size:14px;">☑️ Chọn các Nhóm Zalo để AI lọc trùng &amp; tự động đăng đơn mới</strong>
-              <div style="font-size:12px;color:var(--text-muted);">Chạm để bật/tắt nhóm Zalo. AI sẽ tự lưu tên nhóm &amp; người đăng tin trong nhóm vào Lịch sử.</div>
+              <strong style="font-size:14px;">☑️ Các Nhóm Zalo đang theo dõi từ nick Zalo của bạn</strong>
+              <div style="font-size:12px;color:var(--text-muted);">Bấm "Chọn thêm nhóm từ nick Zalo" để đồng bộ toàn bộ nhóm hoặc chạm từng nhóm bên dưới.</div>
             </div>
-            <button type="button" class="btn btn-agent btn-sm" onclick="triggerAutoScanNow()">🔄 AI Quét các nhóm đã chọn ngay</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-zalo btn-sm" onclick="closeModal('agent-modal');openZaloOnboardingModal(2)">☑️ Chọn nhóm từ nick Zalo</button>
+              <button type="button" class="btn btn-agent btn-sm" onclick="triggerAutoScanNow()">🔄 AI Quét ngay</button>
+            </div>
           </div>
           <div id="zalo-group-checklist" class="zalo-checklist"></div>
 
           <!-- Thêm nhóm Zalo mới -->
           <div class="card" style="padding:13px;background:#f8fafc;margin-top:12px;">
-            <strong style="display:block;margin-bottom:8px;font-size:13.5px;">+ Thêm Nhóm Zalo mới vào danh sách theo dõi</strong>
+            <strong style="display:block;margin-bottom:4px;font-size:13.5px;">+ Thêm Nhóm Zalo mới vào danh sách theo dõi</strong>
+            <div style="font-size:12px;color:#047857;font-weight:600;margin-bottom:8px;">
+              ⚡ Khi thêm nhóm Zalo mới, hệ thống tự động quét đơn hàng trong <strong>3 ngày gần nhất</strong> trong nhóm và đăng trực tiếp lên website (AI lọc trùng).
+            </div>
             <div class="form-grid">
               <div>
                 <label class="filter-label">Tên Nhóm Zalo *</label>
@@ -464,17 +603,18 @@
                 <input id="src-zalo-target" class="input" placeholder="VD: zalo-group-005 hoặc https://zalo.me/g/..." />
               </div>
               <div>
-                <label class="filter-label">Trạng thái khi AI nhận đơn mới</label>
+                <label class="filter-label">Trạng thái đăng đơn từ nhóm</label>
                 <select id="src-zalo-status" class="select">
-                  <option value="open">Đăng công khai ngay</option>
+                  <option value="open">Đăng trực tiếp lên website (Mặc định)</option>
+                  <option value="urgent">Đăng trực tiếp (Tuyển gấp)</option>
                   <option value="pending">Lưu Chờ duyệt (Admin duyệt)</option>
-                  <option value="urgent">Đăng Tuyển gấp</option>
                 </select>
               </div>
               <div style="display:flex;align-items:flex-end;">
-                <button type="button" class="btn btn-zalo" style="width:100%;padding:10px;" onclick="saveWatchSource('zalo')">+ Lưu Nhóm Zalo này</button>
+                <button type="button" id="btn-save-zalo-source" class="btn btn-zalo" style="width:100%;padding:10px;" onclick="saveWatchSource('zalo')">+ Thêm Nhóm &amp; Quét 3 Ngày Gần Nhất</button>
               </div>
             </div>
+            <div id="zalo-history-scan-banner" class="history-scan-banner hidden"></div>
           </div>
         </div>
 
@@ -622,13 +762,201 @@
       </div>
       <form class="modal-body" onsubmit="handleCreateOfficer(event)">
         <div><label class="filter-label">Họ và tên *</label><input id="co-name" required class="input" /></div>
-        <div><label class="filter-label">Email đăng nhập *</label><input id="co-email" type="email" required class="input" /></div>
+        <div><label class="filter-label">SĐT có đăng ký Zalo (dùng để đăng nhập) *</label><input id="co-phone" type="tel" inputmode="numeric" required class="input tabular" placeholder="VD: 0912345678" /></div>
         <div><label class="filter-label">Mật khẩu *</label><input id="co-pass" type="text" required value="Canbo@123" class="input" /></div>
-        <div><label class="filter-label">SĐT / Zalo *</label><input id="co-phone" required class="input tabular" placeholder="09xxxxxxxx" /></div>
+        <div><label class="filter-label">Email liên hệ (tùy chọn)</label><input id="co-email" type="email" class="input" placeholder="Để trống sẽ tự tạo theo SĐT" /></div>
         <div><label class="filter-label">Link Facebook</label><input id="co-fb" class="input" placeholder="https://facebook.com/..." /></div>
         <div><label class="filter-label">Khu vực phụ trách</label><input id="co-regions" class="input" value="Đài Bắc" /></div>
         <button type="submit" class="btn btn-brand" style="width:100%;padding:10px;">Tạo tài khoản Cán bộ</button>
       </form>
+    </div>
+  </div>
+
+  <!-- MANDATORY 2-STEP ZALO ACCOUNT LOGIN & GROUP SELECTION MODAL -->
+  <div id="zalo-onboarding-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" onclick="handleZaloModalBackdrop(event)">
+    <div class="modal-box lg mobile-sheet">
+      <div class="modal-head" style="background:linear-gradient(135deg,#0052cc 0%,#0068ff 100%);color:#fff;border-bottom:none;">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+            <span id="zonb-req-badge" class="badge" style="background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.35);">🔒 Bắt buộc với Cán bộ tuyển dụng</span>
+          </div>
+          <h3 style="margin:0;font-size:17.5px;color:#fff;">Đăng Nhập Nick Zalo &amp; Chọn Nhóm Theo Dõi</h3>
+          <div style="font-size:12.5px;color:#dbeafe;margin-top:3px;">Khi thêm/chọn nhóm Zalo, hệ thống tự động quét đơn hàng trong <strong>3 ngày gần nhất</strong> và đăng trực tiếp lên website (AI lọc trùng).</div>
+        </div>
+        <button id="zonb-close-btn" class="close-x" style="color:#fff;" onclick="tryCloseZaloOnboardingModal()" title="Đóng">×</button>
+      </div>
+
+      <!-- 2-STEP PROGRESS STEPPER -->
+      <div class="zonb-stepper">
+        <button type="button" id="zonb-step-pill-1" class="zonb-step-pill active" onclick="goZaloOnboardingStep(1)">
+          <span class="zonb-step-num">1</span>
+          <span>Đăng nhập nick Zalo</span>
+        </button>
+        <div class="zonb-step-line"></div>
+        <button type="button" id="zonb-step-pill-2" class="zonb-step-pill" onclick="goZaloOnboardingStep(2)">
+          <span class="zonb-step-num">2</span>
+          <span>Chọn nhóm Zalo</span>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <!-- STEP 1: ĐĂNG NHẬP NICK ZALO -->
+        <div id="zonb-step-1" class="zonb-pane">
+          <div class="zonb-method-tabs" role="tablist">
+            <button type="button" class="zonb-mtab active" data-zmethod="qr" onclick="switchZaloAuthMethod('qr')">📷 Quét mã QR Zalo</button>
+            <button type="button" class="zonb-mtab" data-zmethod="otp" onclick="switchZaloAuthMethod('otp')">📱 SĐT Zalo &amp; Mã OTP</button>
+            <button type="button" class="zonb-mtab" data-zmethod="cookie" onclick="switchZaloAuthMethod('cookie')">🔑 Cookie Zalo Web (ZCA)</button>
+          </div>
+
+          <!-- METHOD A: QUÉT MÃ QR ZALO -->
+          <div id="zmethod-qr" class="zonb-method-pane">
+            <div class="zonb-qr-layout">
+              <div class="zonb-qr-card">
+                <div id="zonb-qr-svg" class="zonb-qr-box" aria-label="Mã QR đăng nhập Zalo"></div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:8px;">
+                  <span id="zonb-qr-timer" class="badge b-pending tabular">⏱ 02:00</span>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="startZaloQrSession()">↻ Tạo mã mới</button>
+                </div>
+              </div>
+              <div class="zonb-qr-guide">
+                <strong style="font-size:14.5px;color:#0f172a;">Cách đăng nhập nick Zalo bằng mã QR:</strong>
+                <ol class="zonb-ol">
+                  <li>Mở ứng dụng <strong>Zalo</strong> trên điện thoại của cán bộ.</li>
+                  <li>Bấm biểu tượng <strong>Quét mã QR</strong> ở góc trên bên phải và hướng vào mã QR bên cạnh.</li>
+                  <li>Bấm <strong>Đăng nhập</strong> trên điện thoại, sau đó xác nhận bên dưới để tải danh sách nhóm Zalo của bạn.</li>
+                </ol>
+                <div class="form-grid" style="margin-top:10px;">
+                  <div>
+                    <label class="filter-label">Tên nick Zalo hiển thị</label>
+                    <input id="zonb-qr-name" class="input" placeholder="VD: Nguyễn Văn Hùng" />
+                  </div>
+                  <div>
+                    <label class="filter-label">SĐT nick Zalo</label>
+                    <input id="zonb-qr-phone" class="input tabular" placeholder="09xxxxxxxx" />
+                  </div>
+                </div>
+                <button type="button" id="btn-zonb-qr-confirm" class="btn btn-zalo" style="width:100%;padding:11px;margin-top:12px;" onclick="confirmZaloQrLogin()">✅ Đã quét mã QR trên điện thoại — Đăng nhập nick Zalo</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- METHOD B: SĐT ZALO & MÃ OTP -->
+          <div id="zmethod-otp" class="zonb-method-pane hidden">
+            <div class="card" style="padding:16px;background:#f8fafc;">
+              <div class="form-grid">
+                <div>
+                  <label class="filter-label">Số điện thoại nick Zalo *</label>
+                  <input id="zonb-otp-phone" type="tel" inputmode="numeric" class="input tabular" placeholder="VD: 0985412668" />
+                </div>
+                <div>
+                  <label class="filter-label">Tên nick Zalo của bạn</label>
+                  <input id="zonb-otp-name" class="input" placeholder="VD: Nguyễn Văn Hùng (Zalo)" />
+                </div>
+                <div class="span-2">
+                  <button type="button" class="btn btn-zalo" style="width:100%;padding:10px;" onclick="requestZaloOtp()">📩 Gửi mã xác thực OTP về nick Zalo</button>
+                </div>
+              </div>
+              <div id="zonb-otp-verify-box" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border-strong);">
+                <div id="zonb-otp-hint" class="zalo-login-notice" style="margin-bottom:10px;"></div>
+                <div class="form-grid">
+                  <div>
+                    <label class="filter-label">Nhập mã OTP 6 chữ số *</label>
+                    <input id="zonb-otp-code" type="text" inputmode="numeric" maxlength="6" class="input tabular" placeholder="Nhập 6 số OTP..." />
+                  </div>
+                  <div style="display:flex;align-items:flex-end;">
+                    <button type="button" class="btn btn-brand" style="width:100%;padding:10px;" onclick="verifyZaloOtpLogin()">✅ Xác thực OTP &amp; Đăng nhập Zalo</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- METHOD C: COOKIE / IMEI ZALO WEB (ZCA-JS) -->
+          <div id="zmethod-cookie" class="zonb-method-pane hidden">
+            <div class="card" style="padding:16px;background:#f8fafc;">
+              <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">
+                Dành cho cán bộ hoặc kỹ thuật viên kết nối phiên <strong>Zalo Web / zca-js</strong> chạy ngầm liên tục không cần quét QR lại.
+              </div>
+              <div class="form-grid">
+                <div>
+                  <label class="filter-label">Tên nick Zalo</label>
+                  <input id="zonb-ck-name" class="input" placeholder="VD: Nguyễn Văn Hùng" />
+                </div>
+                <div>
+                  <label class="filter-label">SĐT nick Zalo</label>
+                  <input id="zonb-ck-phone" class="input tabular" placeholder="09xxxxxxxx" />
+                </div>
+                <div class="span-2">
+                  <label class="filter-label">IMEI trình duyệt Zalo Web (tùy chọn)</label>
+                  <input id="zonb-ck-imei" class="input" placeholder="VD: 8f31c2e9-..." />
+                </div>
+                <div class="span-2">
+                  <label class="filter-label">Cookie phiên chat.zalo.me *</label>
+                  <textarea id="zonb-ck-cookie" rows="3" class="textarea" placeholder="Dán chuỗi Cookie hoặc JSON cookie xuất từ chat.zalo.me..."></textarea>
+                </div>
+                <div class="span-2">
+                  <button type="button" class="btn btn-zalo" style="width:100%;padding:10px;" onclick="submitZaloCookieLogin()">🔑 Kết nối phiên nick Zalo &amp; Tải danh sách nhóm</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="zonb-step1-err" class="hidden" style="color:#b91c1c;font-size:13px;font-weight:700;margin-top:8px;"></div>
+        </div>
+
+        <!-- STEP 2: CHỌN NHÓM ZALO TỪ NICK ĐÃ ĐĂNG NHẬP -->
+        <div id="zonb-step-2" class="zonb-pane hidden">
+          <!-- Thẻ Nick Zalo đã đăng nhập -->
+          <div id="zonb-profile-card" class="zonb-profile-card"></div>
+
+          <div class="zalo-login-notice" style="margin-bottom:10px;background:#ecfdf5;border-color:#a7f3d0;border-left-color:#10b981;color:#065f46;">
+            ⚡ <strong>Tự động quét lịch sử 3 ngày gần nhất:</strong> Ngay khi bạn bấm xác nhận nhóm Zalo, hệ thống sẽ quét toàn bộ đơn hàng trong nhóm <strong>3 ngày gần nhất</strong> và đăng trực tiếp lên website (AI lọc trùng đơn cũ).
+          </div>
+
+          <!-- Tìm nhóm & Nút chọn nhanh -->
+          <div class="zonb-group-toolbar">
+            <div class="search-wrap" style="flex:1;min-width:200px;">
+              <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="zonb-group-search" class="input" placeholder="Tìm nhanh tên nhóm Zalo của bạn..." oninput="renderZaloOnboardingGroups()" />
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="selectAllZaloOnboardingGroups(true)">Chọn tất cả</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="selectAllZaloOnboardingGroups(false)">Bỏ chọn</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="loadZaloOnboardingGroups(true)">🔄 Tải lại nhóm</button>
+            </div>
+          </div>
+
+          <!-- Danh sách Nhóm Zalo tích chọn -->
+          <div id="zonb-group-list" class="zonb-group-list"></div>
+
+          <!-- Thêm nhanh nhóm Zalo khác bằng ID/Link ngay trong Bước 2 -->
+          <div class="card" style="padding:12px 14px;background:#f8fafc;margin-top:10px;">
+            <div style="font-size:12.5px;font-weight:700;margin-bottom:7px;color:#0f172a;">+ Không thấy nhóm bạn cần? Nhập thêm Nhóm Zalo theo Tên &amp; Link/ID:</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="zonb-custom-name" class="input" style="flex:1;min-width:170px;" placeholder="Tên nhóm Zalo (VD: Kho Đơn Đài Bắc VIP)" />
+              <input id="zonb-custom-id" class="input" style="flex:1;min-width:170px;" placeholder="Link https://zalo.me/g/... hoặc ID nhóm" />
+              <button type="button" class="btn btn-zalo btn-sm" onclick="addCustomGroupInOnboarding()">+ Thêm &amp; Chọn</button>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;font-weight:600;margin-top:10px;">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input id="zonb-auto30" type="checkbox" checked /> ⏱ Tự động quét các nhóm đã chọn mỗi 30 phút</label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input id="zonb-dedup" type="checkbox" checked /> 🛡️ Bật AI chống đăng trùng đơn cũ</label>
+          </div>
+          <div id="zonb-group-err" class="hidden" style="color:#b91c1c;font-size:13px;font-weight:700;margin-top:6px;"></div>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span id="zonb-selection-summary" style="font-size:13px;font-weight:700;color:var(--brand-dark);">Bước 1/2: Vui lòng đăng nhập nick Zalo của bạn</span>
+          <button type="button" id="zonb-logout-account-btn" class="btn btn-outline btn-sm" onclick="logout()">Đăng xuất tài khoản</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="zonb-skip-admin-btn" class="btn btn-outline btn-sm hidden" onclick="closeModal('zalo-onboarding-modal')">Để sau (Admin)</button>
+          <button type="button" id="zonb-confirm-groups-btn" class="btn btn-zalo hidden" style="padding:10px 18px;" onclick="confirmZaloSelectedGroups()">✅ Xác nhận &amp; Quét đơn 3 ngày gần nhất</button>
+        </div>
+      </div>
     </div>
   </div>
 

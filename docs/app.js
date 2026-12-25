@@ -9,6 +9,7 @@ let SPOTLIGHT_ORDERS_CACHE = [];
 let SPOTLIGHT_TAB = "all";
 let OFFICERS_CACHE = [];
 let CURRENT_USER = null;
+let ZALO_SETUP = null;
 let AUTH_TOKEN = localStorage.getItem("twpro_token") || "";
 let CURRENCY_MODE = "ntd";
 let CHAT_HISTORY = [];
@@ -48,7 +49,13 @@ async function api(url, options = {}) {
       return window.TWPRO_STATIC_API(url, { ...options, headers });
     }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = new Error(data.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      if (data.code) err.code = data.code;
+      if (data.zalo_setup) err.zalo_setup = data.zalo_setup;
+      throw err;
+    }
     return data;
   } catch (err) {
     if (!USE_STATIC_BACKEND && typeof window.TWPRO_STATIC_API === "function" && (err instanceof TypeError || String(err.message).includes("HTTP 404"))) {
@@ -178,8 +185,10 @@ async function boot() {
     try {
       const me = await api("/api/auth/me");
       CURRENT_USER = me.user;
+      ZALO_SETUP = me.zalo_setup || null;
     } catch {
       AUTH_TOKEN = "";
+      ZALO_SETUP = null;
       localStorage.removeItem("twpro_token");
     }
   }
@@ -193,6 +202,7 @@ async function boot() {
     await refreshPendingBadge();
     await loadWatchSources();
     await loadZaloConnection();
+    enforceOfficerZaloSetup(false);
   }
 }
 
@@ -209,15 +219,23 @@ function syncAuthUI() {
   const staffBar = document.getElementById("staff-quick-bar");
   if (staffBar) staffBar.classList.toggle("hidden", !loggedIn);
   if (loggedIn) {
-    document.getElementById("user-pill-name").textContent = `${CURRENT_USER.role === "admin" ? "Admin" : "Cán bộ"}: ${CURRENT_USER.name}`;
-    document.getElementById("btn-add-officer").classList.toggle("hidden", CURRENT_USER.role !== "admin");
-    document.getElementById("admin-role-desc").textContent = CURRENT_USER.role === "admin"
-      ? "Bạn đang đăng nhập quyền Quản trị viên (Admin): kết nối nhóm Zalo, duyệt đơn từ Agent và tra cứu toàn bộ lịch sử nguồn đơn."
-      : `Bạn đang đăng nhập quyền Cán bộ tuyển dụng (${CURRENT_USER.name}): kết nối nhóm Zalo, đăng đơn và tra nhanh lịch sử nguồn đơn của bạn.`;
+    const isAdmin = CURRENT_USER.role === "admin";
+    document.getElementById("user-pill-name").textContent = `${isAdmin ? "Admin" : "Cán bộ"}: ${CURRENT_USER.name}`;
+    document.getElementById("btn-add-officer").classList.toggle("hidden", !isAdmin);
+    const appsCard = document.getElementById("admin-applications-card");
+    if (appsCard) appsCard.classList.toggle("hidden", !isAdmin);
+    document.getElementById("admin-role-desc").textContent = isAdmin
+      ? "Bạn đang đăng nhập quyền Quản trị viên (Admin): duyệt yêu cầu đăng ký Cán bộ tuyển dụng, kết nối nhóm Zalo, duyệt đơn từ Agent và tra cứu toàn bộ lịch sử nguồn đơn."
+      : `Bạn đang đăng nhập quyền Cán bộ tuyển dụng (${CURRENT_USER.name}): kết nối nick Zalo, chọn nhóm theo dõi (tự quét đơn 3 ngày gần nhất), đăng đơn và tra nhanh lịch sử nguồn đơn.`;
+  } else {
+    const appsCard = document.getElementById("admin-applications-card");
+    if (appsCard) appsCard.classList.add("hidden");
   }
+  syncZaloStatusUI();
 }
 
 function switchView(view) {
+  if (view === "admin" && enforceOfficerZaloSetup(true)) return;
   ["orders", "officers", "admin"].forEach(v => {
     document.getElementById(`view-${v}`).classList.toggle("hidden", v !== view);
     const nav = document.getElementById(`nav-${v}`);
@@ -919,47 +937,223 @@ function renderOfficersDirectory() {
 }
 
 // =========================================================================
-// AUTH, ADMIN APPROVAL, AGENT INGEST & OFFICER PROFILE (MODULE 1 & 2)
+// AUTH (SĐT ZALO + OTP), OFFICER REGISTRATION REQUESTS & ADMIN APPROVAL
 // =========================================================================
-function openLoginModal() { openModal("login-modal"); }
-function fillDemo(email, pass) {
-  document.getElementById("login-email").value = email;
-  document.getElementById("login-pass").value = pass;
+function openLoginModal(initialTab = "login") {
+  switchAuthTab(initialTab);
+  switchLoginSubMode("pass");
+  document.getElementById("login-err")?.classList.add("hidden");
+  document.getElementById("login-otp-err")?.classList.add("hidden");
+  document.getElementById("reg-msg")?.classList.add("hidden");
+  openModal("login-modal");
+}
+
+function switchAuthTab(tab) {
+  document.querySelectorAll(".auth-tab").forEach(b => b.classList.toggle("active", b.dataset.authtab === tab));
+  document.getElementById("auth-pane-login")?.classList.toggle("hidden", tab !== "login");
+  document.getElementById("auth-pane-register")?.classList.toggle("hidden", tab !== "register");
+}
+
+function switchLoginSubMode(mode) {
+  document.querySelectorAll(".auth-subtab").forEach(b => b.classList.toggle("active", b.dataset.lmode === mode));
+  document.getElementById("login-mode-pass")?.classList.toggle("hidden", mode !== "pass");
+  document.getElementById("login-mode-otp")?.classList.toggle("hidden", mode !== "otp");
+  document.getElementById("login-err")?.classList.add("hidden");
+  document.getElementById("login-otp-err")?.classList.add("hidden");
+}
+
+function fillDemo(phone, pass) {
+  switchAuthTab("login");
+  switchLoginSubMode("pass");
+  const phoneEl = document.getElementById("login-phone");
+  const passEl = document.getElementById("login-pass");
+  if (phoneEl) phoneEl.value = phone;
+  if (passEl) passEl.value = pass;
+}
+
+async function completeLoginSession(res) {
+  AUTH_TOKEN = res.token;
+  CURRENT_USER = res.user;
+  ZALO_SETUP = res.zalo_setup || null;
+  localStorage.setItem("twpro_token", AUTH_TOKEN);
+  closeModal("login-modal");
+  syncAuthUI();
+  await loadOfficers();
+  await loadOrders();
+  await refreshPendingBadge();
+  await loadWatchSources();
+  await loadZaloConnection();
+  if (enforceOfficerZaloSetup(false)) {
+    showToast(`Chào mừng ${CURRENT_USER.name}! Vui lòng đăng nhập nick Zalo và chọn nhóm theo dõi.`);
+  } else {
+    showToast(`Chào mừng ${CURRENT_USER.name}!`);
+  }
 }
 
 async function handleLogin(e) {
   e.preventDefault();
   const errEl = document.getElementById("login-err");
   errEl.classList.add("hidden");
+  const phone = (document.getElementById("login-phone")?.value || "").trim();
+  const password = document.getElementById("login-pass")?.value || "";
   try {
     const res = await api("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({
-        email: document.getElementById("login-email").value,
-        password: document.getElementById("login-pass").value
-      })
+      body: JSON.stringify({ phone, password })
     });
-    AUTH_TOKEN = res.token;
-    CURRENT_USER = res.user;
-    localStorage.setItem("twpro_token", AUTH_TOKEN);
-    closeModal("login-modal");
-    syncAuthUI();
-    await loadOfficers();
-    await loadOrders();
-    await refreshPendingBadge();
-    await loadWatchSources();
-    await loadZaloConnection();
-    showToast(`Chào mừng ${CURRENT_USER.name}!`);
+    await completeLoginSession(res);
   } catch (err) {
     errEl.textContent = err.message;
     errEl.classList.remove("hidden");
   }
 }
 
+async function requestPhoneZaloLoginOtp() {
+  const errEl = document.getElementById("login-otp-err");
+  const verifyBox = document.getElementById("login-otp-verify-box");
+  const hintEl = document.getElementById("login-otp-hint");
+  errEl.classList.add("hidden");
+  const phone = (document.getElementById("login-otp-phone")?.value || "").trim();
+  if (!phone) {
+    errEl.textContent = "Vui lòng nhập số điện thoại có đăng ký Zalo.";
+    errEl.classList.remove("hidden");
+    return;
+  }
+  try {
+    const res = await api("/api/auth/phone-zalo/request-otp", {
+      method: "POST",
+      body: JSON.stringify({ phone })
+    });
+    if (verifyBox) verifyBox.classList.remove("hidden");
+    const accName = res.account_name || res.user_name || "Cán bộ";
+    if (hintEl) {
+      hintEl.innerHTML = res.demo_otp
+        ? `📩 Đã gửi mã OTP Zalo tới <strong>${esc(res.phone_masked)}</strong> (${esc(accName)}).<br>Mã OTP kiểm thử: <strong class="tabular" style="font-size:15px;letter-spacing:2px;color:#0052cc;">${esc(res.demo_otp)}</strong> (hiệu lực 3 phút)`
+        : `📩 Đã gửi mã OTP 6 số qua Zalo tới <strong>${esc(res.phone_masked)}</strong> (${esc(accName)}).`;
+    }
+    const codeInp = document.getElementById("login-otp-code");
+    if (codeInp) {
+      if (res.demo_otp) codeInp.value = res.demo_otp;
+      codeInp.focus();
+    }
+    showToast("Đã gửi mã OTP xác thực qua Zalo!");
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.classList.remove("hidden");
+  }
+}
+
+async function verifyPhoneZaloLoginOtp() {
+  const errEl = document.getElementById("login-otp-err");
+  errEl.classList.add("hidden");
+  const phone = (document.getElementById("login-otp-phone")?.value || "").trim();
+  const otp = (document.getElementById("login-otp-code")?.value || "").trim();
+  if (!otp) {
+    errEl.textContent = "Vui lòng nhập mã OTP 6 chữ số.";
+    errEl.classList.remove("hidden");
+    return;
+  }
+  try {
+    const res = await api("/api/auth/phone-zalo/verify-otp", {
+      method: "POST",
+      body: JSON.stringify({ phone, otp })
+    });
+    await completeLoginSession(res);
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.classList.remove("hidden");
+  }
+}
+
+async function handleOfficerRegisterSubmit(e) {
+  e.preventDefault();
+  const msgEl = document.getElementById("reg-msg");
+  const btn = document.getElementById("btn-reg-submit");
+  msgEl.classList.add("hidden");
+  const regions = Array.from(document.querySelectorAll(".reg-region-cb:checked")).map(cb => cb.value);
+  const payload = {
+    name: document.getElementById("reg-name")?.value.trim() || "",
+    phone: document.getElementById("reg-phone")?.value.trim() || "",
+    zalo_name: document.getElementById("reg-zalo-name")?.value.trim() || "",
+    password: document.getElementById("reg-pass")?.value || "",
+    title: document.getElementById("reg-title")?.value.trim() || "",
+    facebook_url: document.getElementById("reg-fb")?.value.trim() || "",
+    regions: regions.length ? regions : ["Đài Bắc"],
+    bio: document.getElementById("reg-bio")?.value.trim() || ""
+  };
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ Đang gửi yêu cầu..."; }
+  try {
+    const res = await api("/api/officer-applications", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+    msgEl.style.background = "#ecfdf5";
+    msgEl.style.border = "1px solid #a7f3d0";
+    msgEl.style.color = "#065f46";
+    msgEl.innerHTML = `✅ ${esc(res.message || "Đã gửi yêu cầu đăng ký làm Cán bộ tuyển dụng!")}<br>SĐT Zalo đăng ký: <strong class="tabular">${esc(payload.phone)}</strong> • Trạng thái: <strong>Chờ Admin duyệt</strong>.`;
+    msgEl.classList.remove("hidden");
+    const checkInp = document.getElementById("check-app-phone");
+    if (checkInp) checkInp.value = payload.phone;
+    e.target.reset();
+    showToast("✅ Đã gửi yêu cầu đăng ký Cán bộ! Vui lòng chờ Admin duyệt.");
+  } catch (err) {
+    msgEl.style.background = "#fef2f2";
+    msgEl.style.border = "1px solid #fecaca";
+    msgEl.style.color = "#b91c1c";
+    msgEl.textContent = err.message;
+    msgEl.classList.remove("hidden");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "📨 Gửi yêu cầu đăng ký Cán bộ (Chờ Admin duyệt)"; }
+  }
+}
+
+async function checkOfficerApplicationStatus() {
+  const phone = (document.getElementById("check-app-phone")?.value || "").trim();
+  const resEl = document.getElementById("check-app-result");
+  if (!resEl) return;
+  if (!phone) {
+    resEl.style.background = "#fef2f2";
+    resEl.style.color = "#b91c1c";
+    resEl.textContent = "Vui lòng nhập số điện thoại cần tra cứu.";
+    resEl.classList.remove("hidden");
+    return;
+  }
+  try {
+    const res = await api(`/api/officer-applications/check?phone=${encodeURIComponent(phone)}`);
+    if (res.status === "active" || res.status === "approved") {
+      resEl.style.background = "#ecfdf5";
+      resEl.style.color = "#065f46";
+      resEl.innerHTML = `✅ <strong>${esc(res.name || phone)}</strong>: ${esc(res.message)}`;
+    } else if (res.status === "pending") {
+      resEl.style.background = "#fffbeb";
+      resEl.style.color = "#92400e";
+      resEl.innerHTML = `⏳ <strong>${esc(res.name || phone)}</strong>: ${esc(res.message)}`;
+    } else if (res.status === "rejected") {
+      resEl.style.background = "#fef2f2";
+      resEl.style.color = "#b91c1c";
+      resEl.innerHTML = `✕ <strong>${esc(res.name || phone)}</strong>: ${esc(res.message)}`;
+    } else {
+      resEl.style.background = "#f1f5f9";
+      resEl.style.color = "#334155";
+      resEl.textContent = res.message || "Chưa có hồ sơ nào cho số điện thoại này.";
+    }
+    resEl.classList.remove("hidden");
+  } catch (err) {
+    resEl.style.background = "#fef2f2";
+    resEl.style.color = "#b91c1c";
+    resEl.textContent = err.message;
+    resEl.classList.remove("hidden");
+  }
+}
+
 function logout() {
+  stopZaloQrCountdown();
   AUTH_TOKEN = "";
   CURRENT_USER = null;
+  ZALO_SETUP = null;
   localStorage.removeItem("twpro_token");
+  closeModal("zalo-onboarding-modal");
+  closeModal("agent-modal");
   syncAuthUI();
   switchView("orders");
   loadOrders();
@@ -969,8 +1163,18 @@ function logout() {
 async function refreshPendingBadge() {
   if (!CURRENT_USER) return;
   try {
-    const res = await api("/api/orders?includePending=true&status=pending");
-    document.getElementById("pending-badge").textContent = res.count || 0;
+    const ordersRes = await api("/api/orders?includePending=true&status=pending");
+    let totalPending = Number(ordersRes.count || 0);
+    if (CURRENT_USER.role === "admin") {
+      try {
+        const appsRes = await api("/api/officer-applications?status=pending");
+        const appsPending = Number(appsRes.pending_count || appsRes.count || 0);
+        totalPending += appsPending;
+        const appBadge = document.getElementById("admin-apps-pending-badge");
+        if (appBadge) appBadge.textContent = `${appsPending} chờ duyệt`;
+      } catch {}
+    }
+    document.getElementById("pending-badge").textContent = totalPending;
   } catch {}
 }
 
@@ -980,6 +1184,14 @@ let SCAN_TICKER_ID = null;
 const BROWSER_DIR_HANDLES = new Map();
 let PENDING_UPLOAD_FILES = [];
 let HIST_DEBOUNCE = null;
+
+// 2-step Zalo Onboarding State
+let ZONB_STEP = 1;
+let ZONB_METHOD = "qr";
+let ZONB_QR_SESSION_ID = "";
+let ZONB_QR_EXPIRES_AT = 0;
+let ZONB_QR_TIMER_ID = null;
+let ZONB_GROUPS = [];
 
 function formatCountdown(ms) {
   const sec = Math.max(0, Math.floor(ms / 1000));
@@ -999,11 +1211,107 @@ function startClientAutoScanTicker() {
     if (sp) sp.textContent = `🤖 Quét 30p: ${txt}`;
     if (remain <= 0) {
       NEXT_SCAN_AT = Date.now() + 30 * 60 * 1000;
-      if (CURRENT_USER) {
+      if (CURRENT_USER && !isOfficerZaloBlocked()) {
         triggerAutoScanNow(null, true);
       }
     }
   }, 1000);
+}
+
+function isOfficerZaloBlocked() {
+  return Boolean(CURRENT_USER && CURRENT_USER.role === "officer" && (!ZALO_SETUP || !ZALO_SETUP.ready));
+}
+
+function enforceOfficerZaloSetup(showNotice = true) {
+  if (!isOfficerZaloBlocked()) return false;
+  const targetStep = ZALO_SETUP?.connected ? 2 : 1;
+  openZaloOnboardingModal(targetStep);
+  if (showNotice) {
+    showToast(ZALO_SETUP?.connected
+      ? "⚠️ Cán bộ tuyển dụng bắt buộc chọn ít nhất 1 nhóm Zalo trước khi tiếp tục!"
+      : "⚠️ Cán bộ tuyển dụng bắt buộc đăng nhập nick Zalo và chọn nhóm trước khi tiếp tục!");
+  }
+  return true;
+}
+
+function zaloMethodLabel(m) {
+  if (m === "qr") return "Quét mã QR Zalo";
+  if (m === "otp") return "SĐT & OTP Zalo";
+  if (m === "cookie") return "Cookie Zalo Web (ZCA)";
+  return "Zalo Web";
+}
+
+function syncZaloStatusUI() {
+  const pill = document.getElementById("staff-zalo-status-pill");
+  const alertBox = document.getElementById("staff-zalo-alert");
+  const alertText = document.getElementById("staff-zalo-alert-text");
+  const badge = document.getElementById("zalo-conn-badge");
+  const detail = document.getElementById("zalo-conn-detail");
+  const openBtn = document.getElementById("btn-zalo-open-wizard");
+  const logoutBtn = document.getElementById("btn-zalo-logout-tab");
+
+  if (!CURRENT_USER) {
+    if (alertBox) alertBox.classList.add("hidden");
+    return;
+  }
+
+  const s = ZALO_SETUP || { connected: false, selected_count: 0, ready: false };
+  const connected = Boolean(s.connected);
+  const count = Number(s.selected_count) || 0;
+  const ready = Boolean(s.ready);
+  const nickLabel = s.zalo_name || CURRENT_USER.name || "Zalo";
+
+  if (pill) {
+    if (ready) {
+      pill.className = "badge b-open";
+      pill.textContent = `🟢 Zalo: ${nickLabel} (${count} nhóm)`;
+    } else if (connected) {
+      pill.className = "badge b-urgent";
+      pill.textContent = `⚠️ Zalo: ${nickLabel} (Chưa chọn nhóm)`;
+    } else {
+      pill.className = "badge b-couple";
+      pill.textContent = "⚠️ Zalo: Chưa đăng nhập nick";
+    }
+  }
+
+  if (alertBox) {
+    alertBox.classList.toggle("hidden", ready);
+    if (alertText && !ready) {
+      alertText.textContent = connected
+        ? `Bạn đã đăng nhập nick Zalo "${nickLabel}" nhưng chưa chọn nhóm nào. Hãy tích chọn ít nhất 1 nhóm Zalo theo dõi!`
+        : "Vui lòng đăng nhập nick Zalo và chọn ít nhất 1 nhóm Zalo theo dõi để đồng bộ nguồn đơn tự động.";
+    }
+  }
+
+  if (badge) {
+    if (ready) {
+      badge.className = "badge b-open";
+      badge.textContent = `🟢 Đã đăng nhập (${count} nhóm đang theo dõi)`;
+    } else if (connected) {
+      badge.className = "badge b-urgent";
+      badge.textContent = "⚠️ Đã đăng nhập — Chưa chọn nhóm";
+    } else {
+      badge.className = "badge b-closed";
+      badge.textContent = "⚪ Chưa đăng nhập nick Zalo";
+    }
+  }
+
+  if (detail) {
+    if (connected) {
+      const phoneStr = s.zalo_phone ? ` • SĐT: ${s.zalo_phone}` : "";
+      const uidStr = s.zalo_uid ? ` • UID: ${s.zalo_uid}` : "";
+      detail.innerHTML = `Nick Zalo: <strong>${esc(nickLabel)}</strong>${esc(phoneStr)}${esc(uidStr)} • Phương thức: <strong>${esc(zaloMethodLabel(s.login_method))}</strong>`;
+    } else {
+      detail.textContent = "Chưa đăng nhập nick Zalo. Bấm nút bên phải để quét mã QR hoặc xác thực OTP Zalo.";
+    }
+  }
+
+  if (openBtn) {
+    openBtn.textContent = connected ? "☑️ Chọn nhóm / Đổi nick Zalo" : "🔐 Đăng nhập nick Zalo & Chọn nhóm";
+  }
+  if (logoutBtn) {
+    logoutBtn.classList.toggle("hidden", !connected);
+  }
 }
 
 async function loadZaloConnection() {
@@ -1011,46 +1319,556 @@ async function loadZaloConnection() {
   try {
     const res = await api("/api/zalo-connection");
     const c = res.connection || {};
-    const nameEl = document.getElementById("zc-name");
-    const phoneEl = document.getElementById("zc-phone");
+    if (res.zalo_setup) ZALO_SETUP = res.zalo_setup;
     const autoEl = document.getElementById("zc-auto30");
     const dedupEl = document.getElementById("zc-dedup");
-    if (nameEl) nameEl.value = c.zalo_name || CURRENT_USER.name || "";
-    if (phoneEl) phoneEl.value = c.zalo_phone || CURRENT_USER.phone_raw || "";
     if (autoEl) autoEl.checked = c.auto_scan_30m !== false;
     if (dedupEl) dedupEl.checked = c.ai_dedup !== false;
-
-    const badge = document.getElementById("zalo-conn-badge");
-    const pill = document.getElementById("staff-zalo-status-pill");
-    const activeZaloCount = WATCH_SOURCES_CACHE.filter(s => s.source_type === "zalo" && s.enabled).length;
-    if (badge) {
-      badge.className = `badge ${c.connected ? "b-open" : "b-closed"}`;
-      badge.textContent = c.connected ? `🟢 Đã kết nối (${activeZaloCount} nhóm bật)` : "⚪ Chưa kết nối";
-    }
-    if (pill) {
-      pill.className = `badge ${c.connected ? "b-open" : "b-closed"}`;
-      pill.textContent = c.connected ? `💬 Zalo: Đã kết nối (${activeZaloCount} nhóm)` : "💬 Zalo: Chưa kết nối";
-    }
+    syncZaloStatusUI();
   } catch {}
 }
 
-async function saveZaloConnectionUI() {
-  if (!CURRENT_USER) return showToast("Vui lòng đăng nhập trước!");
+async function saveZaloPreferencesUI() {
+  if (!CURRENT_USER) return;
   try {
-    await api("/api/zalo-connection", {
+    const res = await api("/api/zalo-connection", {
       method: "POST",
       body: JSON.stringify({
-        zalo_name: document.getElementById("zc-name")?.value || CURRENT_USER.name,
-        zalo_phone: document.getElementById("zc-phone")?.value || "",
-        connected: true,
         auto_scan_30m: document.getElementById("zc-auto30")?.checked !== false,
         ai_dedup: document.getElementById("zc-dedup")?.checked !== false
       })
     });
-    await loadZaloConnection();
-    showToast("✅ Đã lưu kết nối tài khoản Zalo & bật AI lọc trùng 30 phút!");
+    if (res.zalo_setup) ZALO_SETUP = res.zalo_setup;
+    syncZaloStatusUI();
+    showToast("✅ Đã lưu tùy chọn quét 30 phút & AI chống trùng Zalo!");
   } catch (err) {
-    showToast("Lỗi kết nối Zalo: " + err.message);
+    showToast("Lỗi lưu tùy chọn Zalo: " + err.message);
+  }
+}
+
+function stopZaloQrCountdown() {
+  if (ZONB_QR_TIMER_ID) {
+    clearInterval(ZONB_QR_TIMER_ID);
+    ZONB_QR_TIMER_ID = null;
+  }
+}
+
+function renderDeterministicQrSvg(payload) {
+  // Generates a crisp 25x25 QR-like matrix SVG with standard 3 finder squares + center Zalo badge
+  const size = 25;
+  let hash = 2166136261;
+  const str = String(payload || "zalo-login");
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const isFinder = (r, c) =>
+    (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
+  const isFinderOn = (r, c) => {
+    const lr = r >= size - 7 ? r - (size - 7) : r;
+    const lc = c >= size - 7 ? c - (size - 7) : c;
+    return lr === 0 || lr === 6 || lc === 0 || lc === 6 || (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4);
+  };
+  const rects = [];
+  let seed = hash >>> 0;
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (r >= 9 && r <= 15 && c >= 9 && c <= 15) continue; // Center Zalo logo zone
+      let on = false;
+      if (isFinder(r, c)) {
+        on = isFinderOn(r, c);
+      } else if (
+        (r === 7 && c < 8) || (c === 7 && r < 8) ||
+        (r === 7 && c >= size - 8) || (c === size - 8 && r < 8) ||
+        (r === size - 8 && c < 8) || (c === 7 && r >= size - 8)
+      ) {
+        on = false;
+      } else {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        on = ((seed >>> 24) & 1) === 1;
+      }
+      if (on) rects.push(`<rect x="${c + 2}" y="${r + 2}" width="1" height="1" rx="0.15" fill="#0f172a"/>`);
+    }
+  }
+  return `
+    <svg viewBox="0 0 29 29" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mã QR đăng nhập Zalo">
+      <rect width="29" height="29" rx="2" fill="#ffffff"/>
+      ${rects.join("")}
+      <rect x="11" y="11" width="7" height="7" rx="1.8" fill="#0068ff"/>
+      <text x="14.5" y="15.7" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif" font-size="3.1" font-weight="800">Zalo</text>
+    </svg>
+  `;
+}
+
+function handleZaloModalBackdrop(e) {
+  if (e.target.id === "zalo-onboarding-modal") {
+    tryCloseZaloOnboardingModal();
+  }
+}
+
+function tryCloseZaloOnboardingModal() {
+  if (isOfficerZaloBlocked()) {
+    showToast("⚠️ Cán bộ tuyển dụng bắt buộc đăng nhập nick Zalo và chọn ít nhất 1 nhóm trước khi đóng!");
+    return;
+  }
+  stopZaloQrCountdown();
+  closeModal("zalo-onboarding-modal");
+}
+
+function updateZaloOnboardingChrome() {
+  const mandatory = isOfficerZaloBlocked();
+  const isAdmin = CURRENT_USER?.role === "admin";
+  const closeBtn = document.getElementById("zonb-close-btn");
+  const skipAdminBtn = document.getElementById("zonb-skip-admin-btn");
+  const reqBadge = document.getElementById("zonb-req-badge");
+  const confirmBtn = document.getElementById("zonb-confirm-groups-btn");
+
+  if (closeBtn) closeBtn.classList.toggle("hidden", mandatory);
+  if (skipAdminBtn) skipAdminBtn.classList.toggle("hidden", !(isAdmin && (!ZALO_SETUP || !ZALO_SETUP.ready)));
+  if (reqBadge) {
+    reqBadge.textContent = mandatory
+      ? "🔒 Bắt buộc với Cán bộ tuyển dụng"
+      : (ZALO_SETUP?.ready ? "✅ Đã thiết lập nick & nhóm Zalo" : "💬 Thiết lập Nick & Nhóm Zalo");
+  }
+
+  const p1 = document.getElementById("zonb-step-pill-1");
+  const p2 = document.getElementById("zonb-step-pill-2");
+  const connected = Boolean(ZALO_SETUP?.connected);
+  if (p1) {
+    p1.classList.toggle("active", ZONB_STEP === 1);
+    p1.classList.toggle("done", connected && ZONB_STEP === 2);
+  }
+  if (p2) {
+    p2.classList.toggle("active", ZONB_STEP === 2);
+    p2.classList.toggle("done", Boolean(ZALO_SETUP?.ready) && ZONB_STEP === 1);
+  }
+  document.getElementById("zonb-step-1")?.classList.toggle("hidden", ZONB_STEP !== 1);
+  document.getElementById("zonb-step-2")?.classList.toggle("hidden", ZONB_STEP !== 2);
+  if (confirmBtn) confirmBtn.classList.toggle("hidden", ZONB_STEP !== 2);
+
+  updateZaloSelectionSummary();
+}
+
+async function openZaloOnboardingModal(forceStep = null) {
+  if (!CURRENT_USER) {
+    openLoginModal();
+    return;
+  }
+  const qrName = document.getElementById("zonb-qr-name");
+  const qrPhone = document.getElementById("zonb-qr-phone");
+  const otpName = document.getElementById("zonb-otp-name");
+  const otpPhone = document.getElementById("zonb-otp-phone");
+  const ckName = document.getElementById("zonb-ck-name");
+  const ckPhone = document.getElementById("zonb-ck-phone");
+  const defName = ZALO_SETUP?.zalo_name || CURRENT_USER.name || "";
+  const defPhone = ZALO_SETUP?.zalo_phone || CURRENT_USER.phone_raw || "";
+  if (qrName && !qrName.value) qrName.value = defName;
+  if (qrPhone && !qrPhone.value) qrPhone.value = defPhone;
+  if (otpName && !otpName.value) otpName.value = defName;
+  if (otpPhone && !otpPhone.value) otpPhone.value = defPhone;
+  if (ckName && !ckName.value) ckName.value = defName;
+  if (ckPhone && !ckPhone.value) ckPhone.value = defPhone;
+
+  document.getElementById("zonb-step1-err")?.classList.add("hidden");
+  document.getElementById("zonb-group-err")?.classList.add("hidden");
+
+  openModal("zalo-onboarding-modal");
+  const targetStep = forceStep || (ZALO_SETUP?.connected ? 2 : 1);
+  await goZaloOnboardingStep(targetStep);
+}
+
+async function goZaloOnboardingStep(step) {
+  if (step === 2 && !ZALO_SETUP?.connected) {
+    showToast("Vui lòng hoàn tất Bước 1 (Đăng nhập nick Zalo) trước khi chọn nhóm!");
+    step = 1;
+  }
+  ZONB_STEP = step;
+  updateZaloOnboardingChrome();
+  if (step === 1) {
+    switchZaloAuthMethod(ZONB_METHOD || "qr");
+  } else {
+    stopZaloQrCountdown();
+    renderZaloProfileCard();
+    await loadZaloOnboardingGroups(false);
+  }
+}
+
+function switchZaloAuthMethod(method) {
+  ZONB_METHOD = method;
+  document.querySelectorAll(".zonb-mtab").forEach(b => b.classList.toggle("active", b.dataset.zmethod === method));
+  ["qr", "otp", "cookie"].forEach(m => {
+    document.getElementById(`zmethod-${m}`)?.classList.toggle("hidden", m !== method);
+  });
+  document.getElementById("zonb-step1-err")?.classList.add("hidden");
+  if (method === "qr") {
+    startZaloQrSession();
+  } else {
+    stopZaloQrCountdown();
+  }
+}
+
+async function startZaloQrSession() {
+  stopZaloQrCountdown();
+  const box = document.getElementById("zonb-qr-svg");
+  const timerEl = document.getElementById("zonb-qr-timer");
+  if (box) box.innerHTML = `<span style="font-size:12px;color:var(--text-muted);">Đang tạo mã QR...</span>`;
+  try {
+    const res = await api("/api/zalo-auth/qr/start", { method: "POST" });
+    ZONB_QR_SESSION_ID = res.session_id;
+    ZONB_QR_EXPIRES_AT = new Date(res.expires_at).getTime();
+    if (box) box.innerHTML = renderDeterministicQrSvg(res.qr_payload);
+    const tick = () => {
+      const rem = ZONB_QR_EXPIRES_AT - Date.now();
+      if (!timerEl) return;
+      if (rem <= 0) {
+        timerEl.textContent = "Hết hạn — Tạo mã mới";
+        timerEl.className = "badge b-couple";
+        stopZaloQrCountdown();
+      } else {
+        timerEl.textContent = `⏱ ${formatCountdown(rem)}`;
+        timerEl.className = "badge b-pending tabular";
+      }
+    };
+    tick();
+    ZONB_QR_TIMER_ID = setInterval(tick, 1000);
+  } catch (err) {
+    if (box) box.innerHTML = `<span style="font-size:12px;color:#b91c1c;">${esc(err.message)}</span>`;
+  }
+}
+
+async function confirmZaloQrLogin() {
+  const errEl = document.getElementById("zonb-step1-err");
+  if (errEl) errEl.classList.add("hidden");
+  const btn = document.getElementById("btn-zonb-qr-confirm");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ Đang xác thực phiên Zalo..."; }
+  try {
+    if (!ZONB_QR_SESSION_ID || Date.now() >= ZONB_QR_EXPIRES_AT) {
+      await startZaloQrSession();
+    }
+    const res = await api("/api/zalo-auth/qr/confirm", {
+      method: "POST",
+      body: JSON.stringify({
+        session_id: ZONB_QR_SESSION_ID,
+        zalo_name: document.getElementById("zonb-qr-name")?.value.trim() || CURRENT_USER?.name || "",
+        zalo_phone: document.getElementById("zonb-qr-phone")?.value.trim() || CURRENT_USER?.phone_raw || ""
+      })
+    });
+    ZALO_SETUP = res.zalo_setup || ZALO_SETUP;
+    ZONB_GROUPS = res.groups || [];
+    stopZaloQrCountdown();
+    syncZaloStatusUI();
+    showToast(`✅ Đã đăng nhập nick Zalo "${ZALO_SETUP?.zalo_name}"! Bước 2: Hãy chọn nhóm Zalo theo dõi.`);
+    ZONB_STEP = 2;
+    updateZaloOnboardingChrome();
+    renderZaloProfileCard();
+    renderZaloOnboardingGroups();
+  } catch (err) {
+    if (errEl) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "✅ Đã quét mã QR trên điện thoại — Đăng nhập nick Zalo"; }
+  }
+}
+
+async function requestZaloOtp() {
+  const errEl = document.getElementById("zonb-step1-err");
+  if (errEl) errEl.classList.add("hidden");
+  const phone = document.getElementById("zonb-otp-phone")?.value.trim() || "";
+  const name = document.getElementById("zonb-otp-name")?.value.trim() || "";
+  try {
+    const res = await api("/api/zalo-auth/otp/request", {
+      method: "POST",
+      body: JSON.stringify({ zalo_phone: phone, zalo_name: name })
+    });
+    const verifyBox = document.getElementById("zonb-otp-verify-box");
+    const hint = document.getElementById("zonb-otp-hint");
+    if (verifyBox) verifyBox.classList.remove("hidden");
+    if (hint) {
+      hint.innerHTML = res.demo_otp
+        ? `📩 Đã gửi mã OTP đến Zalo <strong>${esc(res.phone_masked)}</strong>. Mã xác thực của bạn là: <strong style="font-size:15px;color:#0052cc;letter-spacing:1.5px;">${esc(res.demo_otp)}</strong> (hiệu lực 3 phút).`
+        : `📩 Đã gửi mã OTP 6 chữ số tới tài khoản Zalo <strong>${esc(res.phone_masked)}</strong>. Vui lòng nhập mã bên dưới.`;
+    }
+    const codeInp = document.getElementById("zonb-otp-code");
+    if (codeInp) {
+      codeInp.value = res.demo_otp || "";
+      codeInp.focus();
+    }
+    showToast("📩 Đã gửi mã OTP xác thực nick Zalo!");
+  } catch (err) {
+    if (errEl) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
+  }
+}
+
+async function verifyZaloOtpLogin() {
+  const errEl = document.getElementById("zonb-step1-err");
+  if (errEl) errEl.classList.add("hidden");
+  try {
+    const res = await api("/api/zalo-auth/otp/verify", {
+      method: "POST",
+      body: JSON.stringify({
+        zalo_phone: document.getElementById("zonb-otp-phone")?.value.trim() || "",
+        zalo_name: document.getElementById("zonb-otp-name")?.value.trim() || "",
+        otp: document.getElementById("zonb-otp-code")?.value.trim() || ""
+      })
+    });
+    ZALO_SETUP = res.zalo_setup || ZALO_SETUP;
+    ZONB_GROUPS = res.groups || [];
+    syncZaloStatusUI();
+    showToast(`✅ Xác thực OTP thành công nick Zalo "${ZALO_SETUP?.zalo_name}"! Bước 2: Hãy chọn nhóm Zalo.`);
+    ZONB_STEP = 2;
+    updateZaloOnboardingChrome();
+    renderZaloProfileCard();
+    renderZaloOnboardingGroups();
+  } catch (err) {
+    if (errEl) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
+  }
+}
+
+async function submitZaloCookieLogin() {
+  const errEl = document.getElementById("zonb-step1-err");
+  if (errEl) errEl.classList.add("hidden");
+  try {
+    const res = await api("/api/zalo-auth/cookie", {
+      method: "POST",
+      body: JSON.stringify({
+        zalo_name: document.getElementById("zonb-ck-name")?.value.trim() || CURRENT_USER?.name || "",
+        zalo_phone: document.getElementById("zonb-ck-phone")?.value.trim() || CURRENT_USER?.phone_raw || "",
+        imei: document.getElementById("zonb-ck-imei")?.value.trim() || "",
+        cookie: document.getElementById("zonb-ck-cookie")?.value.trim() || ""
+      })
+    });
+    ZALO_SETUP = res.zalo_setup || ZALO_SETUP;
+    ZONB_GROUPS = res.groups || [];
+    syncZaloStatusUI();
+    showToast(`✅ Đã kết nối phiên Zalo Web cho nick "${ZALO_SETUP?.zalo_name}"!`);
+    ZONB_STEP = 2;
+    updateZaloOnboardingChrome();
+    renderZaloProfileCard();
+    renderZaloOnboardingGroups();
+  } catch (err) {
+    if (errEl) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
+  }
+}
+
+async function handleZaloLogout() {
+  if (!CURRENT_USER) return;
+  if (!confirm("Đăng xuất nick Zalo hiện tại? Cán bộ tuyển dụng sẽ cần đăng nhập lại nick Zalo và chọn nhóm để tiếp tục.")) return;
+  try {
+    const res = await api("/api/zalo-auth/logout", { method: "POST" });
+    ZALO_SETUP = res.zalo_setup || null;
+    ZONB_GROUPS = [];
+    await loadWatchSources();
+    syncZaloStatusUI();
+    showToast("Đã đăng xuất nick Zalo.");
+    closeModal("agent-modal");
+    openZaloOnboardingModal(1);
+  } catch (err) {
+    showToast("Lỗi đăng xuất Zalo: " + err.message);
+  }
+}
+
+function renderZaloProfileCard() {
+  const box = document.getElementById("zonb-profile-card");
+  if (!box) return;
+  const s = ZALO_SETUP || {};
+  const initials = (s.zalo_name || CURRENT_USER?.name || "ZL").split(/\s+/).filter(Boolean).slice(-2).map(w => w[0].toUpperCase()).join("");
+  box.innerHTML = `
+    <div style="display:flex;align-items:center;gap:11px;min-width:0;">
+      <div class="avatar" style="background:#0068ff;width:44px;height:44px;font-size:15px;">${esc(initials)}</div>
+      <div style="min-width:0;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <strong style="font-size:14.5px;color:#0f172a;">${esc(s.zalo_name || CURRENT_USER?.name || "Nick Zalo")}</strong>
+          <span class="badge b-open">🟢 Đang đăng nhập Zalo</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+          ${s.zalo_phone ? `SĐT: <strong>${esc(s.zalo_phone)}</strong> • ` : ""}UID: <code>${esc(s.zalo_uid || "zalo_active")}</code> • ${esc(zaloMethodLabel(s.login_method))}
+        </div>
+      </div>
+    </div>
+    <button type="button" class="btn btn-outline btn-sm" onclick="handleZaloLogout()">⇄ Đổi nick / Đăng xuất Zalo</button>
+  `;
+}
+
+async function loadZaloOnboardingGroups(forceNotify = false) {
+  const listEl = document.getElementById("zonb-group-list");
+  if (listEl) listEl.innerHTML = `<div style="grid-column:1/-1;padding:18px;text-align:center;font-size:13px;color:var(--text-muted);">⏳ Đang đồng bộ danh sách nhóm từ nick Zalo của bạn...</div>`;
+  try {
+    const res = await api("/api/zalo-auth/groups");
+    ZONB_GROUPS = res.groups || [];
+    if (res.zalo_setup) ZALO_SETUP = res.zalo_setup;
+    const autoEl = document.getElementById("zonb-auto30");
+    const dedupEl = document.getElementById("zonb-dedup");
+    if (autoEl && res.connection) autoEl.checked = res.connection.auto_scan_30m !== false;
+    if (dedupEl && res.connection) dedupEl.checked = res.connection.ai_dedup !== false;
+    renderZaloOnboardingGroups();
+    if (forceNotify) showToast(`🔄 Đã đồng bộ ${ZONB_GROUPS.length} nhóm từ nick Zalo!`);
+  } catch (err) {
+    if (listEl) listEl.innerHTML = `<div style="grid-column:1/-1;padding:14px;color:#b91c1c;font-size:13px;">${esc(err.message)}</div>`;
+  }
+}
+
+function renderZaloOnboardingGroups() {
+  const listEl = document.getElementById("zonb-group-list");
+  if (!listEl) return;
+  const q = (document.getElementById("zonb-group-search")?.value || "").trim().toLowerCase();
+  const visible = q
+    ? ZONB_GROUPS.filter(g => `${g.name} ${g.group_id} ${g.region || ""}`.toLowerCase().includes(q))
+    : ZONB_GROUPS;
+
+  if (!visible.length) {
+    listEl.innerHTML = `<div style="grid-column:1/-1;padding:16px;text-align:center;color:var(--text-muted);font-size:13px;">Không tìm thấy nhóm Zalo khớp "${esc(q)}". Bạn có thể nhập thêm nhóm bằng Link/ID ngay bên dưới.</div>`;
+  } else {
+    listEl.innerHTML = visible.map(g => `
+      <label class="zonb-group-card${g.selected ? " selected" : ""}">
+        <input type="checkbox" ${g.selected ? "checked" : ""} onchange="toggleZaloOnboardingGroup('${esc(g.group_id)}', this.checked, this)" />
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+            <strong style="font-size:13.5px;color:#0f172a;line-height:1.3;">💬 ${esc(g.name)}</strong>
+            ${g.region ? `<span class="badge b-neutral" style="flex-shrink:0;">${esc(g.region)}</span>` : ""}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">
+            👥 ${Number(g.members || 0)} thành viên • 🕒 ${esc(g.last_active || "Đang hoạt động")} • <code>${esc(g.group_id)}</code>
+          </div>
+          <div style="margin-top:6px;display:flex;align-items:center;gap:6px;" onclick="event.preventDefault();event.stopPropagation();">
+            <span style="font-size:11.5px;color:var(--text-muted);">Khi có đơn mới:</span>
+            <select class="select" style="width:auto;padding:3px 8px;font-size:11.5px;" onchange="changeZaloOnboardingGroupStatus('${esc(g.group_id)}', this.value)">
+              <option value="open" ${g.default_status === "open" ? "selected" : ""}>Đăng công khai ngay</option>
+              <option value="pending" ${g.default_status === "pending" ? "selected" : ""}>Chờ duyệt</option>
+              <option value="urgent" ${g.default_status === "urgent" ? "selected" : ""}>Đăng Tuyển gấp</option>
+            </select>
+          </div>
+        </div>
+      </label>
+    `).join("");
+  }
+  updateZaloSelectionSummary();
+}
+
+function toggleZaloOnboardingGroup(groupId, checked, inputEl) {
+  const g = ZONB_GROUPS.find(x => x.group_id === groupId);
+  if (g) g.selected = Boolean(checked);
+  document.getElementById("zonb-group-err")?.classList.add("hidden");
+  const card = inputEl && inputEl.closest ? inputEl.closest(".zonb-group-card") : null;
+  if (card) {
+    card.classList.toggle("selected", Boolean(checked));
+    updateZaloSelectionSummary();
+  } else {
+    renderZaloOnboardingGroups();
+  }
+}
+
+function changeZaloOnboardingGroupStatus(groupId, status) {
+  const g = ZONB_GROUPS.find(x => x.group_id === groupId);
+  if (g) g.default_status = status;
+}
+
+function selectAllZaloOnboardingGroups(flag) {
+  ZONB_GROUPS.forEach(g => { g.selected = Boolean(flag); });
+  document.getElementById("zonb-group-err")?.classList.add("hidden");
+  renderZaloOnboardingGroups();
+}
+
+function addCustomGroupInOnboarding() {
+  const nameInp = document.getElementById("zonb-custom-name");
+  const idInp = document.getElementById("zonb-custom-id");
+  const name = nameInp?.value.trim() || "";
+  const gid = idInp?.value.trim() || "";
+  if (!name && !gid) {
+    showToast("Vui lòng nhập Tên nhóm Zalo hoặc Link/ID nhóm!");
+    return;
+  }
+  const finalId = gid || `zalo-custom-${Date.now().toString(36)}`;
+  const finalName = name || gid;
+  const existing = ZONB_GROUPS.find(g => g.group_id === finalId);
+  if (existing) {
+    existing.name = finalName;
+    existing.selected = true;
+  } else {
+    ZONB_GROUPS.unshift({
+      group_id: finalId,
+      name: finalName,
+      region: "Nhóm thêm mới",
+      members: 50,
+      last_active: "Vừa thêm",
+      default_status: "open",
+      selected: true
+    });
+  }
+  if (nameInp) nameInp.value = "";
+  if (idInp) idInp.value = "";
+  document.getElementById("zonb-group-err")?.classList.add("hidden");
+  renderZaloOnboardingGroups();
+  showToast(`Đã thêm và tích chọn nhóm "${finalName}"!`);
+}
+
+function updateZaloSelectionSummary() {
+  const sumEl = document.getElementById("zonb-selection-summary");
+  const confirmBtn = document.getElementById("zonb-confirm-groups-btn");
+  if (!sumEl) return;
+  if (ZONB_STEP === 1) {
+    sumEl.textContent = "Bước 1/2: Vui lòng đăng nhập nick Zalo của bạn";
+    sumEl.style.color = "var(--brand-dark)";
+    return;
+  }
+  const count = ZONB_GROUPS.filter(g => g.selected).length;
+  if (count === 0) {
+    sumEl.textContent = "⚠️ Đã chọn 0 nhóm Zalo (cần chọn tối thiểu 1 nhóm)";
+    sumEl.style.color = "#b91c1c";
+    if (confirmBtn) confirmBtn.disabled = false;
+  } else {
+    sumEl.textContent = `✅ Đã chọn ${count} / ${ZONB_GROUPS.length} nhóm Zalo để AI tự động theo dõi`;
+    sumEl.style.color = "#047857";
+    if (confirmBtn) confirmBtn.disabled = false;
+  }
+}
+
+async function confirmZaloSelectedGroups() {
+  const errEl = document.getElementById("zonb-group-err");
+  if (errEl) errEl.classList.add("hidden");
+  const chosen = ZONB_GROUPS.filter(g => g.selected).map(g => ({
+    group_id: g.group_id,
+    name: g.name,
+    default_status: g.default_status || "open"
+  }));
+  if (chosen.length === 0) {
+    if (errEl) {
+      errEl.textContent = "⚠️ Vui lòng tích chọn ít nhất 1 nhóm Zalo trước khi xác nhận hoàn tất!";
+      errEl.classList.remove("hidden");
+    }
+    showToast("Vui lòng chọn ít nhất 1 nhóm Zalo!");
+    return;
+  }
+  const btn = document.getElementById("zonb-confirm-groups-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ Đang lưu nhóm & quét đơn 3 ngày gần nhất..."; }
+  try {
+    const res = await api("/api/zalo-auth/select-groups", {
+      method: "POST",
+      body: JSON.stringify({
+        groups: chosen,
+        scan_days: 3,
+        auto_scan_30m: document.getElementById("zonb-auto30")?.checked !== false,
+        ai_dedup: document.getElementById("zonb-dedup")?.checked !== false
+      })
+    });
+    ZALO_SETUP = res.zalo_setup || ZALO_SETUP;
+    await loadWatchSources();
+    syncZaloStatusUI();
+    closeModal("zalo-onboarding-modal");
+    await loadOrders();
+    await refreshPendingBadge();
+    if (!document.getElementById("view-admin")?.classList.contains("hidden")) {
+      await loadAdminData();
+    }
+    const hs = res.history_scan;
+    if (hs && hs.scannedGroups > 0) {
+      showToast(`🎉 Đã chọn ${chosen.length} nhóm Zalo & quét 3 ngày gần nhất → Đăng trực tiếp ${hs.created || 0} đơn mới${hs.updated ? ` | Cập nhật ${hs.updated}` : ""}${hs.duplicatesSkipped ? ` | 🛡️ Chặn trùng ${hs.duplicatesSkipped}` : ""}!`);
+    } else {
+      showToast(`🎉 Hoàn tất! Đã đăng nhập nick Zalo "${ZALO_SETUP?.zalo_name}" và chọn ${chosen.length} nhóm theo dõi.`);
+    }
+  } catch (err) {
+    if (errEl) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
+    showToast("Lỗi lưu nhóm Zalo: " + err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "✅ Xác nhận & Quét đơn 3 ngày gần nhất"; }
   }
 }
 
@@ -1261,10 +2079,13 @@ async function saveWatchSource(type) {
     const target = document.getElementById("src-zalo-target").value.trim();
     const defaultStatus = document.getElementById("src-zalo-status").value;
     if (!target && !name) return showToast("Vui lòng nhập tên hoặc ID/Link nhóm Zalo!");
-    payload = { source_type: "zalo", name: name || target, target: target || name, file_types: ["text", "image", "word", "pdf"], default_status: defaultStatus, interval_minutes: 30, ai_dedup: true };
+    payload = { source_type: "zalo", name: name || target, target: target || name, file_types: ["text", "image", "word", "pdf"], default_status: defaultStatus, interval_minutes: 30, ai_dedup: true, scan_days: 3 };
   }
+  const zaloBtn = type === "zalo" ? document.getElementById("btn-save-zalo-source") : null;
+  if (zaloBtn) { zaloBtn.disabled = true; zaloBtn.textContent = "⏳ Đang thêm nhóm & quét 3 ngày..."; }
   try {
     const res = await api("/api/watch-sources", { method: "POST", body: JSON.stringify(payload) });
+    if (res.zalo_setup) ZALO_SETUP = res.zalo_setup;
     if (type === "folder" && window._lastPickedDirHandle && res.source?.id) {
       BROWSER_DIR_HANDLES.set(res.source.id, window._lastPickedDirHandle);
       window._lastPickedDirHandle = null;
@@ -1272,22 +2093,50 @@ async function saveWatchSource(type) {
     if (type === "folder") {
       document.getElementById("src-folder-name").value = "";
       document.getElementById("src-folder-path").value = "";
+      showToast("Đã lưu Thư mục tự quét mỗi 30 phút (có AI chống trùng)!");
     } else {
       document.getElementById("src-zalo-name").value = "";
       document.getElementById("src-zalo-target").value = "";
+      const hs = res.history_scan;
+      const banner = document.getElementById("zalo-history-scan-banner");
+      if (hs && banner) {
+        const ordList = (hs.publishedOrders || []).map(o =>
+          `<span class="badge b-open" style="margin:2px 4px 2px 0;">${esc(o.id)} • ${esc(o.county || o.region || "")}</span>`
+        ).join("");
+        banner.innerHTML = `
+          <div><strong>⚡ Đã quét xong đơn hàng 3 ngày gần nhất trong nhóm "${esc(res.source?.name || payload.name)}":</strong></div>
+          <div style="margin-top:3px;">Quét <strong>${hs.scannedMessages || 0}</strong> đơn trong 3 ngày${hs.olderSkipped ? ` (bỏ qua ${hs.olderSkipped} tin cũ >3 ngày)` : ""} → ✅ Đăng trực tiếp lên website: <strong>${hs.created || 0}</strong> • ♻️ Cập nhật: <strong>${hs.updated || 0}</strong> • 🛡️ AI chặn trùng: <strong>${hs.duplicatesSkipped || 0}</strong></div>
+          ${ordList ? `<div style="margin-top:6px;">${ordList}</div>` : ""}
+        `;
+        banner.classList.remove("hidden");
+      }
+      showToast(hs
+        ? `⚡ Đã thêm nhóm "${res.source?.name}" & quét 3 ngày gần nhất → Đăng trực tiếp ${hs.created || 0} đơn mới lên website!`
+        : `Đã lưu Nhóm Zalo tự quét mỗi 30 phút!`);
     }
-    showToast(`Đã lưu ${type === "folder" ? "Thư mục" : "Nhóm Zalo"} tự quét mỗi 30 phút (có AI chống trùng)!`);
     await loadWatchSources();
+    syncZaloStatusUI();
+    if (type === "zalo") {
+      await loadOrders();
+      await refreshPendingBadge();
+      if (!document.getElementById("view-admin")?.classList.contains("hidden")) {
+        await loadAdminData();
+      }
+    }
   } catch (err) {
     showToast("Lỗi lưu nguồn: " + err.message);
+  } finally {
+    if (zaloBtn) { zaloBtn.disabled = false; zaloBtn.textContent = "+ Thêm Nhóm & Quét 3 Ngày Gần Nhất"; }
   }
 }
 
 async function toggleWatchSource(id, enabled) {
   try {
-    await api(`/api/watch-sources/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+    const res = await api(`/api/watch-sources/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+    if (res.zalo_setup) ZALO_SETUP = res.zalo_setup;
     showToast(enabled ? "Đã bật tự động quét 30 phút!" : "Đã tạm dừng nguồn quét.");
     await loadWatchSources();
+    syncZaloStatusUI();
   } catch (err) {
     showToast("Lỗi cập nhật nguồn: " + err.message);
   }
@@ -1296,10 +2145,12 @@ async function toggleWatchSource(id, enabled) {
 async function deleteWatchSourceItem(id) {
   if (!confirm("Xóa nguồn tự quét này?")) return;
   try {
-    await api(`/api/watch-sources/${encodeURIComponent(id)}`, { method: "DELETE" });
+    const res = await api(`/api/watch-sources/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (res.zalo_setup) ZALO_SETUP = res.zalo_setup;
     BROWSER_DIR_HANDLES.delete(id);
     showToast("Đã xóa nguồn theo dõi.");
     await loadWatchSources();
+    syncZaloStatusUI();
   } catch (err) {
     showToast("Lỗi xóa nguồn: " + err.message);
   }
@@ -1386,6 +2237,10 @@ async function collectFilesFromBrowserDirHandle(handle) {
 
 async function triggerAutoScanNow(sourceId = null, isScheduled = false) {
   if (!CURRENT_USER) return;
+  if (isOfficerZaloBlocked()) {
+    if (!isScheduled) enforceOfficerZaloSetup(true);
+    return;
+  }
   const btn = document.getElementById("btn-scan-now");
   if (btn) { btn.disabled = true; btn.textContent = "⏳ AI đang quét..."; }
   try {
@@ -1418,23 +2273,123 @@ async function triggerAutoScanNow(sourceId = null, isScheduled = false) {
     await loadAdminData();
     await loadOrders();
   } catch (err) {
-    showToast("Lỗi quét tự động: " + err.message);
+    if (err.code === "ZALO_SETUP_REQUIRED") {
+      if (err.zalo_setup) ZALO_SETUP = err.zalo_setup;
+      syncZaloStatusUI();
+      if (!isScheduled) enforceOfficerZaloSetup(true);
+    } else {
+      showToast("Lỗi quét tự động: " + err.message);
+    }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "🔄 Quét ngay bây giờ"; }
+  }
+}
+
+let ADMIN_APPS_FILTER = "pending";
+
+function setAdminAppsFilter(st) {
+  ADMIN_APPS_FILTER = st;
+  document.querySelectorAll(".app-filter-btn").forEach(b => b.classList.toggle("active", b.dataset.appst === st));
+  loadOfficerApplications();
+}
+
+async function loadOfficerApplications() {
+  if (!CURRENT_USER || CURRENT_USER.role !== "admin") return 0;
+  const listEl = document.getElementById("admin-applications-list");
+  const badgeEl = document.getElementById("admin-apps-pending-badge");
+  try {
+    const res = await api(`/api/officer-applications?status=${encodeURIComponent(ADMIN_APPS_FILTER)}`);
+    const apps = res.applications || [];
+    const pendingCount = Number(res.pending_count || 0);
+    if (badgeEl) {
+      badgeEl.textContent = `${pendingCount} chờ duyệt`;
+      badgeEl.className = pendingCount > 0 ? "badge b-urgent tabular" : "badge b-open tabular";
+    }
+    if (!listEl) return pendingCount;
+    if (!apps.length) {
+      listEl.innerHTML = `<div style="grid-column:1/-1;font-size:13px;color:var(--text-muted);padding:10px 0;">Không có yêu cầu đăng ký Cán bộ nào trong mục này.</div>`;
+      return pendingCount;
+    }
+    const statusPill = st => {
+      if (st === "approved") return `<span class="badge b-open">✅ Đã duyệt</span>`;
+      if (st === "rejected") return `<span class="badge b-couple">✕ Từ chối</span>`;
+      return `<span class="badge b-pending">⏳ Chờ Admin duyệt</span>`;
+    };
+    listEl.innerHTML = apps.map(a => `
+      <div class="app-review-card ${esc(a.status)}">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:14.5px;color:var(--text);">${esc(a.name)}</strong>
+              <div style="font-size:12px;color:var(--text-muted);">${esc(a.title || "Cán bộ tuyển dụng Đài Loan")}</div>
+            </div>
+            ${statusPill(a.status)}
+          </div>
+          <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px;">
+            <span>📱 SĐT Zalo: <strong class="tabular">${esc(a.phone)}</strong> (<a href="${esc(a.zalo_url || `https://zalo.me/${a.phone}`)}" target="_blank" rel="noopener" style="color:#0068ff;font-weight:700;">Mở Zalo</a>)</span>
+            ${a.zalo_name ? `<span>💬 Nick Zalo: <strong>${esc(a.zalo_name)}</strong></span>` : ""}
+          </div>
+          ${Array.isArray(a.regions) && a.regions.length ? `<div class="tag-row" style="margin-top:6px;">${a.regions.map(r => `<span class="badge b-neutral">${esc(r)}</span>`).join("")}</div>` : ""}
+          ${a.bio ? `<div style="margin-top:6px;font-size:12.5px;color:var(--text-muted);">${esc(a.bio)}</div>` : ""}
+          ${a.status === "rejected" && a.reject_reason ? `<div style="margin-top:6px;font-size:12px;color:#b91c1c;"><strong>Lý do từ chối:</strong> ${esc(a.reject_reason)}</div>` : ""}
+          <div style="margin-top:6px;font-size:11px;color:var(--text-muted);" class="tabular">Gửi lúc: ${new Date(a.created_at).toLocaleString("vi-VN")}</div>
+        </div>
+        ${a.status === "pending" ? `
+          <div style="display:flex;gap:7px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border);">
+            <button type="button" class="btn btn-call btn-sm" style="flex:1;" onclick="approveOfficerApp('${esc(a.id)}')">✅ Duyệt &amp; Cấp tài khoản</button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="rejectOfficerApp('${esc(a.id)}')">✕ Từ chối</button>
+          </div>
+        ` : ""}
+      </div>
+    `).join("");
+    return pendingCount;
+  } catch (err) {
+    if (listEl) listEl.innerHTML = `<div style="grid-column:1/-1;color:#b91c1c;font-size:13px;">Lỗi tải danh sách đăng ký Cán bộ: ${esc(err.message)}</div>`;
+    return 0;
+  }
+}
+
+async function approveOfficerApp(appId) {
+  if (!confirm("Duyệt hồ sơ này và cấp tài khoản Cán bộ tuyển dụng đăng nhập bằng SĐT Zalo?")) return;
+  try {
+    const res = await api(`/api/officer-applications/${encodeURIComponent(appId)}/approve`, { method: "POST" });
+    showToast(`✅ ${res.message || `Đã duyệt ${res.officer?.name || "Cán bộ"} thành công!`}`);
+    await loadOfficers();
+    await loadOfficerApplications();
+    await refreshPendingBadge();
+  } catch (err) {
+    showToast("Lỗi duyệt hồ sơ: " + err.message);
+  }
+}
+
+async function rejectOfficerApp(appId) {
+  const reason = prompt("Nhập lý do từ chối hồ sơ Cán bộ (tùy chọn):", "Chưa xác minh được thông tin SĐT Zalo / nguồn đơn");
+  if (reason === null) return;
+  try {
+    const res = await api(`/api/officer-applications/${encodeURIComponent(appId)}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ reason })
+    });
+    showToast(res.message || "Đã từ chối yêu cầu đăng ký Cán bộ.");
+    await loadOfficerApplications();
+    await refreshPendingBadge();
+  } catch (err) {
+    showToast("Lỗi từ chối hồ sơ: " + err.message);
   }
 }
 
 async function loadAdminData() {
   if (!CURRENT_USER) return;
   try {
-    const [ordersRes, logsRes] = await Promise.all([
+    const [ordersRes, logsRes, _, pendingAppsCount] = await Promise.all([
       api("/api/orders?includePending=true"),
       api("/api/ingest-logs"),
-      loadWatchSources()
+      loadWatchSources(),
+      CURRENT_USER.role === "admin" ? loadOfficerApplications() : Promise.resolve(0)
     ]);
     const list = ordersRes.orders || [];
-    const pendingCount = list.filter(o => o.status === "pending").length;
-    document.getElementById("pending-badge").textContent = pendingCount;
+    const pendingOrdersCount = list.filter(o => o.status === "pending").length;
+    document.getElementById("pending-badge").textContent = pendingOrdersCount + Number(pendingAppsCount || 0);
 
     document.getElementById("admin-orders-tbody").innerHTML = list.map(o => `
       <tr>
@@ -1511,6 +2466,7 @@ function switchAgentTab(tab) {
 }
 
 async function openAgentModal(initialTab = "zalo") {
+  if (enforceOfficerZaloSetup(true)) return;
   document.getElementById("agent-result-preview").classList.add("hidden");
   PENDING_UPLOAD_FILES = [];
   const fInput = document.getElementById("agent-file-input");
@@ -1647,7 +2603,14 @@ async function submitAgentIngest(forcePublish = false) {
     await loadOrders();
     await loadAdminData();
   } catch (err) {
-    showToast("Lỗi đăng đơn: " + err.message);
+    if (err.code === "ZALO_SETUP_REQUIRED") {
+      if (err.zalo_setup) ZALO_SETUP = err.zalo_setup;
+      closeModal("agent-modal");
+      syncZaloStatusUI();
+      enforceOfficerZaloSetup(true);
+    } else {
+      showToast("Lỗi đăng đơn: " + err.message);
+    }
   }
 }
 
@@ -1854,6 +2817,10 @@ function toggleVoiceInput() {
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     ["detail-modal", "login-modal", "agent-modal", "profile-modal", "create-officer-modal", "call-modal"].forEach(closeModal);
+    const zonb = document.getElementById("zalo-onboarding-modal");
+    if (zonb && !zonb.classList.contains("hidden")) {
+      tryCloseZaloOnboardingModal();
+    }
   }
 });
 

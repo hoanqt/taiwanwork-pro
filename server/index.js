@@ -15,8 +15,8 @@ async function start() {
     console.log(`  TaiwanWork Pro — Web Tuyển Dụng Đài Loan & Agent System`);
     console.log(`  Local URL : http://localhost:${PORT}`);
     console.log(`  Auto-Scan : Mỗi 30 phút (Thư mục Word/PDF/Ảnh & Nhóm Zalo)`);
-    console.log(`  Admin mẫu : admin@taiwanwork.vn / Admin@123`);
-    console.log(`  Cán bộ mẫu: hung@taiwanwork.vn  / Canbo@123`);
+    console.log(`  Admin mặc định: 0968267813 / Dailoan@123`);
+    console.log(`  Cán bộ mẫu    : 0985412668 / Canbo@123 (hoặc OTP Zalo)`);
     console.log(`=============================================================\n`);
   });
 }

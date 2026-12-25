@@ -5,12 +5,25 @@
  * feature (Login, Post/Approve Orders, Agent Paste Parser, Filters, AI Chatbot) on any device!
  */
 (function () {
-  const LS_USERS = "twpro_static_users_v1";
+  const LS_USERS = "twpro_static_users_v2";
   const LS_ORDERS = "twpro_static_orders_v1";
   const LS_LOGS = "twpro_static_logs_v1";
   const LS_SOURCES = "twpro_static_sources_v1";
   const LS_SCAN_META = "twpro_static_scan_meta_v1";
-  const LS_ZALO_CONN = "twpro_static_zalo_conn_v1";
+  const LS_ZALO_CONN = "twpro_static_zalo_conn_v2";
+  const LS_APPS = "twpro_static_officer_apps_v1";
+  const DEMO_QR_SESSIONS = new Map();
+  const DEMO_OTP_CHALLENGES = new Map();
+  const DEMO_PHONE_LOGIN_OTPS = new Map();
+
+  const DEFAULT_ZALO_GROUP_CATALOG = [
+    { group_id: "zalo-group-001", name: "Nhóm Zalo Kho Đơn Đài Bắc - CTV", region: "Đài Bắc", members: 186, last_active: "2 phút trước", default_status: "open" },
+    { group_id: "zalo-group-002", name: "Nhóm Zalo Chủ Xưởng Đài Trung - Đài Nam", region: "Đài Trung", members: 142, last_active: "5 phút trước", default_status: "pending" },
+    { group_id: "zalo-group-003", name: "Nhóm Chủ Xưởng Đài Nam - Cao Hùng", region: "Đài Nam", members: 118, last_active: "12 phút trước", default_status: "open" },
+    { group_id: "zalo-group-004", name: "Nhóm Hộ Lý & Giúp Việc Đài Loan", region: "Toàn Đài Loan", members: 94, last_active: "18 phút trước", default_status: "open" },
+    { group_id: "zalo-group-005", name: "Nhóm Đơn CNC & Điện Tử Đào Viên - Tân Trúc", region: "Đài Bắc", members: 164, last_active: "25 phút trước", default_status: "urgent" },
+    { group_id: "zalo-group-006", name: "Nhóm Đơn Xây Dựng & Phí Thấp Bay Nhanh", region: "Đài Nam", members: 89, last_active: "40 phút trước", default_status: "open" }
+  ];
 
   const REGIONS = {
     "Đài Bắc": ["TP. Đài Bắc", "Tân Bắc", "Đào Viên", "Tân Trúc", "Cơ Long", "Nghi Lan", "Miêu Lật"],
@@ -57,17 +70,45 @@
   function normVi(s) {
     return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
   }
+  function normalizePhone(raw) {
+    let d = String(raw || "").replace(/\D/g, "");
+    if (d.startsWith("84") && d.length === 11) d = "0" + d.slice(2);
+    return d;
+  }
   function maskPhone(raw) {
-    const d = String(raw || "").replace(/\D/g, "");
+    const d = normalizePhone(raw);
     return (d.slice(0, 2) || "09") + "xxxxxxxx";
   }
 
   const SEED_USERS = [
-    { id: "admin-1", email: "admin@taiwanwork.vn", password: "Admin@123", role: "admin", name: "Quản trị viên Hệ thống", title: "Giám đốc Điều hành & Kiểm duyệt Đơn hàng", phone_raw: "0988001122", zalo_url: "https://zalo.me/0988001122", facebook_url: "https://facebook.com/taiwanwork.vn", regions: ["Đài Bắc", "Đài Trung", "Đài Nam", "Đông Đài Loan"], avatar_url: "", avatar_color: "#072930", bio: "Điều phối tổng hệ thống đơn hàng Đài Loan, kiểm duyệt đơn từ Agent tự động và hỗ trợ đại lý/CTV.", working_hours: "07:30 – 22:00 (T2 – CN)" },
+    { id: "admin-1", email: "admin@taiwanwork.vn", password: "Dailoan@123", role: "admin", name: "Quản trị viên Hệ thống", title: "Giám đốc Điều hành & Kiểm duyệt Đơn hàng", phone_raw: "0968267813", zalo_url: "https://zalo.me/0968267813", facebook_url: "https://facebook.com/taiwanwork.vn", regions: ["Đài Bắc", "Đài Trung", "Đài Nam", "Đông Đài Loan"], avatar_url: "", avatar_color: "#072930", bio: "Điều phối tổng hệ thống đơn hàng Đài Loan, kiểm duyệt đơn từ Agent tự động và hỗ trợ đại lý/CTV.", working_hours: "07:30 – 22:00 (T2 – CN)" },
     { id: "off-hung", email: "hung@taiwanwork.vn", password: "Canbo@123", role: "officer", name: "Nguyễn Văn Hùng", title: "Trưởng nhóm Đơn Công Xưởng & CNC Đài Bắc", phone_raw: "0985412668", zalo_url: "https://zalo.me/0985412668", facebook_url: "https://facebook.com/hung.xkld.dailoan", regions: ["Đài Bắc"], avatar_url: "", avatar_color: "#0d434e", bio: "9 năm kinh nghiệm phụ trách đơn Đào Viên, Tân Bắc, Tân Trúc. Chuyên đơn CNC, điện tử, nhận xăm và đi về rồi.", working_hours: "07:30 – 22:00 (T2 – CN)" },
     { id: "off-maianh", email: "maianh@taiwanwork.vn", password: "Canbo@123", role: "officer", name: "Lê Thị Mai Anh", title: "Chuyên viên Khu vực Đài Trung & Đơn Cặp VC", phone_raw: "0973628119", zalo_url: "https://zalo.me/0973628119", facebook_url: "https://facebook.com/maianh.xkld.daitrung", regions: ["Đài Trung"], avatar_url: "", avatar_color: "#0f766e", bio: "7 năm phụ trách TP. Đài Trung, Chương Hóa, Nam Đầu, Vân Lâm. Chuyên đơn phổ thông, dệt may, nông nghiệp & cặp vợ chồng.", working_hours: "08:00 – 21:30 (T2 – CN)" },
     { id: "off-quocbao", email: "quocbao@taiwanwork.vn", password: "Canbo@123", role: "officer", name: "Trần Quốc Bảo", title: "Phụ trách Đài Nam, Cao Hùng & Đơn Xây Dựng", phone_raw: "0918745332", zalo_url: "https://zalo.me/0918745332", facebook_url: "https://facebook.com/quocbao.xkld.dainam", regions: ["Đài Nam", "Đông Đài Loan"], avatar_url: "", avatar_color: "#b45309", bio: "8 năm điều phối đơn Đài Nam, Cao Hùng, Bình Đông, Gia Nghĩa. Chuyên đơn đóng Visa luôn, cơ khí ốc vít và xây dựng.", working_hours: "08:00 – 21:30 (T2 – CN)" },
     { id: "off-thanhthao", email: "thanhthao@taiwanwork.vn", password: "Canbo@123", role: "officer", name: "Đỗ Thanh Thảo", title: "Chuyên trách Hộ Lý & Giúp Việc Gia Đình", phone_raw: "0964829551", zalo_url: "https://zalo.me/0964829551", facebook_url: "https://facebook.com/thanhthao.holy.dailoan", regions: ["Đài Bắc", "Đài Trung", "Đài Nam"], avatar_url: "", avatar_color: "#9f1239", bio: "6 năm chuyên đơn Hộ lý viện dưỡng lão & Giúp việc gia đình toàn Đài Loan, hỗ trợ đào tạo tiếng Trung cấp tốc.", working_hours: "08:00 – 22:00 (T2 – CN)" }
+  ];
+
+  const SEED_APPLICATIONS = [
+    {
+      id: "app-seed-1",
+      name: "Phạm Minh Tuấn",
+      phone: "0936889911",
+      phone_masked: maskPhone("0936889911"),
+      zalo_name: "Minh Tuấn XKLĐ Đài Loan",
+      zalo_url: "https://zalo.me/0936889911",
+      email: "tuantuyen@taiwanwork.vn",
+      password: "Canbo@123",
+      title: "Chuyên viên Tuyển dụng Đơn Công Xưởng & CNC",
+      facebook_url: "https://facebook.com/minhtuan.xkld.dailoan",
+      regions: ["Đài Bắc", "Đài Trung"],
+      bio: "5 năm tuyển dụng lao động Đài Loan khu vực Đào Viên & Đài Trung, có sẵn 4 nhóm Zalo chủ xưởng & CTV.",
+      status: "pending",
+      reject_reason: "",
+      reviewed_by: "",
+      reviewed_at: "",
+      created_user_id: "",
+      created_at: new Date(Date.now() - 25 * 60 * 1000).toISOString()
+    }
   ];
 
   const SEED_ORDERS = [
@@ -421,22 +462,411 @@
     const tokenUserId = authHeader.startsWith("Bearer demo:") ? authHeader.slice(12) : null;
     const currentUser = users.find(u => u.id === tokenUserId) || null;
 
+    const sources = loadStore(LS_SOURCES, SEED_SOURCES);
+    const scanMeta = loadStore(LS_SCAN_META, { intervalMinutes: 30, lastRunAt: "", nextRunAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() });
+    const zaloConns = loadStore(LS_ZALO_CONN, {});
+    const applications = loadStore(LS_APPS, SEED_APPLICATIONS);
+
+    function getZaloConnDemo(userId) {
+      const c = zaloConns[userId];
+      if (!c) {
+        return {
+          officer_id: userId,
+          zalo_name: "",
+          zalo_phone: "",
+          zalo_uid: "",
+          login_method: "",
+          logged_in_at: "",
+          selected_group_ids: [],
+          mode: "zalo_web_bridge",
+          connected: false,
+          auto_scan_30m: true,
+          ai_dedup: true,
+          updated_at: ""
+        };
+      }
+      return {
+        officer_id: userId,
+        zalo_name: c.zalo_name || "",
+        zalo_phone: c.zalo_phone || "",
+        zalo_uid: c.zalo_uid || "",
+        login_method: c.login_method || "",
+        logged_in_at: c.logged_in_at || "",
+        selected_group_ids: Array.isArray(c.selected_group_ids) ? c.selected_group_ids : [],
+        mode: c.mode || "zalo_web_bridge",
+        connected: Boolean(c.connected),
+        auto_scan_30m: c.auto_scan_30m !== false,
+        ai_dedup: c.ai_dedup !== false,
+        updated_at: c.updated_at || ""
+      };
+    }
+
+    function saveZaloConnDemo(userId, patch) {
+      const cur = getZaloConnDemo(userId);
+      const next = {
+        ...cur,
+        ...patch,
+        officer_id: userId,
+        updated_at: new Date().toISOString()
+      };
+      zaloConns[userId] = next;
+      saveStore(LS_ZALO_CONN, zaloConns);
+      return next;
+    }
+
+    function getZaloSetupDemo(user) {
+      if (!user) return null;
+      const conn = getZaloConnDemo(user.id);
+      const selectedIds = new Set(conn.selected_group_ids || []);
+      const myZalo = sources.filter(s => s.source_type === "zalo" && s.officer_id === user.id && s.enabled);
+      const selectedGroups = conn.connected
+        ? myZalo.filter(s => selectedIds.size === 0 || selectedIds.has(s.target))
+        : [];
+      const selectedCount = conn.connected && selectedIds.size > 0 ? selectedGroups.length : 0;
+      const required = user.role === "officer";
+      const ready = Boolean(conn.connected && selectedCount > 0);
+      return {
+        required,
+        ready,
+        connected: Boolean(conn.connected),
+        zalo_name: conn.zalo_name,
+        zalo_phone: conn.zalo_phone,
+        zalo_uid: conn.zalo_uid,
+        login_method: conn.login_method,
+        logged_in_at: conn.logged_in_at,
+        selected_count: selectedCount,
+        selected_groups: selectedGroups,
+        connection: conn
+      };
+    }
+
+    function listDiscoveredGroupsDemo(userId) {
+      const conn = getZaloConnDemo(userId);
+      const selectedSet = new Set(conn.selected_group_ids || []);
+      const byTarget = new Map();
+      for (const cat of DEFAULT_ZALO_GROUP_CATALOG) {
+        byTarget.set(cat.group_id, {
+          group_id: cat.group_id,
+          name: cat.name,
+          region: cat.region,
+          members: cat.members,
+          last_active: cat.last_active,
+          default_status: cat.default_status,
+          selected: false,
+          source_id: ""
+        });
+      }
+      for (const s of sources.filter(x => x.source_type === "zalo" && x.officer_id === userId)) {
+        const prev = byTarget.get(s.target);
+        const isSelected = conn.connected && s.enabled && selectedSet.has(s.target);
+        if (prev) {
+          prev.name = s.name || prev.name;
+          prev.default_status = s.default_status || prev.default_status;
+          prev.selected = isSelected;
+          prev.source_id = s.id;
+        } else {
+          byTarget.set(s.target, {
+            group_id: s.target,
+            name: s.name,
+            region: "Nhóm riêng",
+            members: 45,
+            last_active: "Vừa thêm",
+            default_status: s.default_status || "open",
+            selected: isSelected,
+            source_id: s.id
+          });
+        }
+      }
+      return Array.from(byTarget.values());
+    }
+
+    function syncOfficerSelectedIdsDemo(userId) {
+      const conn = getZaloConnDemo(userId);
+      if (!conn.connected) return;
+      const enabledTargets = sources
+        .filter(s => s.source_type === "zalo" && s.officer_id === userId && s.enabled)
+        .map(s => s.target);
+      saveZaloConnDemo(userId, { selected_group_ids: enabledTargets });
+    }
+
+    function assertOfficerZaloReadyDemo(user) {
+      if (!user || user.role === "admin") return;
+      const setup = getZaloSetupDemo(user);
+      if (!setup || !setup.ready) {
+        const err = new Error(
+          !setup?.connected
+            ? "Cán bộ tuyển dụng bắt buộc đăng nhập nick Zalo và chọn ít nhất 1 nhóm Zalo trước khi thao tác."
+            : "Cán bộ tuyển dụng bắt buộc chọn ít nhất 1 nhóm Zalo theo dõi trước khi thao tác."
+        );
+        err.code = "ZALO_SETUP_REQUIRED";
+        throw err;
+      }
+    }
+
     if (p === "/api/health") {
       return { ok: true, service: "TaiwanWork Pro (Public Demo Mode)", regions: REGIONS, industries: INDUSTRIES, llmEnabled: false };
     }
-    if (p === "/api/auth/login" && method === "POST") {
-      const u = users.find(x => x.email.toLowerCase() === String(body.email || "").trim().toLowerCase() && x.password === body.password);
-      if (!u) throw new Error("Email hoặc mật khẩu không đúng.");
-      return { token: "demo:" + u.id, user: formatOfficer(u) };
+    function makeDemoError(msg, code, status) {
+      const err = new Error(msg);
+      if (code) err.code = code;
+      if (status) err.status = status;
+      return err;
     }
+
+    function findUserByIdentifierDemo(identifier) {
+      const raw = String(identifier || "").trim();
+      if (!raw) return null;
+      if (raw.includes("@")) {
+        return users.find(x => String(x.email || "").toLowerCase() === raw.toLowerCase()) || null;
+      }
+      const digits = normalizePhone(raw);
+      if (!digits) return null;
+      return users.find(x => normalizePhone(x.phone_raw) === digits) || null;
+    }
+
+    function getLatestAppByPhoneDemo(phone) {
+      const digits = normalizePhone(phone);
+      if (!digits) return null;
+      const matches = applications
+        .filter(a => normalizePhone(a.phone) === digits)
+        .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+      return matches[0] || null;
+    }
+
+    if (p === "/api/auth/login" && method === "POST") {
+      const ident = String(body.phone || body.identifier || body.email || "").trim();
+      const password = String(body.password || "");
+      if (!ident || !password) throw makeDemoError("Vui lòng nhập số điện thoại đăng ký Zalo và mật khẩu.", "MISSING_CREDENTIALS", 400);
+      const u = findUserByIdentifierDemo(ident);
+      if (!u) {
+        const latestApp = getLatestAppByPhoneDemo(ident);
+        if (latestApp && latestApp.status === "pending") {
+          throw makeDemoError("Yêu cầu đăng ký làm Cán bộ của số điện thoại này đang chờ Admin duyệt. Vui lòng quay lại sau khi được duyệt.", "APPLICATION_PENDING", 403);
+        }
+        if (latestApp && latestApp.status === "rejected") {
+          throw makeDemoError(`Hồ sơ đăng ký Cán bộ đã bị từ chối${latestApp.reject_reason ? ": " + latestApp.reject_reason : ""}. Bạn có thể gửi lại yêu cầu mới.`, "APPLICATION_REJECTED", 403);
+        }
+        throw makeDemoError("Số điện thoại hoặc mật khẩu không đúng.", "INVALID_CREDENTIALS", 401);
+      }
+      if (u.password !== password) {
+        throw makeDemoError("Số điện thoại hoặc mật khẩu không đúng.", "INVALID_CREDENTIALS", 401);
+      }
+      return { token: "demo:" + u.id, user: formatOfficer(u), zalo_setup: getZaloSetupDemo(u) };
+    }
+
+    if (p === "/api/auth/phone-zalo/request-otp" && method === "POST") {
+      const digits = normalizePhone(body.phone || body.zalo_phone || "");
+      if (digits.length < 9 || digits.length > 11) {
+        throw makeDemoError("Vui lòng nhập số điện thoại có đăng ký Zalo hợp lệ (9–11 chữ số).", "INVALID_PHONE", 400);
+      }
+      const u = findUserByIdentifierDemo(digits);
+      if (!u) {
+        const latestApp = getLatestAppByPhoneDemo(digits);
+        if (latestApp && latestApp.status === "pending") {
+          throw makeDemoError("Hồ sơ đăng ký Cán bộ của SĐT này đang chờ Admin duyệt. Chưa thể đăng nhập.", "APPLICATION_PENDING", 403);
+        }
+        if (latestApp && latestApp.status === "rejected") {
+          throw makeDemoError(`Hồ sơ đăng ký Cán bộ đã bị từ chối${latestApp.reject_reason ? ": " + latestApp.reject_reason : ""}.`, "APPLICATION_REJECTED", 403);
+        }
+        throw makeDemoError("Số điện thoại này chưa được cấp tài khoản Cán bộ. Vui lòng gửi yêu cầu Đăng ký làm Cán bộ để Admin duyệt.", "PHONE_NOT_REGISTERED", 404);
+      }
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      DEMO_PHONE_LOGIN_OTPS.set(digits, {
+        phone: digits,
+        userId: u.id,
+        code,
+        expiresAt: Date.now() + 180 * 1000
+      });
+      return {
+        ok: true,
+        phone: digits,
+        phone_masked: maskPhone(digits),
+        account_name: u.name,
+        expires_in: 180,
+        demo_otp: code
+      };
+    }
+
+    if (p === "/api/auth/phone-zalo/verify-otp" && method === "POST") {
+      const digits = normalizePhone(body.phone || body.zalo_phone || "");
+      const otp = String(body.otp || "").trim();
+      const ch = DEMO_PHONE_LOGIN_OTPS.get(digits);
+      if (!ch) throw makeDemoError("Chưa có mã OTP cho số điện thoại này. Vui lòng bấm Gửi mã OTP qua Zalo.", "OTP_NOT_FOUND", 400);
+      if (Date.now() > ch.expiresAt) {
+        DEMO_PHONE_LOGIN_OTPS.delete(digits);
+        throw makeDemoError("Mã OTP đã hết hạn. Vui lòng yêu cầu mã mới.", "OTP_EXPIRED", 410);
+      }
+      if (otp !== ch.code) throw makeDemoError("Mã OTP Zalo không đúng. Vui lòng kiểm tra lại.", "OTP_INVALID", 401);
+      DEMO_PHONE_LOGIN_OTPS.delete(digits);
+      const u = users.find(x => x.id === ch.userId);
+      if (!u) throw makeDemoError("Tài khoản không còn tồn tại.", "NOT_FOUND", 404);
+      return { token: "demo:" + u.id, user: formatOfficer(u), zalo_setup: getZaloSetupDemo(u) };
+    }
+
     if (p === "/api/auth/me") {
       if (!currentUser) throw new Error("Chưa đăng nhập");
-      return { user: formatOfficer(currentUser) };
+      return { user: formatOfficer(currentUser), zalo_setup: getZaloSetupDemo(currentUser) };
     }
+
+    // Officer Registration Applications (Public submit & check, Admin list/approve/reject)
+    if (p === "/api/officer-applications" && method === "POST") {
+      const name = String(body.name || "").trim();
+      const digits = normalizePhone(body.phone || "");
+      const password = String(body.password || "Canbo@123");
+      if (name.length < 2) throw makeDemoError("Vui lòng nhập họ tên đầy đủ.", "VALIDATION", 400);
+      if (digits.length < 9 || digits.length > 11) throw makeDemoError("Vui lòng nhập số điện thoại đăng ký Zalo hợp lệ (9–11 chữ số).", "VALIDATION", 400);
+      if (password.length < 6) throw makeDemoError("Mật khẩu phải có ít nhất 6 ký tự.", "VALIDATION", 400);
+      if (findUserByIdentifierDemo(digits)) {
+        throw makeDemoError("Số điện thoại này đã có tài khoản Cán bộ. Vui lòng chuyển sang tab Đăng nhập.", "PHONE_EXISTS", 409);
+      }
+      const existingPending = applications.find(a => normalizePhone(a.phone) === digits && a.status === "pending");
+      if (existingPending) {
+        throw makeDemoError("Số điện thoại này đang có yêu cầu đăng ký chờ Admin duyệt. Vui lòng đợi Admin xác nhận.", "ALREADY_PENDING", 409);
+      }
+      const cleanEmail = String(body.email || "").trim().toLowerCase();
+      if (cleanEmail && users.some(u => String(u.email || "").toLowerCase() === cleanEmail)) {
+        throw makeDemoError("Email này đã được sử dụng bởi tài khoản khác.", "EMAIL_EXISTS", 409);
+      }
+      const regions = Array.isArray(body.regions) && body.regions.length
+        ? body.regions
+        : (typeof body.regions === "string" && body.regions.trim()
+          ? body.regions.split(",").map(s => s.trim()).filter(Boolean)
+          : ["Đài Bắc"]);
+      const appItem = {
+        id: "app-" + Date.now().toString(36) + "-" + Math.floor(100 + Math.random() * 899),
+        name,
+        phone: digits,
+        phone_masked: maskPhone(digits),
+        zalo_name: String(body.zalo_name || name).trim(),
+        zalo_url: `https://zalo.me/${digits}`,
+        email: cleanEmail,
+        password,
+        title: String(body.title || "Cán bộ tuyển dụng Đài Loan").trim(),
+        facebook_url: String(body.facebook_url || "").trim(),
+        regions,
+        bio: String(body.bio || "").trim(),
+        status: "pending",
+        reject_reason: "",
+        reviewed_by: "",
+        reviewed_at: "",
+        created_user_id: "",
+        created_at: new Date().toISOString()
+      };
+      applications.unshift(appItem);
+      saveStore(LS_APPS, applications);
+      const { password: _pw, ...pubApp } = appItem;
+      return {
+        ok: true,
+        application: pubApp,
+        message: "Đã gửi yêu cầu đăng ký làm Cán bộ tuyển dụng! Vui lòng chờ Admin duyệt trước khi đăng nhập."
+      };
+    }
+
+    if (p === "/api/officer-applications/check" && method === "GET") {
+      const digits = normalizePhone(parsedUrl.searchParams.get("phone") || "");
+      if (digits.length < 9) throw makeDemoError("Vui lòng nhập số điện thoại hợp lệ.", "VALIDATION", 400);
+      const existingUser = findUserByIdentifierDemo(digits);
+      if (existingUser) {
+        return {
+          found: true,
+          status: "active",
+          name: existingUser.name,
+          phone_masked: maskPhone(digits),
+          message: "Tài khoản Cán bộ đã được kích hoạt — bạn có thể đăng nhập bằng SĐT Zalo ngay."
+        };
+      }
+      const appItem = getLatestAppByPhoneDemo(digits);
+      if (!appItem) {
+        return {
+          found: false,
+          status: "none",
+          message: "Số điện thoại này chưa gửi yêu cầu đăng ký làm Cán bộ."
+        };
+      }
+      return {
+        found: true,
+        status: appItem.status,
+        name: appItem.name,
+        phone_masked: maskPhone(digits),
+        reject_reason: appItem.reject_reason || "",
+        created_at: appItem.created_at,
+        reviewed_at: appItem.reviewed_at || "",
+        message: appItem.status === "pending"
+          ? "Hồ sơ đang chờ Admin duyệt."
+          : (appItem.status === "approved"
+            ? "Hồ sơ đã được Admin duyệt — bạn có thể đăng nhập bằng SĐT Zalo."
+            : `Hồ sơ bị từ chối${appItem.reject_reason ? ": " + appItem.reject_reason : "."}`)
+      };
+    }
+
+    if (p === "/api/officer-applications" && method === "GET") {
+      if (!currentUser || currentUser.role !== "admin") throw makeDemoError("Chỉ Admin mới có quyền xem danh sách yêu cầu đăng ký Cán bộ.", "FORBIDDEN", 403);
+      const st = parsedUrl.searchParams.get("status") || "all";
+      const list = applications
+        .filter(a => st === "all" || a.status === st)
+        .map(({ password: _pw, ...rest }) => rest);
+      const pending_count = applications.filter(a => a.status === "pending").length;
+      return { count: list.length, pending_count, applications: list };
+    }
+
+    if (p.startsWith("/api/officer-applications/") && p.endsWith("/approve") && method === "POST") {
+      if (!currentUser || currentUser.role !== "admin") throw makeDemoError("Chỉ Admin mới có quyền duyệt yêu cầu đăng ký Cán bộ.", "FORBIDDEN", 403);
+      const id = decodeURIComponent(p.slice("/api/officer-applications/".length, -"/approve".length));
+      const appItem = applications.find(a => a.id === id);
+      if (!appItem) throw makeDemoError("Không tìm thấy hồ sơ đăng ký.", "NOT_FOUND", 404);
+      if (appItem.status !== "pending") throw makeDemoError(`Hồ sơ này đã ở trạng thái "${appItem.status}".`, "INVALID_STATE", 400);
+      if (findUserByIdentifierDemo(appItem.phone)) throw makeDemoError("Số điện thoại này đã tồn tại trong danh sách cán bộ.", "PHONE_EXISTS", 409);
+
+      const userId = "off-" + Date.now().toString(36) + "-" + Math.floor(10 + Math.random() * 89);
+      const email = appItem.email || `cb.${appItem.phone}@taiwanwork.vn`;
+      const newOfficer = {
+        id: userId,
+        email,
+        password: appItem.password || "Canbo@123",
+        role: "officer",
+        name: appItem.name,
+        title: appItem.title || "Cán bộ tuyển dụng Đài Loan",
+        phone_raw: appItem.phone,
+        zalo_url: `https://zalo.me/${appItem.phone}`,
+        facebook_url: appItem.facebook_url || "",
+        regions: Array.isArray(appItem.regions) && appItem.regions.length ? appItem.regions : ["Đài Bắc"],
+        avatar_url: "",
+        avatar_color: "#0c414d",
+        bio: appItem.bio || "",
+        working_hours: "08:00 – 21:30 (T2 – CN)"
+      };
+      users.push(newOfficer);
+      saveStore(LS_USERS, users);
+
+      appItem.status = "approved";
+      appItem.reviewed_by = currentUser.id;
+      appItem.reviewed_at = new Date().toISOString();
+      appItem.created_user_id = userId;
+      saveStore(LS_APPS, applications);
+
+      const { password: _pw, ...pubApp } = appItem;
+      return { ok: true, application: pubApp, officer: formatOfficer(newOfficer) };
+    }
+
+    if (p.startsWith("/api/officer-applications/") && p.endsWith("/reject") && method === "POST") {
+      if (!currentUser || currentUser.role !== "admin") throw makeDemoError("Chỉ Admin mới có quyền từ chối yêu cầu đăng ký Cán bộ.", "FORBIDDEN", 403);
+      const id = decodeURIComponent(p.slice("/api/officer-applications/".length, -"/reject".length));
+      const appItem = applications.find(a => a.id === id);
+      if (!appItem) throw makeDemoError("Không tìm thấy hồ sơ đăng ký.", "NOT_FOUND", 404);
+      if (appItem.status !== "pending") throw makeDemoError(`Hồ sơ này đã ở trạng thái "${appItem.status}".`, "INVALID_STATE", 400);
+      appItem.status = "rejected";
+      appItem.reject_reason = String(body.reason || "Chưa đáp ứng điều kiện xét duyệt Cán bộ.").trim();
+      appItem.reviewed_by = currentUser.id;
+      appItem.reviewed_at = new Date().toISOString();
+      saveStore(LS_APPS, applications);
+      const { password: _pw, ...pubApp } = appItem;
+      return { ok: true, application: pubApp };
+    }
+
     if (p === "/api/auth/register" && method === "POST") {
       if (!currentUser || currentUser.role !== "admin") throw new Error("Chỉ Admin mới có quyền thêm cán bộ.");
-      const digits = String(body.phone || "0900000000").replace(/\D/g, "");
-      const nu = { id: "off-" + Date.now().toString(36), email: body.email, password: body.password || "Canbo@123", role: "officer", name: body.name, title: "Cán bộ tuyển dụng Đài Loan", phone_raw: digits, zalo_url: `https://zalo.me/${digits}`, facebook_url: body.facebook_url || "", regions: body.regions || ["Đài Bắc"], avatar_url: "", avatar_color: "#0c414d", bio: "", working_hours: "08:00 – 21:30 (T2 – CN)" };
+      const digits = normalizePhone(body.phone || "0900000000");
+      const nu = { id: "off-" + Date.now().toString(36), email: body.email || `cb.${digits}@taiwanwork.vn`, password: body.password || "Canbo@123", role: "officer", name: body.name, title: "Cán bộ tuyển dụng Đài Loan", phone_raw: digits, zalo_url: `https://zalo.me/${digits}`, facebook_url: body.facebook_url || "", regions: body.regions || ["Đài Bắc"], avatar_url: "", avatar_color: "#0c414d", bio: "", working_hours: "08:00 – 21:30 (T2 – CN)" };
       users.push(nu);
       saveStore(LS_USERS, users);
       return { officer: formatOfficer(nu) };
@@ -471,10 +901,6 @@
         : rawList.map(({ source_group_name, source_group_id, source_sender_name, source_sender_zalo, ...pub }) => pub);
       return { count: list.length, orders: list };
     }
-
-    const sources = loadStore(LS_SOURCES, SEED_SOURCES);
-    const scanMeta = loadStore(LS_SCAN_META, { intervalMinutes: 30, lastRunAt: "", nextRunAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() });
-    const zaloConns = loadStore(LS_ZALO_CONN, {});
 
     function ingestOneInDemo({ rawText, source, sourceRef, sourceGroupName, sourceGroupId, sourceSenderName, sourceSenderZalo, status, officerId, skipDedup }) {
       const parsed = parseRawText(rawText || "", status, officerId || currentUser?.id);
@@ -556,6 +982,7 @@
     }
 
     if (p === "/api/orders/ingest" && method === "POST") {
+      assertOfficerZaloReadyDemo(currentUser);
       return ingestOneInDemo({
         rawText: body.raw_text || "",
         source: body.source || "web_agent_paste",
@@ -570,37 +997,326 @@
       });
     }
 
+    if (p === "/api/zalo-auth/status" && method === "GET") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      return { zalo_setup: getZaloSetupDemo(currentUser) };
+    }
+
+    if (p === "/api/zalo-auth/qr/start" && method === "POST") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const sessionId = "zqr-" + Math.random().toString(16).slice(2, 10) + Date.now().toString(36);
+      const expiresAt = Date.now() + 120 * 1000;
+      const qrPayload = `zalo://login/taiwanwork?sid=${sessionId}&uid=${encodeURIComponent(currentUser.id)}&exp=${expiresAt}`;
+      DEMO_QR_SESSIONS.set(sessionId, { sessionId, officerId: currentUser.id, qrPayload, expiresAt });
+      return { ok: true, session_id: sessionId, qr_payload: qrPayload, expires_in: 120, expires_at: new Date(expiresAt).toISOString() };
+    }
+
+    if (p === "/api/zalo-auth/qr/confirm" && method === "POST") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const sess = body.session_id ? DEMO_QR_SESSIONS.get(body.session_id) : null;
+      if (!sess || sess.officerId !== currentUser.id) throw new Error("Phiên mã QR Zalo không tồn tại hoặc đã hết hạn. Vui lòng tạo mã QR mới.");
+      if (Date.now() > sess.expiresAt) {
+        DEMO_QR_SESSIONS.delete(body.session_id);
+        throw new Error("Mã QR Zalo đã hết hạn. Vui lòng tạo mã QR mới.");
+      }
+      DEMO_QR_SESSIONS.delete(body.session_id);
+      const digits = String(body.zalo_phone || currentUser.phone_raw || "").replace(/\D/g, "");
+      const cleanName = String(body.zalo_name || currentUser.name).trim();
+      const uid = "zalo_" + (digits || currentUser.id).slice(-8);
+      const conn = saveZaloConnDemo(currentUser.id, {
+        zalo_name: cleanName,
+        zalo_phone: digits,
+        zalo_uid: uid,
+        login_method: "qr",
+        logged_in_at: new Date().toISOString(),
+        mode: "zalo_qr_session",
+        connected: true
+      });
+      return { ok: true, connection: conn, groups: listDiscoveredGroupsDemo(currentUser.id), zalo_setup: getZaloSetupDemo(currentUser) };
+    }
+
+    if (p === "/api/zalo-auth/otp/request" && method === "POST") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const digits = String(body.zalo_phone || "").replace(/\D/g, "");
+      if (digits.length < 9 || digits.length > 11) throw new Error("Vui lòng nhập số điện thoại nick Zalo hợp lệ (9–11 chữ số).");
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      DEMO_OTP_CHALLENGES.set(currentUser.id, {
+        phone: digits,
+        zalo_name: String(body.zalo_name || "").trim(),
+        code,
+        expiresAt: Date.now() + 180 * 1000
+      });
+      return { ok: true, phone_masked: maskPhone(digits), expires_in: 180, demo_otp: code };
+    }
+
+    if (p === "/api/zalo-auth/otp/verify" && method === "POST") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const ch = DEMO_OTP_CHALLENGES.get(currentUser.id);
+      if (!ch) throw new Error("Chưa có mã OTP nào được gửi. Vui lòng bấm Nhận mã xác thực Zalo.");
+      if (Date.now() > ch.expiresAt) {
+        DEMO_OTP_CHALLENGES.delete(currentUser.id);
+        throw new Error("Mã OTP Zalo đã hết hạn. Vui lòng yêu cầu mã mới.");
+      }
+      const digits = String(body.zalo_phone || ch.phone).replace(/\D/g, "");
+      if (digits !== ch.phone || String(body.otp || "").trim() !== ch.code) {
+        throw new Error("Mã OTP Zalo không đúng. Vui lòng kiểm tra lại.");
+      }
+      DEMO_OTP_CHALLENGES.delete(currentUser.id);
+      const cleanName = String(body.zalo_name || ch.zalo_name || currentUser.name).trim();
+      const uid = "zalo_" + digits.slice(-8);
+      const conn = saveZaloConnDemo(currentUser.id, {
+        zalo_name: cleanName,
+        zalo_phone: digits,
+        zalo_uid: uid,
+        login_method: "otp",
+        logged_in_at: new Date().toISOString(),
+        mode: "zalo_otp_session",
+        connected: true
+      });
+      return { ok: true, connection: conn, groups: listDiscoveredGroupsDemo(currentUser.id), zalo_setup: getZaloSetupDemo(currentUser) };
+    }
+
+    if (p === "/api/zalo-auth/cookie" && method === "POST") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      if (!body.cookie || String(body.cookie).trim().length < 10) {
+        throw new Error("Vui lòng dán Cookie phiên Zalo Web hợp lệ (tối thiểu 10 ký tự).");
+      }
+      const digits = String(body.zalo_phone || currentUser.phone_raw || "").replace(/\D/g, "");
+      const cleanName = String(body.zalo_name || currentUser.name).trim();
+      const uid = "zalo_" + (digits || currentUser.id).slice(-8);
+      const conn = saveZaloConnDemo(currentUser.id, {
+        zalo_name: cleanName,
+        zalo_phone: digits,
+        zalo_uid: uid,
+        login_method: "cookie",
+        logged_in_at: new Date().toISOString(),
+        mode: "zca_unofficial",
+        connected: true
+      });
+      return { ok: true, connection: conn, groups: listDiscoveredGroupsDemo(currentUser.id), zalo_setup: getZaloSetupDemo(currentUser) };
+    }
+
+    if (p === "/api/zalo-auth/logout" && method === "POST") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const conn = saveZaloConnDemo(currentUser.id, { connected: false, logged_in_at: "", selected_group_ids: [] });
+      for (const s of sources) {
+        if (s.officer_id === currentUser.id && s.source_type === "zalo") s.enabled = false;
+      }
+      saveStore(LS_SOURCES, sources);
+      return { ok: true, connection: conn, zalo_setup: getZaloSetupDemo(currentUser) };
+    }
+
+    if (p === "/api/zalo-auth/groups" && method === "GET") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const conn = getZaloConnDemo(currentUser.id);
+      if (!conn.connected) throw new Error("Vui lòng đăng nhập nick Zalo trước để tải danh sách nhóm Zalo.");
+      return { ok: true, connection: conn, groups: listDiscoveredGroupsDemo(currentUser.id), zalo_setup: getZaloSetupDemo(currentUser) };
+    }
+
+    const ZALO_HISTORY_DEMO_CATALOG = {
+      "zalo-group-001": [
+        { hoursAgo: 5, sender: "Anh Tuấn (Xưởng Đào Viên)", senderZalo: "0987112233", text: "MS 0301 – ĐƠN MỚI BAY NHANH ĐÀO VIÊN\nCÔNG TY : BẢO AN ĐIỆN TỬ (寶安電子)\nĐịa điểm: KHU TRUNG LỊCH, ĐÀO VIÊN, ĐÀI BẮC (桃園市中壢區)\nSố Lượng: 10 NAM / NỮ (nhận cặp vợ chồng)\nTuổi: 19-38 tuổi, chiều cao: 156 cm trở lên, lấy hình xăm kín, không yêu cầu kinh nghiệm\nNội dung công việc: Lắp ráp linh kiện điện tử phòng sạch điều hòa, kiểm hàng QC và đóng gói\nLương cơ bản: 29.500 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày\nPhí ăn ở: 2.500 Đài tệ/tháng (bao 2 bữa) • Đầy đủ giấy tờ, bay nhanh" },
+        { hoursAgo: 31, sender: "Chị Trang (Đầu mối Tân Bắc)", senderZalo: "0981223344", text: "MS 0302 – CƠ KHÍ TÂN BẮC TĂNG CA NHIỀU\nCÔNG TY : HƯNG PHÁT CƠ KHÍ (興發機械)\nĐịa điểm: KHU THỔ THÀNH, TÂN BẮC, ĐÀI BẮC (新北市土城區)\nSố Lượng: 6 NAM\nTuổi: 20-39 tuổi, chiều cao: 162 cm trở lên, nhận đi về rồi\nNội dung công việc: Thao tác máy dập kim loại, kiểm tra sản phẩm linh kiện xe máy và đóng gói\nLương cơ bản: 30.200 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày" },
+        { hoursAgo: 118, sender: "CTV Minh Khoa", senderZalo: "0988776611", text: "MS 0290 – ĐƠN CŨ 5 NGÀY\nCÔNG TY : NHỰA MINH LONG\nĐịa điểm: TÂN BẮC, ĐÀI BẮC\nLương cơ bản: 28.590 Đài tệ/ tháng" }
+      ],
+      "zalo-group-002": [
+        { hoursAgo: 8, sender: "Chị Hạnh (Đối tác Đài Trung)", senderZalo: "0978223344", text: "MS 0303 – NHÓM ZALO ĐƠN MỚI PHÍ THẤP ĐÀI TRUNG\nCÔNG TY : PHÚC THỊNH CƠ KHÍ CNC (福盛精密)\nĐịa điểm: KHU ĐẠI LÝ, TP. ĐÀI TRUNG (台中市大里區)\nSố Lượng: 8 NAM\nTuổi: 20-40 tuổi, chiều cao: 160 cm trở lên, lấy hình xăm, không yêu cầu kinh nghiệm\nNội dung công việc: Vận hành máy phay tiện CNC linh kiện ô tô, kiểm tra sản phẩm\nLương cơ bản: 30.200 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày" },
+        { hoursAgo: 44, sender: "CTV Minh Đức", senderZalo: "0977665544", text: "MS 0304 – THỰC PHẨM CHƯƠNG HÓA NHẬN CẶP VC\nCÔNG TY : AN KHANG THỰC PHẨM (安康食品)\nĐịa điểm: CHƯƠNG HÓA, ĐÀI TRUNG (彰化縣)\nSố Lượng: 12 NAM / NỮ (nhận cặp vợ chồng)\nTuổi: 19-43 tuổi, nhận thấp bé, lấy hình xăm kín, không yêu cầu kinh nghiệm\nNội dung công việc: Đóng gói bánh kẹo, kiểm tra bao bì và xếp thùng trong xưởng mát\nLương cơ bản: 28.800 Đài tệ/ tháng + TĂNG CA 3 H/ngày" },
+        { hoursAgo: 102, sender: "CTV Minh Đức", senderZalo: "0977665544", text: "MS 0285 – ĐƠN CŨ 4 NGÀY\nCÔNG TY : DỆT SỢI NAM HƯNG\nĐịa điểm: CHƯƠNG HÓA, ĐÀI TRUNG\nLương cơ bản: 28.590 Đài tệ/ tháng" }
+      ],
+      "zalo-group-003": [
+        { hoursAgo: 6, sender: "Chị Lan (Đầu mối Đài Nam)", senderZalo: "0912345678", text: "MS 0305 – ĐƠN ĐÀI NAM TĂNG CA ỔN ĐỊNH\nCÔNG TY : ĐẠI THÀNH KIM LOẠI (大成金屬)\nĐịa điểm: KHU VĨNH KHANG, TP. ĐÀI NAM (台南市永康區)\nSố Lượng: 7 NAM\nTuổi: 20-38 tuổi, chiều cao: 162 cm trở lên, nhận đi về rồi\nNội dung công việc: Sản xuất linh kiện nhôm, thao tác máy cắt CNC, đánh bóng và đóng gói\nLương cơ bản: 30.500 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày" },
+        { hoursAgo: 51, sender: "Anh Dũng (Đầu mối Cao Hùng)", senderZalo: "0919887766", text: "MS 0306 – CAO HÙNG CƠ KHÍ ỐC VÍT\nCÔNG TY : VĨNH HƯNG ỐC VÍT (永興螺絲)\nĐịa điểm: KHU CƯƠNG SƠN, TP. CAO HÙNG (高雄市岡山區)\nSố Lượng: 6 NAM\nTuổi: 20-40 tuổi, lấy hình xăm kín, nhận thấp bé từ 158cm\nNội dung công việc: Đứng máy sản xuất ốc vít công nghiệp, đổ liệu và đóng thùng\nLương cơ bản: 29.800 Đài tệ/ tháng + TĂNG CA 3 H/ngày" },
+        { hoursAgo: 120, sender: "Chị Lan (Đầu mối Đài Nam)", senderZalo: "0912345678", text: "MS 0280 – ĐƠN CŨ 5 NGÀY\nCÔNG TY : BAO BÌ NAM PHONG\nĐịa điểm: TP. ĐÀI NAM\nLương cơ bản: 28.590 Đài tệ/ tháng" }
+      ],
+      "zalo-group-004": [
+        { hoursAgo: 10, sender: "Chị Phương (Trưởng nhóm Hộ lý)", senderZalo: "0966554433", text: "MS 0307 – HỘ LÝ VIỆN DƯỠNG LÃO ĐÀI BẮC\nCÔNG TY : VIỆN DƯỠNG LÃO TÂM AN (心安養護中心)\nĐịa điểm: KHU BẢN KIỀU, TÂN BẮC, ĐÀI BẮC (新北市板橋區)\nSố Lượng: 10 NỮ\nTuổi: 22-48 tuổi, chiều cao: 146 cm trở lên, nhận thấp bé\nNội dung công việc: Hộ lý chăm sóc sinh hoạt người cao tuổi tại viện dưỡng lão hiện đại\nLương cơ bản: 29.000 Đài tệ/ tháng + TĂNG CA 2-3 H/ngày" },
+        { hoursAgo: 62, sender: "Chị Phương (Trưởng nhóm Hộ lý)", senderZalo: "0966554433", text: "MS 0308 – GIÚP VIỆC GIA ĐÌNH ĐÀI TRUNG BAO ĂN Ở\nCÔNG TY : GIA ĐÌNH CHỦ NHÀ TP. ĐÀI TRUNG\nĐịa điểm: TP. ĐÀI TRUNG (台中市)\nSố Lượng: 5 NỮ\nTuổi: 24-50 tuổi, nhận thấp bé\nNội dung công việc: Giúp việc gia đình, chăm sóc bà cụ khỏe mạnh và nấu ăn dọn nhà\nLương cơ bản: 20.000 Đài tệ/ tháng + Làm 4 Chủ nhật" }
+      ],
+      "zalo-group-005": [
+        { hoursAgo: 4, sender: "Anh Quân (Kho CNC Tân Trúc)", senderZalo: "0983445566", text: "MS 0309 – ĐIỆN TỬ QUANG HỌC TÂN TRÚC\nCÔNG TY : MINH QUANG ĐIỆN TỬ (明光光電)\nĐịa điểm: HỒ KHẨU, TÂN TRÚC, ĐÀI BẮC (新竹縣湖口鄉)\nSố Lượng: 15 NAM / NỮ (nhận cặp vợ chồng)\nTuổi: 18-37 tuổi, nhận thấp bé, không yêu cầu kinh nghiệm\nNội dung công việc: Lắp ráp linh kiện điện tử quang học phòng sạch điều hòa\nLương cơ bản: 29.600 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày" },
+        { hoursAgo: 38, sender: "Anh Quân (Kho CNC Tân Trúc)", senderZalo: "0983445566", text: "MS 0310 – CNC QUY SƠN ĐÀO VIÊN LƯƠNG CAO\nCÔNG TY : TÂN LỰC CNC (新力精密)\nĐịa điểm: KHU QUY SƠN, ĐÀO VIÊN, ĐÀI BẮC (桃園市龜山區)\nSố Lượng: 8 NAM\nTuổi: 20-38 tuổi, lấy hình xăm kín, nhận đi về rồi\nNội dung công việc: Vận hành máy phay tiện CNC chính xác cao\nLương cơ bản: 31.200 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày" },
+        { hoursAgo: 96, sender: "Anh Quân (Kho CNC Tân Trúc)", senderZalo: "0983445566", text: "MS 0277 – ĐƠN CŨ 4 NGÀY\nCÔNG TY : LINH KIỆN TÂN ĐẠI\nĐịa điểm: TÂN TRÚC, ĐÀI BẮC\nLương cơ bản: 28.590 Đài tệ/ tháng" }
+      ],
+      "zalo-group-006": [
+        { hoursAgo: 7, sender: "Anh Hùng (Thầu Xây Dựng Đài Nam)", senderZalo: "0917334455", text: "MS 0311 – XÂY DỰNG ĐÀI NAM PHÍ THẤP BAY NHANH\nCÔNG TY : XÂY DỰNG TÂN THÁI (新泰營造)\nĐịa điểm: TP. ĐÀI NAM (台南市)\nSố Lượng: 12 NAM\nTuổi: 22-45 tuổi, lấy hình xăm tự do, nhận đi về rồi\nNội dung công việc: Thi công công trình xây dựng dân dụng, cốp pha, buộc sắt\nLương cơ bản: 31.500 Đài tệ/ tháng + TĂNG CA 3 H/ngày" },
+        { hoursAgo: 55, sender: "Anh Hùng (Thầu Xây Dựng Đài Nam)", senderZalo: "0917334455", text: "MS 0312 – CÔNG XƯỞNG BÌNH ĐÔNG PHÍ THẤP\nCÔNG TY : GIA HƯNG NHỰA CÔNG NGHIỆP (嘉興塑膠)\nĐịa điểm: BÌNH ĐÔNG, ĐÀI NAM (屏東縣)\nSố Lượng: 8 NAM / NỮ\nTuổi: 19-42 tuổi, lấy hình xăm kín, nhận thấp bé\nNội dung công việc: Thao tác máy ép nhựa gia dụng, cắt via và đóng gói\nLương cơ bản: 28.900 Đài tệ/ tháng + TĂNG CA 3 H/ngày" }
+      ]
+    };
+
+    function buildCustomGroupRecentDemo(src) {
+      const key = `${src.target || ""}:${src.name || ""}`;
+      let hash = 0;
+      for (let i = 0; i < key.length; i++) hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
+      const codeBase = 400 + (Math.abs(hash) % 450);
+      const low = normVi(src.name || "");
+      let loc = "KHU TRUNG LỊCH, ĐÀO VIÊN, ĐÀI BẮC (桃園市中壢區)";
+      if (low.includes("dai trung") || low.includes("chuong hoa")) loc = "KHU ĐẠI LÝ, TP. ĐÀI TRUNG (台中市大里區)";
+      else if (low.includes("dai nam") || low.includes("cao hung")) loc = "KHU VĨNH KHANG, TP. ĐÀI NAM (台南市永康區)";
+      return [
+        { hoursAgo: 9, sender: `Đầu mối ${src.name || "nhóm Zalo"}`, senderZalo: "0986112299", text: `MS 0${codeBase} – ĐƠN MỚI QUÉT TỪ NHÓM ZALO\nCÔNG TY : THỊNH VƯỢNG ${codeBase} (${src.name || "XƯỞNG ĐÀI LOAN"})\nĐịa điểm: ${loc}\nSố Lượng: 8 NAM / NỮ\nTuổi: 19-40 tuổi, lấy hình xăm kín, nhận thấp bé, không yêu cầu kinh nghiệm\nNội dung công việc: Thao tác máy sản xuất linh kiện công nghiệp, kiểm hàng QC và đóng gói\nLương cơ bản: 29.500 Đài tệ/ tháng + TĂNG CA 3-4 H/ngày` },
+        { hoursAgo: 42, sender: `CTV ${src.name || "nhóm Zalo"}`, senderZalo: "0975334488", text: `MS 0${codeBase + 1} – ĐƠN CNC TĂNG CA CAO\nCÔNG TY : HOÀNG GIA CNC ${codeBase + 1}\nĐịa điểm: ${loc}\nSố Lượng: 6 NAM\nTuổi: 20-39 tuổi, nhận đi về rồi\nNội dung công việc: Vận hành máy phay tiện CNC linh kiện kim loại\nLương cơ bản: 30.400 Đài tệ/ tháng + TĂNG CA 3 H/ngày` },
+        { hoursAgo: 108, sender: "CTV cũ", senderZalo: "0901223344", text: `MS 0${codeBase + 2} – ĐƠN CŨ 4.5 NGÀY\nCÔNG TY : XƯỞNG CŨ ${codeBase + 2}\nĐịa điểm: ${loc}\nLương cơ bản: 28.590 Đài tệ/ tháng` }
+      ];
+    }
+
+    function scanZaloGroupsHistoryDemo(targetSources, days = 3) {
+      const nowMs = Date.now();
+      const cutoffMs = nowMs - days * 86400000;
+      const agg = {
+        days,
+        cutoffAt: new Date(cutoffMs).toISOString(),
+        scannedGroups: 0,
+        scannedMessages: 0,
+        olderSkipped: 0,
+        created: 0,
+        updated: 0,
+        duplicatesSkipped: 0,
+        publishedOrders: [],
+        details: []
+      };
+      for (const src of targetSources || []) {
+        if (!src || src.source_type !== "zalo") continue;
+        agg.scannedGroups++;
+        const archive = ZALO_HISTORY_DEMO_CATALOG[src.target] || buildCustomGroupRecentDemo(src);
+        let sc = 0, su = 0, sd = 0, scanned = 0, older = 0;
+        const targetStatus = src.default_status === "urgent" ? "urgent" : "open";
+        for (const msg of archive) {
+          const msgTimeMs = nowMs - (Number(msg.hoursAgo) || 1) * 3600000;
+          if (msgTimeMs < cutoffMs) {
+            older++;
+            agg.olderSkipped++;
+            continue;
+          }
+          scanned++;
+          agg.scannedMessages++;
+          const r = ingestOneInDemo({
+            rawText: msg.text,
+            source: "agent_zalo",
+            sourceRef: `Zalo:${src.name} (Quét ${days} ngày gần nhất)`,
+            sourceGroupName: src.name,
+            sourceGroupId: src.target,
+            sourceSenderName: msg.sender || currentUser?.name || "",
+            sourceSenderZalo: msg.senderZalo || "",
+            status: targetStatus,
+            officerId: src.officer_id || currentUser?.id,
+            skipDedup: !src.ai_dedup
+          });
+          if (r.duplicate) { sd++; agg.duplicatesSkipped++; }
+          else if (r.updated) {
+            su++;
+            agg.updated++;
+            if (r.order) agg.publishedOrders.push({ id: r.order.id, title: r.order.title, county: r.order.county, region: r.order.region, status: r.order.status, group_name: src.name, action: "updated" });
+          } else {
+            sc++;
+            agg.created++;
+            if (r.order) agg.publishedOrders.push({ id: r.order.id, title: r.order.title, county: r.order.county, region: r.order.region, status: r.order.status, group_name: src.name, action: "created" });
+          }
+        }
+        const summary = `Quét ${days} ngày gần nhất: ${scanned} đơn hợp lệ${older ? ` (bỏ ${older} tin >${days} ngày)` : ""} → Đăng trực tiếp: ${sc} | Cập nhật: ${su} | 🛡️ Chặn trùng: ${sd}`;
+        src.last_scanned_at = new Date().toISOString();
+        src.last_result = summary;
+        agg.details.push({ sourceId: src.id, name: src.name, target: src.target, scanned, olderSkipped: older, created: sc, updated: su, duplicatesSkipped: sd, summary });
+      }
+      saveStore(LS_SOURCES, sources);
+      return agg;
+    }
+
+    if (p === "/api/zalo-auth/select-groups" && method === "POST") {
+      if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
+      const conn = getZaloConnDemo(currentUser.id);
+      if (!conn.connected) throw new Error("Vui lòng đăng nhập nick Zalo trước khi chọn nhóm.");
+      const rawGroups = Array.isArray(body.groups) ? body.groups : [];
+      const seen = new Set();
+      const normalized = [];
+      for (const g of rawGroups) {
+        const gid = String(g.group_id || g.target || "").trim();
+        const gname = String(g.name || gid).trim();
+        if (!gid || seen.has(gid)) continue;
+        seen.add(gid);
+        normalized.push({
+          group_id: gid,
+          name: gname,
+          default_status: ["open", "pending", "urgent"].includes(g.default_status) ? g.default_status : "open"
+        });
+      }
+      if (normalized.length === 0) throw new Error("Cán bộ tuyển dụng phải chọn ít nhất 1 nhóm Zalo theo dõi.");
+
+      const prevSelectedSet = new Set(conn.selected_group_ids || []);
+      for (const s of sources) {
+        if (s.officer_id === currentUser.id && s.source_type === "zalo" && !seen.has(s.target)) {
+          s.enabled = false;
+        }
+      }
+      const selectedSources = [];
+      const newlyAddedSources = [];
+      for (const item of normalized) {
+        let cur = sources.find(s => s.officer_id === currentUser.id && s.source_type === "zalo" && s.target === item.group_id);
+        if (cur) {
+          const wasActive = Boolean(cur.enabled && prevSelectedSet.has(item.group_id));
+          cur.name = item.name;
+          cur.default_status = item.default_status;
+          cur.enabled = true;
+          selectedSources.push(cur);
+          if (!wasActive) newlyAddedSources.push(cur);
+        } else {
+          const created = {
+            id: `src-zalo-${Date.now().toString(36)}-${Math.floor(Math.random() * 999)}`,
+            officer_id: currentUser.id,
+            source_type: "zalo",
+            name: item.name,
+            target: item.group_id,
+            file_types: ["text", "image", "word", "pdf"],
+            default_status: item.default_status,
+            interval_minutes: 30,
+            enabled: true,
+            ai_dedup: body.ai_dedup !== false,
+            last_scanned_at: "",
+            last_result: "Đã chọn từ nick Zalo — tự quét mỗi 30 phút",
+            created_at: new Date().toISOString()
+          };
+          sources.unshift(created);
+          selectedSources.push(created);
+          newlyAddedSources.push(created);
+        }
+      }
+      saveStore(LS_SOURCES, sources);
+      const updatedConn = saveZaloConnDemo(currentUser.id, {
+        connected: true,
+        auto_scan_30m: body.auto_scan_30m !== false,
+        ai_dedup: body.ai_dedup !== false,
+        selected_group_ids: normalized.map(x => x.group_id)
+      });
+      const days = Math.max(1, Math.min(30, Number(body.scan_days) || 3));
+      const toScan = body.rescan_history ? selectedSources : newlyAddedSources;
+      const history_scan = scanZaloGroupsHistoryDemo(toScan, days);
+      return {
+        ok: true,
+        connection: updatedConn,
+        selected_groups: selectedSources,
+        newly_added_count: newlyAddedSources.length,
+        history_scan,
+        zalo_setup: getZaloSetupDemo(currentUser)
+      };
+    }
+
     if (p === "/api/zalo-connection" && method === "GET") {
       if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
-      const conn = zaloConns[currentUser.id] || {
-        officer_id: currentUser.id,
-        zalo_name: currentUser.name,
-        zalo_phone: currentUser.phone_raw || "",
-        mode: "zalo_web_bridge",
-        connected: true,
-        auto_scan_30m: true,
-        ai_dedup: true,
-        updated_at: new Date().toISOString()
-      };
-      return { connection: conn };
+      return { connection: getZaloConnDemo(currentUser.id), zalo_setup: getZaloSetupDemo(currentUser) };
     }
 
     if (p === "/api/zalo-connection" && method === "POST") {
       if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
-      const cur = zaloConns[currentUser.id] || { officer_id: currentUser.id, mode: "zalo_web_bridge", auto_scan_30m: true, ai_dedup: true };
-      const next = {
-        ...cur,
+      const cur = getZaloConnDemo(currentUser.id);
+      const next = saveZaloConnDemo(currentUser.id, {
         zalo_name: body.zalo_name !== undefined ? String(body.zalo_name).trim() : (cur.zalo_name || currentUser.name),
         zalo_phone: body.zalo_phone !== undefined ? String(body.zalo_phone).trim() : (cur.zalo_phone || currentUser.phone_raw || ""),
         mode: body.mode || cur.mode || "zalo_web_bridge",
-        connected: body.connected !== undefined ? Boolean(body.connected) : true,
+        connected: body.connected !== undefined ? Boolean(body.connected) : cur.connected,
         auto_scan_30m: body.auto_scan_30m !== undefined ? Boolean(body.auto_scan_30m) : true,
-        ai_dedup: body.ai_dedup !== undefined ? Boolean(body.ai_dedup) : true,
-        updated_at: new Date().toISOString()
-      };
-      zaloConns[currentUser.id] = next;
-      saveStore(LS_ZALO_CONN, zaloConns);
-      return { ok: true, connection: next };
+        ai_dedup: body.ai_dedup !== undefined ? Boolean(body.ai_dedup) : true
+      });
+      return { ok: true, connection: next, zalo_setup: getZaloSetupDemo(currentUser) };
     }
 
     if (p === "/api/posting-history" && method === "GET") {
@@ -682,7 +1398,7 @@
 
     if (p === "/api/watch-sources" && method === "GET") {
       const visible = currentUser && currentUser.role !== "admin"
-        ? sources.filter(s => s.officer_id === currentUser.id || s.source_type === "zalo")
+        ? sources.filter(s => s.officer_id === currentUser.id)
         : sources;
       return { sources: visible, scanner: { intervalMinutes: 30, running: false, lastRunAt: scanMeta.lastRunAt, nextRunAt: scanMeta.nextRunAt } };
     }
@@ -690,14 +1406,15 @@
     if (p === "/api/watch-sources" && method === "POST") {
       if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
       if (!body.target || !String(body.target).trim()) throw new Error("Vui lòng nhập tên thư mục hoặc nhóm Zalo.");
+      const isZalo = body.source_type === "zalo";
       const created = {
-        id: `src-${body.source_type === "zalo" ? "zalo" : "folder"}-${Date.now().toString(36)}`,
+        id: `src-${isZalo ? "zalo" : "folder"}-${Date.now().toString(36)}`,
         officer_id: currentUser.id,
-        source_type: body.source_type === "zalo" ? "zalo" : "folder",
+        source_type: isZalo ? "zalo" : "folder",
         name: String(body.name || body.target).trim(),
         target: String(body.target).trim(),
         file_types: Array.isArray(body.file_types) && body.file_types.length ? body.file_types : ["word", "pdf", "image", "txt"],
-        default_status: body.default_status || (body.source_type === "zalo" ? "pending" : "open"),
+        default_status: body.default_status || "open",
         interval_minutes: Math.max(5, Number(body.interval_minutes) || 30),
         enabled: true,
         ai_dedup: body.ai_dedup !== false,
@@ -707,12 +1424,19 @@
       };
       sources.unshift(created);
       saveStore(LS_SOURCES, sources);
-      return { source: created };
+      let history_scan = null;
+      if (isZalo) {
+        syncOfficerSelectedIdsDemo(currentUser.id);
+        const days = Math.max(1, Math.min(30, Number(body.scan_days) || 3));
+        history_scan = scanZaloGroupsHistoryDemo([created], days);
+      }
+      return { source: created, history_scan, zalo_setup: getZaloSetupDemo(currentUser) };
     }
 
     if (p === "/api/watch-sources/scan" && method === "POST") {
       if (!currentUser) throw new Error("Vui lòng đăng nhập cán bộ.");
-      const visible = currentUser.role === "admin" ? sources : sources.filter(s => s.officer_id === currentUser.id || s.source_type === "zalo");
+      assertOfficerZaloReadyDemo(currentUser);
+      const visible = currentUser.role === "admin" ? sources : sources.filter(s => s.officer_id === currentUser.id);
       const targets = (body.source_id ? visible.filter(s => s.id === body.source_id) : visible).filter(s => s.enabled);
 
       const DEMO_INCOMING = [
@@ -810,14 +1534,19 @@
       if (!s) throw new Error("Không tìm thấy nguồn theo dõi");
       Object.assign(s, body);
       saveStore(LS_SOURCES, sources);
-      return { source: s };
+      if (s.source_type === "zalo" && currentUser) syncOfficerSelectedIdsDemo(s.officer_id);
+      return { source: s, zalo_setup: currentUser ? getZaloSetupDemo(currentUser) : null };
     }
 
     if (p.startsWith("/api/watch-sources/") && method === "DELETE") {
       const id = decodeURIComponent(p.replace("/api/watch-sources/", ""));
+      const cur = sources.find(x => x.id === id);
       const next = sources.filter(x => x.id !== id);
-      saveStore(LS_SOURCES, next);
-      return { deleted: true, id };
+      sources.length = 0;
+      sources.push(...next);
+      saveStore(LS_SOURCES, sources);
+      if (cur && cur.source_type === "zalo" && currentUser) syncOfficerSelectedIdsDemo(cur.officer_id);
+      return { deleted: true, id, zalo_setup: currentUser ? getZaloSetupDemo(currentUser) : null };
     }
 
     if (p.startsWith("/api/orders/") && method === "GET") {

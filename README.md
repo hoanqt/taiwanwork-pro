@@ -43,14 +43,14 @@ cd taiwan-recruiter-pro
 
 ---
 
-## Tài khoản Demo mặc định
+## Tài khoản Demo mặc định (Đăng nhập bằng SĐT có đăng ký Zalo)
 
-| Vai trò | Email | Mật khẩu | Quyền hạn |
+| Vai trò | SĐT đăng nhập (Zalo) | Mật khẩu | Quyền hạn |
 | :--- | :--- | :--- | :--- |
-| **Admin** | `admin@taiwanwork.vn` | `Admin@123` | Duyệt đơn từ Agent A/B, sửa/xóa mọi đơn, thêm tài khoản Cán bộ |
-| **Cán bộ (Đài Bắc)** | `hung@taiwanwork.vn` | `Canbo@123` | Đăng/sửa đơn của mình, cập nhật hồ sơ SĐT/Zalo/Facebook |
-| **Cán bộ (Đài Trung)** | `maianh@taiwanwork.vn` | `Canbo@123` | Đăng/sửa đơn của mình, cập nhật hồ sơ |
-| **Cán bộ (Đài Nam)** | `quocbao@taiwanwork.vn` | `Canbo@123` | Phụ trách đơn mẫu `MS 0053 — Hằng Diệu` |
+| **Admin** | `0968267813` | `Dailoan@123` | Duyệt yêu cầu đăng ký Cán bộ, duyệt đơn từ Agent A/B, sửa/xóa mọi đơn, thêm tài khoản Cán bộ |
+| **Cán bộ (Đài Bắc)** | `0985412668` | `Canbo@123` | Đăng nhập nick Zalo, chọn nhóm (tự quét đơn 3 ngày gần nhất), đăng/sửa đơn của mình |
+| **Cán bộ (Đài Trung)** | `0973628119` | `Canbo@123` | Đăng/sửa đơn của mình, cập nhật hồ sơ |
+| **Cán bộ (Đài Nam)** | `0918745332` | `Canbo@123` | Phụ trách đơn mẫu `MS 0053 — Hằng Diệu` |
 
 ---
 
