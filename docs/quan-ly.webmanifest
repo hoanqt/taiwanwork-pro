@@ -1,0 +1,22 @@
+{
+  "id": "/admin.html",
+  "name": "TW Quản lý: quét đơn Zalo",
+  "short_name": "TW Quản lý",
+  "description": "Quét đơn từ nhóm Zalo, duyệt và đăng đơn hàng.",
+  "lang": "vi",
+  "start_url": "./admin.html",
+  "scope": "./admin.html",
+  "display": "standalone",
+  "background_color": "#072830",
+  "theme_color": "#072830",
+  "icons": [
+    { "src": "./ql-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./ql-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./ql-full-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Quét đơn", "url": "./admin.html#scan", "icons": [{ "src": "./ql-192.png", "sizes": "192x192" }] },
+    { "name": "Dán tin Zalo", "url": "./admin.html#dan-tin", "icons": [{ "src": "./ql-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": { "action": "./admin.html", "method": "POST", "enctype": "multipart/form-data", "params": { "title": "title", "text": "text", "url": "url" } }
+}

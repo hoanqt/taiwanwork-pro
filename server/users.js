@@ -6,6 +6,7 @@ const { REGIONS } = require("./constants");
 const { hashPassword, verifyPassword, assertStrongPassword, newToken, hashToken, RateLimiter } = require("./security");
 
 const SESSION_HOURS = 12;
+const REMEMBER_HOURS = 30 * 24; // người dùng tự chọn giữ đăng nhập trên điện thoại của mình
 const COLORS = ["#0c414d", "#0f766e", "#b45309", "#9f1239", "#1d4ed8", "#6d28d9"];
 
 function normalizePhone(raw) {
@@ -77,12 +78,12 @@ class UserService {
   hasAnyAdmin() { return !!this.db.get("SELECT 1 AS x FROM users WHERE role='super_admin' LIMIT 1"); }
 
   // ---------- Phiên đăng nhập ----------
-  createSession(user, { ip = "", userAgent = "" } = {}) {
-    const token = newToken();
+  createSession(user, { ip = "", userAgent = "", remember = false } = {}) {
+    const token = newToken(), hours = remember ? REMEMBER_HOURS : SESSION_HOURS;
     const t = this.now();
     this.db.insert("sessions", {
       token_hash: hashToken(token), user_id: user.id, created_at: new Date(t).toISOString(),
-      last_seen_at: new Date(t).toISOString(), expires_at: new Date(t + SESSION_HOURS * 3600e3).toISOString(),
+      last_seen_at: new Date(t).toISOString(), expires_at: new Date(t + hours * 3600e3).toISOString(), hours,
       ip, user_agent: String(userAgent).slice(0, 200)
     });
     return token;
@@ -92,7 +93,7 @@ class UserService {
   authenticate(token) {
     if (!token) return null;
     const h = hashToken(token);
-    const row = this.db.get("SELECT u.*, s.expires_at AS s_exp, s.last_seen_at AS s_seen FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?", h);
+    const row = this.db.get("SELECT u.*, s.expires_at AS s_exp, s.last_seen_at AS s_seen, s.hours AS s_hours FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?", h);
     if (!row) return null;
     const t = this.now();
     if (new Date(row.s_exp).getTime() <= t || row.status !== "active") {
@@ -101,13 +102,13 @@ class UserService {
     }
     if (t - new Date(row.s_seen).getTime() > 5 * 60e3) {
       this.db.run("UPDATE sessions SET last_seen_at=?, expires_at=? WHERE token_hash=?",
-        new Date(t).toISOString(), new Date(t + SESSION_HOURS * 3600e3).toISOString(), h);
+        new Date(t).toISOString(), new Date(t + row.s_hours * 3600e3).toISOString(), h);
     }
-    const { s_exp, s_seen, ...user } = row;
+    const { s_exp, s_seen, s_hours, ...user } = row;
     return user;
   }
 
-  async login({ phone, password, ip = "", userAgent = "" }) {
+  async login({ phone, password, remember = false, ip = "", userAgent = "" }) {
     const digits = normalizePhone(phone);
     if (!digits || !password) throw new AppError(400, "Vui lòng nhập số điện thoại và mật khẩu.");
     // Khóa theo cặp số điện thoại + địa chỉ mạng để người lạ không khóa được tài khoản của bạn từ nơi khác.
@@ -127,7 +128,7 @@ class UserService {
     for (const [lim, key] of limits) lim.reset(key);
     this.db.run("UPDATE users SET last_login_at=? WHERE id=?", new Date(this.now()).toISOString(), user.id);
     this.audit.write({ ...user, ip }, "Đăng nhập");
-    return { token: this.createSession(user, { ip, userAgent }), user: this.meView(this.byId(user.id)) };
+    return { token: this.createSession(user, { ip, userAgent, remember }), user: this.meView(this.byId(user.id)) };
   }
 
   logout(token) { this.db.run("DELETE FROM sessions WHERE token_hash=?", hashToken(token)); }

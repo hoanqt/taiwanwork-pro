@@ -367,6 +367,25 @@ test("Trang web gắn dấu phiên bản vào tệp giao diện để khách th�
   await w.stop();
 });
 
+test("App điện thoại: tệp cài đúng chuẩn, nhận tin chia sẻ, giữ đăng nhập 30 ngày khi người dùng chọn", async () => {
+  const w = await boot(), site = w.base.replace(/\/api$/, ""), pub = require("path").join(__dirname, "..", "public"), fs = require("fs");
+  for (const [page, file, start] of [["/", "app.webmanifest", "./index.html"], ["/admin.html", "quan-ly.webmanifest", "./admin.html"]]) {
+    assert.ok((await (await fetch(site + page)).text()).includes(`rel="manifest" href="./${file}"`));
+    const r = await fetch(`${site}/${file}`), m = await r.json(); assert.match(r.headers.get("content-type"), /manifest\+json/); assert.equal(m.display, "standalone"); assert.equal(m.start_url, start); assert.ok(m.start_url.startsWith(m.scope));
+    for (const ic of m.icons) { const b = fs.readFileSync(require("path").join(pub, ic.src)); assert.equal(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`, ic.sizes, ic.src); }
+    assert.ok(m.icons.some(x => x.purpose === "maskable"));
+  }
+  const sw = await fetch(site + "/sw.js"); assert.match(sw.headers.get("content-type"), /javascript/); assert.equal(sw.headers.get("cache-control"), "no-cache"); assert.doesNotMatch(await sw.text(), /cache\.addAll|cache\.add\(/, "app không được giữ bản cũ của trang hay đơn hàng");
+  const f = new FormData(); f.set("text", "MS 1 tin mật"); const share = await fetch(site + "/admin.html", { method: "POST", body: f, redirect: "manual" }); assert.equal(share.status, 303); assert.equal(share.headers.get("location"), "/admin.html#dan-tin");
+
+  const phone = "0900000001", hours = async body => { const t = (await w.call("POST", "/auth/login", { body: { phone, password: PASS, ...body } })).data.token; assert.ok(t); const s = w.sys.db.get("SELECT * FROM sessions ORDER BY rowid DESC LIMIT 1"); return [t, Math.round((Date.parse(s.expires_at) - Date.now()) / 3600e3)]; };
+  assert.equal((await hours({}))[1], 12); assert.equal((await hours({ remember: "yes" }))[1], 12, "chỉ nhận đúng lựa chọn của người dùng");
+  const [t, h] = await hours({ remember: true }); assert.equal(h, 720);
+  w.sys.db.run("UPDATE sessions SET last_seen_at=? WHERE hours=720", new Date(Date.now() - 3600e3).toISOString()); assert.equal((await w.call("GET", "/auth/me", { token: t })).status, 200);
+  assert.equal(Math.round((Date.parse(w.sys.db.get("SELECT expires_at FROM sessions WHERE hours=720").expires_at) - Date.now()) / 3600e3), 720, "dùng tiếp thì gia hạn đủ 30 ngày");
+  await w.stop();
+});
+
 test("Kiến thức trợ lý: công ty nhập câu trả lời thì trợ lý dùng ngay, xóa đi thì lại chuyển cán bộ", async () => {
   const w = await boot(); const tk = w.tokens.super_admin, ask = async (message, persona = "lao_dong") => (await w.call("POST", "/agent", { body: { message, persona } })).data;
   assert.equal((await ask("Chi phí đi Đài Loan bao nhiêu?")).handoff.reason, "can_thong_tin");
@@ -393,7 +412,7 @@ test("Trợ lý: hỏi đơn gấp ra đúng đơn tuyển gấp, không nhầm 
 test("Nâng cấp dữ liệu cũ: đơn Zalo có sẵn nguồn là nhóm và người đăng, có bản sao trước khi nâng cấp", () => {
   const fs = require("fs"), path = require("path"), os = require("os"), { DatabaseSync } = require("node:sqlite"), { Database } = require("../server/db");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-nc-")), f = path.join(dir, "a.sqlite"); new Database(f).close();
-  const raw = new DatabaseSync(f); raw.exec("ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; PRAGMA user_version=1");
+  const raw = new DatabaseSync(f); raw.exec("ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; PRAGMA user_version=1");
   raw.exec("INSERT INTO orders (code,status,title,source,group_id,group_name,msg_id,item_index,sender_name,content_key,created_at,updated_at) VALUES ('MS 1','published','A','zalo','g','Nhóm A','m',0,'Người Đăng','k1','x','x'),('TW-1','pending','B','manual',NULL,'',NULL,NULL,'','k2','x','x')"); raw.close();
   const db = new Database(f); assert.deepEqual(db.all("SELECT code, source_name, source_officer FROM orders ORDER BY id").map(r => ({ ...r })), [{ code: "MS 1", source_name: "Nhóm A", source_officer: "Người Đăng" }, { code: "TW-1", source_name: "", source_officer: "" }]); db.close();
   assert.ok(fs.readdirSync(dir).some(x => x.includes("truoc-nang-cap-v1"))); fs.rmSync(dir, { recursive: true, force: true });

@@ -1741,3 +1741,13 @@ button { font-family: inherit; }
 }
 @media (max-width: 350px) { .container { padding: 0 9px; } .search-hero-row { margin: 0 -9px; } .spotlight-tabs { max-width: calc(100vw - 46px); } .topbar-actions .btn-sm { padding: 6px 7px; } .topbar-inner { gap: 5px; } .spotlight-title { font-size: 13.5px; white-space: normal; } .orders-grid { grid-template-columns: minmax(0, 1fr); } .m-card { padding: 10px; } .m-act { flex-wrap: wrap; } .m-act .m-call { flex: 1 1 100%; } .m-act .btn:not(.m-call) { flex: 1; } .m-pay b { font-size: 14px; } .dock-mic { padding: 0 13px; } .dock-mic span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media (prefers-reduced-motion: reduce) { .dock, .dock *, .mobile-bottom-nav, .chat-drawer, .voice-sheet, .vs-wave i, .typing i { animation: none !important; transition: none !important; } .vs-wave i { transform: scaleY(var(--h, .3)); } }
+
+/* Mời cài app, chỉ hiện trên điện thoại chưa cài */
+.install-card { display: flex; align-items: center; gap: 12px; margin: 16px 12px; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); }
+.install-card img { border-radius: 13px; }
+.install-card > div { flex: 1; min-width: 0; line-height: 1.35; }
+.install-card strong { display: block; font-size: 15px; }
+.install-card div > span { font-size: 13px; color: var(--text-muted); }
+.install-card .btn { min-height: 44px; }
+.ins-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.5; }
+.ins-steps svg { vertical-align: -3px; }

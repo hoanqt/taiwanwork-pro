@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "TaiwanWork: đơn hàng đi Đài Loan",
+  "short_name": "TaiwanWork",
+  "description": "Tìm đơn hàng đi làm việc tại Đài Loan, hỏi trợ lý bằng giọng nói.",
+  "lang": "vi",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f7f9",
+  "theme_color": "#0c414d",
+  "icons": [
+    { "src": "./app-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./app-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./app-full-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

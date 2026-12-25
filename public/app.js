@@ -103,7 +103,7 @@ const phoneBlock = c => `<p class="tabular" style="margin:0;font-size:18px;">${e
 
 /** Hộp liên hệ: gọi hoặc nhắn Zalo cho người phụ trách đơn, không có thì hotline công ty. */
 async function openContact(orderId, officerId) {
-  $("call-modal-body").innerHTML = "<p>Đang lấy thông tin liên hệ...</p>";
+  $("call-title").textContent = "Liên hệ tư vấn"; $("call-modal-body").innerHTML = "<p>Đang lấy thông tin liên hệ...</p>";
   openModal("call-modal");
   try {
     const c = await api("/api/public/contact", { method: "POST", body: JSON.stringify(officerId ? { officer_id: officerId } : { order_id: orderId || undefined }) });
@@ -979,6 +979,16 @@ function setupDock() {
 }
 
 document.addEventListener("keydown", e => { if (e.key !== "Escape") return; const id = topOverlay(); if (id) OVERLAYS[id](); });
+// ===== Cài app trên điện thoại =====
+const showInstall = () => $("install-card").classList.toggle("hidden", !TWApp.phone() || TWApp.installed() || TWApp.done);
+async function installApp() {
+  const r = await TWApp.install(); if (r === "thoi") return;
+  if (r === "xong") return showToast("Đang cài. Mở app từ màn hình điện thoại.");
+  $("call-title").textContent = "Cài app trên điện thoại"; $("call-modal-body").innerHTML = r; openModal("call-modal");
+}
+TWApp.onChange(showInstall);
+
 setupPhone();
 setupDock();
+showInstall();
 boot();

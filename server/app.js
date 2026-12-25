@@ -112,7 +112,7 @@ function createApp(s) {
     setup.done();
     return users.login({ phone: data.phone, password: data.password, ip: req.ip, userAgent: req.headers["user-agent"] });
   });
-  route("POST", "/auth/login", "public", req => users.login({ phone: str(req.body?.phone), password: str(req.body?.password), ip: req.ip, userAgent: req.headers["user-agent"] }));
+  route("POST", "/auth/login", "public", req => users.login({ phone: str(req.body?.phone), password: str(req.body?.password), remember: req.body?.remember === true, ip: req.ip, userAgent: req.headers["user-agent"] }));
   route("POST", "/auth/logout", "auth", req => { users.logout(req.token); return { ok: true }; }, { beforePasswordChange: true });
   route("GET", "/auth/me", "auth", req => ({ user: users.meView(users.byId(req.user.id)) }), { beforePasswordChange: true });
   route("POST", "/auth/password", "auth", async req => { await users.changePassword(req.user, { current: str(req.body?.current), next: str(req.body?.next) }, req.token); return { ok: true }; }, { beforePasswordChange: true });
@@ -221,6 +221,8 @@ function createApp(s) {
     const admin = req.path === "/admin.html", html = fs.readFileSync(path.join(pub, admin ? "admin.html" : "index.html"), "utf8");
     res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(!admin) }).type("html").send(html.replace(/((?:src|href)="\.\/)([\w-]+\.(?:js|css))"/g, (all, head, f) => { const v = stamp(f); return v ? `${head}${f}?v=${v}"` : all; }));
   });
+  // Tin chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở ô dán tin, máy chủ không đọc nội dung.
+  app.post("/admin.html", (_req, res) => res.redirect(303, "/admin.html#dan-tin"));
   app.use(express.static(pub, { index: "index.html", setHeaders: (res, f) => { res.set("Cache-Control", "no-cache"); if (f.endsWith(".html")) res.set("Content-Security-Policy", csp(!f.endsWith("admin.html"))); } }));
   app.get("/quan-tri", (_req, res) => res.redirect("/admin.html"));
   app.use((_req, res) => res.status(404).type("text/plain; charset=utf-8").send("Không tìm thấy trang."));

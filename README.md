@@ -41,6 +41,7 @@ Cần nhớ:
 
 ## Điều cần biết trước khi dùng thật
 
+- **App điện thoại:** có hai app cài thẳng từ web, không qua App Store hay Google Play. Cán bộ mở `/admin.html` trên điện thoại, bấm **Cài app** để có **TW Quản lý** (quét đơn, dán tin Zalo, duyệt đơn). Người lao động và cộng tác viên mở trang chủ, bấm **Cài app** ở cuối trang. App cần máy chủ đang chạy. Không app nào đọc trực tiếp được tin trong ứng dụng Zalo, nên việc quét vẫn đi qua phiên đăng nhập bằng mã QR và bước bấm đồng ý trên Zalo.
 - **Rủi ro Zalo:** phần đọc nhóm dùng thư viện không chính thức `zca-js`, mô phỏng Zalo Web. Zalo có thể khóa tài khoản. Không dùng số hotline của công ty. Hệ thống chỉ đọc tin, không gửi tin.
 - Zalo chỉ trả tin nhóm từ lúc quét mã QR trở đi, nên hãy để máy chủ chạy liên tục.
 - Tin đăng trước đó: vào **Quét đơn**, mục **Lấy tin cũ từ điện thoại**, chọn số ngày (1 đến 14), rồi mở Zalo trên chính điện thoại đó và bấm đồng ý. Máy chủ chỉ tải nội dung của các nhóm đang dùng, không tải chat riêng, và tự quét khi nhận xong. Đơn chỉ có ảnh, không có chữ thì không đọc được.

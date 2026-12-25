@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0c414d" />
+  <meta name="apple-mobile-web-app-title" content="TaiwanWork" />
+  <link rel="manifest" href="./app.webmanifest" />
+  <link rel="apple-touch-icon" href="./app-180.png" />
   <title>TaiwanWork – Đơn hàng đi làm việc tại Đài Loan</title>
   <meta name="description" content="Tìm đơn hàng đi làm việc tại Đài Loan theo giới tính, tuổi, chiều cao, khu vực và ngành nghề. Lương ghi đúng theo tin tuyển dụng." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c414d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23f59e0b' stroke-width='2'/%3E%3Cpath d='M16 9l2 4.8 5 .5-3.8 3.3 1.1 4.9L16 19.9l-4.3 2.6 1.1-4.9L9 14.3l5-.5z' fill='%23fbbf24'/%3E%3C/svg%3E" />
@@ -275,6 +278,12 @@
 
   </main>
 
+  <section id="install-card" class="install-card hidden" aria-label="Cài ứng dụng">
+    <img src="./app-192.png" width="52" height="52" alt="" />
+    <div><strong>Cài app <span class="brand-name">TaiwanWork</span></strong><span>Xem đơn mới ngay từ màn hình điện thoại.</span></div>
+    <button type="button" class="btn btn-brand" onclick="installApp()">Cài app</button>
+  </section>
+
   <footer>
     <div class="container" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
       <div>© 2026 <span id="footer-name">TaiwanWork</span></div>
@@ -359,6 +368,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="./config.js"></script>
+  <script src="./install.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

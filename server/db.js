@@ -212,6 +212,10 @@ const MIGRATIONS = [
   ALTER TABLE orders ADD COLUMN source_name TEXT NOT NULL DEFAULT '';
   ALTER TABLE orders ADD COLUMN source_officer TEXT NOT NULL DEFAULT '';
   UPDATE orders SET source_name = group_name, source_officer = sender_name WHERE source = 'zalo';
+  `,
+  // 3: thời hạn riêng của từng phiên, để app trên điện thoại được giữ đăng nhập lâu hơn trình duyệt.
+  `
+  ALTER TABLE sessions ADD COLUMN hours INTEGER NOT NULL DEFAULT 12;
   `
 ];
 
