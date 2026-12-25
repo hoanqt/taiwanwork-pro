@@ -199,9 +199,18 @@
     };
   }
 
+  function enrichSpecialFlags(o) {
+    const feeHay = normVi(`${o.exit_fee_text || ""} ${o.housing_benefit || ""}`);
+    const fastHay = normVi(`${o.fast_visa_tag || ""} ${o.interview_type || ""} ${o.exit_fee_text || ""} ${o.summary || ""}`);
+    const is_low_fee = /(phi thap|phi sieu thap|chi phi thap|uu dai|no phi|tra gop|khong tru|mien phi 100|phi xay dung thap|phi ho ly uu dai)/.test(feeHay);
+    const is_fast_flight = Boolean(o.fast_visa_tag && !/^luong cao$/i.test(normVi(o.fast_visa_tag)))
+      || /(bay nhanh|dong visa luon|day du giay to|lay nhanh|chot nhanh|bay ngay|form nhanh)/.test(fastHay);
+    return { ...o, is_low_fee, is_fast_flight };
+  }
+
   function filterOrdersList(allOrders, users, q) {
     const offMap = Object.fromEntries(users.map(u => [u.id, formatOfficer(u)]));
-    let list = allOrders.map(o => ({ ...o, officer: offMap[o.officer_id] || formatOfficer(users[1]) }));
+    let list = allOrders.map(o => ({ ...enrichSpecialFlags(o), officer: offMap[o.officer_id] || formatOfficer(users[1]) }));
     if (q.includePending !== "true" && q.status !== "pending") list = list.filter(o => o.status !== "pending");
     if (q.status && q.status !== "all") {
       if (q.status === "recruiting") list = list.filter(o => o.status === "open" || o.status === "urgent");
@@ -215,6 +224,8 @@
     if (q.couple === "true" || q.couple === true) list = list.filter(o => o.couple_friendly);
     if (q.returnee === "true" || q.returnee === true) list = list.filter(o => o.accepts_returnee);
     if (q.noExp === "true" || q.noExp === true) list = list.filter(o => !o.experience_required);
+    if (q.lowFee === "true" || q.lowFee === true) list = list.filter(o => o.is_low_fee);
+    if (q.fastFlight === "true" || q.fastFlight === true) list = list.filter(o => o.is_fast_flight);
     if (q.gender && q.gender !== "all") {
       if (q.gender === "Nam") list = list.filter(o => o.gender !== "Nữ");
       else if (q.gender === "Nữ") list = list.filter(o => o.gender !== "Nam");
@@ -275,7 +286,10 @@
     for (const ind of INDUSTRY_KEYWORDS) { if (ind.keys.some(k => norm.includes(k))) { f.industry = ind.name; labels.push(ind.name); break; } }
     if (/(khong co kinh nghiem|chua co kinh nghiem|khong kinh nghiem|pho thong)/.test(norm)) { f.noExp = true; labels.push("Không cần kinh nghiệm"); }
     if (/(xam|sam)/.test(norm) && !/(khong xam|ko xam)/.test(norm)) { f.tattoo = true; labels.push("Lấy hình xăm"); }
-    if (/(thap be|thap|nho con)/.test(norm)) { f.short = true; labels.push("Nhận thấp bé"); }
+    if (/(thap be|nguoi thap|cao thap|nho con|gay)/.test(norm)) { f.short = true; labels.push("Nhận thấp bé"); }
+    if (/(phi thap|phi re|chi phi thap|no phi|tra gop|it phi)/.test(norm)) { f.lowFee = true; labels.push("Phí thấp"); }
+    if (/(bay nhanh|dong visa luon|di nhanh|bay gap|lay nhanh|day du giay to)/.test(norm)) { f.fastFlight = true; labels.push("Bay nhanh / Đóng Visa luôn"); }
+    if (/(tuyen gap|don gap|can gap)/.test(norm)) { f.status = "urgent"; labels.push("Tuyển gấp"); }
     const sm = norm.match(/(?:luong|thu nhap)[^0-9]{0,20}(\d{2})[.,]?(\d{3})/);
     if (sm) {
       const amt = Number(sm[1] + sm[2]);

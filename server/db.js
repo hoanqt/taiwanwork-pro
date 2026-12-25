@@ -782,6 +782,11 @@ function formatOrderRow(row, officerMap) {
   let requirements = [];
   try { requirements = JSON.parse(row.requirements_json || "[]"); } catch {}
   const officer = officerMap ? officerMap[row.officer_id] : null;
+  const feeHay = normalizeVi(`${row.exit_fee_text || ""} ${row.housing_benefit || ""}`);
+  const fastHay = normalizeVi(`${row.fast_visa_tag || ""} ${row.interview_type || ""} ${row.exit_fee_text || ""} ${row.summary || ""}`);
+  const is_low_fee = /(phi thap|phi sieu thap|chi phi thap|uu dai|no phi|tra gop|khong tru|mien phi 100|phi xay dung thap|phi ho ly uu dai)/.test(feeHay);
+  const is_fast_flight = Boolean(row.fast_visa_tag && !/^luong cao$/i.test(normalizeVi(row.fast_visa_tag)))
+    || /(bay nhanh|dong visa luon|day du giay to|lay nhanh|chot nhanh|bay ngay|form nhanh)/.test(fastHay);
   return {
     id: row.id,
     company_name: row.company_name,
@@ -809,6 +814,8 @@ function formatOrderRow(row, officerMap) {
     accepts_returnee: Boolean(row.accepts_returnee),
     experience_required: Boolean(row.experience_required),
     experience_note: row.experience_note,
+    is_low_fee,
+    is_fast_flight,
     base_salary_ntd: row.base_salary_ntd,
     total_income_min_ntd: row.total_income_min_ntd,
     total_income_max_ntd: row.total_income_max_ntd,
@@ -937,6 +944,12 @@ function queryOrders(filters = {}) {
   }
   if (filters.noExp === true || filters.noExp === "true" || filters.noExp === "1") {
     list = list.filter(o => !o.experience_required);
+  }
+  if (filters.lowFee === true || filters.lowFee === "true" || filters.lowFee === "1") {
+    list = list.filter(o => o.is_low_fee);
+  }
+  if (filters.fastFlight === true || filters.fastFlight === "true" || filters.fastFlight === "1") {
+    list = list.filter(o => o.is_fast_flight);
   }
 
   const g = filters.gender;

@@ -136,6 +136,8 @@ function createApp() {
       couple: req.query.couple,
       returnee: req.query.returnee,
       noExp: req.query.noExp,
+      lowFee: req.query.lowFee,
+      fastFlight: req.query.fastFlight,
       officerId: req.query.officerId,
       sort: req.query.sort,
       includePending: canSeePending

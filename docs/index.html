@@ -69,6 +69,33 @@
   <main class="container">
     <!-- VIEW 1: PUBLIC ORDERS PORTAL -->
     <section id="view-orders" class="section-stack">
+      <!-- TOP SPOTLIGHT: TUYỂN GẤP • PHÍ THẤP • BAY NHANH -->
+      <section id="top-spotlight-section" class="spotlight-wrap" aria-label="Top đơn tuyển gấp, phí thấp, bay nhanh">
+        <div class="spotlight-head">
+          <div>
+            <h2 class="spotlight-title">
+              <span>Top Đơn Tuyển Gấp • Phí Thấp • Bay Nhanh</span>
+            </h2>
+            <p class="spotlight-sub">Danh sách chọn lọc ưu tiên xuất cảnh nhanh, chi phí tối ưu cho CTV &amp; Người lao động</p>
+          </div>
+          <div class="spotlight-tabs" role="tablist" aria-label="Phân loại Top đơn nổi bật">
+            <button type="button" class="spot-tab active" data-spot="all" onclick="setSpotlightTab('all')">
+              Nổi bật nhất <span id="spot-cnt-all" class="spot-cnt tabular">0</span>
+            </button>
+            <button type="button" class="spot-tab" data-spot="urgent" onclick="setSpotlightTab('urgent')">
+              ⚡ Tuyển gấp <span id="spot-cnt-urgent" class="spot-cnt tabular">0</span>
+            </button>
+            <button type="button" class="spot-tab" data-spot="low_fee" onclick="setSpotlightTab('low_fee')">
+              💰 Phí thấp <span id="spot-cnt-low_fee" class="spot-cnt tabular">0</span>
+            </button>
+            <button type="button" class="spot-tab" data-spot="fast_flight" onclick="setSpotlightTab('fast_flight')">
+              ✈️ Bay nhanh <span id="spot-cnt-fast_flight" class="spot-cnt tabular">0</span>
+            </button>
+          </div>
+        </div>
+        <div id="spotlight-grid" class="spotlight-grid"></div>
+      </section>
+
       <div class="card filter-panel">
         <!-- Row 1: Search & Status -->
         <div class="filter-row">
@@ -104,6 +131,8 @@
 
         <!-- Row 4: Special Toggles -->
         <div class="filter-row filter-divider">
+          <button id="t-lowFee" class="toggle-chip" onclick="toggleBool('lowFee')"><span class="toggle-dot"></span>💰 Phí thấp</button>
+          <button id="t-fastFlight" class="toggle-chip" onclick="toggleBool('fastFlight')"><span class="toggle-dot"></span>✈️ Bay nhanh / Đóng Visa</button>
           <button id="t-tattoo" class="toggle-chip" onclick="toggleBool('tattoo')"><span class="toggle-dot"></span>Lấy hình xăm</button>
           <button id="t-short" class="toggle-chip" onclick="toggleBool('short')"><span class="toggle-dot"></span>Nhận thấp bé</button>
           <button id="t-couple" class="toggle-chip" onclick="toggleBool('couple')"><span class="toggle-dot"></span>Đơn cặp vợ chồng</button>
@@ -387,6 +416,7 @@
     </div>
     <div class="chat-suggestions">
       <button class="chat-sug-btn" onclick="sendChatPreset('Nam 28 tuổi, cao 1m65, không có kinh nghiệm muốn tìm đơn Đài Trung lương trên 28.000 đài tệ')">Nam 28t, 1m65, Đài Trung ≥28k</button>
+      <button class="chat-sug-btn" onclick="sendChatPreset('Tìm đơn phí thấp, bay nhanh đóng visa luôn')">Đơn phí thấp &amp; bay nhanh</button>
       <button class="chat-sug-btn" onclick="sendChatPreset('Tìm đơn lấy hình xăm, nhận thấp bé')">Đơn lấy xăm &amp; thấp bé</button>
       <button class="chat-sug-btn" onclick="sendChatPreset('Quy trình và hồ sơ đi Đài Loan gồm những gì?')">Quy trình &amp; Hồ sơ</button>
     </div>

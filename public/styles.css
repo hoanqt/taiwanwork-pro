@@ -325,6 +325,152 @@ main { flex: 1; padding: 24px 0 40px; }
 .b-couple { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
 .b-neutral { background: var(--surface-subtle); color: var(--text-muted); border: 1px solid var(--border); }
 
+/* Top Spotlight Section (Tuyển gấp • Phí thấp • Bay nhanh) */
+.spotlight-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.spotlight-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.spotlight-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spotlight-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.spotlight-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.spot-tab {
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  border-radius: 99px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 140ms ease;
+}
+.spot-tab:hover { border-color: var(--brand); }
+.spot-tab.active {
+  background: var(--brand);
+  color: #fff;
+  border-color: var(--brand);
+}
+.spot-tab .spot-cnt {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.08);
+}
+.spot-tab.active .spot-cnt {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+.spotlight-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.spot-card {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+.spot-card:hover {
+  transform: translateY(-2px);
+  background: #fff;
+  border-color: rgba(217, 119, 6, 0.45);
+  box-shadow: var(--shadow-md);
+}
+.rank-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #d97706, #b45309);
+  color: #fff;
+}
+.spot-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text);
+  cursor: pointer;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.spot-title:hover { color: var(--brand); }
+.spot-metrics {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.spot-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.spot-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 1024px) {
+  .spotlight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .spotlight-grid { grid-template-columns: 1fr; }
+}
+
 /* Orders Grid */
 .orders-grid {
   display: grid;

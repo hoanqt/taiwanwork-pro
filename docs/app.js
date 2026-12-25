@@ -5,6 +5,8 @@ const NTD_TO_VND = 800;
 let REGIONS = {};
 let INDUSTRIES = [];
 let ALL_ORDERS_CACHE = [];
+let SPOTLIGHT_ORDERS_CACHE = [];
+let SPOTLIGHT_TAB = "all";
 let OFFICERS_CACHE = [];
 let CURRENT_USER = null;
 let AUTH_TOKEN = localStorage.getItem("twpro_token") || "";
@@ -22,7 +24,9 @@ const FILTERS = {
   short: false,
   couple: false,
   returnee: false,
-  noExp: false
+  noExp: false,
+  lowFee: false,
+  fastFlight: false
 };
 
 // =========================================================================
@@ -216,7 +220,106 @@ function switchView(view) {
 function toggleCurrency() {
   CURRENCY_MODE = CURRENCY_MODE === "ntd" ? "vnd" : "ntd";
   document.getElementById("btn-currency").textContent = CURRENCY_MODE === "ntd" ? "Ưu tiên NT$" : "Ưu tiên VNĐ";
+  renderSpotlight();
   renderOrders(ALL_ORDERS_CACHE);
+}
+
+// =========================================================================
+// TOP SPOTLIGHT: TUYỂN GẤP • PHÍ THẤP • BAY NHANH
+// =========================================================================
+function setSpotlightTab(tab) {
+  SPOTLIGHT_TAB = tab;
+  document.querySelectorAll(".spot-tab").forEach(b => b.classList.toggle("active", b.dataset.spot === tab));
+  renderSpotlight();
+}
+
+function getSpotlightScore(o) {
+  let score = 0;
+  if (o.status === "urgent") score += 40;
+  if (o.is_fast_flight) score += 30;
+  if (o.is_low_fee) score += 25;
+  if (o.fast_visa_tag) score += 15;
+  score += Math.min(20, Math.round((Number(o.total_income_max_ntd) || 0) / 3000));
+  return score;
+}
+
+function renderSpotlight() {
+  const grid = document.getElementById("spotlight-grid");
+  const section = document.getElementById("top-spotlight-section");
+  if (!grid || !section) return;
+
+  const active = SPOTLIGHT_ORDERS_CACHE.filter(o => o.status === "open" || o.status === "urgent");
+  const urgentList = active.filter(o => o.status === "urgent");
+  const lowFeeList = active.filter(o => o.is_low_fee);
+  const fastList = active.filter(o => o.is_fast_flight);
+  const allTop = active
+    .filter(o => o.status === "urgent" || o.is_low_fee || o.is_fast_flight)
+    .sort((a, b) => getSpotlightScore(b) - getSpotlightScore(a));
+
+  document.getElementById("spot-cnt-all").textContent = allTop.length;
+  document.getElementById("spot-cnt-urgent").textContent = urgentList.length;
+  document.getElementById("spot-cnt-low_fee").textContent = lowFeeList.length;
+  document.getElementById("spot-cnt-fast_flight").textContent = fastList.length;
+
+  let chosen = allTop;
+  if (SPOTLIGHT_TAB === "urgent") chosen = urgentList.slice().sort((a, b) => b.total_income_max_ntd - a.total_income_max_ntd);
+  else if (SPOTLIGHT_TAB === "low_fee") chosen = lowFeeList.slice().sort((a, b) => getSpotlightScore(b) - getSpotlightScore(a));
+  else if (SPOTLIGHT_TAB === "fast_flight") chosen = fastList.slice().sort((a, b) => getSpotlightScore(b) - getSpotlightScore(a));
+
+  const topItems = chosen.slice(0, 6);
+  if (topItems.length === 0) {
+    grid.innerHTML = `<div style="grid-column:1/-1;font-size:13px;color:var(--text-muted);padding:12px 0;">Chưa có đơn hàng nào trong nhóm này.</div>`;
+    return;
+  }
+
+  grid.innerHTML = topItems.map((o, idx) => {
+    const off = o.officer || findOfficer(o.officer_id);
+    return `
+      <article class="spot-card">
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="rank-badge">TOP ${idx + 1}</span>
+              <span class="order-code">${esc(o.id)}</span>
+            </div>
+            <span style="font-size:11.5px;font-weight:700;color:var(--brand);">${esc(o.county)}</span>
+          </div>
+
+          <h3 class="spot-title" onclick="openDetail('${esc(o.id)}')">${esc(o.title)}</h3>
+
+          <div style="display:flex;flex-wrap:wrap;gap:5px;">
+            ${o.status === "urgent" ? `<span class="badge b-urgent">⚡ Tuyển gấp</span>` : ""}
+            ${o.is_low_fee ? `<span class="badge b-open">💰 Phí thấp</span>` : ""}
+            ${o.is_fast_flight ? `<span class="badge b-short">✈️ ${esc(o.fast_visa_tag || "Bay nhanh")}</span>` : ""}
+          </div>
+
+          <div class="spot-metrics">
+            <div>
+              <div style="font-size:10.5px;color:var(--text-muted);">Lương cơ bản</div>
+              <div style="font-size:14px;font-weight:800;" class="tabular">${moneyPrimary(o.base_salary_ntd)}</div>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:10.5px;color:var(--text-muted);">Tổng thu nhập</div>
+              <div style="font-size:14px;font-weight:800;color:var(--emerald);" class="tabular">${rangePrimary(o.total_income_min_ntd, o.total_income_max_ntd)}</div>
+            </div>
+          </div>
+
+          <div class="spot-note">
+            <strong>Phí &amp; Tuyển:</strong> ${esc(o.exit_fee_text)} • ${esc(o.interview_type)}
+          </div>
+        </div>
+
+        <div class="spot-foot">
+          <span style="font-size:11.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" class="tabular">${esc(off.name.split(" ").slice(-2).join(" "))} • ${esc(off.phone_masked)}</span>
+          <div style="display:flex;gap:5px;flex-shrink:0;">
+            <button class="btn btn-call btn-sm" style="padding:4px 8px;" onclick="handleCallOfficer('${esc(off.id)}')">Gọi</button>
+            <button class="btn btn-zalo btn-sm" style="padding:4px 8px;" onclick="openZalo('${esc(off.id)}')">Zalo</button>
+            <button class="btn btn-brand btn-sm" style="padding:4px 8px;" onclick="openDetail('${esc(o.id)}')">Xem</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join("");
 }
 
 // =========================================================================
@@ -275,11 +378,13 @@ function resetFilters() {
   FILTERS.region = "all";
   FILTERS.county = "all";
   FILTERS.industry = "all";
-  ["tattoo", "short", "couple", "returnee", "noExp"].forEach(k => {
+  ["lowFee", "fastFlight", "tattoo", "short", "couple", "returnee", "noExp"].forEach(k => {
     FILTERS[k] = false;
     const el = document.getElementById(`t-${k}`);
-    el.classList.remove("active");
-    el.querySelector(".toggle-dot").textContent = "";
+    if (el) {
+      el.classList.remove("active");
+      el.querySelector(".toggle-dot").textContent = "";
+    }
   });
   ["f-q", "f-age", "f-height", "f-weight"].forEach(id => { document.getElementById(id).value = ""; });
   document.getElementById("f-gender").value = "all";
@@ -294,6 +399,10 @@ function resetFilters() {
 
 function applyFiltersFromAI(f) {
   resetFilters();
+  if (f.status && f.status !== "recruiting") {
+    FILTERS.status = f.status;
+    document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.st === f.status));
+  }
   if (f.region) { FILTERS.region = f.region; renderRegionPills(); }
   if (f.county) { FILTERS.county = f.county; document.getElementById("f-county").value = f.county; }
   if (f.industry) { FILTERS.industry = f.industry; renderIndustryPills(); }
@@ -305,12 +414,14 @@ function applyFiltersFromAI(f) {
     const sel = document.getElementById("f-base");
     sel.value = f.minBaseSalary >= 30000 ? "30000" : (f.minBaseSalary >= 28000 ? "28000" : "20000");
   }
-  ["tattoo", "short", "couple", "noExp"].forEach(k => {
+  ["lowFee", "fastFlight", "tattoo", "short", "couple", "noExp"].forEach(k => {
     if (f[k]) {
       FILTERS[k] = true;
       const el = document.getElementById(`t-${k}`);
-      el.classList.add("active");
-      el.querySelector(".toggle-dot").textContent = "✓";
+      if (el) {
+        el.classList.add("active");
+        el.querySelector(".toggle-dot").textContent = "✓";
+      }
     }
   });
   switchView("orders");
@@ -342,6 +453,8 @@ async function loadOrders() {
   if (weight) params.set("weight", weight);
   if (Number(minBase) > 0) params.set("minBaseSalary", minBase);
   if (Number(minTotal) > 0) params.set("minTotalIncome", minTotal);
+  if (FILTERS.lowFee) params.set("lowFee", "true");
+  if (FILTERS.fastFlight) params.set("fastFlight", "true");
   if (FILTERS.tattoo) params.set("tattoo", "true");
   if (FILTERS.short) params.set("short", "true");
   if (FILTERS.couple) params.set("couple", "true");
@@ -358,6 +471,8 @@ async function loadOrders() {
     renderOrders(ALL_ORDERS_CACHE);
 
     if (!hasFilter) {
+      SPOTLIGHT_ORDERS_CACHE = ALL_ORDERS_CACHE.slice();
+      renderSpotlight();
       const open = ALL_ORDERS_CACHE.filter(o => o.status === "open" || o.status === "urgent");
       document.getElementById("stat-open").textContent = open.length;
       document.getElementById("stat-tattoo").textContent = open.filter(o => o.accepts_tattoo).length;
@@ -399,6 +514,7 @@ function renderOrders(list) {
           <div class="tag-row">
             <span class="badge b-neutral">${esc(o.industry)}</span>
             ${o.fast_visa_tag ? `<span class="badge b-urgent">${esc(o.fast_visa_tag)}</span>` : ""}
+            ${o.is_low_fee ? `<span class="badge b-open">💰 Phí thấp</span>` : ""}
             ${o.accepts_tattoo ? `<span class="badge b-tattoo">Lấy hình xăm</span>` : ""}
             ${o.accepts_short ? `<span class="badge b-short">Nhận thấp bé</span>` : ""}
             ${o.couple_friendly ? `<span class="badge b-couple">Cặp vợ chồng</span>` : ""}
@@ -461,7 +577,7 @@ function renderOrders(list) {
 }
 
 function openDetail(orderId) {
-  const o = ALL_ORDERS_CACHE.find(x => x.id === orderId);
+  const o = ALL_ORDERS_CACHE.find(x => x.id === orderId) || SPOTLIGHT_ORDERS_CACHE.find(x => x.id === orderId);
   if (!o) return;
   const off = o.officer || findOfficer(o.officer_id);
 

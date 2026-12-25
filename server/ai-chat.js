@@ -110,14 +110,26 @@ function extractCriteriaFromVietnamese(message) {
     detectedLabels.push("Không yêu cầu kinh nghiệm");
   }
 
-  // Tattoo / Short
+  // Tattoo / Short / Low-fee / Fast-flight / Urgent
   if (/(xam|hinh xam|co xam|sam)/.test(norm) && !/(khong xam|ko xam)/.test(norm)) {
     filters.tattoo = true;
     detectedLabels.push("Lấy hình xăm");
   }
-  if (/(thap be|thap|nho con|gay)/.test(norm)) {
+  if (/(thap be|nguoi thap|cao thap|nho con|gay)/.test(norm)) {
     filters.short = true;
     detectedLabels.push("Nhận thấp bé");
+  }
+  if (/(phi thap|phi re|chi phi thap|no phi|tra gop|it phi)/.test(norm)) {
+    filters.lowFee = true;
+    detectedLabels.push("Phí thấp");
+  }
+  if (/(bay nhanh|dong visa luon|di nhanh|bay gap|lay nhanh|day du giay to)/.test(norm)) {
+    filters.fastFlight = true;
+    detectedLabels.push("Bay nhanh / Đóng Visa luôn");
+  }
+  if (/(tuyen gap|don gap|can gap)/.test(norm)) {
+    filters.status = "urgent";
+    detectedLabels.push("Tuyển gấp");
   }
 
   // Salary (NT$ or triệu VNĐ)
