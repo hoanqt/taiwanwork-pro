@@ -198,6 +198,8 @@ function syncAuthUI() {
   document.getElementById("user-pill").classList.toggle("hidden", !loggedIn);
   document.getElementById("btn-agent-paste").classList.toggle("hidden", !loggedIn);
   document.getElementById("nav-admin").classList.toggle("hidden", !loggedIn);
+  const mAdmin = document.getElementById("mnav-admin");
+  if (mAdmin) mAdmin.classList.toggle("hidden", !loggedIn);
   if (loggedIn) {
     document.getElementById("user-pill-name").textContent = `${CURRENT_USER.role === "admin" ? "Admin" : "Cán bộ"}: ${CURRENT_USER.name}`;
     document.getElementById("btn-add-officer").classList.toggle("hidden", CURRENT_USER.role !== "admin");
@@ -212,16 +214,49 @@ function switchView(view) {
     document.getElementById(`view-${v}`).classList.toggle("hidden", v !== view);
     const nav = document.getElementById(`nav-${v}`);
     if (nav) nav.classList.toggle("active", v === view);
+    const mnav = document.getElementById(`mnav-${v}`);
+    if (mnav) mnav.classList.toggle("active", v === view);
   });
+  const mFilter = document.getElementById("mnav-filter");
+  if (mFilter) mFilter.classList.remove("active");
   const spotBand = document.getElementById("top-spotlight-band");
   if (spotBand) spotBand.classList.toggle("hidden", view !== "orders");
   if (view === "officers") renderOfficersDirectory();
   if (view === "admin") loadAdminData();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function scrollToFilterBox() {
+  const ordersView = document.getElementById("view-orders");
+  if (ordersView && ordersView.classList.contains("hidden")) {
+    switchView("orders");
+  }
+  const panel = document.getElementById("filter-panel");
+  if (panel) {
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  document.querySelectorAll(".mnav-btn").forEach(b => b.classList.remove("active"));
+  const mFilter = document.getElementById("mnav-filter");
+  if (mFilter) mFilter.classList.add("active");
+}
+
+function openVoiceFinder() {
+  const drawer = document.getElementById("chat-drawer");
+  if (drawer && drawer.classList.contains("hidden")) {
+    drawer.classList.remove("hidden");
+  }
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SpeechRec && !IS_LISTENING) {
+    toggleVoiceInput();
+  } else {
+    const inp = document.getElementById("chat-input");
+    if (inp) inp.focus();
+  }
 }
 
 function toggleCurrency() {
   CURRENCY_MODE = CURRENCY_MODE === "ntd" ? "vnd" : "ntd";
-  document.getElementById("btn-currency").textContent = CURRENCY_MODE === "ntd" ? "Ưu tiên NT$" : "Ưu tiên VNĐ";
+  document.getElementById("btn-currency").textContent = CURRENCY_MODE === "ntd" ? "Đổi tiền: NT$" : "Đổi tiền: VNĐ";
   renderSpotlight();
   renderOrders(ALL_ORDERS_CACHE);
 }
@@ -230,13 +265,22 @@ function toggleCurrency() {
 // TOP SPOTLIGHT: TUYỂN GẤP • PHÍ THẤP • BAY NHANH
 // =========================================================================
 let SPOTLIGHT_COLLAPSED = false;
+let SPOTLIGHT_MOBILE_EXPANDED = false;
 
 function toggleSpotlightCollapse() {
   SPOTLIGHT_COLLAPSED = !SPOTLIGHT_COLLAPSED;
   const grid = document.getElementById("spotlight-grid");
   const btn = document.getElementById("btn-spot-toggle");
+  const mBtn = document.getElementById("btn-spot-mobile-more");
   if (grid) grid.classList.toggle("hidden", SPOTLIGHT_COLLAPSED);
   if (btn) btn.textContent = SPOTLIGHT_COLLAPSED ? "Mở rộng ▼" : "Thu gọn ▲";
+  if (mBtn && SPOTLIGHT_COLLAPSED) mBtn.classList.add("hidden");
+  else if (!SPOTLIGHT_COLLAPSED) renderSpotlight();
+}
+
+function toggleMobileSpotlightMore() {
+  SPOTLIGHT_MOBILE_EXPANDED = !SPOTLIGHT_MOBILE_EXPANDED;
+  renderSpotlight();
 }
 
 function setSpotlightTab(tab) {
@@ -276,6 +320,7 @@ function fmtCompactBase(ntd) {
 function renderSpotlight() {
   const grid = document.getElementById("spotlight-grid");
   const section = document.getElementById("top-spotlight-section");
+  const mBtn = document.getElementById("btn-spot-mobile-more");
   if (!grid || !section) return;
 
   const active = SPOTLIGHT_ORDERS_CACHE.filter(o => o.status === "open" || o.status === "urgent");
@@ -305,7 +350,20 @@ function renderSpotlight() {
   const topItems = chosen.slice(0, 10);
   if (topItems.length === 0) {
     grid.innerHTML = `<div style="grid-column:1/-1;font-size:12.5px;color:var(--text-muted);padding:6px 0;">Chưa có đơn hàng nào trong nhóm này.</div>`;
+    if (mBtn) mBtn.classList.add("hidden");
     return;
+  }
+
+  grid.classList.toggle("mobile-trimmed", !SPOTLIGHT_MOBILE_EXPANDED && topItems.length > 3);
+  if (mBtn) {
+    if (topItems.length > 3 && !SPOTLIGHT_COLLAPSED) {
+      mBtn.classList.remove("hidden");
+      mBtn.textContent = SPOTLIGHT_MOBILE_EXPANDED
+        ? "Thu gọn lại còn Top 3 ▲"
+        : `Xem tiếp Top 4 – ${topItems.length} (còn ${topItems.length - 3} đơn) ▼`;
+    } else {
+      mBtn.classList.add("hidden");
+    }
   }
 
   grid.innerHTML = topItems.map((o, idx) => {
@@ -342,8 +400,94 @@ function renderSpotlight() {
 }
 
 // =========================================================================
-// ORDERS & FILTERS (LIVE SQLITE API)
+// ORDERS & FILTERS (SIÊU DỄ DÙNG CHO NGƯỜI LAO ĐỘNG)
 // =========================================================================
+const INDUSTRY_ICONS = {
+  "Công xưởng": "🏭",
+  "Điện tử": "💻",
+  "CNC": "⚙️",
+  "Xây dựng": "🏗️",
+  "Dệt may": "🧵",
+  "Nông nghiệp": "🌾",
+  "Chăn nuôi": "🐄",
+  "Nấu ăn": "🍳",
+  "Hộ lý": "🩺",
+  "Giúp việc gia đình": "🏠"
+};
+
+let ADV_OPEN = false;
+function toggleAdvancedFilters(forceOpen) {
+  ADV_OPEN = typeof forceOpen === "boolean" ? forceOpen : !ADV_OPEN;
+  const body = document.getElementById("adv-filter-body");
+  const arrow = document.getElementById("adv-toggle-arrow");
+  if (body) body.classList.toggle("hidden", !ADV_OPEN);
+  if (arrow) arrow.textContent = ADV_OPEN ? "Thu gọn ▲" : "Mở ▼";
+}
+
+function updateAdvancedBadge() {
+  let cnt = 0;
+  if (FILTERS.status !== "all" && FILTERS.status !== "urgent") cnt++;
+  if (document.getElementById("f-age").value) cnt++;
+  if (document.getElementById("f-height").value) cnt++;
+  if (document.getElementById("f-weight").value) cnt++;
+  if (Number(document.getElementById("f-base").value) > 0) cnt++;
+  if (Number(document.getElementById("f-total").value) > 0) cnt++;
+  const badge = document.getElementById("adv-active-count");
+  if (badge) {
+    badge.textContent = `Đang chọn ${cnt}`;
+    badge.classList.toggle("hidden", cnt === 0);
+  }
+}
+
+function setQuickWho(who) {
+  const genderEl = document.getElementById("f-gender");
+  const coupleChip = document.getElementById("t-couple");
+  if (who === "couple") {
+    genderEl.value = "all";
+    FILTERS.couple = true;
+  } else {
+    genderEl.value = who;
+    FILTERS.couple = false;
+  }
+  if (coupleChip) {
+    coupleChip.classList.toggle("active", FILTERS.couple);
+    coupleChip.querySelector(".toggle-dot").textContent = FILTERS.couple ? "✓" : "";
+  }
+  syncWhoButtons();
+  loadOrders();
+}
+
+function syncWhoFromGender() {
+  const g = document.getElementById("f-gender").value;
+  if (g === "Nam" || g === "Nữ") {
+    FILTERS.couple = false;
+    const coupleChip = document.getElementById("t-couple");
+    if (coupleChip) {
+      coupleChip.classList.remove("active");
+      coupleChip.querySelector(".toggle-dot").textContent = "";
+    }
+  }
+  syncWhoButtons();
+}
+
+function syncWhoButtons() {
+  const g = document.getElementById("f-gender").value;
+  const activeWho = FILTERS.couple ? "couple" : (g === "Nam" || g === "Nữ" ? g : "all");
+  document.querySelectorAll(".who-btn").forEach(b => b.classList.toggle("active", b.dataset.who === activeWho));
+}
+
+function syncUrgentQuickChip() {
+  const el = document.getElementById("t-urgentQuick");
+  if (!el) return;
+  const isUrg = FILTERS.status === "urgent";
+  el.classList.toggle("active", isUrg);
+  el.querySelector(".toggle-dot").textContent = isUrg ? "✓" : "";
+}
+
+function toggleUrgentQuick() {
+  setStatus(FILTERS.status === "urgent" ? "all" : "urgent");
+}
+
 let debounceTimer = null;
 function debouncedLoadOrders() {
   clearTimeout(debounceTimer);
@@ -353,24 +497,25 @@ function debouncedLoadOrders() {
 function renderRegionPills() {
   const box = document.getElementById("region-pills");
   const keys = Object.keys(REGIONS);
-  box.innerHTML = `<button class="pill ${FILTERS.region === 'all' ? 'active' : ''}" onclick="setRegion('all')">Toàn Đài Loan</button>` +
-    keys.map(r => `<button class="pill ${FILTERS.region === r ? 'active' : ''}" onclick="setRegion('${esc(r)}')">${esc(r)}</button>`).join("");
+  box.innerHTML = `<button type="button" class="pill ${FILTERS.region === 'all' ? 'active' : ''}" onclick="setRegion('all')">🌏 Toàn Đài Loan</button>` +
+    keys.map(r => `<button type="button" class="pill ${FILTERS.region === r ? 'active' : ''}" onclick="setRegion('${esc(r)}')">${esc(r)}</button>`).join("");
 
   const countySel = document.getElementById("f-county");
   const list = FILTERS.region === "all" ? Object.values(REGIONS).flat() : (REGIONS[FILTERS.region] || []);
-  countySel.innerHTML = `<option value="all">Tất cả huyện / TP</option>` +
+  countySel.innerHTML = `<option value="all">📍 Tất cả Huyện / Thành phố</option>` +
     list.map(c => `<option value="${esc(c)}" ${FILTERS.county === c ? 'selected' : ''}>${esc(c)}</option>`).join("");
 }
 
 function renderIndustryPills() {
   const box = document.getElementById("industry-pills");
-  box.innerHTML = `<button class="pill ${FILTERS.industry === 'all' ? 'active' : ''}" onclick="setIndustry('all')">Tất cả ngành</button>` +
-    INDUSTRIES.map(ind => `<button class="pill ${FILTERS.industry === ind ? 'active' : ''}" onclick="setIndustry('${esc(ind)}')">${esc(ind)}</button>`).join("");
+  box.innerHTML = `<button type="button" class="pill ${FILTERS.industry === 'all' ? 'active' : ''}" onclick="setIndustry('all')">Tất cả ngành</button>` +
+    INDUSTRIES.map(ind => `<button type="button" class="pill ${FILTERS.industry === ind ? 'active' : ''}" onclick="setIndustry('${esc(ind)}')">${INDUSTRY_ICONS[ind] || "•"} ${esc(ind)}</button>`).join("");
 }
 
 function setStatus(st) {
   FILTERS.status = st;
   document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.st === st));
+  syncUrgentQuickChip();
   loadOrders();
 }
 function setRegion(r) {
@@ -387,8 +532,14 @@ function setIndustry(ind) {
 function toggleBool(key) {
   FILTERS[key] = !FILTERS[key];
   const el = document.getElementById(`t-${key}`);
-  el.classList.toggle("active", FILTERS[key]);
-  el.querySelector(".toggle-dot").textContent = FILTERS[key] ? "✓" : "";
+  if (el) {
+    el.classList.toggle("active", FILTERS[key]);
+    el.querySelector(".toggle-dot").textContent = FILTERS[key] ? "✓" : "";
+  }
+  if (key === "couple") {
+    if (FILTERS.couple) document.getElementById("f-gender").value = "all";
+    syncWhoButtons();
+  }
   loadOrders();
 }
 
@@ -411,6 +562,8 @@ function resetFilters() {
   document.getElementById("f-total").value = "0";
   document.getElementById("f-sort").value = "priority";
   document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.st === "all"));
+  syncWhoButtons();
+  syncUrgentQuickChip();
   renderRegionPills();
   renderIndustryPills();
   loadOrders();
@@ -421,6 +574,7 @@ function applyFiltersFromAI(f) {
   if (f.status && f.status !== "recruiting") {
     FILTERS.status = f.status;
     document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.st === f.status));
+    syncUrgentQuickChip();
   }
   if (f.region) { FILTERS.region = f.region; renderRegionPills(); }
   if (f.county) { FILTERS.county = f.county; document.getElementById("f-county").value = f.county; }
@@ -443,9 +597,11 @@ function applyFiltersFromAI(f) {
       }
     }
   });
+  syncWhoButtons();
+  if (f.age || f.height || f.weight || f.minBaseSalary) toggleAdvancedFilters(true);
   switchView("orders");
   loadOrders();
-  showToast("Đã đồng bộ bộ lọc từ Trợ lý AI lên màn hình chính!");
+  showToast("Đã lọc sẵn các đơn phù hợp theo yêu cầu của bạn!");
 }
 
 async function loadOrders() {
@@ -481,6 +637,7 @@ async function loadOrders() {
   if (FILTERS.noExp) params.set("noExp", "true");
   if (sort) params.set("sort", sort);
 
+  updateAdvancedBadge();
   const hasFilter = Array.from(params.keys()).some(k => k !== "sort");
   document.getElementById("btn-reset-filters").classList.toggle("hidden", !hasFilter);
 
@@ -577,8 +734,8 @@ function renderOrders(list) {
               </div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn btn-call btn-sm" onclick="handleCallOfficer('${esc(off.id)}')">Gọi ngay</button>
-              <button class="btn btn-zalo btn-sm" onclick="openZalo('${esc(off.id)}')">Zalo</button>
+              <button class="btn btn-call btn-sm" onclick="handleCallOfficer('${esc(off.id)}')">📞 Gọi ngay</button>
+              <button class="btn btn-zalo btn-sm" onclick="openZalo('${esc(off.id)}')">💬 Nhắn Zalo</button>
               ${off.facebook_url ? `<a class="btn btn-fb btn-sm" href="${esc(off.facebook_url)}" target="_blank" rel="noopener">FB</a>` : ""}
             </div>
           </div>
