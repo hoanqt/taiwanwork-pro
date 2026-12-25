@@ -24,6 +24,9 @@ test("Chạy ngầm: web sống sau khi lệnh khởi động kết thúc, số 
   fs.writeFileSync(path.join(dir, "cai-dat-cho.json"), JSON.stringify({ hotline_phone: "0900000009", hotline_phone_2: "0900000008" })); fs.writeFileSync(path.join(dir, "KHOI-DONG-LAI.txt"), "1");
   assert.ok(await until(false, 15), "có yêu cầu khởi động lại thì web dừng"); assert.ok(await until(true, 25), "rồi tự mở lại"); assert.equal(fs.readFileSync(pid, "utf8"), first, "vẫn cùng tiến trình giám sát");
   assert.deepEqual((await (await fetch(`http://127.0.0.1:${port}/api/public/meta`)).json()).hotlines, ["0900000009", "0900000008"]); assert.ok(!fs.existsSync(path.join(dir, "cai-dat-cho.json")) && !fs.existsSync(path.join(dir, "KHOI-DONG-LAI.txt")));
+  // Bấm lại CHAY-NGAM.bat khi web đang chạy là khởi động lại: tắt tiến trình cũ rồi mở tiến trình mới. Lệnh "bat" chờ link internet nên không đợi nó xong.
+  const again = spawn(process.execPath, [SCRIPT, "bat"], { env, stdio: "ignore" }); assert.ok(await until(false, 20), "tắt bản cũ"); assert.ok(await until(true, 25), "mở bản mới"); again.kill();
+  assert.notEqual(fs.readFileSync(pid, "utf8"), first, "là tiến trình mới");
   assert.match(await run("dung"), /Đã tắt web/); assert.ok(await until(false, 10), "web phải tắt");
   assert.ok(!fs.existsSync(path.join(dir, "taiwanwork.sqlite-wal")), "dữ liệu được đóng an toàn");
   assert.match(await run("dung"), /không chạy/); fs.rmSync(dir, { recursive: true, force: true });

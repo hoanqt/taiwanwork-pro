@@ -67,6 +67,7 @@ async function main(cmd) {
   if (cmd === "tu-dong") return start();
   if (cmd === "dung") return console.log("Đang tắt an toàn..."), console.log(await stop());
   if (cmd !== "bat") throw new Error("Lệnh có: bat | dung");
+  if (readPid()) { console.log("Web đang chạy, khởi động lại để dùng bản mới nhất..."); await stop(); }
   const note = await start(); if (note) console.log(note);
   console.log("Đang khởi động, chờ khoảng nửa phút...");
   for (let i = 0; i < 90 && !fs.existsSync(LINK); i++) await wait(1000);
