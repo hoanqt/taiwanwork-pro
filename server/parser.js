@@ -277,14 +277,14 @@ function jobName(work, product = "", vague = false) {
   let s = vague && product ? `Sản xuất ${product}` : String(work || "");
   s = s.normalize("NFC").replace(/[（(][^）)]*[）)]?/g, " ").replace(/[\p{Script=Han}\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f\u3000-\u303f]+/gu, " ").replace(/…|\.{2,}/g, ", ").replace(/(?<!\p{L})v\s*\.?\s*v(?!\p{L})\.*/giu, ", ").replace(/\s+/g, " ").trim();
   if (s === s.toUpperCase() && /\p{L}{4}/u.test(s)) s = s.toLowerCase();
-  s = s.replace(/(?<!\p{L})(?:sxct|sx|sxsx)(?!\p{L})/giu, "sản xuất").replace(/(?<!\p{L})sps?(?!\p{L})/giu, "sản phẩm").replace(/(?<!\p{L})cv(?!\p{L})/giu, "công việc").replace(/^\d{1,2}\s*[.)]\s*/, "").replace(/sản xuât/giu, "sản xuất");
+  s = s.replace(/(?<!\p{L})(các|những)\s+\1(?!\p{L})/giu, "$1").replace(/(?<!\p{L})(?:sxct|sx|sxsx)(?!\p{L})/giu, "sản xuất").replace(/(?<!\p{L})sps?(?!\p{L})/giu, "sản phẩm").replace(/(?<!\p{L})cv(?!\p{L})/giu, "công việc").replace(/^\d{1,2}\s*[.)]\s*/, "").replace(/sản xuât/giu, "sản xuất");
   s = s.replace(/^sang\s+(?=làm|thao tác|sản xuất|phụ)/iu, "").replace(/^làm\s+(?:các\s+)?công việc liên quan\s+(?:tới|đến|về)\s+/iu, "làm ");
   s = s.replace(/^(?:(?:công ty|cty|nhà máy|công xưởng|xưởng)\s+(?=chuyên|sản xuất|làm))?(?:chuyên\s+)?/iu, "").replace(/^(?:công việc\s*(?:là)?\s*:?\s*)?(?:thực hiện|phụ trách|đảm nhận)\s+(?:các\s+)?công việc\s+(?!khác)/iu, "").replace(/^làm\s+(?:các\s+)?công việc\s+(?=trong|tại|ở)/iu, "làm việc ").replace(/^làm\s+xưởng\s+(?=sản xuất)/iu, "");
   s = s.replace(/^(?:sản phẩm)\s*[:\-]\s*/iu, "sản xuất ").replace(/^(sản xuất\s+)(\p{Lu})(?=\p{Ll})/iu, (_, a, b) => a + b.toLowerCase());
   const out = [], seen = new Set(); let len = 0;
   for (let p of s.split(/[,.;:•/+\n]|\s[-–]\s|(?<=\p{L})-\s/u)) {
     p = stripDecor(p.replace(/\s+(?:và\s+)?(?:làm\s+)?(?:các|những|một số|1 số)\s+(?:công\s*)?việc\s+(?:khác|liên quan|do|theo|được|mà|khac).*$/iu, "").replace(/\s+(?:và\s+)?(?:làm\s+|nghe\s+)?(?:việc\s+)?theo\s+(?:sự|yêu cầu|phân công|sắp xếp|chỉ định).*$/iu, "").replace(/\s+(?:do|mà)\s+chủ.*$/iu, "").replace(/\s+rất\s+nhiều.*$/iu, "")).replace(/^(?:và|sang)\s+(?=\p{L})/iu, "").replace(/\s+(?:và|của|cho|với|để|trong)$/iu, "");
-    const n = normalizeVi(p);
+    const n = normalizeVi(p); if (out.length && /^(?:tang ca|t\.?ca|luong|thu nhap|an o|phong van|pv)(?![a-z])/.test(n)) break; // phần sau không còn nói việc gì nữa
     if (n.replace(/[^a-z]/g, "").length < 3 || VAGUE.test(n) || seen.has(n) || (out.length && !n.includes(" ") && n.length < 5 && !/^(?:giat|han|tien|kho|bep|mai|son|cat|dap|moc|may|det|uon|bao|phay)$/.test(n))) continue;
     if (out.length && len + p.length + 2 > 54) break;
     if (p.length > 64) { const k = p.lastIndexOf(" và ", 60); p = k > 20 ? p.slice(0, k) : cut(p, 60).replace(/\s+(?:và|của|cho|với|để|trong|tại|ở|các)…$/u, "…"); }
@@ -310,6 +310,7 @@ function dutyLines(lines, names) {
   const at = lines.findIndex((l, i) => strict.test(l.normalize("NFC")) && (stripDecor(l.normalize("NFC").match(re)[1]) || under(lines, i).length)); if (at < 0) return [];
   const head = lines[at].normalize("NFC").match(re)[1], own = stripDecor(head), out = [];
   for (const l of [...(own ? [head] : []), ...lines.slice(at + 1, at + 1 + underCount(lines, at, !!own))]) {
+    if (/^\W*(?:so )?gio tang ca(?![a-z])/.test(normalizeVi(l))) continue; // đã có ô Tăng ca
     const no = (l.match(/^\W*(\d{1,2})\s*[.)]/) || [])[1];
     // "1. Trộn keo, 2. Cán tấm, 3. Chọn đá" viết liền một dòng.
     const cuts = []; for (const m of l.matchAll(/(?:^|[\s,.;:])(\d{1,2})\s*[.)]\s*(?=\p{L})/gu)) if (Number(m[1]) === cuts.length + 1) cuts.push([m.index, m.index + m[0].length]);
@@ -344,10 +345,10 @@ function rolesOf(lines) {
 
 /** Bỏ chữ "tăng ca" lặp lại tên ô, viết gọn lại. Tin chỉ ghi "TCA" thì là có tăng ca, chưa rõ bao nhiêu. */
 function overtimeSay(text) {
-  const t = say.phrase(String(text || "").split(/\s+(?=(?:Lấy|Tuyển|Cần tuyển|Yêu cầu|Ưu tiên|LẤY|TUYỂN|YÊU CẦU|ƯU TIÊN)\s)/u)[0]).replace(/(\p{L})\s+(?=(?:khoảng|từ) \d|mùa cao điểm|hiện tại )/gu, (m, a, at, all) => (/(?:tăng ca|làm thêm|hiện|tại|là|thêm)$/iu.test(all.slice(0, at + 1)) ? m : `${a}, `)).replace(/^(?:(?:tăng ca|làm thêm)\s*[:\-–]?\s*)+/iu, "").trim();
+  const t = say.phrase(String(text || "").split(/\s+(?=(?:Lấy|Tuyển|Cần tuyển|Yêu cầu|Ưu tiên|LẤY|TUYỂN|YÊU CẦU|ƯU TIÊN)\s)/u)[0]).replace(/(\p{L})\s+(?=(?:khoảng|từ) \d|mùa cao điểm|hiện tại )/gu, (m, a, at, all) => (/(?:tăng ca|làm thêm|hiện|tại|là|thêm|tính)$/iu.test(all.slice(0, at + 1)) ? m : `${a}, `)).replace(/^(?:(?:tăng ca|làm thêm)\s*[:\-–]?\s*)+/iu, "").trim();
   if (!/[\p{L}\d]/u.test(t)) return text ? "Có tăng ca" : "";
   if (/^(?:có|ok|đều|nhiều)$/iu.test(t)) return /^(?:đều|nhiều)$/iu.test(t) ? `Tăng ca ${t.toLowerCase()}` : "Có tăng ca";
-  return upper(t.replace(/^\((.*)\)$/u, "$1"));
+  return /^tính(?!\p{L})/iu.test(t) ? `Tăng ca ${t.charAt(0).toLowerCase()}${t.slice(1)}` : upper(t.replace(/^\((.*)\)$/u, "$1"));
 }
 
 /** Mục yêu cầu: bỏ ý chỉ nhắc lại số lượng, tuổi, cao, nặng đã có ô riêng. */
@@ -377,10 +378,10 @@ function requireText(lines) {
   for (const l of lines) {
     const m = l.normalize("NFC").match(re), n = normalizeVi(stripDecor(l)); let t = "";
     if (!seen && new RegExp(`${LABEL_HEAD}(?:${names})`, "iu").test(l)) { seen = true; continue; }
-    if (m) { const v = stripDecor(m[2]); if (!v || /^(?:khong|ko|k)(?: can)?(?: yeu cau| quan trong| gioi han)?$/.test(normalizeVi(v))) continue; t = /^(?:da|chua|tot nghiep|biet|co |khong )/.test(normalizeVi(v)) && !/thi luc/.test(normalizeVi(m[1])) ? v : `${m[1].toLowerCase()} ${v}`; }
-    else if (RULE_LINE.test(n) && n.length < 120 && !/[:：]/.test(l)) t = l;
+    if (m) { const v = stripDecor(m[2]); if (!v || /^(?:kyc|kfc|(?:khong|ko|k)(?: can)?(?: yeu cau| quan trong| gioi han)?)$/.test(normalizeVi(v))) continue; t = /^(?:da|chua|tot nghiep|biet|co |khong )/.test(normalizeVi(v)) && !/thi luc/.test(normalizeVi(m[1])) ? v : `${m[1].toLowerCase()} ${v}`; }
+    else if (RULE_LINE.test(n) && n.length < 120 && !/[:：]/.test(l)) t = l.replace(/^\W*\d{1,2}\s*[.)]\s*(?=\p{L})/u, "");
     if (!t || used.includes(normalizeVi(stripDecor(t))) || has(t)) continue;
-    const v = requireSay(t); if (!v) continue; if (!seen && main) before.push(v); else out.push(v);
+    const v = requireSay(t); if (!v || has(v)) continue; if (!seen && main) before.push(v); else out.push(v);
   }
   return [...before, ...out].filter(Boolean).map(x => x.replace(/[.,;]$/, "")).join(". ");
 }
@@ -414,7 +415,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   const DUTY = "(?:nội\\s*dung|nd)(?:\\s*(?:công\\s*việc|cv))?|(?:loại\\s*)?công\\s*việc|cv|mô\\s*tả(?:\\s*công\\s*việc)?";
   const trade = cut(labeled(lines, "ngành\\s*nghề|ngành"), 200), found = dutyLines(lines, DUTY), listed = rolesOf(lines), roles = !found.length || (found.length <= listed.length && listed.some(r => normalizeVi(found[0]).includes(normalizeVi(r.job)))) ? listed : [];
   const duties = roles.length ? roles.map(r => `${r.job}: ${r.people}${r.more ? `, ${r.more}` : ""}`) : found, duty = roles.length ? roles.map(r => r.job).join(", ") : duties.map(d => d.replace(/^\d{1,2}\.\s*/, "")).join(", ");
-  const product = cut(labeled(lines, "sản\\s*phẩm") || makes, 120), vague = /^(cac |lam |theo |cong viec |nhung )*(cong viec )?(khac )?(do|theo|nghe|lam theo)( su)? (chu|sap xep|cong ty|xuong)[^,.;]{0,40}$/.test(normalizeVi(duty));
+  const product = cut(labeled(lines, "sản\\s*phẩm").replace(/^(?:các\s+)?sản phẩm\s+(?=\p{L}{2})/iu, "") || makes, 120), vague = /^(cac |lam |theo |cong viec |nhung )*(cong viec )?(khac )?(do|theo|nghe|lam theo)( su)? (chu|sap xep|cong ty|xuong)[^,.;]{0,40}$/.test(normalizeVi(duty));
   // "Các công việc do chủ sắp xếp" không nói gì cho người đọc, nên lấy sản phẩm làm ra khi có.
   const written = vague && product ? `${making(product)}. ${duty.charAt(0).toUpperCase()}${duty.slice(1)}` : duty || trade;
   // Tin không có mục công việc thì lấy câu có nói việc phải làm. Không thấy thì để trống, web ghi là đang cập nhật.
@@ -541,7 +542,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   const title = `${(plain && product ? jobName(`${named} ${making(say.phrase(product)).replace(/^\p{L}/u, c => c.toLowerCase())}`) : named) || INDUSTRY_JOB[industry] || "Việc làm tại Đài Loan"}${place ? ` – ${place}` : ""}`;
 
   // Nội dung công việc: mỗi ý một dòng khi tin viết nhiều dòng, đúng thứ tự trong tin.
-  const told = duties.length ? duties : [duty || trade || jobSentence(lines)].filter(Boolean), said = told.map(x => { const no = (x.match(/^\d{1,2}\. /) || [""])[0]; return no + say.phrase(x.slice(no.length)).replace(/^Àm(?=\s)/u, "Làm"); });
+  const told = duties.length ? duties : [duty || trade || jobSentence(lines)].filter(Boolean), said = told.map(x => { const no = (x.match(/^\d{1,2}\. /) || [""])[0]; return no + say.phrase(x.slice(no.length).replace(/^mô tả(?:\s+công việc)?\s*:?\s+(?=\p{L})/iu, "")).replace(/^Àm(?=\s)/u, "Làm"); });
   const short = said.length > 1 && !roles.length && said.every(x => x.length < 60 && !/^\d/.test(x)) && said.length < 4 ? [said.map((x, i) => (i ? x.charAt(0).toLowerCase() + x.slice(1) : x).replace(/[.,]$/, "")).join(", ")] : said;
   const made = product && !vague && !normalizeVi(said.join(" ")).includes(normalizeVi(product)) ? [makes ? `Nhà máy ${making(say.phrase(product)).replace(/^\p{L}/u, c => c.toLowerCase()).replace(/^chuyên /, "")}` : `Sản phẩm: ${say.phrase(product).replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase())}`] : vague ? [making(say.phrase(product))] : [];
   const summary = [mixed && !roles.length ? `Tuyển ${say.phrase(slotLine).replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase())}` : "", ...made, ...short, ...how.rest].filter(Boolean).join("\n");
@@ -601,6 +602,6 @@ function splitNumbered(lines) {
 }
 
 /** Tăng số này khi sửa cách đọc tin: lúc khởi động, đơn quét từ Zalo mà chưa ai sửa tay sẽ được đọc lại. */
-const PARSER_VERSION = 7;
+const PARSER_VERSION = 8;
 
 module.exports = { PARSER_VERSION, parseOrder, splitOrders, stripContacts, stripStickers, isTradeFee, dropTradeFee, jobName, normalizeVi, COUNTY_KEYS, INDUSTRY_KEYS, hasWord, orderSignals };

@@ -111,7 +111,7 @@ Chủ dự án yêu cầu 23:24 ngày 26/12/2026: phần nạp đơn qua nhóm Z
 
 ## Đọc đơn đúng ô, xem như khách, đơn trùng 95% (27/12/2026)
 Chủ dự án yêu cầu sáng 27/12/2026: đọc tin và tệp vào các ô còn sai, gửi 19 ảnh đơn thật để dạy; hiện tệp gốc; xem đơn như khách xem trước khi đăng; nhiều nghề giữ một đơn; hướng dẫn cán bộ quét Zalo và gọi hộp đồng bộ nhanh hơn; đơn trùng từ 95% phải so sánh và chờ duyệt. Đã làm cho cả hai web:
-- **Đọc đơn:** bộ đọc ảnh nhận bảng, chữ hai cột, sửa chữ đọc nhầm; Word có ô gộp, PDF có bảng. 14 ảnh đơn châu Âu thật đọc ra đủ nước, nghề, số lượng, lương; 96 đơn Đài Loan đang có đã được đọc lại để so trước khi đưa lên. Đơn quét từ nhóm Zalo được web tự đọc lại, ô người đã sửa thì giữ. Đơn nạp từ tệp thì mở đơn, bấm **Đọc lại từ tệp gốc**, xem rồi Lưu.
+- **Đọc đơn:** bộ đọc ảnh nhận bảng, chữ hai cột, sửa chữ đọc nhầm; Word có ô gộp, PDF có bảng. 14 ảnh đơn châu Âu thật đọc ra đủ nước, nghề, số lượng, lương; 96 đơn Đài Loan đang có đã được đọc lại để so trước khi đưa lên. Đơn quét từ nhóm Zalo bên Đài Loan được web tự đọc lại, ô người đã sửa thì giữ. Đơn nạp từ tệp và đơn bên Châu Âu thì mở đơn, bấm **Đọc lại từ tệp gốc**, xem rồi Lưu.
 - **Như khách xem:** trong màn hình sửa đơn, xem cả trang đơn và thẻ trong danh sách, bấm dòng nào thì tới ô đó, gõ là khung đổi theo. Trên điện thoại nút là "Xem trước và đăng".
 - **Tệp gốc:** Word, Excel, PDF, ảnh xem ngay trong trang quản trị, không cần tải về.
 - **Đơn trùng từ 95%:** không tự đăng, nằm ở mục so đơn trùng (Lấy đơn, Tổng quan), hiện hai đơn cạnh nhau, ở nguồn nào, ai đăng; cán bộ chọn giữ đơn cũ và bỏ đơn trùng, sửa rồi đăng, hoặc vẫn đăng đơn này.

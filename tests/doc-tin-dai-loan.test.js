@@ -74,11 +74,21 @@ test("Mỗi việc ghi riêng số người: giữ một đơn, đủ mọi vi�
   assert.equal(read("Công ty: Xưởng A\nCông việc: đứng máy CNC\nSố lượng: 2 nam, 3 nữ").summary, "Đứng máy CNC"); assert.equal(read("Công ty: Xưởng A\nYêu cầu:\n1. Nam cao từ 1m65\n2. Sức khỏe tốt").summary, "");
 });
 
+test("Chữ thừa, chữ tắt trong tin thật: không lọt vào tên đơn, không lặp ý, không để nguyên chữ tắt khó hiểu", () => {
+  const p = t => read(`Công ty: Xưởng A\n${t}\nLương: 29500`);
+  assert.equal(p("Công việc: Làm sản xuất chế tạo nhựa (thao tác máy nghiền, ép, đóng gói). Tăng ca bình quân 70-90h/tháng, thứ 7 cần phối hợp tăng ca khi cần").title, "Làm sản xuất chế tạo nhựa");
+  const a = p("Công việc: phân phối nguyên liệu và các các việc khác theo sự sắp xếp của chủ quản\nHôn nhân: kyc\nTrình độ: Kyc\nYêu cầu: không hút thuốc"); assert.deepEqual([a.title, a.summary, a.requirements], ["Phân phối nguyên liệu", "Phân phối nguyên liệu và các việc khác theo sự sắp xếp của chủ quản", "Không hút thuốc"]);
+  assert.equal(p("Công việc: Mô tả công việc Sản xuất tấm bản mạch: thao tác máy, đóng gói").summary, "Sản xuất tấm bản mạch: thao tác máy, đóng gói");
+  assert.doesNotMatch(p("Nội dung công việc:\n- Lắp ráp linh kiện công tắc\n- Test thử nghiệm, đóng gói\nSố giờ tăng ca Tăng ca tuỳ theo đơn hàng").summary, /tăng ca/i);
+  assert.equal(p("Công việc: nấu ăn\nTăng ca: tính từ 13:00").overtime_text, "Tăng ca tính từ 13:00"); assert.equal(p("Sản phẩm: sản phẩm kim loại\nCông việc: xử lý bề mặt").summary, "Sản phẩm: kim loại\nXử lý bề mặt");
+  assert.equal(p("Công việc: đóng gói\nYêu cầu: Lấy cả LĐ mới và LĐ đi về rồi\nLấy cả lao động mới và lao động đi về rồi\n6.biết tính toán").requirements, "Lấy cả lao động mới và lao động đi về rồi. Biết tính toán");
+});
+
 test("Tăng ca, ăn ở không nuốt mục sau và không tính nhầm giờ", () => {
   const o = read("Số lượng: 1 nam\nCông việc: thực phẩm thịt lợn\nKhu vực: Nam Đầu\nLương: 30.900\nTăng ca: 1-3h/ ngày theo sắp xếp của chủ. 3. Chi phí ăn ở: 3000 đài tệ , ăn 3 bữa.. 🇼🇸 🇼🇸 FOM + LINE");
   assert.equal(o.overtime_text, "1-3h/ngày theo sắp xếp của chủ"); assert.equal(o.housing_text, "3.000 Đài tệ, ăn 3 bữa"); assert.equal(o.interview_type, "Gửi form, phỏng vấn qua Line");
   const hours = t => { const x = read(`Số lượng: 1 nam\nCông việc: lắp ráp giàn giáo\nKhu vực: Vân Lâm\nLương: 30.900\n${t}`); return [x.overtime_text, x.overtime_hours]; };
-  assert.deepEqual(hours("Tăng ca tính 175nt 1 tiếng"), ["Tính 175 Đài tệ 1 tiếng", null], "175 Đài tệ một tiếng là tiền, không phải số giờ");
+  assert.deepEqual(hours("Tăng ca tính 175nt 1 tiếng"), ["Tăng ca tính 175 Đài tệ 1 tiếng", null], "175 Đài tệ một tiếng là tiền, không phải số giờ");
   assert.deepEqual(hours("TCA"), ["Có tăng ca", null]);
   assert.deepEqual(hours("TCA CỐ ĐỊNH T7"), ["Cố định thứ 7", null]);
   assert.deepEqual(hours("TĂNG CA 4H/ NGÀY"), ["4h/ngày", 96]);
