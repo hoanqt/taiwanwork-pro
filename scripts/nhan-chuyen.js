@@ -9,7 +9,7 @@ const net = require("net");
 const path = require("path");
 const { spawn } = require("child_process");
 const { loadConfig, ROOT } = require("../server/config");
-const { unpack, proof, MOVED } = require("../server/move");
+const { unpack, proof, MOVED, TWO_DB } = require("../server/move");
 const { Database } = require("../server/db");
 const { BackupService } = require("../server/backup");
 
@@ -24,12 +24,13 @@ async function fetchPack(base, code) {
   return unpack(code, Buffer.from(await r.arrayBuffer()));
 }
 function writeData(dir, { files, env }) {
-  fs.mkdirSync(path.join(dir, "cloudflare"), { recursive: true, mode: 0o700 });
+  for (const d of ["cloudflare", ...(files[TWO_DB] ? ["hai-ben"] : [])]) fs.mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
   for (const [n, b] of Object.entries(files)) {
-    if (!/^(taiwanwork\.sqlite|secret\.key|ten-mien\.txt|cloudflare\/duong-ham\.json)$/.test(n)) throw new Error("Gói dữ liệu có tệp lạ nên đã dừng.");
+    if (!/^((?:hai-ben\/)?taiwanwork\.sqlite|secret\.key|ten-mien\.txt|cloudflare\/duong-ham\.json)$/.test(n)) throw new Error("Gói dữ liệu có tệp lạ nên đã dừng.");
     fs.writeFileSync(path.join(dir, n), b, { mode: 0o600 });
   }
-  BackupService.verify(path.join(dir, "taiwanwork.sqlite"));
+  for (const n of ["taiwanwork.sqlite", TWO_DB]) if (files[n]) BackupService.verify(path.join(dir, n));
+  if (files[TWO_DB] && files["secret.key"]) fs.writeFileSync(path.join(dir, "hai-ben", "secret.key"), files["secret.key"], { mode: 0o600 }); // hai web chung một khóa
   const domain = files["ten-mien.txt"] ? files["ten-mien.txt"].toString().trim() : "", cred = path.join(dir, "cloudflare", "duong-ham.json");
   if (domain) fs.writeFileSync(path.join(dir, "cloudflare", "config.yml"), `tunnel: ${JSON.parse(files["cloudflare/duong-ham.json"]).TunnelID}\ncredentials-file: ${cred}\nurl: http://127.0.0.1:${loadConfig().port}\n`, { mode: 0o600 });
   return { ...env, ...(domain ? { TEN_MIEN: domain } : {}) };
@@ -39,7 +40,7 @@ async function rehearse(pack) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-thu-")), port = await freePort(); let child = null, log = "";
   try {
     writeData(dir, pack);
-    const db = new Database(path.join(dir, "taiwanwork.sqlite")); db.run("DELETE FROM settings WHERE key='zalo_session'"); db.close();
+    for (const n of ["taiwanwork.sqlite", TWO_DB]) if (pack.files[n]) { const db = new Database(path.join(dir, n)); db.run("DELETE FROM settings WHERE key='zalo_session'"); db.close(); }
     child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(ROOT, "server", "index.js")], { cwd: ROOT, env: { ...process.env, ...pack.env, DATA_DIR: dir, PORT: String(port), HOST: "127.0.0.1" }, stdio: ["ignore", "pipe", "pipe"] });
     for (const o of [child.stdout, child.stderr]) o.on("data", d => { log = (log + d).slice(-1500); });
     for (let i = 0; i < 120; i++) { if (await alive(`http://127.0.0.1:${port}`)) return; if (child.exitCode !== null) break; await wait(500); }

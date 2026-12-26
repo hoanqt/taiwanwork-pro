@@ -1,16 +1,16 @@
 /** Trang của khách ở cả hai bản web: public/ (link chính) và public-hai-ben/ (link /hai-ben, có tab Châu Âu). */
 const nodeTest = require("node:test"), test = nodeTest, assert = require("node:assert/strict");
 const fs = require("fs"), os = require("os"), path = require("path"), vm = require("vm");
-const { createSystem } = require("../server/system"), { createApp } = require("../server/app"), { loadConfig } = require("../server/config"), { REGIONS, INDUSTRIES } = require("../server/constants");
+const { createSystem } = require("../server/system"), { createApp } = require("../server/app"), { loadConfig } = require("../server/config"), { forward } = require("../server/webs"), { REGIONS, INDUSTRIES } = require("../server/constants");
 const { FakeZalo } = require("./zalo-gia");
-/** Hai bản web ở hai thư mục, mỗi bản một link. Phần đọc đơn, tìm, so điều kiện phải đúng ở cả hai. */
+/** Hai web tách riêng, mỗi web một thư mục, một link. Phần đọc đơn, tìm, so điều kiện phải đúng ở cả hai. */
 const SITES = [{ dir: "public", base: "", parts: [["khach.js", "// ===== Bản đồ chọn nơi làm"]] }, { dir: "public-hai-ben", base: "/hai-ben", parts: [["khach-chung.js", "// ===== Bản đồ ====="], ["khach.js", "// ===== Bản đồ chọn nơi làm"]] }];
 const reader = site => f => fs.readFileSync(path.join(__dirname, "..", site.dir, f), "utf8");
 
 /** Chạy phần đầu của các tệp trang khách (đọc đơn, so điều kiện, tìm, lọc), không cần trình duyệt. */
 const loader = site => (orders, me = {}) => {
   const code = site.parts.map(([f, mark]) => { const t = reader(site)(f), cut = t.indexOf(mark); assert.ok(cut > 0, f); return t.slice(0, cut); }).join("\n");
-  const kept = { tw_toi: JSON.stringify(me) }, box = { matchMedia: () => ({ matches: true }), location: { hostname: "x", protocol: "https:" }, document: { documentElement: { dataset: {} }, getElementById: () => null, querySelectorAll: () => [] }, localStorage: { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } } };
+  const kept = { [site.base ? "hb_toi" : "tw_toi"]: JSON.stringify(me) }, box = { matchMedia: () => ({ matches: true }), location: { hostname: "x", protocol: "https:" }, document: { documentElement: { dataset: {} }, getElementById: () => null, querySelectorAll: () => [] }, localStorage: { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } } };
   box.window = box; vm.runInNewContext(`${code}\nglobalThis.T = { S, tidy, cap, jobName, placeText, checks, fits, fitLine, whichOrder, overtimeShort, pick, sorted, start(r, i, o) { REGIONS = r; INDUSTRIES = i; ORDERS = o; }, me(m) { ME = m; } };`, box);
   box.T.start(REGIONS, INDUSTRIES, orders); return box.T;
 };
@@ -62,28 +62,28 @@ for (const site of SITES) {
 }
 
 test("Hai link, hai thư mục: trang chính như cũ không có tab, link /hai-ben có hai tab và chỉ dùng tệp của thư mục riêng", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-")), sys = createSystem({ ...loadConfig({}), dataDir: dir }, { adapter: new FakeZalo(), model: null, env: {}, log: () => {} });
-  const server = createApp(sys).listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r)); const site = `http://127.0.0.1:${server.address().port}`, phone = { "user-agent": "Mozilla/5.0 (Linux; Android 11)" };
-  const visits = () => sys.db.get("SELECT COALESCE(SUM(n),0) n FROM daily_counts WHERE name='visit'").n;
+  const on = [], run = async (WEB, other) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-")), sys = createSystem({ ...loadConfig({ WEB }), dataDir: dir }, { adapter: new FakeZalo(), model: null, env: {}, log: () => {} }), server = createApp(sys, { other }).listen(0, "127.0.0.1"); on.push({ dir, sys, server }); await new Promise(r => server.once("listening", r)); return { sys, port: server.address().port }; };
+  const eu = await run("hai-ben"), { sys, port } = await run("", { handle: forward(eu.port), running: true }), site = `http://127.0.0.1:${port}`, phone = { "user-agent": "Mozilla/5.0 (Linux; Android 11)" };
+  const visits = () => [sys, eu.sys].map(s => s.db.get("SELECT COALESCE(SUM(n),0) n FROM daily_counts WHERE name='visit'").n).join();
   try {
     const open = async (u, files, at) => {
       const r = await fetch(site + u, { headers: phone }), t = await r.text(); assert.equal(r.status, 200); assert.match(r.headers.get("content-security-policy"), /default-src 'self'/); assert.doesNotMatch(t, /noindex/);
-      for (const f of files) { const m = new RegExp(`"${at.replace(".", "\\.")}/${f.replace(".", "\\.")}\\?v=([0-9a-f]{10})"`).exec(t); assert.ok(m, `${u}: ${f}`); const x = await fetch(`${site}${at === "." ? "" : at}/${f}?v=${m[1]}`); assert.equal(x.status, 200); assert.match(x.headers.get("cache-control"), /immutable/); }
+      for (const f of files) { const m = new RegExp(`"${at}/${f.replace(".", "\\.")}\\?v=([0-9a-f]{10})"`).exec(t); assert.ok(m, `${u}: ${f}`); const x = await fetch(`${site}${at}/${f}?v=${m[1]}`); assert.equal(x.status, 200); assert.match(x.headers.get("cache-control"), /immutable/); }
       return { t, web: /<html lang="vi"[^>]* data-web="([0-9a-f]{10})"/.exec(t)[1] };
     };
-    const a = await open("/", ["khach.css", "khach.js", "ban-do.js", "install.js"], "."); assert.equal(visits(), 1);
+    const a = await open("/", ["khach.css", "khach.js", "ban-do.js", "install.js"], ""); assert.equal(visits(), "1,0");
     assert.doesNotMatch(a.t, /hai-ben|chau-au|Châu Âu/, "trang chính không có dấu vết của bản hai tab");
-    const b = await open("/hai-ben", ["khach.css", "khach-chung.js", "khach.js", "ban-do.js", "install.js"], "/hai-ben"), c = await open("/hai-ben/chau-au", ["khach.css", "khach-chung.js", "chau-au.js", "ban-do-au.js"], "/hai-ben"); assert.equal(visits(), 3);
+    const b = await open("/hai-ben", ["khach.css", "khach-chung.js", "khach.js", "ban-do.js", "install.js"], "/hai-ben"), c = await open("/hai-ben/chau-au", ["khach.css", "khach-chung.js", "chau-au.js", "ban-do-au.js"], "/hai-ben"); assert.equal(visits(), "1,2", "mỗi web đếm khách của mình");
     assert.match(b.t, /<a href="\/hai-ben" aria-current="page">Đài Loan<\/a><a href="\/hai-ben\/chau-au">Châu Âu<\/a>/); assert.match(c.t, /<a href="\/hai-ben">Đài Loan<\/a><a href="\/hai-ben\/chau-au" aria-current="page">/);
-    for (const x of [b, c]) { assert.match(x.t, /id="du-lieu"/); assert.doesNotMatch(x.t.replace(/<script type="application\/json"[\s\S]*?<\/script>/, ""), /(?:src|href)="\.\//, "mọi tệp phải có địa chỉ đầy đủ"); assert.match(x.t, /href="\/admin\.html" class="login-link"/); }
-    // Mỗi bản một dấu: sửa bản này thì app cài từ bản kia không phải tải lại.
-    const web = async q => (await (await fetch(`${site}/api/public/app${q}`)).json()).web; assert.notEqual(a.web, b.web); assert.deepEqual([await web(""), await web("?ban=hai-ben")], [a.web, b.web]); assert.match(reader(SITES[1])("install.js"), /\/api\/public\/app\?ban=hai-ben/);
+    for (const x of [b, c]) { assert.match(x.t, /id="du-lieu"/); assert.doesNotMatch(x.t.replace(/<script type="application\/json"[\s\S]*?<\/script>/, ""), /(?:src|href)="\.\//, "mọi tệp phải có địa chỉ đầy đủ"); assert.match(x.t, /href="\/hai-ben\/admin\.html" class="login-link"/); }
+    // Mỗi web một dấu: sửa web này thì app cài từ web kia không phải tải lại.
+    const web = async at => (await (await fetch(`${site}${at}/api/public/app`)).json()).web; assert.notEqual(a.web, b.web); assert.deepEqual([await web(""), await web("/hai-ben")], [a.web, b.web]); assert.match(reader(SITES[1])("install.js"), /\/hai-ben\/api\/public\/app/);
     for (const f of ["chu-latin.woff2", "chu-viet.woff2", "app-192.png"]) for (const at of ["", "/hai-ben"]) assert.equal((await fetch(`${site}${at}/${f}`)).status, 200, at + f);
-    const m = await (await fetch(`${site}/hai-ben/app.webmanifest`)).json(); assert.deepEqual([m.id, m.start_url, m.scope], ["/hai-ben", "/hai-ben", "/hai-ben"], "cài thành app riêng, không đè app cũ");
-    const old = await fetch(`${site}/moi.html`, { redirect: "manual", headers: phone }); assert.deepEqual([old.status, old.headers.get("location")], [302, "/"]); assert.equal(visits(), 3, "chuyển trang không đếm thành hai lượt");
+    const m = await (await fetch(`${site}/hai-ben/app.webmanifest`)).json(); assert.deepEqual([m.id, m.start_url, m.scope], ["/hai-ben", "/hai-ben", "/hai-ben"], "cài thành app riêng, không đè app cũ"); for (const enc of ["gzip", "identity"]) assert.equal((await fetch(`${site}/hai-ben/sw.js`, { headers: { "accept-encoding": enc } })).headers.get("service-worker-allowed"), "/hai-ben", enc);
+    const old = await fetch(`${site}/moi.html`, { redirect: "manual", headers: phone }); assert.deepEqual([old.status, old.headers.get("location")], [302, "/"]); assert.equal(visits(), "1,2", "chuyển trang không đếm thành hai lượt");
     // Tắt trong Cài đặt: link hai tab về trang chính, trang chính không đổi gì.
-    sys.settings.update({ eu_enabled: false }); for (const u of ["/hai-ben", "/hai-ben/chau-au", "/hai-ben/don/1", "/hai-ben/khach.js"]) { const r = await fetch(site + u, { redirect: "manual" }); assert.deepEqual([r.status, r.headers.get("location")], [302, "/"], u); }
-    assert.equal((await fetch(`${site}/api/public/eu/orders`)).status, 404); assert.equal((await open("/", ["khach.js"], ".")).web, a.web);
-  } finally { server.close(); server.closeAllConnections(); await sys.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+    eu.sys.settings.update({ eu_enabled: false }); for (const u of ["/hai-ben", "/hai-ben/chau-au", "/hai-ben/don/1"]) { const r = await fetch(site + u, { redirect: "manual" }); assert.deepEqual([r.status, r.headers.get("location")], [302, "/"], u); }
+    assert.equal((await fetch(`${site}/hai-ben/api/public/eu/orders`)).status, 404); assert.equal((await fetch(`${site}/hai-ben/admin.html`)).status, 200, "cán bộ vẫn vào quản trị để bật lại"); assert.equal((await open("/", ["khach.js"], "")).web, a.web);
+  } finally { for (const { dir, sys, server } of on) { server.close(); server.closeAllConnections(); await sys.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } }
   for (const s of SITES) for (const f of fs.readdirSync(path.join(__dirname, "..", s.dir)).filter(f => /^(index\.html|khach.*\.js|chau-au\.js)$/.test(f))) { const t = reader(s)(f); assert.doesNotMatch(t.replace(/<symbol[\s\S]*?<\/symbol>/g, ""), /(?<![\d.])0[35789]\d{8}(?!\d)/, `${s.dir}/${f}`); assert.doesNotMatch(t, /name="consent"[^>]*checked/, "ô đồng ý không được tích sẵn"); }
 });

@@ -2,7 +2,7 @@
 let NTD_TO_VND = 800, REGIONS = {};
 
 // ===== Tiền, nơi làm, chữ trong đơn =====
-let CURRENCY_MODE = store.get("tw_tien", "ntd");
+let CURRENCY_MODE = store.get("hb_tien", "ntd");
 const fmtNtd = v => (known(v) ? `${Number(v).toLocaleString("vi-VN")} NT$` : UNKNOWN);
 const fmtVnd = v => (known(v) ? `~${((Number(v) * NTD_TO_VND) / 1e6).toFixed(1).replace(".", ",")} triệu` : "");
 const moneyPrimary = v => (CURRENCY_MODE === "ntd" || !known(v) ? fmtNtd(v) : fmtVnd(v));
@@ -11,7 +11,7 @@ function incomeText(o, mode = CURRENCY_MODE) {
   const a = o.total_income_min_ntd, b = o.total_income_max_ntd ?? a, f = v => (mode === "ntd" ? Number(v).toLocaleString("vi-VN") : ((v * NTD_TO_VND) / 1e6).toFixed(1).replace(".", ","));
   return `${a === b ? f(a) : `${f(a)}–${f(b)}`}${mode === "ntd" ? " NT$" : " triệu"}`;
 }
-function setCurrency(m) { CURRENCY_MODE = m; store.set("tw_tien", m); drawCurrency(); draw(); if (VIEW === "toi") drawMine(); if (DETAIL.length) drawDetail(); }
+function setCurrency(m) { CURRENCY_MODE = m; store.set("hb_tien", m); drawCurrency(); draw(); if (VIEW === "toi") drawMine(); if (DETAIL.length) drawDetail(); }
 const drawCurrency = () => document.querySelectorAll("[data-tien]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tien === CURRENCY_MODE));
 
 /** Bốn miền của Đài Loan, mỗi miền một màu dùng thống nhất ở bản đồ, thẻ đơn và trang đơn. */

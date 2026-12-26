@@ -2,6 +2,11 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
+/** Hai web tách riêng, xem webs.js. markets: web đó có những bên nào, bên không có tên thì mọi đường dẫn của bên đó không tồn tại. */
+const WEBS = {
+  chinh: { id: "chinh", name: "Web chính", dir: "public", base: "", markets: ["dai_loan"] },
+  "hai-ben": { id: "hai-ben", name: "Web hai tab", dir: "public-hai-ben", base: "/hai-ben", markets: ["dai_loan", "chau_au"] }
+};
 
 function list(value, fallback) {
   const raw = value === undefined ? fallback : value;
@@ -24,10 +29,14 @@ function readVersion(root = ROOT) {
 function loadConfig(env = process.env) {
   return {
     root: ROOT,
+    // Tiến trình này là web nào trong hai web tách riêng, xem webs.js.
+    web: WEBS[env.WEB] || WEBS.chinh,
     port: Number(env.PORT) || 3000,
     // Mặc định chỉ máy này truy cập được; proxy HTTPS (Caddy, Cloudflare) đứng phía trước.
     host: env.HOST || "127.0.0.1",
     dataDir: path.resolve(ROOT, env.DATA_DIR || "data"),
+    // Web hai tab chạy nhờ trên máy của web chính: đây là thư mục dữ liệu của web chính, nơi có nhật ký chạy và cờ tự cập nhật của máy.
+    hostDir: env.HOST_DATA_DIR ? path.resolve(ROOT, env.HOST_DATA_DIR) : "",
     allowedOrigins: list(env.ALLOWED_ORIGINS, "https://hoanqt.github.io"),
     secretKey: env.SECRET_KEY || "",
     timezoneOffsetHours: 7,
@@ -35,4 +44,4 @@ function loadConfig(env = process.env) {
   };
 }
 
-module.exports = { loadConfig, readVersion, ROOT };
+module.exports = { loadConfig, readVersion, ROOT, WEBS };

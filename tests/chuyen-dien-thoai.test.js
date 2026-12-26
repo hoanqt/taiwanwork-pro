@@ -4,7 +4,7 @@ const fs = require("fs"), os = require("os"), path = require("path");
 const { spawnSync } = require("child_process");
 const { createSystem } = require("../server/system");
 const { createApp } = require("../server/app");
-const { loadConfig, readVersion } = require("../server/config");
+const { loadConfig, readVersion, WEBS } = require("../server/config");
 const { MoveService, unpack, pack, HANDOVER } = require("../server/move");
 const { mask, supportLog } = require("../server/machine");
 const { fetchPack, writeData, rehearse } = require("../scripts/nhan-chuyen");
@@ -91,7 +91,7 @@ test("Chỉ nhận bản đã đạt hết kiểm thử trên GitHub", async () 
 test("Nhật ký gửi ra ngoài được che số điện thoại, email, khóa; điện thoại dùng cloudflared của Termux", async () => {
   const m = mask(`Lỗi của 0912 345 678, a.b@c.vn, khóa ${"aB3".repeat(20)} cổng 3000, bản 734ccfa`);
   assert.doesNotMatch(m, /345|@c\.vn|aB3aB3/); assert.match(m, /cổng 3000, bản 734ccfa/);
-  const dir = tmp("tw-nk-"); fs.writeFileSync(path.join(dir, "nhat-ky-chay-ngam.txt"), "dòng đầu\ngọi 0912345678\n"); const t = supportLog({ dataDir: dir, version: "abc1234" }, { state: "connected" }); assert.match(t, /abc1234[\s\S]*Zalo: connected[\s\S]*dòng đầu/); assert.doesNotMatch(t, /0912345678/);
+  const dir = tmp("tw-nk-"); fs.writeFileSync(path.join(dir, "nhat-ky-chay-ngam.txt"), "dòng đầu\ngọi 0912345678\n"); const t = supportLog({ dataDir: dir, version: "abc1234", web: WEBS.chinh }, { state: "connected" }); assert.match(t, /abc1234[\s\S]*Zalo của Web chính: connected[\s\S]*dòng đầu/); assert.doesNotMatch(t, /0912345678/);
   const old = process.env.PREFIX; process.env.PREFIX = dir; try { await assert.rejects(getTool(dir, null, "android-arm64"), /pkg install cloudflared/); fs.mkdirSync(path.join(dir, "bin")); fs.writeFileSync(path.join(dir, "bin", "cloudflared"), ""); assert.equal(await getTool(dir, null, "android-arm64"), path.join(dir, "bin", "cloudflared"));
     assert.deepEqual(toolEnv({ PREFIX: dir }, "android"), { PREFIX: dir }); fs.mkdirSync(path.join(dir, "etc", "tls"), { recursive: true }); const c = path.join(dir, "etc", "tls", "cert.pem"); fs.writeFileSync(c, ""); assert.equal(toolEnv({ PREFIX: dir }, "android").SSL_CERT_FILE, c); assert.equal(toolEnv({ PREFIX: dir }, "linux").SSL_CERT_FILE, undefined);
     assert.equal(toolError("x INF a\nfailed: x509\n"), "x INF a\nfailed: x509"); assert.equal(toolError("x INF a\ny ERR b\n"), "y ERR b"); } finally { if (old === undefined) delete process.env.PREFIX; else process.env.PREFIX = old; }

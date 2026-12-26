@@ -628,7 +628,7 @@ test("Trang web gắn dấu phiên bản vào tệp giao diện để khách th�
   const w = await boot(); const get = async p => { const r = await fetch(w.base.replace(/\/api$/, "") + p); return { r, t: await r.text() }; };
   for (const [page, files] of [["/", ["khach.css", "config.js", "ban-do.js", "khach.js"]], ["/index.html", ["khach.js"]], ["/admin.html", ["styles.css", "admin.css", "admin.js"]]]) {
     const { r, t } = await get(page); assert.equal(r.status, 200); assert.match(r.headers.get("content-type"), /text\/html/); assert.match(r.headers.get("content-security-policy"), /default-src 'self'/); assert.equal(r.headers.get("cache-control"), "no-cache");
-    for (const f of files) { const m = new RegExp(`"\\./${f.replace(".", "\\.")}\\?v=([0-9a-f]{10})"`).exec(t); assert.ok(m, `${page} thiếu dấu phiên bản của ${f}`); const { r } = await get(`/${f}?v=${m[1]}`); assert.equal(r.status, 200); assert.match(r.headers.get("cache-control"), /immutable/, "đúng dấu thì máy khách giữ luôn"); }
+    for (const f of files) { const m = new RegExp(`"/${f.replace(".", "\\.")}\\?v=([0-9a-f]{10})"`).exec(t); assert.ok(m, `${page} thiếu dấu phiên bản của ${f}`); const { r } = await get(`/${f}?v=${m[1]}`); assert.equal(r.status, 200); assert.match(r.headers.get("cache-control"), /immutable/, "đúng dấu thì máy khách giữ luôn"); }
     for (const p of [`/${files[0]}`, `/${files[0]}?v=0123456789`]) assert.equal((await get(p)).r.headers.get("cache-control"), "no-cache", "không có dấu hoặc dấu cũ thì không được giữ");
   }
   assert.ok(!/unsafe-inline/.test((await get("/admin.html")).r.headers.get("content-security-policy").split("style-src")[0]), "trang quản trị vẫn cấm mã chèn trong trang");
@@ -638,7 +638,7 @@ test("Trang web gắn dấu phiên bản vào tệp giao diện để khách th�
 test("App điện thoại: tệp cài đúng chuẩn, nhận tin chia sẻ, giữ đăng nhập 30 ngày khi người dùng chọn", async () => {
   const w = await boot(), site = w.base.replace(/\/api$/, ""), pub = require("path").join(__dirname, "..", "public"), fs = require("fs");
   for (const [page, file, start] of [["/", "app.webmanifest", "./index.html"], ["/admin.html", "quan-ly.webmanifest", "./admin.html"]]) {
-    assert.ok((await (await fetch(site + page)).text()).includes(`rel="manifest" href="./${file}"`));
+    assert.ok((await (await fetch(site + page)).text()).includes(`rel="manifest" href="/${file}"`));
     const r = await fetch(`${site}/${file}`), m = await r.json(); assert.match(r.headers.get("content-type"), /manifest\+json/); assert.equal(m.display, "standalone"); assert.equal(m.start_url, start); assert.ok(m.start_url.startsWith(m.scope));
     for (const ic of m.icons) { const b = fs.readFileSync(require("path").join(pub, ic.src)); assert.equal(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`, ic.sizes, ic.src); }
     assert.ok(m.icons.some(x => x.purpose === "maskable"));

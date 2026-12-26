@@ -32,9 +32,9 @@ const HO_CHIEU = "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nHỘ CHIẾU / 
 
 async function boot(t, { fakeOcr = ocr, allow = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-nap-")), errors = [], zalo = new FakeZalo();
-  const sys = createSystem({ ...loadConfig({}), dataDir: dir }, { adapter: zalo, model: null, ocr: fakeOcr, env: {}, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
+  const sys = createSystem({ ...loadConfig({ WEB: "hai-ben" }), dataDir: dir }, { adapter: zalo, model: null, ocr: fakeOcr, env: {}, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
   const app = createApp(sys), server = app.listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
-  const root = `http://127.0.0.1:${server.address().port}`, w = { sys, dir, zalo, errors, tk: {}, u: {} };
+  const root = `http://127.0.0.1:${server.address().port}/hai-ben`, w = { sys, dir, zalo, errors, tk: {}, u: {} };
   w.call = async (method, url, { as, body, raw } = {}) => {
     const r = await fetch(`${root}/api${url}`, { method, headers: { ...(as ? { authorization: `Bearer ${w.tk[as]}` } : {}), ...(raw ? { "content-type": "application/octet-stream" } : body ? { "content-type": "application/json" } : {}) }, body: raw || (body ? JSON.stringify(body) : undefined) }), type = r.headers.get("content-type") || "";
     return { status: r.status, headers: r.headers, data: type.includes("json") ? await r.json() : Buffer.from(await r.arrayBuffer()) };

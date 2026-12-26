@@ -1,0 +1,22 @@
+{
+  "id": "/hai-ben/admin.html",
+  "name": "Quản lý web Đài Loan, Châu Âu",
+  "short_name": "QL Đài Âu",
+  "description": "Lấy đơn, duyệt và đăng đơn hàng của web hai tab Đài Loan, Châu Âu.",
+  "lang": "vi",
+  "start_url": "./admin.html",
+  "scope": "./admin.html",
+  "display": "standalone",
+  "background_color": "#1f2a63",
+  "theme_color": "#1f2a63",
+  "icons": [
+    { "src": "./ql-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./ql-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./ql-full-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Đơn hàng", "url": "./admin.html#orders", "icons": [{ "src": "./ql-192.png", "sizes": "192x192" }] },
+    { "name": "Dán tin Zalo", "url": "./admin.html#dan-tin", "icons": [{ "src": "./ql-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": { "action": "./admin.html", "method": "POST", "enctype": "multipart/form-data", "params": { "title": "title", "text": "text", "url": "url" } }
+}
