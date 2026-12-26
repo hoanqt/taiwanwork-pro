@@ -140,10 +140,10 @@ test("Trang Châu Âu dựng từ trang Đài Loan của bản hai tab: đủ m�
   const page = euPage(html); assert.doesNotMatch(page, /Đài Loan|Đài tệ/); assert.match(page, /data-ben="chau_au"/); assert.match(page, /khach-chung\.js[\s\S]*chau-au\.js/); assert.doesNotMatch(page, /src="\.\/khach\.js"/);
 });
 
-test("Trang quản trị: phần Châu Âu nạp trước admin.js, mục nào cũng ghi rõ thuộc bên nào", () => {
+test("Trang quản trị: các tệp nạp đúng thứ tự, mục nào cũng ghi rõ thuộc bên nào", () => {
   const read = f => fs.readFileSync(path.join(__dirname, "../public", f), "utf8"), html = read("admin.html"), js = read("admin.js");
-  const order = ["nap-don-au.js", "quan-ly-au.js", "admin.js"].map(f => html.indexOf(`src="./${f}"`)); assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
-  const box = { window: {} }; for (const f of ["nap-don-au.js", "quan-ly-au.js"]) require("vm").runInNewContext(read(f), box); const au = box.window.TWQuanLyAu({}); assert.deepEqual(Object.keys(au.VIEW), ["euoverview", "euintake", "euorders", "eufees"]);
-  const pages = [...js.slice(js.indexOf("const PAGES = ["), js.indexOf("const SIDE_KEY")).matchAll(/\["(\w+)", "[^"]+", "([\w.]+)", "(dai_loan|chau_au|hai_ben)"\]/g)], { PERMISSIONS } = require("../server/permissions");
-  assert.equal(pages.length, 17); for (const [, id, perm, side] of pages) { assert.ok(PERMISSIONS[perm], perm); assert.equal(side === "chau_au", id.startsWith("eu"), id); }
+  const order = ["don-hang.js", "don-dai-loan.js", "nap-don.js", "nguon-don.js", "quan-ly-au.js", "admin.js"].map(f => html.indexOf(`src="./${f}"`)); assert.ok(order[0] > 0); assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  const box = { window: {} }; require("vm").runInNewContext(read("quan-ly-au.js"), box); const au = box.window.TWQuanLyAu({ DON: { add: c => assert.equal(c.side, "chau_au") } }); assert.deepEqual(Object.keys(au.VIEW), ["euoverview", "euorders", "eufees"]);
+  const pages = [...js.slice(js.indexOf("const PAGES = ["), js.indexOf("const SIDE_KEY")).matchAll(/\["(\w+)", "[^"]+", "([\w.]+)", "(dai_loan|chau_au|hai_ben)", "(?:don|khach|quantri)"\]/g)], { PERMISSIONS } = require("../server/permissions");
+  assert.equal(pages.length, 16); for (const [, id, perm, side] of pages) { assert.ok(PERMISSIONS[perm], perm); assert.equal(side === "chau_au", id.startsWith("eu"), id); }
 });

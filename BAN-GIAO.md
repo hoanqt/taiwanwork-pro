@@ -87,11 +87,20 @@ Chủ dự án yêu cầu 26/12/2026: đơn châu Âu có tab riêng, phía cán
 - Cán bộ: đơn, khách, nhật ký của hai bên tách riêng; mục Đơn hàng có ghi chú gửi cộng tác viên và nút soạn tin; mục Quy trình đóng phí phải bấm Tôi đã đọc.
 - Nạp đơn (yêu cầu tối 26/12/2026): mục **Nạp đơn** nhận ảnh, PDF, Word, Excel bằng cách kéo thả, chọn tệp, dán ảnh hoặc dán chữ; khung Trợ lý AI cũng đính kèm được. Nhóm Zalo riêng của bên Châu Âu: quét chữ và tải ảnh, tệp trong nhóm về đọc. Trợ lý tách từng đơn, xếp nước, ngành, số lượng, độ tuổi, lương, giấy tờ hồ sơ; đơn nào cũng chờ người duyệt. Đơn có mục **Giấy tờ hồ sơ yêu cầu**, hiện cho khách, cộng tác viên và trợ lý dùng để trả lời.
   Đã thử với tệp mẫu tự làm và Zalo giả. Chưa thử: ảnh, tệp trong nhóm Zalo thật; ảnh thông báo thật của công ty; thời gian đọc ảnh trên Mi 9T Pro; iPhone.
-  Chưa đọc được: bảng nhiều cột, mỗi hàng một đơn, nằm trong ảnh hay PDF (dùng Excel hoặc Word), tệp `.xls` cũ (lưu lại thành `.xlsx`). Bên Đài Loan chưa dùng phần đọc tệp này.
+  Chưa đọc được: bảng nhiều cột, mỗi hàng một đơn, nằm trong ảnh hay PDF (dùng Excel hoặc Word), tệp `.xls` cũ (lưu lại thành `.xlsx`).
 - Lúc mới lên chưa có đơn châu Âu nào. Mọi tài khoản đang có đều thuộc bên Đài Loan; Super Admin chọn bên cho cán bộ châu Âu và chọn một Quản lý web ở mục Tài khoản.
 - Quay về bản cũ sau khi đã có cán bộ châu Âu: bản cũ không biết hai bên nên các tài khoản đó sẽ thấy đơn Đài Loan. Khóa các tài khoản đó trước khi quay về.
 - Lần lên web đầu tiên điện thoại phải tải thêm thư viện đọc ảnh, PDF (khoảng 70 MB trên đĩa), nên chờ lâu hơn thường lệ. Đẩy nhánh thử trước để mục "Thử điện thoại Android" chạy.
 - Chưa có: thống kê câu hỏi bên châu Âu trong mục Khách hỏi gì, thông báo đẩy về điện thoại khi có quy trình phí mới. Tên cán bộ phụ trách vẫn hiện trên trang khách như bên Đài Loan, nên người bên kia mở trang khách vẫn đọc được tên đó.
+
+## Trang quản trị mới (tối 26/12/2026)
+Chủ dự án yêu cầu 23:24 ngày 26/12/2026: phần nạp đơn qua nhóm Zalo, nạp đơn bằng tệp, mở đơn để sửa bố trí chưa khoa học, khó dùng; làm lại cho dễ lấy đơn, đăng đơn, sửa đơn, quản lý nguồn đơn, cán bộ phụ trách, phí. Đã làm cho cả hai bên:
+- Menu chia ba nhóm; trên điện thoại có thanh dưới Tổng quan, Lấy đơn, Đơn hàng, Khách hàng, Thêm. Mục Nhóm Zalo gộp vào **Nguồn đơn**, địa chỉ cũ `#groups` vẫn mở được.
+- **Lấy đơn**: một trang ba tab Nhóm Zalo, Ảnh tệp, Dán tin; đơn chờ duyệt nằm ngay dưới, nút Duyệt lần lượt mở từng đơn, đăng xong tự sang đơn kế. Bên Đài Loan nay cũng nạp được ảnh, PDF, Word, Excel.
+- **Đơn hàng**: mỗi đơn một dòng, có nguồn, người đăng, cán bộ phụ trách, phí; bấm vào là sửa nhanh. Chọn nhiều đơn để giao cán bộ, ghi phí, đăng, lưu trữ. Dòng "Cần bổ sung" lọc đơn chưa giao ai, chưa ghi phí, chưa rõ đơn vị tuyển, nghi trùng, thiếu thông tin.
+- **Sửa đơn**: cả màn hình thay cho hộp thoại; thẻ Quản lý đơn trên cùng, tin gốc và ảnh gốc bên cạnh, so với đơn giống, hỏi khi chưa lưu.
+- Phí tách hai ô: phí nội bộ (khách không thấy) và phí báo cho khách. Mã phí cũ dạng "49 + pp" tự chuyển sang ô nội bộ khi web đọc lại tin.
+- Đã thử bằng trình duyệt ở khổ 390 và 1280 với Zalo giả, đủ vai trò. Chưa thử: điện thoại thật, nhóm Zalo thật, ảnh thật của công ty.
 
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **TaiwanWork** (khách, cài từ trang chủ) và **TW Quản lý** (cán bộ, cài từ `/admin.html`). Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
@@ -107,7 +116,7 @@ Từ 26/12/2026 app tự nhận bản mới khi mở lại. App đang mở từ 
 1. Thử lại mục lấy tin cũ ở trên, còn lỗi thì sửa tiếp trong `server/zalo/zca-adapter.js`.
 2. Theo dõi web trên điện thoại vài ngày đầu: MIUI có thể tự tắt Termux sau vài giờ tắt màn hình, chưa có số liệu thật. Chưa thử khởi động lại điện thoại thật.
    Phương án dự phòng, đang để đó: đăng ký Oracle Cloud bị từ chối ở bước cuối dù thẻ đã xác minh; chủ dự án đang nhờ Oracle hỗ trợ. Không tạo thêm tài khoản Oracle khác. Chủ dự án chỉ dùng cách miễn phí; Google Cloud e2-micro tính tiền địa chỉ mạng nên đã loại.
-3. Tin tuyển dụng chỉ có ảnh: chưa đọc được chữ trong ảnh.
+3. Bên Đài Loan: ảnh gửi trong nhóm Zalo chưa tự tải về đọc, phải lưu ảnh rồi nạp ở tab Ảnh, tệp.
 
 ## Rủi ro cần nhớ
 - `zca-js` không phải kênh chính thức của Zalo, tài khoản có thể bị khóa. Nên dùng Zalo phụ để quét.

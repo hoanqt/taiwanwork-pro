@@ -95,5 +95,19 @@ test("Nguồn đơn bên Châu Âu: nhóm Zalo, người đăng, người lấy 
   const by = async v => (await w.call("GET", `/admin/eu/sources?by=${v}`, { as: "au" })).data.rows, g = await by("group"); assert.deepEqual(g.map(r => [r.name, r.total, !!r.zalo]).sort(), [["Nhóm Âu Thử", 1, true], ["Đối tác Sao Mẫu", 1, false]]); assert.equal(g.find(r => r.zalo).officer_id, w.u.au.id);
   assert.deepEqual((await by("poster")).map(r => r.name).sort(), ["Chị Nguồn", "Chị Đầu Mối"]); assert.deepEqual((await by("importer")).map(r => r.name).sort(), ["Cán Bộ Âu", "Quản Lý Âu"]);
   assert.deepEqual((await w.orders("&source=g:g2", "/admin/eu")).orders.map(o => o.origin.source_name), ["Nhóm Âu Thử"]); assert.equal((await w.orders(`&q=${encodeURIComponent("sao mau")}`, "/admin/eu")).total, 1);
+  const same = (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...AU, employer: "Georgiou Maria", source_name: "nhóm âu thử" } })).data.order; assert.equal(same.origin.source_key, "g:g2", "nhập tay mà ghi đúng tên nhóm thì tính chung vào nhóm đó"); assert.equal((await by("group")).find(r => r.zalo).total, 2);
   assert.equal((await w.call("GET", "/admin/eu/sources", { as: "ql" })).status, 403); assert.doesNotMatch(JSON.stringify((await w.call("GET", "/admin/meta", { as: "ql" })).data), /Sao Mẫu|Chị Nguồn/); assert.match(JSON.stringify((await w.call("GET", "/admin/meta", { as: "au" })).data.eu_order_sources), /Sao Mẫu/);
+});
+
+test("Màn hình sửa đơn: ô nào cũng là ô máy chủ nhận, không ô nào của máy chủ bị bỏ quên", async () => {
+  const read = f => fs.readFileSync(path.join(__dirname, "../public", f), "utf8"), box = { window: {} }; for (const f of ["don-dai-loan.js", "quan-ly-au.js"]) require("vm").runInNewContext(read(f), box);
+  const cfg = {}, T = { api: async () => ({ plans: [] }), may: () => true, mine: () => null, esc: String, opt: String, nf: String, meta: () => ({ regions: { "Miền Bắc": ["Đào Viên"] }, industries: ["Công xưởng"], required_choices: { region: "Khu vực", total_slots: "Số lượng" }, eu: { COUNTRIES: ["Hy Lạp"], INDUSTRIES: ["Nông nghiệp"], CURRENCIES: ["EUR"] } }), DON: { add: c => { cfg[c.side] = c; } } };
+  box.window.TWDonDaiLoan(T, T.DON); box.window.TWQuanLyAu(T);
+  const SHARED = ["source_name", "source_officer", "officer_id", "supplier", "fee_internal", "fee_text"], seen = c => { const list = [...SHARED], one = n => list.push(n) && "", K = { t: one, num: one, date: one, area: one, sel: one, seg: one, tri: one, check: one, pair: (_l, a, b) => one(a) + one(b) }, o = { salary_assumed: 1 }; if (c.manage) c.manage(o, K, {}); c.parts(o, K, {}); assert.equal(new Set(list).size, list.length, "không ô nào hiện hai lần"); return list; };
+  const server = { dai_loan: require("../server/orders").FIELDS.filter(k => k !== "overtime_hours"), chau_au: require("../server/europe/orders").FIELDS };
+  assert.deepEqual(seen(cfg.dai_loan).flatMap(k => (k === "place" ? ["region", "county"] : [k])).sort(), [...server.dai_loan].sort()); assert.deepEqual(seen(cfg.chau_au).sort(), [...server.chau_au].sort());
+  for (const [side, c] of Object.entries(cfg)) for (const k of [...c.keep, ...c.nulls, ...c.tris, ...Object.keys(c.names)]) assert.ok(server[side].includes(k), `${side}: ${k}`);
+  const place = v => ({ ...cfg.dai_loan.read({ place: v }) }); assert.deepEqual([place("Đào Viên"), place("r:Miền Bắc"), place("")], [{ county: "Đào Viên", region: null }, { county: null, region: "Miền Bắc" }, { county: null, region: null }]); assert.deepEqual({ ...cfg.dai_loan.read({ title: "A" }) }, { title: "A" }, "ô bị khóa thì không gửi");
+  assert.equal(cfg.chau_au.read({ docs_text: "Hộ chiếu\n\n Ảnh thẻ " }).docs_text, "Hộ chiếu; Ảnh thẻ");
+  const gaps = /gaps: \{([^}]*)\}/.exec(read("admin.js"))[1]; assert.deepEqual([...gaps.matchAll(/(\w+):/g)].map(m => m[1]), Object.keys(require("../server/order-list").GAPS));
 });

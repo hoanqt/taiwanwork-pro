@@ -247,4 +247,4 @@ class EuOrderService {
   }
 }
 
-module.exports = { EuOrderService, SIDE, SOURCES, docItems, REQUIRED, noteEntries, openEntries, payText, ageText, bodyText, placeText, dmy, vnToday };
+module.exports = { EuOrderService, FIELDS, SIDE, SOURCES, docItems, REQUIRED, noteEntries, openEntries, payText, ageText, bodyText, placeText, dmy, vnToday };

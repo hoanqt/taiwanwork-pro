@@ -17,11 +17,11 @@ class SourceService {
 
   /** Đọc một lần cho cả danh sách: thông tin nhóm và các lần đăng lại. id: chỉ cần của một đơn. */
   index(id = null) {
-    const groups = new Map(this.db.all(`SELECT * FROM ${this.T.groups}`).map(g => [g.id, g])), again = new Map(); if (this.side !== "dai_loan") return { groups, again };
+    const groups = new Map(this.db.all(`SELECT * FROM ${this.T.groups}`).map(g => [g.id, g])), again = new Map(), names = new Map([...groups.values()].filter(g => g.status !== "removed").map(g => [key(g.name), g.id])); if (this.side !== "dai_loan") return { groups, again, names };
     const rows = this.db.all(`SELECT i.duplicate_of AS id, i.group_id, i.sender_name, MAX(i.msg_ts) AS ts, COUNT(DISTINCT i.msg_id || '|' || i.item_index) AS n FROM scan_items i JOIN orders o ON o.id=i.duplicate_of
       WHERE i.result='duplicate' AND (o.group_id IS NOT i.group_id OR o.msg_id IS NOT i.msg_id) AND (? IS NULL OR i.duplicate_of=?) GROUP BY i.duplicate_of, i.group_id, i.sender_name ORDER BY ts DESC`, id, id);
     for (const r of rows) { if (!again.has(r.id)) again.set(r.id, []); again.get(r.id).push({ group_id: r.group_id, group_name: groups.get(r.group_id)?.name || "Nhóm đã gỡ", poster: r.sender_name, at: r.ts ? new Date(r.ts).toISOString() : null, times: r.n }); }
-    return { groups, again };
+    return { groups, again, names };
   }
 
   /** Đơn do ai đưa lên web: người bấm quét, người tải tệp, dán tin hay nhập tay. */
@@ -30,9 +30,11 @@ class SourceService {
     const way = o.source === "zalo" ? "" : o.intake || o.source || "manual", posted = o.msg_ts ? new Date(o.msg_ts).toISOString() : (this.side === "chau_au" && o.posted_at) || null, g = o.group_id ? idx.groups.get(o.group_id) : null;
     // Cán bộ sửa tên nguồn khác tên nhóm thì theo tên cán bộ ghi; chưa sửa thì theo nhóm, để nhóm đổi tên vẫn là một nguồn.
     const own = o.source_name && o.source_name !== o.group_name, name = own ? o.source_name : g ? g.name : o.group_name || o.source_name || (way ? UNNAMED[way] : "Chưa rõ nguồn");
+    // Đơn nhập tay, chép lại mà ghi đúng tên một nhóm đang có thì tính chung vào nhóm đó.
+    const group_id = own || !o.group_id ? idx.names.get(key(name)) : o.group_id;
     const poster = o.source_officer || o.sender_name || "", importer = this._importer(o);
     return {
-      source_key: !own && o.group_id ? `g:${o.group_id}` : `n:${key(name)}`, source_name: name, poster_key: key(poster) || "?", poster, importer_key: key(importer) || "?", importer,
+      source_key: group_id ? `g:${group_id}` : `n:${key(name)}`, source_name: name, poster_key: key(poster) || "?", poster, importer_key: key(importer) || "?", importer,
       how: way || (importer === AUTO ? "auto" : "scan"), posted_at: posted, imported_at: o.created_at, group_added_by: g ? g.added_by || "" : "", group_added_at: g ? g.added_at : null, again: idx.again.get(o.id) || []
     };
   }
