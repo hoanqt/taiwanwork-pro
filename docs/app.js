@@ -1079,6 +1079,9 @@ async function installApp() {
   $("call-title").textContent = "Cài app trên điện thoại"; $("call-modal-body").innerHTML = r; openModal("call-modal");
 }
 TWApp.onChange(showInstall);
+// Đang xem đơn, đang hỏi trợ lý hay đang lọc thì app không tự tải lại, chỉ hiện thanh mời cập nhật.
+TWApp.busy = () => !!topOverlay() || CHAT_HISTORY.length > 0 || !$("btn-reset-filters").classList.contains("hidden");
+TWApp.refresh = () => { if (NO_SERVER) return; const n = SHOWN; loadOrders(); SHOWN = n; };
 
 setupPhone();
 setupDock();
