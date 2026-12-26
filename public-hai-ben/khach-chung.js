@@ -178,10 +178,13 @@ function showMore() {
 }
 const NEAR = "IntersectionObserver" in window ? new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) showMore(); }, { rootMargin: "0px 0px 1400px" }) : null;
 function watchMore() { if (!NEAR) return; NEAR.disconnect(); const b = document.querySelector("#orders-grid .them"); if (b) NEAR.observe(b); }
+/** Bên này chưa đăng đơn nào, khác với lọc không ra: đừng bảo khách bỏ bớt điều kiện. */
+const noJobs = () => !ORDERS.some(o => o.status !== "closed") && !S.closed;
 function drawList() {
   const list = LIST = sorted(pick()), on = active(), chips = on.filter(x => x[2] !== "lens");
   const where = whereText(), what = S.industry ? ` ${S.industry.toLowerCase()}` : "";
-  $("orders-count-label").textContent = list.length ? `${list.length} đơn${what}${where}${S.closed ? " đã hết hạn" : ""}` : "Chưa có đơn khớp";
+  $("orders-count-label").textContent = list.length ? `${list.length} đơn${what}${where}${S.closed ? " đã hết hạn" : ""}` : noJobs() ? "Chưa có đơn đang tuyển" : "Chưa có đơn khớp";
+  document.body.classList.toggle("chua-don", noJobs());
   $("dang-loc").innerHTML = chips.length ? chips.map(([t], i) => `<button type="button" data-i="${i}" aria-label="Bỏ ${esc(t)}">${esc(t)}${icon("i-x", 14)}</button>`).join("") + (chips.length > 1 ? '<button type="button" class="xoa" data-i="all">Xóa hết</button>' : "") : "";
   $("dang-loc").onclick = e => { const b = e.target.closest("[data-i]"); if (b) b.dataset.i === "all" ? resetFilters() : chips[b.dataset.i][1](); };
   $("orders-grid").innerHTML = list.slice(0, SHOWN).map(card).join("") + moreBtn(); watchMore();
@@ -189,6 +192,7 @@ function drawList() {
 }
 /** Không có đơn khớp: chỉ ra bỏ điều kiện nào thì có bao nhiêu đơn, thay vì bắt khách mò. */
 function drawEmpty(on) {
+  if (noJobs()) { $("orders-empty").innerHTML = `<h3>Đơn đi ${BEN.noi} đang được cập nhật</h3><p>Hiện chưa có đơn nào đang tuyển trên web. Anh/chị cần tư vấn thì để lại số, cán bộ sẽ gọi lại.</p><div class="bo-bot">${leadBtn(null, "page") || ""}<a class="btn btn-vien" href="${EU ? "/hai-ben" : "/hai-ben/chau-au"}">Xem đơn đi ${EU ? "Đài Loan" : "châu Âu"}</a></div>`; return; }
   const ways = (on.length > 1 ? on : []).map(([t, off, k]) => [t, off, pick(k).length]).filter(w => w[2]).sort((a, b) => b[2] - a[2]), box = $("orders-empty");
   box.innerHTML = `<h3>${S.lens === "fit" ? "Chưa có đơn hợp hết điều kiện của anh/chị" : on.length > 1 ? "Chưa có đơn khớp hết các điều kiện này" : S.q ? `Chưa có đơn nào có chữ "${esc(S.q)}"` : "Chưa có đơn khớp"}</h3>${ways.length ? "<p>Bỏ bớt một điều kiện là có đơn:</p>" : `<p>Anh/chị thử ${S.q ? "chữ khác" : "bỏ bớt điều kiện"}, hoặc để cán bộ tìm giúp.</p>`}<div class="bo-bot">${ways.map(([t, , n], i) => `<button type="button" class="btn btn-vien" data-i="${i}">Bỏ ${esc(t)}: ${n} đơn</button>`).join("")}</div><div class="bo-bot">${leadBtn(null, "page") || ""}<button type="button" class="btn btn-vien" onclick="resetFilters()">Xem tất cả đơn</button></div>`;
   box.onclick = e => { const b = e.target.closest("[data-i]"); if (b) ways[b.dataset.i][1](); };
