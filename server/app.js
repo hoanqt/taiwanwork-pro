@@ -255,7 +255,7 @@ function createApp(s) {
   route("GET", "/admin/eu/zalo", "scan.view", req => zalo.status({ withQr: can(req.user.role, "zalo.connect"), side: "chau_au" }));
   route("GET", "/admin/eu/zalo/phone-sync", "scan.view", () => zalo.phoneStatus("chau_au"));
   route("POST", "/admin/eu/zalo/phone-sync", "groups.manage", (req, res) => { zalo.syncPhone(req.user, req.body?.days, ["chau_au"]); res.status(202); return zalo.phoneStatus("chau_au"); });
-  route("GET", "/admin/eu/scans", "scan.view", () => ({ live: euIntake.live ? euIntake.live.id : null, scans: euIntake.scans() }));
+  route("GET", "/admin/eu/scans", "scan.view", () => ({ live: euIntake.live ? euIntake.live.id : null, scans: euIntake.scans(), pending: euOrders.counts().pending }));
   route("POST", "/admin/eu/scans", "scan.run", (req, res) => { const v = euIntake.scan(req.user, req.body || {}); res.status(202); return v; });
   route("GET", "/admin/eu/scans/:id", "scan.view", req => euIntake.scanView(req.params.id));
   route("POST", "/admin/eu/scans/:id/cancel", "scan.run", req => euIntake.cancel(req.user, req.params.id));

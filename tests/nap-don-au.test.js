@@ -92,6 +92,8 @@ test("Đọc tin tuyển dụng châu Âu: nước, ngành, số lượng, độ
   // Bảng trong ảnh hay bị đọc sót chữ đầu và lẫn chữ I với l: hàng "Nội dung công việc" không được dính vào nơi làm việc.
   const scan = parseEu("THÔNG BÁO TUYỂN DỤNG\nLao động đi làm việc tại Hy Lạp\nChủ sử dụng\tPapadopoulos Nikos\nĐịa điểm làm việc\tKhu trang trại vùng Tympaki, đảo Crete, Hy Lạp\ndung công việc\tTrồng, chăm sóc, thu hoạch nông sản\nSố lượng\t04 người (02 nam, 02 nữ)").order;
   assert.deepEqual([scan.city, scan.summary, scan.total_slots], ["Khu trang trại vùng Tympaki, đảo Crete", "Trồng, chăm sóc, thu hoạch nông sản", 4]); assert.match(fixOcr("lerapetra, đảo Crete"), /^Ierapetra/);
+  // Đường kẻ bảng dính vào số "09 tháng" thành "109 tháng". Ngày tháng thì giữ nguyên.
+  assert.equal(fixOcr("Thời hạn hợp đồng\t109 tháng, có thể gia hạn"), "Thời hạn hợp đồng\t09 tháng, có thể gia hạn"); assert.equal(fixOcr("10 tháng, 24 tháng, 103 tháng 5"), "10 tháng, 24 tháng, 103 tháng 5");
   // Tin không ghi thì để trống, không đoán.
   const bare = parseEu("Tuyển gấp lao động đi Hungary\nLương 320.000 HUF/tháng\nBao ăn ở").order; assert.deepEqual([bare.country, bare.total_slots, bare.age_min, bare.docs_text], ["Hungary", null, null, ""]); assert.equal(bare.salary_min, 320000);
   assert.equal(splitEu("Chào cả nhà, mai họp lúc 9 giờ nhé, ai đi Ba Lan nhớ mang áo ấm").orders.length, 0);

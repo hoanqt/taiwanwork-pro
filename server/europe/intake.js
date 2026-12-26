@@ -111,9 +111,9 @@ class EuIntake {
   }
   files({ page = 1, size = 20, ids = "" } = {}) {
     const pick = String(ids).split(",").map(Number).filter(Boolean).slice(0, 60);
-    if (pick.length) return { files: pick.map(id => this.db.get("SELECT * FROM eu_files WHERE id=?", id)).filter(Boolean).map(f => this.fileView(f)), waiting: this._waiting() };
+    if (pick.length) return { files: pick.map(id => this.db.get("SELECT * FROM eu_files WHERE id=?", id)).filter(Boolean).map(f => this.fileView(f)), waiting: this._waiting(), pending: this.orders.counts().pending };
     const where = "status<>'none' OR on_disk=1 OR source='upload'", total = this.db.get(`SELECT COUNT(*) AS n FROM eu_files WHERE ${where}`).n;
-    return { total, page, size, waiting: this._waiting(), files: this.db.all(`SELECT * FROM eu_files WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, size, (page - 1) * size).map(f => this.fileView(f)) };
+    return { total, page, size, waiting: this._waiting(), pending: this.orders.counts().pending, files: this.db.all(`SELECT * FROM eu_files WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, size, (page - 1) * size).map(f => this.fileView(f)) };
   }
   _waiting() { return this.db.get("SELECT COUNT(*) AS n FROM eu_files WHERE status IN ('waiting','reading') AND source='upload'").n; }
   filesOf(orderId) { return this.db.all("SELECT f.* FROM eu_files f JOIN eu_order_files l ON l.file_id=f.id WHERE l.order_id=? ORDER BY f.id", orderId).map(f => ({ id: f.id, name: f.name, kind: f.kind, size: f.size, on_disk: !!f.on_disk })); }

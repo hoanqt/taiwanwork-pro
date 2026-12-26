@@ -3,7 +3,7 @@
  * Trình duyệt chỉ gửi tệp và hiện kết quả. Đọc chữ, tách đơn, kiểm tra quyền đều ở máy chủ (server/europe/intake.js).
  */
 window.TWNapDonAu = (T, open) => {
-  const { $, $$, esc, nf, when, day, may, opt, api, toast, dialog, confirmBox, act, st, go } = T;
+  const { $, $$, esc, nf, when, day, may, opt, api, toast, dialog, confirmBox, badge, act, st, go } = T;
   const ACCEPT = "image/*,.pdf,.doc,.docx,.xlsx,.txt,.csv", MAX_MB = 20, SIDE_PX = 2600, KIND = { png: "Ảnh", jpg: "Ảnh", webp: "Ảnh", bmp: "Ảnh", pdf: "PDF", docx: "Word", doc: "Word", xlsx: "Excel", txt: "Chữ" };
   let tab = "tep", local = [], seq = 0, sending = Promise.resolve();
   const size = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
@@ -85,7 +85,7 @@ window.TWNapDonAu = (T, open) => {
       if (html + nav !== last) { last = html + nav; $("#ds").innerHTML = last; }
     };
     let data = { files: [], total: 0, size: 10, waiting: 0 };
-    const refresh = async () => { if (!ok()) return; const r = await api("GET", `/admin/eu/files?size=10&page=${pg}`).catch(e => { toast(e.message); return null; }); if (!ok()) return; if (r) { data = r; draw(r); } if (busy() || !r || data.waiting) later(refresh, busy() ? 1200 : 1800); };
+    const refresh = async () => { if (!ok()) return; const r = await api("GET", `/admin/eu/files?size=10&page=${pg}`).catch(e => { toast(e.message); return null; }); if (!ok()) return; if (r) { data = r; draw(r); badge("euorders", r.pending); } if (busy() || !r || data.waiting) later(refresh, busy() ? 1200 : 1800); };
     const push = files => { if (!files.length) return; pg = 1; send(files, { together: $("#gop").checked, onRow: () => { if (ok()) draw(data); } }).then(() => { const e = $("#gop"); if (e) e.checked = false; refresh(); }); later(refresh, 700); $("#ds").scrollIntoView({ block: "nearest", behavior: "smooth" }); };
     if (add) {
       const box = $("#tha"), pick = $("#tep"), on = v => box.classList.toggle("on", v); pick.onchange = () => { push([...pick.files]); pick.value = ""; };
@@ -95,7 +95,7 @@ window.TWNapDonAu = (T, open) => {
     }
     act(m, { ...base, pend: () => go("euorders", { q: "", country: "", page: 1, status: "pending" }), pg: d => { pg += Number(d.d); return refresh(); }, hide: d => { local = local.filter(x => x.key !== d.k); draw(data); }, again: async d => { await api("POST", "/admin/eu/files/read", { ids: [Number(d.id)] }); await refresh(); },
       drop: d => confirmBox(`Xóa tệp ${d.n}?`, "Chỉ xóa tệp gốc. Đơn đã tạo từ tệp vẫn giữ nguyên.", "Xóa tệp", async () => { await api("DELETE", `/admin/eu/files/${d.id}`); toast("Đã xóa tệp."); refresh(); }),
-      paste: async () => { const e = $("#dan"), r = await api("POST", "/admin/eu/intake/paste", { text: e.value }), n = r.items.filter(i => i.result === "pending").length; e.value = ""; $("#kq").innerHTML = `<div class="warn okbox" style="margin-top:12px;"><strong>${n ? `Đã tạo ${n} đơn chờ duyệt.` : "Đơn này đã có trên web."}</strong></div>${r.note ? `<p class="muted">${esc(r.note)}</p>` : ""}${r.items.filter(i => i.order).map(orderCard).join("")}`; } });
+      paste: async () => { const e = $("#dan"), r = await api("POST", "/admin/eu/intake/paste", { text: e.value }), n = r.items.filter(i => i.result === "pending").length; e.value = ""; refresh(); $("#kq").innerHTML = `<div class="warn okbox" style="margin-top:12px;"><strong>${n ? `Đã tạo ${n} đơn chờ duyệt.` : "Đơn này đã có trên web."}</strong></div>${r.note ? `<p class="muted">${esc(r.note)}</p>` : ""}${r.items.filter(i => i.order).map(orderCard).join("")}`; } });
     await refresh(); return refresh;
   }
 
@@ -119,7 +119,7 @@ window.TWNapDonAu = (T, open) => {
     const hist = list => { $("#hist").innerHTML = list.filter(v => v.status !== "running").map(v => `<details class="ndh" data-scan="${v.id}" ${open1 === v.id ? "open" : ""}><summary>${st(v.status)} <strong>${when(v.started_at)}</strong> • ${esc(v.user_name)} • ${sum(v)}</summary>${report(v)}<div class="its"></div></details>`).join("") || '<p class="muted" style="margin:0;">Chưa có lần quét nào.</p>'; $$("[data-scan]", el).forEach(d => { const load = async () => { if (!d.open || d.dataset.on) return; d.dataset.on = 1; const v = await api("GET", `/admin/eu/scans/${d.dataset.scan}`).catch(() => null); if (v && d.isConnected) $(".its", d).innerHTML = items(v); }; d.ontoggle = load; load(); }); };
     const live = v => { const p = v.progress; $("#live").innerHTML = `<div class="panel live" aria-live="polite"><div class="head" style="margin-bottom:0;"><h2 style="margin:0;">${p && p.phase === "fetch" ? "Đang lấy tin" : "Đang đọc"}: ${esc(p ? p.group : "")}</h2>${run ? `<button class="btn btn-danger btn-sm" data-act="cancel" data-id="${v.id}">Dừng</button>` : ""}</div><div class="bar" role="progressbar" aria-valuenow="${p ? p.percent : 100}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p ? p.percent : 100}%"></i></div><p style="margin:0;">${p && p.phase === "read" ? `Đã đọc ${nf(p.done)}/${nf(p.todo)} tin. ` : ""}Ra ${nf(v.total.orders)} đơn chờ duyệt, ${nf(v.total.duplicate)} đơn đã có. <span class="muted">Đọc mỗi ảnh mất vài giây tới vài chục giây, đóng trang này web vẫn đọc tiếp.</span></p></div>`; const b = $("#startbox"); if (b) b.classList.add("hidden"); };
     const refresh = async () => {
-      if (!ok()) return; const r = await api("GET", "/admin/eu/scans").catch(() => null); if (!ok()) return; if (!r) return later(refresh, 4000);
+      if (!ok()) return; const r = await api("GET", "/admin/eu/scans").catch(() => null); if (!ok()) return; if (!r) return later(refresh, 4000); badge("euorders", r.pending);
       if (r.live) { watching = r.live; const v = await api("GET", `/admin/eu/scans/${r.live}`).catch(() => null); if (!ok()) return; if (v && v.status === "running") live(v); return later(refresh, 1500); }
       if (watching) { open1 = watching; watching = null; $("#live").innerHTML = ""; const b = $("#startbox"); if (b) b.classList.remove("hidden"); toast("Đã quét xong."); } hist(r.scans); later(refresh, 8000);
     };
@@ -137,7 +137,7 @@ window.TWNapDonAu = (T, open) => {
       if (!files.length) return; add("me", esc(files.map(f => f.name || "Ảnh vừa dán").join(", "))); const w = add("ai", "Đang nhận tệp..."), log = w.parentElement, down = () => { log.scrollTop = log.scrollHeight; }, rows = await send(files), ids = rows.filter(r => r.id).map(r => r.id), bad = rows.filter(r => r.state === "failed").map(r => `<p class="err">${esc(r.name)}: ${esc(r.error)}</p>`).join("");
       for (let fail = 0; w.isConnected;) {
         const r = ids.length ? await api("GET", `/admin/eu/files?ids=${ids.join(",")}`).catch(() => null) : { files: [] }; if (!r && ++fail < 5) { await new Promise(x => setTimeout(x, 3000)); continue; } const list = r ? r.files : [], left = list.filter(f => ["waiting", "reading"].includes(f.status)).length, n = new Set(list.flatMap(f => f.items.filter(x => x.result === "pending").map(x => x.order_id))).size;
-        w.innerHTML = `${left ? `Đang đọc, còn ${left} tệp...` : n ? `Đã đọc xong. Tôi tạo ${n} đơn ở mục Chờ duyệt, anh/chị kiểm tra lại rồi hãy đăng.` : list.length ? "Đã đọc xong, không có đơn mới." : "Chưa nhận được tệp nào."}${bad}${list.filter(f => !["waiting", "reading"].includes(f.status)).map(f => `<div class="draft"><strong>${esc(f.name)}</strong>${f.note ? `<div class="muted">${esc(f.note)}</div>` : ""}${f.items.map(orderCard).join("")}</div>`).join("")}`; down();
+        if (r) badge("euorders", r.pending); w.innerHTML = `${left ? `Đang đọc, còn ${left} tệp...` : n ? `Đã đọc xong. Tôi tạo ${n} đơn ở mục Chờ duyệt, anh/chị kiểm tra lại rồi hãy đăng.` : list.length ? "Đã đọc xong, không có đơn mới." : "Chưa nhận được tệp nào."}${bad}${list.filter(f => !["waiting", "reading"].includes(f.status)).map(f => `<div class="draft"><strong>${esc(f.name)}</strong>${f.note ? `<div class="muted">${esc(f.note)}</div>` : ""}${f.items.map(orderCard).join("")}</div>`).join("")}`; down();
         if (!left) break; await new Promise(x => setTimeout(x, 1500));
       }
     };
