@@ -58,6 +58,13 @@ git status
 ## Đã xong
 Máy chủ và phân quyền, trang quản trị, quét nhóm Zalo có tiến độ và báo cáo trùng, trợ lý AI, tên miền, chạy ngầm, app cài điện thoại (người lao động và cán bộ), đọc số lượng và giới tính kiểu "1.nam, 2-nữ, 3,- nữ", ẩn mã đơn với khách, bộ giải mã tin cũ theo bản Zalo tháng 12/2026.
 
+## Nâng cấp theo giai đoạn (bắt đầu 26/12/2026)
+Chủ dự án đã duyệt làm giai đoạn 1, 2, 3 liền nhau.
+1. **An toàn và lòng tin (đã viết):** tên đơn theo mẫu "Việc – Nơi", ô thiếu ghi "Đang cập nhật", nhắc lương thấp hơn mức tối thiểu ngay trên đơn, ẩn mã phí nội bộ, tách tin gộp thành từng đơn, tên công ty và giấy phép ở đầu và chân trang, dòng "Đơn vị tuyển" trong từng đơn. Số điện thoại cán bộ trong trang quản trị chỉ quản lý thấy đủ.
+   Chờ chủ dự án: chọn từng nhóm Zalo là của công ty hay đơn vị khác (Quản trị → Nhóm Zalo); địa chỉ, người đại diện, giờ làm việc; bảng chi phí. Số giấy phép ghi đúng theo chủ dự án cung cấp.
+2. **Thu khách (đang làm):** nút Nhận tư vấn, sổ khách hàng, chia khách. Chủ dự án phải xem câu xin đồng ý lưu dữ liệu trước khi phần này lên web thật.
+3. **Lưu câu hỏi, AI đề xuất:** làm sau giai đoạn 2.
+
 ## Chưa xác nhận trên thật
 - **Lấy tin cũ 1-3 ngày từ điện thoại:** bộ giải mã đã chạy được, nhưng chưa lần nào đồng bộ trọn vẹn. Lần 1 điện thoại chưa bấm kịp, lần 2 Zalo không đáp (`Request timed out (cmd 590)`), lần 3 (12:29 ngày 26/12) điện thoại im lặng hết 3 phút. Lần 3 bấm trên máy Mi 9T Pro; nhiều khả năng Zalo đang nối với web nằm trên điện thoại khác, chưa xác nhận được. Đã sửa: hiện tên Zalo đang nối, im 25 giây thì gọi lại (tổng khoảng 4 phút), nối Zalo khác ngay ở trang Quét đơn. Cách thử: Quản trị → Quét đơn, xem khung đầu trang đang nối Zalo nào, bấm Quét đơn trong Zalo, mở đúng Zalo đó bấm **Đồng bộ ngay**. Lỗi thì nhật ký ghi `đã gọi N lần, điện thoại báo: ...`: "không gì cả" là không tới được điện thoại, có `transfer_status:2` là Zalo chạy ngầm, `:3` là đã hiện hộp hỏi.
 - Nút mở Zalo trên Android dạng `intent://` và đăng nhập Zalo bằng ảnh mã QR lưu sẵn trên cùng điện thoại: chưa thử trên máy thật.

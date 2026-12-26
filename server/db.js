@@ -216,8 +216,19 @@ const MIGRATIONS = [
   // 3: thời hạn riêng của từng phiên, để app trên điện thoại được giữ đăng nhập lâu hơn trình duyệt.
   `
   ALTER TABLE sessions ADD COLUMN hours INTEGER NOT NULL DEFAULT 12;
+  `,
+  // 4: đơn do công ty trực tiếp tuyển hay của đơn vị khác. Chọn theo nhóm Zalo, từng đơn có thể chọn riêng. Rỗng là chưa ai xác nhận.
+  `
+  ALTER TABLE zalo_groups ADD COLUMN supplier TEXT NOT NULL DEFAULT '' CHECK (supplier IN ('','company','other'));
+  ALTER TABLE orders ADD COLUMN supplier TEXT NOT NULL DEFAULT '' CHECK (supplier IN ('','company','other'));
   `
 ];
+
+/**
+ * Bản mã có từ chừng này bước nâng cấp trở lên vẫn chạy được trên dữ liệu hiện tại. Nhờ vậy bản mới lỗi thì máy đang giữ web tự quay về bản cũ được.
+ * Thêm bước chỉ thêm bảng, thêm cột có giá trị sẵn thì giữ nguyên số này. Bước nào làm bản cũ hỏng (đổi tên, bỏ cột, thêm ràng buộc) thì nâng số lên bằng số bước.
+ */
+const SAFE_FROM = 4;
 
 function clean(v) {
   if (v === undefined) return null;
@@ -239,6 +250,8 @@ class Database {
   _migrate() {
     const current = this.get("PRAGMA user_version").user_version;
     if (current > MIGRATIONS.length) {
+      const r = this.get("SELECT value FROM settings WHERE key='schema_ok_from'");
+      if (r && Number(r.value) <= MIGRATIONS.length) return; // bản mới chỉ thêm bảng, thêm cột nên bản này vẫn chạy được
       throw new Error("Dữ liệu được tạo bởi phiên bản mới hơn. Hãy cập nhật mã nguồn trước khi chạy.");
     }
     if (current > 0 && current < MIGRATIONS.length && this.file !== ":memory:") {
@@ -250,6 +263,7 @@ class Database {
         this.raw.exec(`PRAGMA user_version = ${v + 1}`);
       });
     }
+    this.run("INSERT INTO settings (key,value,updated_at) VALUES ('schema_ok_from',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value", String(SAFE_FROM), new Date().toISOString());
   }
 
   _stmt(sql) {

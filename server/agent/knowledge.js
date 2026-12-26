@@ -8,7 +8,7 @@ const MIN_WAGE = [
   { from: "2026-01-01", ntd: 29500 },
   { from: "2027-01-01", ntd: 30900 }
 ];
-const MIN_WAGE_SOURCE = "https://www.ey.gov.tw/Page/448DE008087A1971/f56b115b-b12c-4ccd-b15f-816c42bfb1d7";
+const MIN_WAGE_SOURCE = "https://www.mol.gov.tw/1607/1632/1633/102791/";
 // Khán hộ công và giúp việc tại nhà không áp dụng lương tối thiểu chung.
 const WAGE_EXEMPT = ["Giúp việc gia đình"];
 
@@ -35,6 +35,24 @@ function wageWarning(order, now, { short = false } = {}) {
   if (next && order.base_salary_ntd < next.ntd) return `Từ ${dmy(next.from)} lương tối thiểu Đài Loan là ${nt(next.ntd)}, cao hơn mức ${nt(order.base_salary_ntd)} ghi trong đơn.`;
   return "";
 }
+
+/** Câu ngắn hiện ngay trên đơn cho người lao động. */
+function wageNote(order, now) {
+  if (!order.base_salary_ntd || WAGE_EXEMPT.includes(order.industry)) return "";
+  const { current, next } = minWage(now);
+  if (current && order.base_salary_ntd < current.ntd) return `Lương trong tin thấp hơn mức tối thiểu ${nt(current.ntd)} của Đài Loan. Hãy hỏi cán bộ trước khi nộp hồ sơ.`;
+  if (next && order.base_salary_ntd < next.ntd) return `Từ ${dmy(next.from)} lương tối thiểu Đài Loan là ${nt(next.ntd)}. Hãy hỏi cán bộ mức lương mới của đơn này.`;
+  return "";
+}
+
+/** Câu trả lời về công ty, ghép từ mục Thông tin công ty trong Cài đặt. Chưa có tên công ty thì trả rỗng để trợ lý chuyển cho cán bộ. */
+function companyAnswer(c = {}) {
+  if (!c.company_name) return "";
+  return [`Web này do ${c.company_name} đứng tên${c.license_no ? `, giấy phép đưa người lao động đi làm việc ở nước ngoài số ${c.license_no}` : ""}.`, c.company_address && `Địa chỉ: ${c.company_address}.`, c.company_hours && `Giờ làm việc: ${c.company_hours}.`, c.company_website && `Trang của công ty: ${c.company_website}`,
+    c.license_no && "Anh/chị nên tự đối chiếu giấy phép trên trang của Cục Quản lý lao động ngoài nước (dolab.moha.gov.vn).", "Trên web có cả đơn của đơn vị khác, nên trước khi nộp hồ sơ hãy hỏi cán bộ đơn vị nào đứng tên đơn đó."].filter(Boolean).join(" ");
+}
+/** Nội dung trợ lý được nói thay công ty: phần công ty tự viết, cộng câu trả lời về công ty ghép từ Cài đặt nếu công ty chưa tự viết. */
+const approvedTopics = c => ({ ...(companyAnswer(c) ? { thong_tin_cong_ty: companyAnswer(c) } : {}), ...(c.agent_topics || {}) });
 
 const TOPICS = {
   luong_toi_thieu: {
@@ -78,4 +96,4 @@ function getTopic(id, now, approved = {}) {
 const companyTopics = (approved = {}) => Object.entries(TOPICS).filter(([, t]) => t.status === "needs_approval").map(([id, t]) => ({ id, title: t.title, need: t.need, draft: t.draft || null, text: approved[id] || "" }));
 const missingTopics = (approved = {}) => companyTopics(approved).filter(t => !t.text);
 
-module.exports = { TOPICS, getTopic, missingTopics, companyTopics, minWage, wageWarning, nt, dmy, vnDate };
+module.exports = { TOPICS, getTopic, missingTopics, companyTopics, minWage, wageWarning, wageNote, approvedTopics, nt, dmy, vnDate };

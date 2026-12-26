@@ -1,12 +1,13 @@
 const crypto = require("crypto");
-const { normalizeVi } = require("./parser");
+const { normalizeVi, stripContacts } = require("./parser");
 
 const squash = s => normalizeVi(s).replace(/[^\p{L}\p{N}]+/gu, "");
 const companyKey = s => normalizeVi(s).replace(/[（(][^）)]*[）)]/g, " ").replace(/\b(cong ty|cty|tnhh|co phan|nha may|xuong|tap doan)\b/g, " ").replace(/[^\p{L}\p{N}]+/gu, "");
 
 /**
  * Khóa trùng chính xác. Có nhà máy và lương thì so các trường chính;
- * thiếu một trong hai thì so nguyên văn nội dung để không loại nhầm đơn khác.
+ * thiếu một trong hai thì so nguyên văn nội dung để không loại nhầm đơn khác. Tin không đọc ra được công việc thì so cả tin gốc,
+ * vì tên đơn lúc đó chỉ là tên chung như "Công nhân nhà máy – Đài Trung".
  * Khác lương, nơi làm, giới tính, số lượng, tuổi, hạn hoặc mã đơn => khóa khác nhau.
  */
 function contentKey(o) {
@@ -14,7 +15,7 @@ function contentKey(o) {
     ? ["f", o.code_auto ? "" : squash(o.code || ""), companyKey(o.company_name), squash(o.county || o.region || ""), squash(o.industry || ""),
       o.gender || "", o.total_slots || "", o.base_salary_ntd, o.age_min || "", o.age_max || "", o.deadline || "", o.interview_date || "",
       squash(o.approval_no || "")].join("|")
-    : ["t", squash(`${o.title} ${o.summary} ${o.location_detail || ""} ${o.base_salary_ntd || ""} ${o.total_slots || ""} ${o.gender || ""} ${o.fee_text || ""} ${o.deadline || ""}`)].join("|");
+    : ["t", companyKey(o.company_name), o.summary ? "" : squash(stripContacts(o.raw_text)), squash(`${o.title} ${o.summary} ${o.location_detail || ""} ${o.base_salary_ntd || ""} ${o.total_slots || ""} ${o.gender || ""} ${o.fee_text || ""} ${o.deadline || ""}`)].join("|");
   return crypto.createHash("sha256").update(basis).digest("hex");
 }
 

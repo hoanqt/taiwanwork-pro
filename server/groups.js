@@ -1,4 +1,5 @@
 const { AppError } = require("./errors");
+const { SUPPLIERS } = require("./constants");
 
 class GroupService {
   constructor({ db, audit, orders, users }) { Object.assign(this, { db, audit, orders, users }); this.zalo = null; }
@@ -43,15 +44,19 @@ class GroupService {
     });
   }
 
-  update(actor, id, { status, officer_id }) {
+  /** Số nhóm đang dùng mà chưa ai chọn là nhóm của công ty hay của đơn vị khác. */
+  unconfirmed() { return this.db.get("SELECT COUNT(*) AS n FROM zalo_groups WHERE status='active' AND supplier=''").n; }
+
+  update(actor, id, { status, officer_id, supplier }) {
     return this.db.tx(() => {
       const g = this.byId(id);
       if (!g || g.status === "removed") throw new AppError(404, "Không tìm thấy nhóm.");
       const next = {};
       if (officer_id !== undefined) next.officer_id = this._officer(officer_id);
       if (status !== undefined) { if (!["active", "paused"].includes(status)) throw new AppError(400, "Trạng thái nhóm không hợp lệ."); next.status = status; }
+      if (supplier !== undefined) { if (supplier !== "" && !SUPPLIERS.includes(supplier)) throw new AppError(400, "Lựa chọn đơn vị tuyển không hợp lệ."); next.supplier = supplier; }
       this.db.update("zalo_groups", { ...next, updated_at: new Date().toISOString() }, "id=?", id);
-      this.audit.write(actor, status === "paused" ? "Tạm dừng nhóm Zalo" : status === "active" ? "Dùng lại nhóm Zalo" : "Sửa nhóm Zalo", g.name, { status: g.status, officer_id: g.officer_id }, next);
+      this.audit.write(actor, status === "paused" ? "Tạm dừng nhóm Zalo" : status === "active" ? "Dùng lại nhóm Zalo" : "Sửa nhóm Zalo", g.name, { status: g.status, officer_id: g.officer_id, supplier: g.supplier }, next);
       return this.byId(id);
     });
   }

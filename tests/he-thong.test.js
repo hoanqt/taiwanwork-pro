@@ -442,14 +442,100 @@ test("Mã đơn chỉ hiện cho admin và cán bộ đã đăng nhập, khách 
   await w.stop();
 });
 
-test("Sửa cách đọc tin thì đọc lại đơn quét chưa ai sửa, không đụng đơn đã sửa tay", async () => {
-  const w = await boot(); w.zalo.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]);
+test("Sửa cách đọc tin thì đọc lại đơn đã quét, ô nào người đã sửa tay thì giữ nguyên", async () => {
+  const w = await boot(), tk = w.tokens.super_admin; w.zalo.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]);
   w.zalo.messages = [msg("A", order({ code: "MS 7801", slots: "1 nam, 1 nữ" }) + "\nCao: 165/153, Nặng: 55/42", 2), msg("A", order({ code: "MS 7802" }), 1)]; await w.scan();
   const db = w.sys.db, get = c => db.get("SELECT * FROM orders WHERE code=?", c); assert.deepEqual([get("MS 7801").height_male, get("MS 7801").height_female, get("MS 7801").weight_male, get("MS 7801").weight_female], [165, 153, 55, 42]);
-  db.run("UPDATE orders SET height_female=165, weight_male=NULL, total_slots=9"); db.run("UPDATE orders SET version=2 WHERE code='MS 7802'"); w.sys.settings.setRaw("parser_version", "1");
-  assert.equal(w.sys.scanner.rereadOrders(), 1); assert.deepEqual([get("MS 7801").height_female, get("MS 7801").weight_male, get("MS 7801").total_slots, get("MS 7801").status], [153, 55, 2, "pending"]); assert.equal(get("MS 7802").total_slots, 9);
+  // Cán bộ sửa số lượng và đăng đơn: số đã sửa phải giữ, các ô còn lại vẫn được đọc lại dù đơn đã đăng.
+  assert.equal((await w.call("PATCH", `/admin/orders/${get("MS 7802").id}`, { token: tk, body: { total_slots: 5 } })).status, 200); assert.equal((await w.call("POST", `/admin/orders/${get("MS 7802").id}/publish`, { token: tk })).status, 200);
+  db.run("UPDATE orders SET height_female=165, weight_male=NULL, age_max=60"); db.run("UPDATE orders SET total_slots=9 WHERE code='MS 7801'"); w.sys.settings.setRaw("parser_version", "1");
+  assert.equal(w.sys.scanner.rereadOrders(), 2); assert.deepEqual([get("MS 7801").height_female, get("MS 7801").weight_male, get("MS 7801").total_slots, get("MS 7801").status], [153, 55, 2, "pending"]); assert.deepEqual([get("MS 7802").total_slots, get("MS 7802").age_max, get("MS 7802").status], [5, 38, "published"]);
   assert.equal(w.sys.scanner.rereadOrders(), 0, "chỉ đọc lại một lần cho mỗi phiên bản");
   await w.stop();
+});
+
+const COMBO = "TỔNG HỢP ĐƠN HÀNG TUẦN NÀY\n1. Xưởng Thử Một, Vân Lâm, tuyển 2 nữ, lương cơ bản 31.000, đóng gói thực phẩm\n2. Xưởng Thử Hai, Đài Nam, tuyển 1 nam, lương cơ bản 31.500, đứng máy ép nhựa\n3. Xưởng Thử Ba, Đào Viên, tuyển 3 nam, lương cơ bản 31.200, lắp ráp linh kiện";
+test("Tin gộp đánh số được tách thành từng đơn, đơn cũ bị đọc gộp được tách lại", async () => {
+  const w = await boot(); w.zalo.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]);
+  const { splitOrders } = require("../server/parser"); assert.equal(splitOrders(COMBO).length, 3);
+  assert.equal(splitOrders("Công ty: Xưởng A\nĐịa điểm: Đài Trung\nSố lượng: 2 nam\nLương: 31.000\nYêu cầu:\n1. Nam cao từ 1m65\n2. Sức khỏe tốt, chịu khó").length, 1, "gạch đầu dòng đánh số không phải là nhiều đơn");
+  w.zalo.messages = [msg("A", COMBO, 1)]; await w.scan(); const db = w.sys.db, all = () => db.all("SELECT * FROM orders ORDER BY item_index"); assert.deepEqual(all().map(o => [o.county || o.region, o.total_slots, o.gender]), [["Vân Lâm", 2, "Nữ"], ["Đài Nam", 1, "Nam"], ["Đào Viên", 3, "Nam"]]);
+  // Dựng lại tình trạng cũ: cả tin là một đơn đang đăng.
+  db.run("DELETE FROM orders WHERE item_index>0"); db.run("UPDATE orders SET raw_text=?, title='1', status='published', total_slots=2", COMBO); w.sys.settings.setRaw("parser_version", "1");
+  assert.equal(w.sys.scanner.rereadOrders(), 1); const one = all()[0]; assert.match(one.title, /^Đóng gói thực phẩm – Vân Lâm$/); assert.doesNotMatch(one.raw_text, /Đài Nam/); assert.match(one.pending_reasons_json, /gộp nhiều đơn/);
+  await w.scan(); assert.equal(all().length, 3, "lần quét sau tạo nốt các đơn còn lại"); await w.scan(); assert.equal(all().length, 3);
+  await w.stop();
+});
+
+test("Tin đăng lại không lên web lần nữa sau khi đổi cách đọc, đơn thiếu nội dung không bị coi là trùng nhau", async () => {
+  const w = await boot(), tk = w.tokens.super_admin; w.zalo.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]);
+  const text = "Cần gấp 2 nam Đài Trung, tuổi 20-35, đơn đẹp dễ đi, phòng ở sạch sẽ, lương thỏa thuận khi phỏng vấn"; w.zalo.messages = [msg("A", text, 3)]; await w.scan();
+  const db = w.sys.db, o = db.get("SELECT * FROM orders"); assert.ok(o); await w.call("POST", `/admin/orders/${o.id}/archive`, { token: tk }); db.run("UPDATE orders SET content_key='khoa-cu'"); w.sys.settings.setRaw("parser_version", "1"); w.sys.scanner.rereadOrders();
+  w.zalo.messages.push(msg("A", text, 0)); const v = await w.scan(); assert.equal(v.total.duplicate, 1); assert.equal(db.get("SELECT COUNT(*) AS n FROM orders").n, 1);
+  w.zalo.messages.push(msg("A", text.replace("phòng ở sạch sẽ", "gần chợ, đi làm bằng xe đạp"), 0)); assert.equal((await w.scan()).total.duplicate, 0, "tin khác nhau dù tên đơn giống nhau");
+  await w.stop();
+});
+
+test("Tên đơn nói rõ việc gì, ở đâu; mã phí nội bộ và nhãn dán không ra tới khách", () => {
+  const { parseOrder, dropTradeFee } = require("../server/parser"), p = (lines, extra = "") => parseOrder(`Công ty: Xưởng A (3Y)\n${lines}\nĐịa điểm: Đài Trung\nSố lượng: 2 nam\nLương: 31.000${extra}`);
+  const T = [["Nội dung công việc: đóng gói các loại ống sắt và các công việc khác do chủ sắp xếp", "Đóng gói các loại ống sắt – Đài Trung"], ["Công việc: sx hộp quà cao cấp", "Sản xuất hộp quà cao cấp – Đài Trung"], ["Mô tả công việc:\n- Vận hành máy\n- Đóng gói sản phẩm", "Vận hành máy, Đóng gói sản phẩm – Đài Trung"],
+    ["Nội dung công việc: làm điện nước, phối hợp ra ngoài làm, nghe theo sự sắp xếp của chủ", "Làm điện nước – Đài Trung"], ["Ngành nghề: Công xưởng", "Công xưởng – Đài Trung"]];
+  for (const [l, title] of T) assert.equal(p(l).title.toLowerCase(), title.toLowerCase(), l);
+  assert.equal(p("Công việc: đóng gói").company_name, "Xưởng A");
+  const bare = parseOrder("Cần 2 nam nhà máy Đài Trung lương 31.000, bay nhanh, đơn dễ đi"); assert.equal(bare.title, "Công nhân nhà máy – Đài Trung"); assert.equal(bare.summary, "", "không có nội dung công việc thì để trống, không chép cả tin");
+  for (const fee of ["49 + pp", "42+500 cọc+pp", "44+500 cọc"]) assert.equal(p("Công việc: đóng gói", `\nPhí: ${fee}`).fee_text, "", fee); assert.equal(p("Công việc: đóng gói", "\nPhí: 3.500 USD").fee_text, "3.500 USD");
+  assert.equal(dropTradeFee("Đứng máy ép nhựa • Phí 49 + pp • Bao ở"), "Đứng máy ép nhựa. Bao ở"); assert.equal(dropTradeFee("Sản xuất túi nhựa PP, dập 2 + 3 lớp"), "Sản xuất túi nhựa PP, dập 2 + 3 lớp");
+  assert.doesNotMatch(parseOrder("/-rose /-rose Công ty: Xưởng B\nCông việc: may mặc /-strong\nĐịa điểm: Đài Nam\nSL: 1 nữ").title, /rose|strong/);
+  assert.equal(p("Công việc: đóng gói\nChiều cao: 1,65m").height_male, 165); assert.equal(p("Công việc: đóng gói", "\nKhông nhận DVR").accepts_returnee, false); assert.equal(p("Công việc: đóng gói", "\nLuân ca 12h/ngày").overtime_hours, null);
+  assert.equal(p("Công việc: đóng gói", "\nK trừ ăn ở").housing_text, "Không trừ tiền ăn ở"); assert.match(p("Công việc: đóng gói", "\nHỗ trợ ăn ở trừ 2500 đài tệ").housing_text, /^Trừ 2500/);
+});
+
+test("Thông tin công ty: hiện tên và giấy phép, ô để trống thì khách không thấy, trợ lý trả lời theo đó", async () => {
+  const w = await boot(), tk = w.tokens.super_admin, meta = async () => (await w.call("GET", "/public/meta")).data.company, ask = async message => (await w.call("POST", "/agent", { body: { message } })).data;
+  assert.deepEqual(await meta(), { name: "CÔNG TY CỔ PHẦN ĐÀO TẠO NHÂN LỰC QUỐC TẾ T&G", short: "T&G", license_no: "52/LĐTBXH-GP" });
+  for (const q of ["công ty mình tên gì, có giấy phép không", "giấy phép số bao nhiêu", "web này của ai"]) { const r = await ask(q); assert.match(r.reply, /52\/LĐTBXH-GP/, q); assert.match(r.reply, /đơn của đơn vị khác/, q); assert.equal(r.handoff, null); }
+  assert.match((await ask("làm sao biết đơn thật hay lừa đảo")).reply, /phiếu thu/);
+  assert.equal((await w.set({ company_address: " Số 1  Phố Thử ", company_website: "congty-thu.vn" })).status, 200); assert.equal((await meta()).address, "Số 1 Phố Thử"); assert.equal((await meta()).website, "https://congty-thu.vn/"); assert.match((await ask("công ty tên gì")).reply, /Phố Thử/);
+  assert.equal((await w.set({ company_website: "javascript:alert(1)" })).status, 400);
+  assert.equal((await w.call("GET", "/admin/settings", { token: tk })).data.agent.topics.find(t => t.id === "thong_tin_cong_ty").auto.includes("52/LĐTBXH-GP"), true);
+  await w.set({ agent_topics: { thong_tin_cong_ty: "Câu công ty tự viết." } }); assert.equal((await ask("công ty tên gì")).reply, "Câu công ty tự viết.");
+  await w.set({ agent_topics: {}, company_name: "", license_no: "" }); assert.equal("name" in (await meta()), false); assert.equal((await ask("công ty tên gì")).handoff.reason, "can_thong_tin");
+  await w.stop();
+});
+
+test("Đơn vị tuyển: chưa xác nhận thì không nhận là đơn của công ty; chọn theo nhóm, từng đơn chọn riêng được", async () => {
+  const w = await boot(), tk = w.tokens.super_admin; w.zalo.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]); await w.set({ auto_publish: true });
+  w.zalo.messages = [msg("A", order({ code: "MS 7901" }), 2), msg("A", order({ code: "MS 7902" }), 1)]; await w.scan();
+  const id = c => w.sys.db.get("SELECT id FROM orders WHERE code=?", c).id, see = async c => (await w.call("GET", `/public/orders/${id(c)}`)).data.order.supplier, who = async c => (await w.call("POST", "/agent", { body: { message: "đơn này của công ty nào", context: { focus_id: id(c) } } })).data.reply;
+  assert.equal(await see("MS 7901"), ""); assert.match(await who("MS 7901"), /đang cập nhật/); assert.doesNotMatch(await who("MS 7901"), /trực tiếp tuyển/); assert.match(JSON.stringify((await w.call("GET", "/admin/overview", { token: tk })).data.warnings), /1 nhóm Zalo chưa chọn/);
+  assert.equal((await w.call("PATCH", "/admin/groups/A", { token: tk, body: { supplier: "linh tinh" } })).status, 400); assert.equal((await w.call("PATCH", "/admin/groups/A", { token: tk, body: { supplier: "company" } })).status, 200); assert.equal(await see("MS 7901"), "company"); assert.match(await who("MS 7901"), /T&G trực tiếp tuyển/);
+  await w.call("PATCH", `/admin/orders/${id("MS 7902")}`, { token: tk, body: { supplier: "other" } }); assert.deepEqual([await see("MS 7901"), await see("MS 7902")], ["company", "other"]); assert.match(await who("MS 7902"), /đơn vị khác/);
+  assert.doesNotMatch(JSON.stringify((await w.call("GET", "/public/orders")).data), /Nhóm A|Chị Đầu Mối/, "khách vẫn không thấy tên nhóm nguồn");
+  await w.stop();
+});
+
+test("Đơn lương thấp có lời nhắc ngay trên đơn, đơn đủ lương thì không", async () => {
+  const { wageNote } = require("../server/agent/knowledge"), D = Date.UTC(2026, 11, 26), J = Date.UTC(2027, 0, 2), o = (base_salary_ntd, industry = "Công xưởng") => ({ base_salary_ntd, industry });
+  assert.match(wageNote(o(29500), D), /1\/1\/2027.*30\.900/); assert.match(wageNote(o(28590), D), /thấp hơn mức tối thiểu 29\.500/); assert.match(wageNote(o(29500), J), /thấp hơn mức tối thiểu 30\.900/);
+  for (const x of [wageNote(o(30900), D), wageNote(o(null), D), wageNote(o(20000, "Giúp việc gia đình"), D)]) assert.equal(x, "");
+  const w = await boot(); await w.call("POST", "/admin/orders", { token: w.tokens.super_admin, body: { title: "Đơn thử", industry: "CNC", region: "Đài Trung", total_slots: 2, base_salary_ntd: 25000, fee_text: "42+500 cọc+pp", publish: true } });
+  const g = (await w.call("GET", "/public/orders")).data.orders[0]; assert.match(g.wage_note, /thấp hơn mức tối thiểu/); assert.equal(g.fee_text, "", "mã phí nội bộ nhập tay cũng không ra tới khách"); await w.stop();
+});
+
+test("Số điện thoại cán bộ trong trang quản trị chỉ trả đủ cho quản lý", async () => {
+  const w = await boot(); await w.mk("manager", "0900000012"); await w.mk("recruiter", "0900000013"); await w.mk("viewer", "0900000014");
+  const phones = async r => (await w.call("GET", "/admin/meta", { token: w.tokens[r] })).data.officers.map(u => u.phone);
+  assert.ok((await phones("manager")).includes("0900000013")); for (const r of ["recruiter", "viewer"]) { const p = await phones(r); assert.ok(p.includes("...013")); assert.ok(p.every(x => !/\d{4}/.test(x)), r); }
+  const site = w.base.replace(/\/api$/, ""), csp = async p => (await fetch(site + p)).headers.get("content-security-policy"); assert.match(await csp("/"), /static\.cloudflareinsights\.com/); assert.doesNotMatch(await csp("/admin.html"), /cloudflare/, "trang quản trị không cho mã ngoài");
+  await w.stop();
+});
+
+test("Bản mới lỗi thì bản cũ gần đó vẫn mở được dữ liệu đã nâng cấp", () => {
+  const { Database } = require("../server/db"), dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-")), f = path.join(dir, "a.sqlite"); let d = new Database(f);
+  const v = d.get("PRAGMA user_version").user_version; assert.ok(Number(d.get("SELECT value FROM settings WHERE key='schema_ok_from'").value) <= v);
+  d.raw.exec(`PRAGMA user_version=${v + 1}`); d.close(); d = new Database(f); assert.equal(d.get("PRAGMA user_version").user_version, v + 1, "không hạ số phiên bản dữ liệu");
+  d.run("UPDATE settings SET value=? WHERE key='schema_ok_from'", String(v + 1)); d.close(); assert.throws(() => new Database(f), /phiên bản mới hơn/);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("Trang web gắn dấu phiên bản vào tệp giao diện để khách thấy bản mới ngay", async () => {
@@ -507,7 +593,7 @@ test("Trợ lý: hỏi đơn gấp ra đúng đơn tuyển gấp, không nhầm 
 test("Nâng cấp dữ liệu cũ: đơn Zalo có sẵn nguồn là nhóm và người đăng, có bản sao trước khi nâng cấp", () => {
   const fs = require("fs"), path = require("path"), os = require("os"), { DatabaseSync } = require("node:sqlite"), { Database } = require("../server/db");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-nc-")), f = path.join(dir, "a.sqlite"); new Database(f).close();
-  const raw = new DatabaseSync(f); raw.exec("ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; PRAGMA user_version=1");
+  const raw = new DatabaseSync(f); raw.exec("ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; ALTER TABLE orders DROP COLUMN supplier; ALTER TABLE zalo_groups DROP COLUMN supplier; PRAGMA user_version=1");
   raw.exec("INSERT INTO orders (code,status,title,source,group_id,group_name,msg_id,item_index,sender_name,content_key,created_at,updated_at) VALUES ('MS 1','published','A','zalo','g','Nhóm A','m',0,'Người Đăng','k1','x','x'),('TW-1','pending','B','manual',NULL,'',NULL,NULL,'','k2','x','x')"); raw.close();
   const db = new Database(f); assert.deepEqual(db.all("SELECT code, source_name, source_officer FROM orders ORDER BY id").map(r => ({ ...r })), [{ code: "MS 1", source_name: "Nhóm A", source_officer: "Người Đăng" }, { code: "TW-1", source_name: "", source_officer: "" }]); db.close();
   assert.ok(fs.readdirSync(dir).some(x => x.includes("truoc-nang-cap-v1"))); fs.rmSync(dir, { recursive: true, force: true });

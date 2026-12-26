@@ -7,7 +7,7 @@ const { AppError } = require("../errors");
 const { can } = require("../permissions");
 const { REGIONS, INDUSTRIES } = require("../constants");
 const { splitOrders, normalizeVi } = require("../parser");
-const { TOPICS, getTopic, wageWarning, nt, dmy, vnDate } = require("./knowledge");
+const { TOPICS, getTopic, approvedTopics, wageWarning, nt, dmy, vnDate } = require("./knowledge");
 const { cleanProfile, describe } = require("./nlu");
 const { explainMatch, searchWithRelax } = require("./match");
 
@@ -51,6 +51,13 @@ function composePost(o, channel, now) {
   return { text: L.join("\n"), missing, wage: wageWarning(o, now) };
 }
 
+/** Đơn do ai tuyển. Chưa ai xác nhận hoặc là đơn của đơn vị khác thì nói rõ, không để khách hiểu mọi đơn đều của công ty. */
+function supplierText(o, c) {
+  const own = c.company_short || c.company_name;
+  if (o.supplier === "company" && own) return `${own} trực tiếp tuyển`;
+  return o.supplier === "other" ? "đơn vị khác tuyển, hỏi cán bộ tên đơn vị và số giấy phép trước khi nộp hồ sơ" : "đang cập nhật, hỏi cán bộ tên đơn vị và số giấy phép trước khi nộp hồ sơ";
+}
+
 function askSender(missing, order) {
   if (!missing.length) return "";
   return `Chào anh/chị, đơn ${order.code || order.company_name || order.title} bên em cần thêm: ${missing.map(m => m.toLowerCase()).join(", ")}. Anh/chị bổ sung giúp em để đăng cho đúng ạ. Em cảm ơn!`;
@@ -83,7 +90,7 @@ function buildTools({ orders, db, settings, users, now }) {
       schema: { type: "object", properties: { ma_don: { type: "string", description: "Ví dụ MS 0053 hoặc TW-00012" } }, required: ["ma_don"], additionalProperties: false },
       run({ ma_don }, ctx) {
         const o = need(ma_don); ctx.orders = [o]; ctx.focusId = o.id;
-        return { ...brief(o, now()), dia_diem: show(o.location_detail), tang_ca: show(o.overtime_text), an_o: show(o.housing_text), chi_phi: show(o.fee_text), hop_dong: show(o.contract_text), hinh_thuc_tuyen: show(o.interview_type), yeu_cau: show(o.requirements), cong_viec: show(o.summary), so_phieu_chap_thuan: show(o.approval_no), trang_thai: o.status === "closed" ? "đã ngừng tuyển" : "đang tuyển" };
+        return { ...brief(o, now()), dia_diem: show(o.location_detail), tang_ca: show(o.overtime_text), an_o: show(o.housing_text), chi_phi: show(o.fee_text), hop_dong: show(o.contract_text), hinh_thuc_tuyen: show(o.interview_type), yeu_cau: show(o.requirements), cong_viec: show(o.summary), so_phieu_chap_thuan: show(o.approval_no), nha_may: show(o.company_name), don_vi_tuyen: supplierText(o, settings.all()), trang_thai: o.status === "closed" ? "đã ngừng tuyển" : "đang tuyển" };
       }
     },
     kiem_tra_phu_hop: {
@@ -98,7 +105,7 @@ function buildTools({ orders, db, settings, users, now }) {
     tra_kien_thuc: {
       faces: ALL, title: "Tra nội dung đã được duyệt theo chủ đề. Nếu trả về chua_duyet thì KHÔNG tự trả lời, hãy chuyển cán bộ.",
       schema: { type: "object", properties: { chu_de: { type: "string", enum: Object.keys(TOPICS) } }, required: ["chu_de"], additionalProperties: false },
-      run({ chu_de }, ctx) { const t = getTopic(chu_de, now(), settings.get("agent_topics")); if (!t) throw new AppError(400, "Không có chủ đề này."); if (t.source) ctx.sources.push({ title: t.title, url: t.source }); return t.usable ? { chu_de: t.title, noi_dung: t.text } : { chu_de: t.title, chua_duyet: true }; }
+      run({ chu_de }, ctx) { const t = getTopic(chu_de, now(), approvedTopics(settings.all())); if (!t) throw new AppError(400, "Không có chủ đề này."); if (t.source) ctx.sources.push({ title: t.title, url: t.source }); return t.usable ? { chu_de: t.title, noi_dung: t.text } : { chu_de: t.title, chua_duyet: true }; }
     },
     chuyen_can_bo: {
       faces: ALL, title: "Nối với người thật. Dùng khi khiếu nại, hoàn tiền, khẩn cấp, thiếu thông tin đã duyệt, hoặc người dùng yêu cầu.",
@@ -213,7 +220,7 @@ function buildTools({ orders, db, settings, users, now }) {
       ctx.calls.push(name);
       return tools[name].run(clean, ctx);
     },
-    findPublic, findStaff,
+    findPublic, findStaff, supplier: o => supplierText(o, settings.all()),
     urgent: () => orders.queryPublic({ status: "urgent" }),
     withDeadline: () => orders.queryPublic({ status: "recruiting" }).filter(o => o.deadline).sort((a, b) => a.deadline.localeCompare(b.deadline))
   };

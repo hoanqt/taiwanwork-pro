@@ -6,7 +6,8 @@ const mammoth = require("mammoth");
 const { AppError } = require("./errors");
 const { PERMISSIONS, ROLES, can } = require("./permissions");
 const { REGIONS, INDUSTRIES, GENDERS } = require("./constants");
-const { REQUIRED_CHOICES, hotlines } = require("./settings");
+const { REQUIRED_CHOICES, hotlines, companyInfo } = require("./settings");
+const { approvedTopics } = require("./agent/knowledge");
 const { RateLimiter } = require("./security");
 const { splitOrders } = require("./parser");
 const { WINDOWS } = require("./scanner");
@@ -78,7 +79,7 @@ function createApp(s) {
   // ===== Trang công khai =====
   // Để kiểm tra từ xa không cần đăng nhập: bản nào đang chạy, Zalo có đang nối không. Không thêm thông tin tài khoản hay dữ liệu vào đây.
   route("GET", "/health", "public", () => ({ ok: true, version: config.version, zalo: zalo.connected }));
-  route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled }; });
+  route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled, company: companyInfo(c) }; });
   // Mã đơn chỉ dành cho admin và cán bộ đã đăng nhập. Người lao động, cộng tác viên xem web thì không nhận được mã, kể cả trong dữ liệu.
   const isStaff = req => !!req.user && !req.user.must_change_password;
   route("GET", "/public/orders", "public", req => { const staff = isStaff(req), list = orders.queryPublic(req.query, { withCode: staff }), page = list.slice(0, 300); return { count: list.length, staff, orders: staff ? page : page.map(o => orders.guestView(o)) }; });
@@ -128,10 +129,12 @@ function createApp(s) {
     if (!hotlines(c).length) warnings.push({ text: "Chưa cài số hotline. Đơn không có cán bộ phụ trách sẽ không có người nhận liên hệ.", page: "settings" });
     if (!zalo.connected) warnings.push({ text: zalo.message || "Chưa kết nối Zalo, không nhận được tin mới.", page: "zalo" });
     if (!groups.active().length) warnings.push({ text: "Chưa có nhóm Zalo nào đang dùng.", page: "groups" });
+    if (groups.unconfirmed()) warnings.push({ text: `${groups.unconfirmed()} nhóm Zalo chưa chọn là nhóm của công ty hay của đơn vị khác. Đơn của các nhóm này đang hiện với khách là "Đơn vị tuyển: đang cập nhật".`, page: "groups" });
     if (can(req.user.role, "backup.manage") && !backup.list().length) warnings.push({ text: "Chưa có bản sao lưu nào.", page: "settings" });
     return { orders: orders.counts(), groups: groups.active().length, zalo: zalo.status(), last_scan: last, applications: can(req.user.role, "users.manage") ? users.pendingApplications() : null, auto_publish: c.auto_publish, auto_scan_minutes: c.auto_scan_minutes, warnings, agent_ai: !!agent.model };
   });
-  route("GET", "/admin/meta", "auth", () => ({ roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.list().filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, phone: u.phone })), order_sources: orders.sourceHints() }));
+  // Số điện thoại đồng nghiệp chỉ trả cho người quản lý nhóm hoặc tài khoản; vai trò khác thấy tên và 3 số cuối để khỏi chọn nhầm người trùng tên.
+  route("GET", "/admin/meta", "auth", req => ({ roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.list().filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, phone: can(req.user.role, "groups.manage") ? u.phone : `...${u.phone.slice(-3)}` })), order_sources: orders.sourceHints() }));
 
   // ===== Đơn hàng =====
   route("GET", "/admin/orders", "orders.view", req => ({ ...orders.listStaff({ status: str(req.query.status) || "all", q: str(req.query.q), group: str(req.query.group), page: page(req.query.page), size: page(req.query.size || 20, 100) }), counts: orders.counts() }));
@@ -199,7 +202,7 @@ function createApp(s) {
   route("POST", "/admin/applications/:id/reject", "users.manage", req => { users.rejectApplication(req.user, req.params.id, str(req.body?.reason)); return { ok: true }; });
 
   // ===== Cài đặt, nhật ký, sao lưu =====
-  route("GET", "/admin/settings", "settings.manage", () => { const all = settings.all(); return { settings: all, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(all.agent_topics), topics: companyTopics(all.agent_topics) } }; });
+  route("GET", "/admin/settings", "settings.manage", () => { const all = settings.all(); return { settings: all, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; });
   route("PATCH", "/admin/settings", "settings.manage", req => {
     const before = settings.all(), after = settings.update(req.body || {}), changed = Object.keys(req.body || {}).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
     if (changed.length) audit.write(req.user, "Đổi cài đặt", changed.join(", "), Object.fromEntries(changed.map(k => [k, before[k]])), Object.fromEntries(changed.map(k => [k, after[k]])));
@@ -226,7 +229,8 @@ function createApp(s) {
 
   // ===== Giao diện =====
   const pub = path.join(config.root, "public");
-  const csp = inline => `default-src 'self'; script-src 'self'${inline ? " 'unsafe-inline'" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+  // Trang khách cho phép bộ đếm lượt xem của Cloudflare (Cloudflare tự chèn khi bật). Trang quản trị thì không.
+  const csp = open => `default-src 'self'; script-src 'self'${open ? " 'unsafe-inline' https://static.cloudflareinsights.com" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'${open ? " https://cloudflareinsights.com" : ""}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
   /**
    * Cloudflare cho trình duyệt giữ tệp .js, .css nhiều giờ dù máy chủ báo no-cache, nên khách thấy giao diện cũ sau khi cập nhật.
    * Gắn dấu phiên bản theo nội dung vào địa chỉ tệp: tệp đổi thì địa chỉ đổi, trình duyệt phải tải bản mới.

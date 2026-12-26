@@ -22,13 +22,13 @@
         </div>
         <div>
           <div class="brand-name">TaiwanWork</div>
-          <div class="brand-sub">Đơn Hàng Đài Loan Minh Bạch</div>
+          <div id="brand-sub" class="brand-sub">Đơn Hàng Đài Loan Minh Bạch</div>
         </div>
       </div>
 
       <nav class="nav-tabs" aria-label="Điều hướng">
         <button id="nav-orders" class="nav-btn active" onclick="switchView('orders')">📋 Đơn hàng Đài Loan</button>
-        <button id="nav-officers" class="nav-btn" onclick="switchView('officers')">👥 Cán bộ tư vấn</button>
+        <button id="nav-officers" class="nav-btn" onclick="switchView('officers')">🏢 Công ty và cán bộ</button>
       </nav>
 
       <div class="topbar-actions">
@@ -83,6 +83,7 @@
           <span id="rate-note">✓ 1 Đài tệ (NT$) ≈ 800 VNĐ</span>
         </div>
       </div>
+      <button type="button" id="hero-company" class="hero-company hidden" onclick="switchView('officers')"></button>
       <div class="hero-stats">
         <div class="stat-box"><div id="stat-open" class="stat-num tabular">0</div><div class="stat-label">Đơn đang tuyển</div></div>
         <div class="stat-box"><div id="stat-tattoo" class="stat-num tabular" style="color:#6ee7b7;">0</div><div class="stat-label">Lấy hình xăm</div></div>
@@ -268,11 +269,12 @@
     <section id="view-officers" class="section-stack hidden">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
         <div>
-          <h2 style="margin:0;">Đội Ngũ Cán Bộ Phụ Trách Trực Tiếp</h2>
+          <h2 style="margin:0;">Công ty và cán bộ tư vấn</h2>
           <p style="margin:4px 0 0;font-size:13.5px;color:var(--text-muted);">Bấm Liên hệ để gọi điện hoặc nhắn Zalo cho cán bộ phụ trách.</p>
         </div>
         <button class="btn btn-outline btn-sm" onclick="switchView('orders')">← Quay lại đơn hàng</button>
       </div>
+      <div class="card company-info hidden"></div>
       <div id="officers-grid" class="officers-grid"></div>
     </section>
 
@@ -285,6 +287,7 @@
   </section>
 
   <footer>
+    <div id="footer-company" class="container"><div class="company-info hidden"></div></div>
     <div class="container" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
       <div>© 2026 <span id="footer-name">TaiwanWork</span></div>
       <div id="footer-hotline" class="footer-hotline hidden"></div>
@@ -360,8 +363,8 @@
       <span>Lọc đơn</span><span class="filter-count hidden"></span>
     </button>
     <button type="button" id="mnav-officers" class="mnav-btn" onclick="switchView('officers')">
-      <span class="mnav-ico">👥</span>
-      <span>Cán bộ</span>
+      <span class="mnav-ico">🏢</span>
+      <span>Công ty</span>
     </button>
   </nav>
 

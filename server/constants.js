@@ -12,8 +12,11 @@ const INDUSTRIES = [
 
 const GENDERS = ["Nam", "Nữ", "Nam / Nữ"];
 
+/** Đơn do ai tuyển. Chuỗi rỗng là chưa ai xác nhận. */
+const SUPPLIERS = ["company", "other"];
+
 function regionOfCounty(county) {
   return Object.keys(REGIONS).find(r => REGIONS[r].includes(county)) || null;
 }
 
-module.exports = { REGIONS, INDUSTRIES, GENDERS, regionOfCounty };
+module.exports = { REGIONS, INDUSTRIES, GENDERS, SUPPLIERS, regionOfCounty };

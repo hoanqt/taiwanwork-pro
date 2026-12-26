@@ -11,6 +11,7 @@ const list = a => (a.length <= 1 ? a.join("") : `${a.slice(0, -1).join(", ")} v�
 const CODE = /\b(?:ms\s*[-:.]?\s*|don (?:hang )?(?=\d{3,}))([a-z]{0,4}\d{1,6}[a-z]?)\b|\btw-?(\d{1,6})\b|#(\d+)/;
 
 const TOPIC_RULES = [
+  ["thong_tin_cong_ty", /((?:cong ty|web(?:site)?|trang (?:nay|web)|ben (?:minh|em|ban|anh|chi))(?: \w+){0,4} (?:co )?(?:giay phep|ten (?:la )?gi|uy tin)|t ?& ?g|giay phep (?:cua|so|bao nhieu)|co giay phep|ai dung ten|(?:web|trang) (?:nay )?(?:la )?cua (?:ai|cong ty nao|don vi nao))/],
   ["hoa_hong_ctv", /(hoa k?hong|(?:lam|dang ky|tro thanh|thanh) (?:cong tac vien|ctv)|chinh sach (?:cho )?ctv|chinh sach cong tac vien|bao nhieu (?:mot|1) (?:nguoi|form)|thuong ctv)/],
   ["kiem_tra_don_that", /(lua dao|uy tin khong|co that khong|don that|don ma|so bi lua|tin duoc khong|giay phep)/],
   ["vay_von", /(vay (?:von|ngan hang|tien)|ho tro vay)/],
@@ -36,6 +37,7 @@ const FIELD_RULES = [
   [/(xam)/, o => (o.accepts_tattoo === null ? null : o.accepts_tattoo ? "Đơn có nhận hình xăm" : "Đơn không nhận hình xăm"), "việc nhận hình xăm"],
   [/(o dau|cho nao|dia diem|khu vuc nao)/, o => (o.location_detail || o.county || o.region) && `Nơi làm việc: ${o.location_detail || o.county || o.region}`, "nơi làm việc"],
   [/(lam gi|cong viec|viec gi)/, o => o.summary && `Công việc: ${o.summary}`, "nội dung công việc"],
+  [/(cong ty nao|nha may nao|don vi nao|xuong nao|chu nao|ai tuyen|(?:cong ty|nha may) (?:ten )?gi)/, (o, r) => [o.company_name && `Nhà máy / chủ sử dụng: ${o.company_name}`, `Đơn vị tuyển: ${r.don_vi_tuyen}`].filter(Boolean).join(". "), "nhà máy"],
   [/(hop dong|may nien)/, o => o.contract_text && `Hợp đồng: ${o.contract_text}`, "thời hạn hợp đồng"]
 ];
 
@@ -151,7 +153,7 @@ function answer(message, ctx, tools) {
     if (rules.length && !newSearch && (ref.explicit || s.length < 60)) {
       const o = ref.order; ctx.focusId = o.id; ctx.orders = [o]; ctx.calls.push("xem_don");
       const got = [], miss = [];
-      for (const [, get, name] of rules) { const v = get(o); if (v) got.push(v); else miss.push(name); }
+      for (const [, get, name] of rules) { const v = get(o, { don_vi_tuyen: tools.supplier(o) }); if (v) got.push(v); else miss.push(name); }
       const warn = /(luong|thu nhap)/.test(s) ? wageWarning(o, ctx.now) : "";
       return [got.length ? `Đơn ${o.code}:` : "", got.length ? got.join(". ") + "." : "", miss.length ? missingInfo(o, list(miss)) : "", warn ? `Lưu ý: ${warn} Anh/chị nên hỏi lại cán bộ.` : ""].filter(Boolean).join(" ");
     }

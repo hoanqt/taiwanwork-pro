@@ -140,3 +140,6 @@ table.log td:last-child { min-width: 260px; overflow-wrap: anywhere; }
 .kt { border-top: 1px solid var(--border); padding: 10px 0; }
 .kt summary { cursor: pointer; min-height: 32px; }
 .kt label { display: block; margin: 8px 0 6px; }
+
+.supplier { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: 13.5px; }
+.supplier .select { width: auto; max-width: 100%; min-height: 40px; }

@@ -57,16 +57,39 @@ function stripContacts(text) {
     .join("\n").trim();
 }
 
+/** Nhãn dán và nhãn đính kèm của Zalo khi chép ra chữ thành "/-rose", "[Link]"; không phải nội dung tin. */
+const stripStickers = s => String(s || "").replace(/\/-(?:rose|li|strong|heart|ok|weak|break|beer|coffee|cf|fade|bd|no|punch|v|jj|thanks|showlove|loveu|gift|star|sun|kiss|love|hug|shake|flag)(?![a-z])/gi, " ").replace(/^[ \t]*\[(?:link|hình ảnh|image|photo|video|file|sticker)\][ \t]*/gimu, "").replace(/^[ \t]+/gm, "");
+
+/** Phí các bên đưa tin báo cho nhau ("Phí 49 + pp", "42+500 cọc+pp"). Người lao động đọc không hiểu và dễ hiểu sai, nên không đưa lên web; tin gốc trong quản trị vẫn còn. */
+const isTradeFee = s => /\+\s*(?:pp|\d{0,4}\s*coc)(?![a-z])|\bcoc\s*\+|\bpp\b/.test(normalizeVi(s));
+
+const TRADE_IN_TEXT = /(?<![a-z0-9.,])(?:phi\s*[:\-]?\s*)?\d{2,3}\s*\+\s*(?:pp(?![a-z])|\d{1,4}\s*coc(?![a-z]))/;
+/** Mô tả nhập tay hoặc đọc theo cách cũ có thể còn lẫn mã phí nội bộ: bỏ đúng câu đó khi đưa ra cho khách. */
+const dropTradeFee = s => (TRADE_IN_TEXT.test(normalizeVi(s)) ? String(s).split(/\s*[•;\n]\s*|\.\s+/).filter(p => p && !TRADE_IN_TEXT.test(normalizeVi(p))).join(". ") : String(s || ""));
+
 const stripDecor = s => String(s || "").replace(/^[^\p{L}\p{N}(]+/u, "").replace(/[^\p{L}\p{N})%\]]+$/u, "").replace(/\s+/g, " ").trim();
 const cut = (s, n) => (s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, "").replace(/[,\s–-]+$/, "") + "…");
 
+const LABEL_HEAD = "^[^\\p{L}\\p{N}]*(?:\\d{1,2}\\s*[.)/]?\\s*)?(?:\\p{Script=Han}+[^\\p{L}\\p{N}]*)?";
 function labeled(lines, names) {
-  const re = new RegExp(`^[^\\p{L}\\p{N}]*(?:\\d{1,2}\\s*[.)/]\\s*)?(?:\\p{Script=Han}+[^\\p{L}\\p{N}]*)?(?:${names})\\s*[:：\\-–]\\s*(.+)$`, "iu");
+  const re = new RegExp(`${LABEL_HEAD}(?:${names})\\s*[:：\\-–]\\s*(.+)$`, "iu");
   for (const l of lines) {
     const m = l.normalize("NFC").match(re);
     if (m) { const v = stripDecor(m[1]); if (v) return v; }
   }
   return "";
+}
+/** Nhãn đứng riêng một dòng, nội dung là các gạch đầu dòng bên dưới: "Nội dung công việc:" rồi "- Vận hành máy", "- Đóng gói". Dừng khi sang mục khác. */
+const OTHER_PART = /^\W*(?:\d{1,2}\W+)?(?:yeu cau|chieu cao|can nang|thoi gian|luong|muc luong|lcb|tang ca|tca|uu tien|do tuoi|tuoi|phi|so luong|hop dong|thoi han|dia diem|dia chi|hon nhan|tinh trang|trinh do|hoc van|an o|phuc loi|che do|hinh thuc|ca lam|ngay|san pham|lay ca|ghi chu|lh)(?![a-z])/;
+function labeledBlock(lines, names) {
+  const re = new RegExp(`${LABEL_HEAD}(?:${names})\\s*[:：\\-–]?[^\\p{L}\\p{N}]*$`, "iu"), at = lines.findIndex(l => re.test(l.normalize("NFC")));
+  if (at < 0) return "";
+  const out = [];
+  for (const l of lines.slice(at + 1, at + 9)) {
+    if (OTHER_PART.test(normalizeVi(l)) || /^[^\p{L}]*\p{L}[\p{L} ]{1,40}[:：]/u.test(l)) break;
+    out.push(stripDecor(l));
+  }
+  return out.filter(Boolean).join(", ");
 }
 
 /** "Công ty Hưng Phát, tuyển 6 nam": chỉ nhận khi sau chữ công ty là tên viết hoa. */
@@ -168,30 +191,86 @@ function parseGenderSlots(slotLine, norm) {
   return { slots, gender: male && female ? "Nam / Nữ" : male ? "Nam" : female ? "Nữ" : null, mixed: extra > 0 };
 }
 
+/** Tên việc khi tin chỉ cho biết ngành. */
+const INDUSTRY_JOB = { "Công xưởng": "Công nhân nhà máy", "Điện tử": "Công nhân điện tử", "CNC": "Đứng máy CNC", "Xây dựng": "Công nhân xây dựng", "Dệt may": "Công nhân dệt may", "Nông nghiệp": "Làm nông nghiệp", "Chăn nuôi": "Làm chăn nuôi", "Nấu ăn": "Làm bếp", "Hộ lý": "Hộ lý chăm sóc người bệnh", "Giúp việc gia đình": "Giúp việc gia đình" };
+const JOB_WORD = /(?<![a-z])(?:thao tac|van hanh|dung may|dieu khien may|lap rap|lap dat|dong goi|san xuat|gia cong|che bien|che tao|han xi|han dien|cham soc|giup viec|phu cau|phu bep|nau an|boc xep|phan loai|kiem hang|bao tri|sua chua|son|det|may mac|trong (?:rau|cay|nam|hoa)|thu hoach|chan nuoi|xay trat|cop pha|giat la|don dep|van chuyen|lam ket cau)(?![a-z])/;
+/** Câu đầu tiên có nói việc phải làm, bỏ các câu quảng cáo và điều kiện. */
+function jobSentence(lines) {
+  for (const l of lines) for (const part of l.split(/[•;]|\.(?=\s|$)|\s[-–]\s|(?<=\p{L})-\s/u)) {
+    const n = normalizeVi(part), m = n.match(JOB_WORD);
+    if (!m || /^\W*(?:uu tien|yeu cau|co kinh nghiem|biet|tang ca|chu nhat|lay ca)/.test(n)) continue;
+    const at = part.normalize("NFC").length === n.length ? m.index : 0, text = stripDecor(part.slice(at).replace(/(?<!\p{L})(?:t\.?ca|tăng ca|lương|lcb)(?!\p{L}).*$/iu, ""));
+    if (text.length >= 6) return text;
+  }
+  return "";
+}
+/** Tiền ăn ở viết lẫn trong câu: "ăn ở trừ 2500 đài tệ", "K trừ ăn ở". */
+function housingInText(lines) {
+  for (const l of lines) {
+    if (/(?<![\p{L}])(?:không|khong|ko|k|kg)\s*trừ\s*(?:tiền\s*)?ăn\s*ở/iu.test(l)) return "Không trừ tiền ăn ở";
+    const m = l.match(/(?<!\p{L})ăn\s*ở\s*(?=(?:trừ|khoảng|hết|miễn\s*phí|tự\s*(?:lo|túc)|\d))[^:;•]{0,110}/iu);
+    if (m) return stripDecor(m[0]).replace(/^ăn\s*ở\s*/iu, "").replace(/^\p{L}/u, c => c.toUpperCase());
+  }
+  return "";
+}
+
+const upper = s => s.charAt(0).toUpperCase() + s.slice(1);
+/** Cụm không nói lên việc gì: "các công việc khác do chủ sắp xếp", "làm theo sự phân công"... */
+const VAGUE = /^(?:nghe|lam|cong viec)$|^(?:va |cung |nhu |lam )*(?:cac |nhung |mot so |1 so |nhieu )*(?:cong viec|viec|cv)(?: (?:khac|lien quan|phu|do|theo|duoc|cua|chu|khac nhau)(?![a-z])|$)|^(?:va )?(?:lam (?:viec )?)?(?:theo|do|nghe)(?: theo)? (?:su |chu|yeu cau|sap xep|phan cong|chi dinh|quy dinh)|^(?:phoi hop|thinh thoang|co the|can |phai|yeu cau|hien |ngoai ra|khong |neu |uu tien|thoi (?:gian|han)|vi du|v\.?v|cong viec yeu cau|t\.?ca|tang ca|luong|khoang |don (?:dep|ngon|de|hot|tot|gap|nhanh)|phong o|ky tuc xa|an o|bao an|gan (?:cho|ga|truong|trung tam)|de di|bay nhanh|xuat canh)/;
+/**
+ * Tên việc ngắn, dễ hiểu cho người lao động, chỉ dùng chữ có trong tin: "Làm bánh kẹo, phân loại, thao tác máy móc".
+ * Bỏ chữ Hán, phần trong ngoặc, câu "và các công việc khác do chủ sắp xếp"; ngắt ở hết một ý chứ không cắt giữa chừng.
+ */
+function jobName(work, product = "", vague = false) {
+  let s = vague && product ? `Sản xuất ${product}` : String(work || "");
+  s = s.normalize("NFC").replace(/[（(][^）)]*[）)]?/g, " ").replace(/[\p{Script=Han}\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f\u3000-\u303f]+/gu, " ").replace(/…|\.{2,}/g, ", ").replace(/\s+/g, " ").trim();
+  if (s === s.toUpperCase() && /\p{L}{4}/u.test(s)) s = s.toLowerCase();
+  s = s.replace(/(?<!\p{L})(?:sxct|sx|sxsx)(?!\p{L})/giu, "sản xuất").replace(/(?<!\p{L})sps?(?!\p{L})/giu, "sản phẩm").replace(/(?<!\p{L})cv(?!\p{L})/giu, "công việc").replace(/^\d{1,2}\s*[.)]\s*/, "");
+  s = s.replace(/^(?:(?:công ty|cty|nhà máy|công xưởng|xưởng)\s+(?=chuyên|sản xuất|làm))?(?:chuyên\s+)?/iu, "").replace(/^(?:công việc\s*(?:là)?\s*:?\s*)?(?:thực hiện|phụ trách|đảm nhận)\s+(?:các\s+)?công việc\s+(?!khác)/iu, "").replace(/^làm\s+(?:các\s+)?công việc\s+(?=trong|tại|ở)/iu, "làm việc ").replace(/^làm\s+xưởng\s+(?=sản xuất)/iu, "");
+  s = s.replace(/^(?:sản phẩm)\s*[:\-]\s*/iu, "sản xuất ").replace(/^(sản xuất\s+)(\p{Lu})(?=\p{Ll})/iu, (_, a, b) => a + b.toLowerCase());
+  const out = [], seen = new Set(); let len = 0;
+  for (let p of s.split(/[,.;:•/+\n]|\s[-–]\s|(?<=\p{L})-\s/u)) {
+    p = stripDecor(p.replace(/\s+(?:và\s+)?(?:làm\s+)?(?:các|những|một số|1 số)\s+(?:công\s*)?việc\s+(?:khác|liên quan|do|theo|được|mà|khac).*$/iu, "").replace(/\s+(?:và\s+)?(?:làm\s+|nghe\s+)?(?:việc\s+)?theo\s+(?:sự|yêu cầu|phân công|sắp xếp|chỉ định).*$/iu, "").replace(/\s+(?:do|mà)\s+chủ.*$/iu, "").replace(/\s+rất\s+nhiều.*$/iu, "")).replace(/^và\s+/iu, "").replace(/\s+(?:và|của|cho|với|để|trong)$/iu, "");
+    const n = normalizeVi(p);
+    if (n.replace(/[^a-z]/g, "").length < 3 || VAGUE.test(n) || seen.has(n) || (out.length && !n.includes(" ") && n.length < 5)) continue;
+    if (out.length && len + p.length + 2 > 54) break;
+    if (p.length > 64) { const k = p.lastIndexOf(" và ", 60); p = k > 20 ? p.slice(0, k) : cut(p, 60).replace(/\s+(?:và|của|cho|với|để|trong|tại|ở|các)…$/u, "…"); }
+    seen.add(n); len += p.length + 2;
+    out.push(out.length && /^\p{Lu}\p{Ll}/u.test(p) ? p.charAt(0).toLowerCase() + p.slice(1) : p);
+    if (out.length === 3) break;
+  }
+  return out.length ? upper(out.join(", ")) : "";
+}
+
 function parseOrder(rawText, { refTs = Date.now() } = {}) {
-  const raw = String(rawText || "").normalize("NFC").replace(/\u00a0/g, " ").trim();
+  const raw = stripStickers(String(rawText || "").normalize("NFC").replace(/\u00a0/g, " ")).trim();
   const pub = stripContacts(raw);
   const lines = pub.split("\n");
   // "3 năm" khi bỏ dấu thành "3 nam" (giới tính), nên đổi "năm" trước khi bỏ dấu.
-  const norm = normalizeVi(pub.replace(/năm/giu, "nien"));
+  // Chiều cao viết "1,65m" hoặc "cao 1.68" được đưa về một kiểu "1m65".
+  const norm = normalizeVi(pub.replace(/năm/giu, "nien")).replace(/(?<![\d.,])1[.,]([3-9]\d)\s*m(?![a-z0-9])/g, "1m$1").replace(/(cao[^\d\n]{0,12})1[.,]([3-9]\d)(?![\d.,])/g, "$11m$2");
   const noParens = normalizeVi(pub.replace(/[（(][^）)]*[）)]/g, " "));
 
   const codeM = raw.match(/(?:^|[^\p{L}\p{N}])(MS|Mã(?:\s*số|\s*đơn)?)\s*[-:.]?\s*([A-Z]{0,4}[-.]?\d{1,6}[A-Z]?)(?![\p{L}\p{N}])/iu);
   const code = codeM ? `MS ${codeM[2].toUpperCase()}` : null;
 
-  const company = cut(labeled(lines, "tên\\s*công\\s*ty|công\\s*ty|cty|nhà\\s*máy|công\\s*xưởng|xưởng|chủ(?:\\s*sử\\s*dụng|\\s*thuê)?") || companyInText(lines), 120);
-  const location = cut(labeled(lines, "địa\\s*điểm(?:\\s*làm\\s*việc)?|nơi\\s*làm\\s*việc|khu\\s*vực|địa\\s*chỉ|làm\\s*việc\\s*tại"), 160);
-  const trade = cut(labeled(lines, "ngành\\s*nghề|ngành"), 200), duty = cut(labeled(lines, "nội\\s*dung(?:\\s*công\\s*việc)?|(?:nd\\s*)?công\\s*việc|mô\\s*tả(?:\\s*công\\s*việc)?"), 400);
+  // "(3Y)", "( ĐH MIỄN PHÍ)" là ghi chú của người đăng, không phải tên nhà máy. Tên chữ Hán trong ngoặc thì giữ.
+  const company = cut(stripDecor((labeled(lines, "tên\\s*(?:công\\s*ty|nhà\\s*(?:chủ|máy)|chủ)|công\\s*ty|cty|nhà\\s*(?:máy|chủ)|công\\s*xưởng|xưởng|csd|chủ(?:\\s*sử\\s*dụng|\\s*sd|\\s*thuê)?") || companyInText(lines)).replace(/[（(](?!\s*\p{Script=Han})\s*(?:[A-Z0-9 .-]{0,6}|đh[^）)]*|[^）)]*miễn phí[^）)]*)[）)]/giu, " ")), 120);
+  const location = cut(labeled(lines, "địa\\s*(?:điểm|chỉ)(?:\\s*(?:làm\\s*việc|nhà\\s*máy|công\\s*ty))?|nơi\\s*làm\\s*việc|khu\\s*vực|công\\s*trình|làm\\s*việc\\s*tại"), 160);
+  const DUTY = "(?:nội\\s*dung|nd)(?:\\s*(?:công\\s*việc|cv))?|(?:loại\\s*)?công\\s*việc|cv|mô\\s*tả(?:\\s*công\\s*việc)?";
+  const trade = cut(labeled(lines, "ngành\\s*nghề|ngành"), 200), duty = cut(labeled(lines, DUTY) || labeledBlock(lines, DUTY), 400);
   const product = cut(labeled(lines, "sản\\s*phẩm"), 120), vague = /^(cac |lam |theo |cong viec |nhung )*(cong viec )?(khac )?(do|theo|nghe|lam theo)( su)? (chu|sap xep|cong ty|xuong)[^,.;]{0,40}$/.test(normalizeVi(duty));
   // "Các công việc do chủ sắp xếp" không nói gì cho người đọc, nên lấy sản phẩm làm ra khi có.
-  const work = vague && product ? cut(`Sản xuất ${product.charAt(0).toLowerCase()}${product.slice(1)}. ${duty.charAt(0).toUpperCase()}${duty.slice(1)}`, 400) : duty || trade;
+  const written = vague && product ? cut(`Sản xuất ${product.charAt(0).toLowerCase()}${product.slice(1)}. ${duty.charAt(0).toUpperCase()}${duty.slice(1)}`, 400) : duty || trade;
+  // Tin không có mục công việc thì lấy câu có nói việc phải làm. Không thấy thì để trống, web ghi là đang cập nhật.
+  const work = written || cut(jobSentence(lines), 300);
   const slotLine = labeled(lines, "số\\s*lượng(?:\\s*tuyển)?|sl|cần\\s*tuyển|tuyển(?:\\s*dụng)?|chỉ\\s*tiêu");
-  const otLine = labeled(lines, "tăng\\s*ca|làm\\s*thêm");
-  const housing = labeled(lines, "phí\\s*ăn\\s*ở|ăn\\s*ở|ký\\s*túc\\s*xá|ktx|chế\\s*độ\\s*ăn\\s*ở|ăn\\s*uống");
-  const fee = labeled(lines, "phí\\s*xuất\\s*cảnh|tổng\\s*(?:chi\\s*)?phí|chi\\s*phí|phí\\s*đi|phí");
+  const otLine = labeled(lines, "tăng\\s*ca|tca|làm\\s*thêm");
+  const housing = labeled(lines, "(?:phí|tiền|chế\\s*độ|phí\\s*trừ)?\\s*ăn\\s*ở|(?:chỗ|nơi)\\s*ở|ký\\s*túc\\s*xá|ktx|ăn\\s*uống") || housingInText(lines);
+  const feeLine = labeled(lines, "phí\\s*xuất\\s*cảnh|tổng\\s*(?:chi\\s*)?phí|chi\\s*phí|phí\\s*đi|phí"), fee = isTradeFee(feeLine) ? "" : feeLine;
   const interview = labeled(lines, "hình\\s*thức\\s*tuyển(?:\\s*dụng|\\s*chọn)?|hình\\s*thức(?:\\s*phỏng\\s*vấn)?|phỏng\\s*vấn");
   const require = labeled(lines, "yêu\\s*cầu(?:\\s*khác)?");
-  const contract = labeled(lines, "(?:thời\\s*hạn\\s*)?hợp\\s*đồng|thời\\s*hạn");
+  const contract = labeled(lines, "(?:thời\\s*hạn\\s*)?(?:hợp\\s*đồng|hđ)|thời\\s*hạn") || (pub.match(/(?<!\p{L})(?:hợp đồng|hđ)\s*:?\s*(\d{1,2}\s*năm(?:\s*\d{1,2}\s*tháng)?(?:\s*\d{1,2}\s*ngày)?)/iu) || [])[1] || "";
 
   // --- Khu vực ---
   let county = null;
@@ -257,9 +336,9 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   // --- Điều kiện nhận: true / false / null (tin không nói) ---
   const neg = "(?:khong|ko|k|kg)\\s*(?:nhan|lay|chap nhan)?\\s*";
   const tri = (no, yes) => (no.test(norm) ? false : yes.test(norm) ? true : null);
-  const accepts_tattoo = tri(new RegExp(`${neg}(?:co )?(?:hinh )?[xs]am\\b`), /(?:nhan|lay|chap nhan|duoc)\s*(?:ca |nguoi )?(?:co )?(?:hinh )?[xs]am\b|xam (?:kin|lo|tu do|ok|nho)/);
+  const accepts_tattoo = tri(new RegExp(`${neg}(?:co )?(?:hinh )?[xs]am\\b`), /(?:nhan|lay|chap nhan|duoc)\s*(?:ca |nguoi )?(?:co )?(?:hinh )?[xs]am\b|(?:nhan|lay|chap nhan) ca xam|xam (?:tro )?(?:kin|lo|tu do|ok|nho|nhan|lay)/);
   const accepts_short = tri(new RegExp(`${neg}(?:nguoi )?thap`), /thap be|(?:nhan|lay) (?:nguoi )?thap|khong (?:yeu cau|quan trong) (?:chieu cao|ngoai hinh)/);
-  const accepts_returnee = tri(/chi (?:nhan|lay) (?:lao dong )?di moi|(?:khong|ko) (?:nhan|lay) (?:nguoi )?(?:di ve roi|dvr|tai xuat)/, /di (?:dai loan )?ve roi|\bdvr\b|tai xuat/);
+  const accepts_returnee = tri(/chi (?:nhan|lay) (?:lao dong |ld |nguoi )?di moi|(?:khong|ko|k) (?:nhan|lay) (?:nguoi |ld |lao dong )?(?:di ve roi|dvr|tai xuat)/, /di (?:dai loan )?ve roi|\bdvr\b|tai xuat/);
   const experience_required = tri(/(?:khong|ko|chua) (?:can|yeu cau|bat buoc|co)? ?(?:co )?kinh nghiem|khong can kn/, /(?:bat buoc|yeu cau|can|phai) (?:co )?(?:it nhat )?(?:\d+ (?:nam|nien) )?(?:kinh nghiem|kn|tay nghe)|(?<!uu tien )(?<!uu tien nguoi )(?<!uu tien ld )(?<!uu tien lao dong )(?<!neu )co kinh nghiem/);
 
   // --- Lương: chỉ lấy số có ghi trong tin ---
@@ -277,10 +356,10 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
 
   // --- Tăng ca: hiển thị đúng nguyên văn; số giờ/tháng chỉ dùng để sắp xếp ---
   let overtime_text = otLine;
-  if (!overtime_text) { const l = lines.find(x => /tang ca|lam them/.test(normalizeVi(x))); if (l) { const m = l.match(/(?:tăng ca|làm thêm)[^,.;\n]*/iu); overtime_text = stripDecor(m ? m[0] : l); } }
+  if (!overtime_text) { const l = lines.find(x => /tang ca|lam them|\btca\b/.test(normalizeVi(x))); if (l) { const m = l.match(/(?:tăng ca|làm thêm|(?<!\p{L})tca(?!\p{L}))[^,.;\n]*/iu); overtime_text = stripDecor(m ? m[0] : l); } }
   const otN = normalizeVi(overtime_text);
   let overtime_hours = null;
-  const om = otN.match(/(\d{2,3})\s*(?:(?:-|–|~|den)\s*(\d{2,3}))?\s*(?:gio|tieng|h)\b/);
+  const om = otN.match(/(\d{2,3})\s*(?:(?:-|–|~|den)\s*(\d{2,3}))?\s*(?:gio|tieng|h)\b(?!\s*(?:\/|moi|mot|1)*\s*(?:\d\s*)?ngay)/); // "luân ca 12h/ngày" là giờ làm, không phải giờ tăng ca
   const od = otN.match(/(?<!\d)(\d)\s*(?:(?:-|–|~|den)\s*(\d))?\s*(?:gio|tieng|h)\b/), perMonth = od && /^\s*(?:\/|moi|mot|1)?\s*thang/.test(otN.slice(od.index + od[0].length));
   if (om) overtime_hours = Math.round((Number(om[1]) + Number(om[2] || om[1])) / 2);
   else if (od) overtime_hours = Math.round((Number(od[1]) + Number(od[2] || od[1])) / 2 * (perMonth ? 1 : 24));
@@ -292,15 +371,9 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   const interview_date = findDate(norm, "\\b(?:thi tuyen|phong van|pv|thi don|ngay thi|lich thi|thi)\\b", refTs);
   const closed_notice = /(da tuyen xong|da tuyen du|da du (?:form|nguoi|so luong|chi tieu)|du form|du nguoi|het chi tieu|ngung (?:tuyen|nhan)|dung (?:tuyen|nhan form)|da chot (?:don|danh sach|du))/.test(norm);
 
-  // --- Tiêu đề ---
-  let title;
-  const shortWork = cut((trade || (vague && product ? `Sản xuất ${product.charAt(0).toLowerCase()}${product.slice(1)}` : work)).replace(/[（(][^）)]*[）)]/g, "").replace(/\s+/g, " ").trim(), 60);
-  if (company) title = `${/^(công ty|cty|nhà máy|xưởng|viện|trang trại|gia đình|nông trại)/iu.test(company) ? "" : "Công ty "}${company}${shortWork ? ` — ${shortWork}` : ""}`;
-  else if (shortWork) title = `${shortWork}${county || region ? ` — ${county || region}` : ""}`;
-  else {
-    title = stripDecor(lines.find(l => normalizeVi(l).replace(/[^a-z]/g, "").length >= 8) || "Đơn hàng Đài Loan").replace(/^(MS|Mã)[\s\-:.]*[A-Z0-9-]*\s*[–\-:]*\s*/iu, "").replace(/^Đơn\s*\d{1,2}\s*[:.)\-–]\s*/iu, "") || "Đơn hàng Đài Loan";
-    if (title.length > 80) title = cut(title.split(/[,.;•]/)[0], 80);
-  }
+  // --- Tiêu đề: việc gì, ở đâu. Tên nhà máy nằm ở ô riêng và hiện ngay dưới tên đơn. ---
+  const place = String(county || region || "").replace(/^TP\.\s*/, "");
+  const title = `${jobName(trade && normalizeVi(trade).length >= 6 && !duty ? trade : work, product, vague) || INDUSTRY_JOB[industry] || "Việc làm tại Đài Loan"}${place ? ` – ${place}` : ""}`;
 
   return {
     code, title: cut(title, 140), company_name: company, region, county, location_detail: location, industry, gender,
@@ -310,7 +383,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
     overtime_hours: overtime_hours !== null && overtime_hours <= 200 ? overtime_hours : null,
     overtime_text: cut(overtime_text, 200), housing_text: cut(housing, 200), fee_text: cut(fee, 200), contract_text: cut(contract, 100),
     interview_type: cut(interview, 120), interview_date, deadline, approval_no: approval ? approval[0].replace(/\s+/g, "") : "",
-    fast_visa, urgent, requirements: cut(require, 300), summary: cut(`${mixed ? `Tuyển ${slotLine}. ` : ""}${work || pub.replace(/\n+/g, " • ")}`, 500),
+    fast_visa, urgent, requirements: cut(require, 300), summary: cut(`${mixed ? `Tuyển ${slotLine}. ` : ""}${work}`, 500),
     closed_notice, other_market: detectOtherMarket(norm, region)
   };
 }
@@ -344,10 +417,19 @@ function splitOrders(rawText) {
     const parts = at.map((s, k) => lines.slice(s, at[k + 1] ?? lines.length).join("\n").trim());
     if (parts.filter(p => p.length >= 40 && orderSignals(p) >= 2).length === parts.length) return parts;
   }
-  return [text];
+  return splitNumbered(lines) || [text];
+}
+
+/** Tin gộp đánh số: "1. Thạch Miếu, Vân Lâm, 2 nữ...", "2. Toàn Ức, Đài Nam, 1 nam...". Chỉ tách khi số thứ tự liền nhau từ 1 và phần lớn các mục tự có nơi làm, số người cần tuyển. */
+function splitNumbered(lines) {
+  const at = []; for (const [i, l] of lines.entries()) { const m = l.match(/^\W*(\d{1,2})\s*[.,)]\s*\S/); if (m && Number(m[1]) === at.length + 1) at.push(i); }
+  if (at.length < 2) return null;
+  const parts = at.map((s, k) => lines.slice(s, at[k + 1] ?? lines.length).join("\n").replace(/^\W*\d{1,2}\s*[.,)]\s*(?:[（(]\s*\d*\s*[）)])?[\s.\-–]*/, "").trim());
+  const full = p => { const n = normalizeVi(p.replace(/năm/giu, "nien")); return p.length >= 40 && Object.keys(countPeople(n).found).length > 0 && COUNTY_KEYS.concat(Object.keys(REGIONS).map(r => [r, [normalizeVi(r)]])).some(([, keys]) => keys.some(k => hasWord(n, k) || p.includes(k))); };
+  const n = parts.filter(full).length; return n >= 2 && n * 3 >= parts.length * 2 ? parts : null;
 }
 
 /** Tăng số này khi sửa cách đọc tin: lúc khởi động, đơn quét từ Zalo mà chưa ai sửa tay sẽ được đọc lại. */
-const PARSER_VERSION = 2;
+const PARSER_VERSION = 3;
 
-module.exports = { PARSER_VERSION, parseOrder, splitOrders, stripContacts, normalizeVi, COUNTY_KEYS, INDUSTRY_KEYS, hasWord, orderSignals };
+module.exports = { PARSER_VERSION, parseOrder, splitOrders, stripContacts, stripStickers, isTradeFee, dropTradeFee, jobName, normalizeVi, COUNTY_KEYS, INDUSTRY_KEYS, hasWord, orderSignals };

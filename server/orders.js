@@ -1,10 +1,11 @@
 const { AppError } = require("./errors");
 const { isUniqueError } = require("./db");
-const { REGIONS, INDUSTRIES, GENDERS, regionOfCounty } = require("./constants");
+const { REGIONS, INDUSTRIES, GENDERS, SUPPLIERS, regionOfCounty } = require("./constants");
 const { can } = require("./permissions");
-const { normalizeVi, stripContacts, parseOrder } = require("./parser");
+const { normalizeVi, stripContacts, parseOrder, isTradeFee, dropTradeFee } = require("./parser");
 const { contentKey, similarity } = require("./dedup");
 const { REQUIRED_CHOICES } = require("./settings");
+const { wageNote } = require("./agent/knowledge");
 
 const TEXT = { title: 140, company_name: 160, location_detail: 200, overtime_text: 200, housing_text: 200, fee_text: 200, contract_text: 100, interview_type: 120, approval_no: 60, requirements: 800, summary: 1500 };
 const INTS = {
@@ -16,7 +17,7 @@ const CODE_IN_TEXT = /(^|[^\p{L}\p{N}])(?:MS|Mã(?:\s*số|\s*đơn)?)\s*[-:.]?\
 /** Chỉ nội bộ thấy nên giữ nguyên số điện thoại, khác với các ô hiện trên web (bị gỡ số lạ). Không thêm vào publicView. */
 const INTERNAL = { source_name: 160, source_officer: 120 };
 const TRI = ["accepts_tattoo", "accepts_short", "couple_friendly", "accepts_returnee", "experience_required"];
-const FIELDS = [...Object.keys(TEXT), ...Object.keys(INTERNAL), ...Object.keys(INTS), ...TRI, "code", "region", "county", "industry", "gender", "deadline", "interview_date", "officer_id", "urgent", "fast_visa"];
+const FIELDS = [...Object.keys(TEXT), ...Object.keys(INTERNAL), ...Object.keys(INTS), ...TRI, "code", "region", "county", "industry", "gender", "deadline", "interview_date", "officer_id", "supplier", "urgent", "fast_visa"];
 
 const vnToday = (now = Date.now()) => new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
 
@@ -44,6 +45,7 @@ function cleanInput(data, { partial = false } = {}) {
   }
   if (has("code")) out.code = String(data.code || "").trim().toUpperCase().slice(0, 30);
   if (has("officer_id")) out.officer_id = data.officer_id || null;
+  if (has("supplier")) out.supplier = SUPPLIERS.includes(data.supplier) ? data.supplier : "";
   if (!partial && !out.title) throw new AppError(400, "Vui lòng nhập tên đơn hàng.");
   if (partial && has("title") && !out.title) throw new AppError(400, "Tên đơn hàng không được để trống.");
   return out;
@@ -98,7 +100,7 @@ class OrderService {
     const o = parseOrder(text, { refTs: this.now() });
     const row = { ...cleanInput(o), code: o.code || "" };
     const sim = this.findSimilar(row);
-    const same = this.findExact(contentKey(row));
+    const same = this.findExact(contentKey({ ...row, raw_text: text }));
     return {
       order: row, missing: this.missingFields(row),
       similar: same ? { id: same.id, code: same.code, title: same.title, score: 100 } : sim ? { id: sim.order.id, code: sim.order.code, title: sim.order.title, score: sim.score } : null
@@ -229,6 +231,9 @@ class OrderService {
     return { total: rows.length, page, size, orders: rows.slice((page - 1) * size, page * size).map(o => this.staffView(o)) };
   }
 
+  /** Đơn vị tuyển: lựa chọn riêng của đơn trước, không có thì theo nhóm Zalo. Chuỗi rỗng là chưa ai xác nhận. */
+  _suppliers() { return new Map(this.db.all("SELECT id, supplier FROM zalo_groups WHERE supplier<>''").map(g => [g.id, g.supplier])); }
+
   staffView(o) {
     const { content_key, pending_reasons_json, region, ...rest } = o;
     const sim = o.similar_order_id ? this.byId(o.similar_order_id) : null;
@@ -246,7 +251,7 @@ class OrderService {
     return { ...rest, title: clean(o.title) || "Đơn hàng Đài Loan", summary: clean(o.summary), requirements: clean(o.requirements) };
   }
 
-  publicView(o, officers) {
+  publicView(o, officers, suppliers = this._suppliers()) {
     const text = normalizeVi(`${o.fee_text} ${o.housing_text}`);
     const expired = o.deadline && o.deadline < vnToday(this.now());
     return {
@@ -255,17 +260,18 @@ class OrderService {
       age_min: o.age_min, age_max: o.age_max, height_male: o.height_male, height_female: o.height_female, weight_male: o.weight_male, weight_female: o.weight_female,
       accepts_tattoo: tri(o.accepts_tattoo), accepts_short: tri(o.accepts_short), couple_friendly: tri(o.couple_friendly), accepts_returnee: tri(o.accepts_returnee), experience_required: tri(o.experience_required),
       base_salary_ntd: o.base_salary_ntd, total_income_min_ntd: o.total_income_min_ntd, total_income_max_ntd: o.total_income_max_ntd, overtime_hours: o.overtime_hours,
-      overtime_text: o.overtime_text, housing_text: o.housing_text, fee_text: o.fee_text, contract_text: o.contract_text, interview_type: o.interview_type, interview_date: o.interview_date,
+      overtime_text: o.overtime_text, housing_text: o.housing_text, fee_text: isTradeFee(o.fee_text) ? "" : o.fee_text, contract_text: o.contract_text, interview_type: o.interview_type, interview_date: o.interview_date,
       deadline: o.deadline, approval_no: o.approval_no, is_low_fee: /phi (?:sieu |cuc )?thap|phi re|no phi|tra gop|ho tro (?:vay|phi)/.test(text), is_fast_flight: !!o.fast_visa,
-      requirements: o.requirements, summary: o.summary, officer: officers.get(o.officer_id) || null, published_at: o.published_at
+      requirements: dropTradeFee(o.requirements), summary: dropTradeFee(o.summary), officer: officers.get(o.officer_id) || null, published_at: o.published_at,
+      supplier: o.supplier || suppliers.get(o.group_id) || "", wage_note: wageNote(o, this.now())
     };
   }
 
   /** withCode: tìm được theo mã đơn, chỉ dành cho người đã đăng nhập và cho xử lý bên trong. */
   queryPublic(f = {}, { withCode = true } = {}) {
-    const officers = this.users.officersForOrders();
+    const officers = this.users.officersForOrders(), suppliers = this._suppliers();
     const since = new Date(this.now() - 30 * 86400e3).toISOString();
-    let list = this.db.all("SELECT * FROM orders WHERE status='published' OR (status='closed' AND updated_at>=?) ORDER BY published_at DESC, id DESC", since).map(o => this.publicView(o, officers));
+    let list = this.db.all("SELECT * FROM orders WHERE status='published' OR (status='closed' AND updated_at>=?) ORDER BY published_at DESC, id DESC", since).map(o => this.publicView(o, officers, suppliers));
     const on = v => v === true || v === "true" || v === "1";
     const val = k => (f[k] && f[k] !== "all" ? f[k] : null);
     const num = k => { const n = Number(f[k]); return Number.isFinite(n) && n > 0 ? n : null; };

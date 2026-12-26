@@ -3,6 +3,7 @@ const API_BASE = String((window.TW_CONFIG || {}).apiBase || "").replace(/\/+$/, 
 const NO_SERVER = !API_BASE && (location.hostname.endsWith("github.io") || location.protocol === "file:");
 let NTD_TO_VND = 800;
 let HOTLINES = [];
+let COMPANY = {};
 let REGIONS = {};
 let INDUSTRIES = [];
 let ALL_ORDERS_CACHE = [];
@@ -60,7 +61,8 @@ function esc(str) {
 }
 
 const known = v => v !== null && v !== undefined && v !== "";
-const UNKNOWN = "Chưa ghi";
+/** Tin tuyển dụng không ghi thì nói thẳng là đang cập nhật, không đoán. */
+const UNKNOWN = "Đang cập nhật";
 function fmtNtd(v) { return known(v) ? Number(v).toLocaleString("vi-VN") + " NT$" : UNKNOWN; }
 function fmtVnd(v) { return known(v) ? "~" + ((Number(v) * NTD_TO_VND) / 1e6).toFixed(1).replace(".", ",") + " triệu VNĐ" : ""; }
 function moneyPrimary(v) { return CURRENCY_MODE === "ntd" || !known(v) ? fmtNtd(v) : fmtVnd(v); }
@@ -70,11 +72,17 @@ function incomeText(o, mode = CURRENCY_MODE) {
   const a = o.total_income_min_ntd, b = o.total_income_max_ntd, f = v => (mode === "ntd" ? Number(v).toLocaleString("vi-VN") : ((v * NTD_TO_VND) / 1e6).toFixed(0));
   return (a === b ? f(a) : `${f(a)} – ${f(b)}`) + (mode === "ntd" ? " NT$" : " triệu VNĐ");
 }
-function incomeSub(o) { return known(o.total_income_min_ntd) ? incomeText(o, CURRENCY_MODE === "ntd" ? "vnd" : "ntd") + "/tháng" : "Tin chưa ghi con số"; }
+function incomeSub(o) { return known(o.total_income_min_ntd) ? incomeText(o, CURRENCY_MODE === "ntd" ? "vnd" : "ntd") + "/tháng" : "Con số đang cập nhật"; }
 function rangeText(a, b, unit) { return known(a) && known(b) ? `${a}–${b} ${unit}` : known(b) ? `Đến ${b} ${unit}` : known(a) ? `Từ ${a} ${unit}` : UNKNOWN; }
 function minText(m, f, unit) { return known(m) && known(f) ? (m === f ? `Từ ${m} ${unit}` : `Nam ≥${m} • Nữ ≥${f} ${unit}`) : known(m) ? `Nam ≥ ${m} ${unit}` : known(f) ? `Nữ ≥ ${f} ${unit}` : UNKNOWN; }
 const placeText = o => [o.region, o.county].filter(Boolean).join(" • ") || "Đài Loan";
-const peopleText = o => `${o.gender || "Nam/nữ: chưa ghi"}${known(o.total_slots) ? ` (${o.total_slots})` : ""}`;
+const peopleText = o => `${o.gender || "Nam/nữ: đang cập nhật"}${known(o.total_slots) ? ` (${o.total_slots})` : ""}`;
+/** Khách phải biết đơn do công ty đang đứng tên web tuyển hay của đơn vị khác. Chưa ai xác nhận thì nói chưa xác nhận. */
+const supplierText = o => (o.supplier === "company" ? `${COMPANY.short || COMPANY.name || "Công ty"} trực tiếp tuyển` : o.supplier === "other" ? "Đơn vị khác tuyển, anh/chị hỏi cán bộ tên và giấy phép của đơn vị đó" : "Đang cập nhật, anh/chị hỏi cán bộ trước khi nộp hồ sơ");
+const factoryLine = o => (o.company_name ? `<div class="order-factory">Nhà máy: ${esc(o.company_name)}</div>` : "");
+const wageLine = o => (o.wage_note ? `<p class="wage-note">${esc(o.wage_note)}</p>` : "");
+/** Các ô khách hay hỏi mà tin tuyển dụng chưa ghi. */
+const updating = o => [[o.fee_text, "chi phí"], [o.housing_text, "ăn ở"], [o.overtime_text, "tăng ca"]].filter(([v]) => !v).map(([, k]) => k);
 const vnDate = d => (d ? d.split("-").reverse().join("/") : "");
 
 function statusBadge(st) {
@@ -133,7 +141,7 @@ async function boot() {
     REGIONS = m.regions; INDUSTRIES = m.industries; NTD_TO_VND = m.ntd_to_vnd;
     document.querySelectorAll(".brand-name").forEach(e => { e.textContent = m.site_name; });
     $("footer-name").textContent = m.site_name;
-    HOTLINES = m.hotlines || [];
+    HOTLINES = m.hotlines || []; COMPANY = m.company || {}; renderCompany();
     if (HOTLINES.length) { $("footer-hotline").innerHTML = `Hotline: ${HOTLINES.map(telLink).join(", ")}`; $("footer-hotline").classList.remove("hidden"); }
     $("rate-note").textContent = PHONE.matches ? `1 NT$ ≈ ${m.ntd_to_vnd}đ` : `✓ 1 Đài tệ (NT$) ≈ ${m.ntd_to_vnd} VNĐ`;
   } catch (err) {
@@ -147,12 +155,25 @@ async function boot() {
   if (AGENT_ON) { drawDock(); if (!CHAT_READY) setPersona("lao_dong"); }
 }
 
+/** Tên công ty, giấy phép lấy từ mục Cài đặt. Ô nào công ty chưa điền thì không hiện, web không tự điền thay. */
+function renderCompany() {
+  const c = COMPANY, rows = [["Giấy phép", c.license_no], ["Địa chỉ", c.address], ["Người đại diện", c.representative], ["Giờ làm việc", c.hours], ["Trang chính thức", c.website]].filter(r => r[1]);
+  if (c.name || c.license_no) $("brand-sub").textContent = $("hero-company").textContent = [c.short || c.name, c.license_no && `Giấy phép ${c.license_no}`].filter(Boolean).join(" · ");
+  $("hero-company").classList.toggle("hidden", !c.name && !c.license_no);
+  document.querySelectorAll(".company-info").forEach(box => {
+    box.classList.toggle("hidden", !c.name);
+    box.innerHTML = c.name ? `<h2>${esc(c.name)}</h2>
+      <dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v === c.website ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : esc(v)}</dd></div>`).join("")}</dl>
+      <p>Web có cả đơn của đơn vị khác. Anh/chị xem dòng <strong>Đơn vị tuyển</strong> trong từng đơn để biết ai tuyển.</p>` : "";
+  });
+}
+
 function switchView(view) {
   ["orders", "officers"].forEach(v => {
     $(`view-${v}`).classList.toggle("hidden", v !== view);
     for (const p of ["nav", "mnav"]) { const n = $(`${p}-${v}`); if (n) n.classList.toggle("active", v === view); }
   });
-  $("top-spotlight-band").classList.toggle("hidden", view !== "orders");
+  $("top-spotlight-band").classList.toggle("hidden", view !== "orders"); $("footer-company").classList.toggle("hidden", view !== "orders");
   if (view === "officers") renderOfficersDirectory();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -176,17 +197,21 @@ function closeFilterSheet(toResults) {
   if (toResults) setTimeout(() => window.scrollTo({ top: document.querySelector(".result-bar").getBoundingClientRect().top + window.scrollY - 70, behavior: "smooth" }), 60);
 }
 
+const NEEDS = { urgentQuick: o => o.status === "urgent", lowFee: o => o.is_low_fee, fastFlight: o => o.is_fast_flight, tattoo: o => o.accepts_tattoo, short: o => o.accepts_short, noExp: o => o.experience_required === false, couple: o => o.couple_friendly, returnee: o => o.accepts_returnee };
+const needOn = k => (k === "urgentQuick" ? FILTERS.status === "urgent" : FILTERS[k]);
 /** Hàng nút lọc nhanh dưới ô tìm kiếm. Luôn vẽ lại từ trạng thái lọc thật nên không lệch với bảng lọc. */
 function renderQuickChips() {
   const g = $("f-gender").value, county = $("f-county").value, on = (v, label, act) => `<button type="button" class="q-chip${v ? " on" : ""}" aria-pressed="${!!v}" onclick="${act}">${label}</button>`;
   const place = county && county !== "all" ? county : FILTERS.region !== "all" ? FILTERS.region : "";
+  // Điều kiện mà hiện không đơn nào có thì ẩn nút, trừ khi khách đang chọn nó.
+  const show = {}; for (const [k, f] of Object.entries(NEEDS)) { show[k] = needOn(k) || !SPOTLIGHT_ORDERS_CACHE.length || SPOTLIGHT_ORDERS_CACHE.some(f); $(`t-${k}`).classList.toggle("hidden", !show[k]); }
   $("quick-chips").innerHTML = [
     on(place, `📍 ${esc(place || "Khu vực")} ▾`, "openFilterSheet('step-region')"),
     on(FILTERS.industry !== "all", `${FILTERS.industry !== "all" ? `${INDUSTRY_ICONS[FILTERS.industry] || "🏭"} ${esc(FILTERS.industry)}` : "🏭 Ngành nghề"} ▾`, "openFilterSheet('step-industry')"),
     on(!FILTERS.couple && g === "Nam", "👨 Nam", `setQuickWho('${g === "Nam" ? "all" : "Nam"}')`), on(!FILTERS.couple && g === "Nữ", "👩 Nữ", `setQuickWho('${g === "Nữ" ? "all" : "Nữ"}')`),
-    on(FILTERS.status === "urgent", "⚡ Gấp", "toggleUrgentQuick()"), on(FILTERS.lowFee, "💰 Phí thấp", "toggleBool('lowFee')"), on(FILTERS.fastFlight, "✈️ Bay nhanh", "toggleBool('fastFlight')"),
-    on(FILTERS.couple, "💑 Vợ chồng", `setQuickWho('${FILTERS.couple ? "all" : "couple"}')`), on(FILTERS.tattoo, "🎨 Hình xăm", "toggleBool('tattoo')"), on(FILTERS.short, "📏 Thấp bé", "toggleBool('short')"), on(FILTERS.noExp, "🌱 Chưa kinh nghiệm", "toggleBool('noExp')")
-  ].join("");
+    show.urgentQuick && on(FILTERS.status === "urgent", "⚡ Gấp", "toggleUrgentQuick()"), show.lowFee && on(FILTERS.lowFee, "💰 Phí thấp", "toggleBool('lowFee')"), show.fastFlight && on(FILTERS.fastFlight, "✈️ Bay nhanh", "toggleBool('fastFlight')"),
+    show.couple && on(FILTERS.couple, "💑 Vợ chồng", `setQuickWho('${FILTERS.couple ? "all" : "couple"}')`), show.tattoo && on(FILTERS.tattoo, "🎨 Hình xăm", "toggleBool('tattoo')"), show.short && on(FILTERS.short, "📏 Thấp bé", "toggleBool('short')"), show.noExp && on(FILTERS.noExp, "🌱 Chưa kinh nghiệm", "toggleBool('noExp')")
+  ].filter(Boolean).join("");
 }
 
 /** Bảng Top 10 nằm đầu trang trên máy tính, nằm ngay dưới ô tìm kiếm trên điện thoại. */
@@ -294,10 +319,12 @@ function renderSpotlight() {
     .sort((a, b) => getSpotlightScore(b) - getSpotlightScore(a));
   const allTop = flaggedTop.concat(fallbackTop).slice(0, 10);
 
-  document.getElementById("spot-cnt-all").textContent = allTop.length;
-  document.getElementById("spot-cnt-urgent").textContent = urgentList.length;
-  document.getElementById("spot-cnt-low_fee").textContent = lowFeeList.length;
-  document.getElementById("spot-cnt-fast_flight").textContent = fastList.length;
+  // Nhóm không có đơn nào thì ẩn nút, khách khỏi bấm vào chỗ trống.
+  for (const [tab, items] of [["all", allTop], ["urgent", urgentList], ["low_fee", lowFeeList], ["fast_flight", fastList]]) {
+    $(`spot-cnt-${tab}`).textContent = items.length;
+    if (tab !== "all") document.querySelector(`.spot-tab[data-spot="${tab}"]`).classList.toggle("hidden", !items.length);
+    if (tab === SPOTLIGHT_TAB && tab !== "all" && !items.length) { SPOTLIGHT_TAB = "all"; document.querySelectorAll(".spot-tab").forEach(b => b.classList.toggle("active", b.dataset.spot === "all")); }
+  }
 
   let chosen = allTop;
   if (SPOTLIGHT_TAB === "urgent") chosen = urgentList.slice().sort((a, b) => b.total_income_max_ntd - a.total_income_max_ntd);
@@ -548,6 +575,9 @@ function applyFiltersFromAI(f) {
   showToast("Đã lọc sẵn các đơn phù hợp theo yêu cầu của bạn!");
 }
 
+/** Ô số liệu đầu trang: bằng 0 thì ẩn cả ô. */
+function setStat(id, n) { $(id).textContent = n; $(id).closest(".stat-box").classList.toggle("hidden", !n); }
+
 async function loadOrders() {
   const params = new URLSearchParams();
   const q = document.getElementById("f-q").value.trim();
@@ -596,11 +626,9 @@ async function loadOrders() {
     renderOrders(ALL_ORDERS_CACHE);
     if (!hasFilter) {
       SPOTLIGHT_ORDERS_CACHE = ALL_ORDERS_CACHE.slice();
-      renderSpotlight();
+      renderSpotlight(); renderQuickChips();
       const open = ALL_ORDERS_CACHE.filter(o => o.status !== "closed");
-      $("stat-open").textContent = open.length;
-      $("stat-tattoo").textContent = open.filter(o => o.accepts_tattoo).length;
-      $("stat-short").textContent = open.filter(o => o.accepts_short).length;
+      setStat("stat-open", open.length); setStat("stat-tattoo", open.filter(o => o.accepts_tattoo).length); setStat("stat-short", open.filter(o => o.accepts_short).length);
     }
   } catch (err) {
     showNotice("Chưa tải được đơn hàng", err.message, true);
@@ -640,11 +668,13 @@ function phoneCard(o) {
     <article class="card order-card m-card${closed ? " is-closed" : ""}" data-id="${o.id}" onclick="openDetail(${o.id})">
       <div class="m-top">${codeChip(o)}<span class="m-place">📍 ${esc([o.county, o.region].filter(Boolean).join(", ") || "Đài Loan")}</span>${o.status === "open" ? "" : statusBadge(o.status)}</div>
       <h3 class="order-title">${esc(o.title)}</h3>
+      ${factoryLine(o)}
       <div class="m-pay">
         <div><span>Lương cơ bản</span><b class="tabular">${esc(moneyPrimary(o.base_salary_ntd))}</b><small class="tabular">${known(o.base_salary_ntd) ? esc(CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd)) : "Hỏi cán bộ"}</small></div>
-        <div><span>Tổng thu nhập</span><b class="tabular${income ? " m-green" : ""}">${esc(incomeText(o))}</b><small class="tabular">${income ? esc(incomeText(o, CURRENCY_MODE === "ntd" ? "vnd" : "ntd")) : "Tin chưa ghi số"}</small></div>
+        <div><span>Tổng thu nhập</span><b class="tabular${income ? " m-green" : ""}">${esc(incomeText(o))}</b><small class="tabular">${income ? esc(incomeText(o, CURRENCY_MODE === "ntd" ? "vnd" : "ntd")) : "Con số đang cập nhật"}</small></div>
       </div>
-      <div class="m-facts">${esc(facts.join(" · "))}</div>
+      ${wageLine(o)}
+      <div class="m-facts">${esc(facts.join(" · "))}${updating(o).length ? `<small>Đang cập nhật: ${updating(o).join(", ")}</small>` : ""}</div>
       <div class="tag-row">${badges(o)}</div>
       <div class="m-act" onclick="event.stopPropagation()">
         ${closed ? "" : contactBtn(o)}
@@ -674,13 +704,15 @@ function renderOrders(list) {
           ${statusBadge(o.status)}
         </div>
         <h3 class="order-title" onclick="openDetail(${o.id})">${esc(o.title)}</h3>
+        ${factoryLine(o)}
         <div class="tag-row">${badges(o)}</div>
         <div style="margin-top:12px;">${salaryStrip(o)}</div>
+        ${wageLine(o)}
         <div style="margin-top:10px;">${specs(o)}</div>
         <div class="meta-lines" style="margin-top:10px;">
           <div>⏱ <strong>Tăng ca:</strong> ${esc(o.overtime_text || UNKNOWN)}</div>
           <div>🏠 <strong>Ăn ở:</strong> ${esc(o.housing_text || UNKNOWN)}</div>
-          <div>💼 <strong>Chi phí:</strong> ${esc(o.fee_text || "Chưa ghi, hỏi cán bộ")}</div>
+          <div>💼 <strong>Chi phí:</strong> ${esc(o.fee_text || "Đang cập nhật, hỏi cán bộ")}</div>
           ${o.deadline ? `<div>📅 <strong>Hạn nộp hồ sơ:</strong> ${vnDate(o.deadline)}</div>` : ""}
         </div>
       </div>
@@ -702,11 +734,12 @@ function openDetail(id) {
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px;"><span class="order-loc">📍 ${esc(placeText(o))}</span>${codeChip(o)}${statusBadge(o.status)}</div>
       <h3 style="margin:0;font-size:18px;line-height:1.35;">${esc(o.title)}</h3>
     </div><button class="close-x" onclick="closeModal('detail-modal')" aria-label="Đóng">×</button>`;
-  const rows = [["Nhà máy / chủ sử dụng", o.company_name], ["Địa điểm", o.location_detail || placeText(o)], ["Công việc", o.summary], ["Yêu cầu", o.requirements], ["Tăng ca", o.overtime_text], ["Ăn ở", o.housing_text], ["Chi phí", o.fee_text], ["Hợp đồng", o.contract_text], ["Hình thức tuyển", o.interview_type], ["Ngày phỏng vấn", vnDate(o.interview_date)], ["Hạn nộp hồ sơ", vnDate(o.deadline)], ["Số phiếu chấp thuận", o.approval_no]];
-  $("detail-body").innerHTML = `<div class="tag-row">${badges(o)}</div>${salaryStrip(o)}${specs(o)}
+  // [tên ô, nội dung, có phải ô quan trọng không]: ô quan trọng còn trống thì vẫn hiện, ghi rõ đang cập nhật.
+  const rows = [["Đơn vị tuyển", supplierText(o)], ["Nhà máy / chủ sử dụng", o.company_name, 1], ["Địa điểm", o.location_detail || placeText(o)], ["Công việc", o.summary, 1], ["Yêu cầu", o.requirements], ["Tăng ca", o.overtime_text, 1], ["Ăn ở", o.housing_text, 1], ["Chi phí", o.fee_text, 1], ["Hợp đồng", o.contract_text, 1], ["Hình thức tuyển", o.interview_type], ["Ngày phỏng vấn", vnDate(o.interview_date)], ["Hạn nộp hồ sơ", vnDate(o.deadline), 1], ["Số phiếu chấp thuận", o.approval_no, 1]].filter(r => r[1] || r[2]);
+  $("detail-body").innerHTML = `<div class="tag-row">${badges(o)}</div>${salaryStrip(o)}${wageLine(o)}${specs(o)}
     <div class="contact-line">${officerLine(o)}</div>
-    <dl class="detail-rows">${rows.filter(r => r[1]).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
-    ${rows.some(r => !r[1]) ? `<p class="detail-missing"><strong>Tin tuyển dụng chưa ghi:</strong> ${esc(rows.filter(r => !r[1]).map(r => r[0]).join(", ").toLowerCase())}. Anh/chị hỏi cán bộ trước khi quyết định.</p>` : ""}`;
+    <dl class="detail-rows">${rows.map(([k, v]) => `<div><dt>${k}</dt>${v ? `<dd>${esc(v)}</dd>` : `<dd class="dd-wait">${UNKNOWN}</dd>`}</div>`).join("")}</dl>
+    ${rows.some(r => !r[1]) ? `<p class="detail-missing">Ô ghi "${UNKNOWN}" là tin tuyển dụng chưa nêu. Anh/chị hỏi cán bộ và xem hợp đồng trước khi quyết định.</p>` : ""}`;
   $("detail-foot").innerHTML = `<button class="btn btn-outline btn-sm" onclick="copyCTV(${o.id})">Copy tin</button>${o.status === "closed" ? "" : `<button class="btn btn-zalo btn-sm" onclick="closeModal('detail-modal');openContact(${o.id})">Liên hệ tư vấn</button>`}<button class="btn btn-brand btn-sm" onclick="closeModal('detail-modal')">Đóng</button>`;
   if (PHONE.matches && o.status !== "closed") $("detail-foot").innerHTML = `<button class="btn btn-outline" onclick="copyCTV(${o.id})">Copy tin</button>${contactBtn(o, `closeModal('detail-modal');openContact(${o.id})`)}`;
   openModal("detail-modal");
@@ -722,12 +755,12 @@ function copyCTV(id) {
   if (!o) return;
   const line = (k, v) => (v ? `${k}: ${v}` : null);
   copyText([o.code ? `${o.code} – ${o.title}` : o.title, line("Nơi làm việc", placeText(o)), line("Tuyển", peopleText(o)), known(o.age_min) || known(o.age_max) ? line("Tuổi", rangeText(o.age_min, o.age_max, "tuổi")) : null, known(o.base_salary_ntd) ? line("Lương cơ bản", `${fmtNtd(o.base_salary_ntd)}/tháng, chưa gồm tăng ca`) : null,
-    line("Tăng ca", o.overtime_text), line("Ăn ở", o.housing_text), line("Chi phí", o.fee_text), line("Hình thức tuyển", o.interview_type), line("Hạn nộp hồ sơ", vnDate(o.deadline))].filter(Boolean).join("\n"), `Đã sao chép tin đơn${o.code ? ` ${o.code}` : ""}`);
+    line("Tăng ca", o.overtime_text), line("Ăn ở", o.housing_text), line("Chi phí", o.fee_text), line("Hình thức tuyển", o.interview_type), line("Hạn nộp hồ sơ", vnDate(o.deadline)), o.supplier ? line("Đơn vị tuyển", o.supplier === "company" ? supplierText(o) : "đơn vị khác") : null].filter(Boolean).join("\n"), `Đã sao chép tin đơn${o.code ? ` ${o.code}` : ""}`);
 }
 
 async function loadOfficers() {
   try { OFFICERS_CACHE = (await api("/api/public/officers")).officers; } catch { OFFICERS_CACHE = []; }
-  $("stat-officers").textContent = OFFICERS_CACHE.length;
+  setStat("stat-officers", OFFICERS_CACHE.length);
 }
 function renderOfficersDirectory() {
   $("officers-grid").innerHTML = OFFICERS_CACHE.map(u => `
@@ -742,7 +775,7 @@ function renderOfficersDirectory() {
         ${u.working_hours ? `<p style="margin:6px 0 0;font-size:13px;">Giờ hỗ trợ: ${esc(u.working_hours)}</p>` : ""}
       </div>
       <div style="display:flex;gap:8px;"><button class="btn btn-zalo btn-sm" style="flex:1;" onclick="openContact(null,'${esc(u.id)}')">Liên hệ</button>${u.facebook_url ? `<a class="btn btn-fb btn-sm" href="${esc(u.facebook_url)}" target="_blank" rel="noopener">Facebook</a>` : ""}</div>
-    </div>`).join("") || `<p style="color:var(--text-muted);">Chưa có cán bộ nào được hiển thị. Anh/chị bấm Liên hệ ở từng đơn để gọi hotline.</p>`;
+    </div>`).join("") || `<div class="card officers-empty"><p>Danh sách cán bộ đang cập nhật. Anh/chị gọi hoặc nhắn Zalo hotline, công ty sẽ chuyển tới người phụ trách.</p><button type="button" class="btn btn-call" onclick="openContact()">Liên hệ hotline</button></div>`;
 }
 
 // ===== Trợ lý =====

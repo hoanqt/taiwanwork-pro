@@ -21,7 +21,11 @@ Chủ dự án yêu cầu ngày 26/12/2026: ra lệnh ở đâu cũng được (
 - Tệp `.js`, `.css` trong HTML phải viết dạng `./ten-tep.js` để máy chủ tự gắn dấu phiên bản, nếu không khách sẽ thấy giao diện cũ nhiều giờ.
 - App điện thoại: `public/app.webmanifest` (người lao động), `public/quan-ly.webmanifest` (cán bộ), `public/install.js`, `public/sw.js`. `sw.js` không được lưu trang, đơn hàng hay token; chỉ báo mất mạng và nhận tin chia sẻ.
 - Mã đơn chỉ dành cho người đã đăng nhập. Dữ liệu trả cho khách phải qua `guestView()`; câu trả lời của trợ lý qua `_out()` tự thay mã bằng tên đơn. Đừng in mã ở trang công khai nếu `o.code` trống.
-- Sửa cách đọc tin trong `server/parser.js` thì thêm ca vào bài thử "Đọc số lượng và giới tính" và tăng `PARSER_VERSION` để đơn đã quét được đọc lại.
+- Tên công ty, giấy phép, địa chỉ... nằm trong Cài đặt → Thông tin công ty (`companyInfo()` ở `server/settings.js`). Ô trống thì khách không thấy; không tự điền thay chủ dự án.
+- Không để khách hiểu mọi đơn đều do công ty trực tiếp tuyển. "Đơn vị tuyển" lấy theo lựa chọn của nhóm Zalo (`zalo_groups.supplier`), đơn chọn riêng thì theo đơn (`orders.supplier`); chưa ai chọn thì hiện "Đang cập nhật".
+- Mã phí nội bộ của cò, đối tác ("49 + pp", "42+500 cọc") không ra tới khách: `isTradeFee`, `dropTradeFee` trong `server/parser.js`, dùng ở `publicView`.
+- Ô tin tuyển dụng không ghi thì web hiện "Đang cập nhật", không đoán và không giấu.
+- Sửa cách đọc tin trong `server/parser.js` thì thêm ca vào bài thử "Đọc số lượng và giới tính" và tăng `PARSER_VERSION` để đơn đã quét được đọc lại. Khi đọc lại, ô nào người đã sửa tay (theo nhật ký "Sửa đơn") được giữ nguyên, đơn đang đăng cũng được đọc lại.
 - Thanh trợ lý nổi (`#dock` trong `public/`) theo đơn đang ở ngang tầm mắt nhờ `data-id` trên mỗi `.order-card`. Đổi mẫu thẻ đơn thì giữ `data-id`. Nút cam chỉ dành cho việc nói.
 - Không đọc, lưu tin của nhóm Zalo chưa được thêm trong mục Nhóm Zalo. Không gửi tin Zalo.
 - Lấy tin cũ từ điện thoại phải đi qua `phoneHistory()` trong `server/zalo/zca-adapter.js`. Không gọi `api.syncMessages` vì lệnh đó tải cả chat riêng. Hàm này dùng tệp nội bộ của `zca-js`, nên đổi phiên bản thư viện thì phải chạy lại kiểm thử và thử với Zalo thật. Bộ giải mã là `server/zalo/zproto.js` của mình (bản trong zca-js 2.4.0 hỏng từ khi Zalo đổi tệp libzproto tháng 12/2026); mỗi lần kết nối Zalo, web tự thử bộ này và ghi kết quả vào nhật ký.
@@ -29,7 +33,7 @@ Chủ dự án yêu cầu ngày 26/12/2026: ra lệnh ở đâu cũng được (
 - Không cho trợ lý AI công cụ ghi dữ liệu. Nó chỉ đề xuất, người dùng bấm nút mới lưu.
 - Không bịa số: chưa biết thời gian còn lại thì trả `null`, thiếu thông tin đơn thì để trống và báo thiếu.
 - Không xóa cứng đơn hàng. Dùng Lưu trữ.
-- Không sửa một bước migration đã có trong `server/db.js`. Thêm bước mới ở cuối.
+- Không sửa một bước migration đã có trong `server/db.js`. Thêm bước mới ở cuối, chỉ thêm bảng hoặc cột có giá trị sẵn; bước làm bản cũ hỏng thì phải nâng `SAFE_FROM`, và từ đó không tự quay về bản cũ được.
 - `public/admin.html` không được có script hay `onclick` viết thẳng trong HTML (bị CSP chặn).
 - Không gộp vào `main` khi chủ dự án chưa đồng ý. `main` đang chạy trang GitHub Pages.
 

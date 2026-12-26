@@ -9,6 +9,14 @@ const REQUIRED_CHOICES = {
 
 const DEFAULTS = {
   site_name: "TaiwanWork",
+  // Đơn vị đứng tên web. Chủ dự án xác nhận tên và giấy phép ngày 26/12/2026. Ô nào để trống thì khách không thấy.
+  company_name: "CÔNG TY CỔ PHẦN ĐÀO TẠO NHÂN LỰC QUỐC TẾ T&G",
+  company_short: "T&G",
+  license_no: "52/LĐTBXH-GP",
+  company_address: "",
+  company_rep: "",
+  company_hours: "",
+  company_website: "",
   hotline_phone: "",
   hotline_phone_2: "",
   hotline_name: "",
@@ -24,6 +32,12 @@ const DEFAULTS = {
 
 const VALIDATORS = {
   site_name: v => String(v).trim().slice(0, 60) || DEFAULTS.site_name,
+  company_name: text(120), company_short: text(30), license_no: text(60), company_address: text(200), company_rep: text(80), company_hours: text(80),
+  company_website: v => {
+    const s = String(v || "").trim(); if (!s) return "";
+    try { const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`); if (u.protocol !== "https:" || !u.hostname.includes(".")) throw new Error(); return u.toString().slice(0, 200); }
+    catch { throw new AppError(400, "Trang web công ty không hợp lệ (ví dụ https://tencongty.vn)."); }
+  },
   hotline_phone: phone,
   hotline_phone_2: phone,
   hotline_name: v => String(v || "").trim().slice(0, 60),
@@ -49,6 +63,12 @@ const VALIDATORS = {
     return out;
   }
 };
+
+function text(max) { return v => String(v || "").replace(/\s+/g, " ").trim().slice(0, max); }
+
+/** Thông tin công ty đưa ra cho khách: chỉ gồm ô đã nhập. */
+const COMPANY = { name: "company_name", short: "company_short", license_no: "license_no", address: "company_address", representative: "company_rep", hours: "company_hours", website: "company_website" };
+const companyInfo = c => Object.fromEntries(Object.entries(COMPANY).filter(([, k]) => c[k]).map(([out, k]) => [out, c[k]]));
 
 function phone(v) {
   const d = String(v || "").replace(/\D/g, "");
@@ -101,4 +121,4 @@ class Settings {
   removeRaw(key) { this.db.run("DELETE FROM settings WHERE key=?", key); }
 }
 
-module.exports = { Settings, DEFAULTS, REQUIRED_CHOICES, hotlines };
+module.exports = { Settings, DEFAULTS, REQUIRED_CHOICES, hotlines, companyInfo };
