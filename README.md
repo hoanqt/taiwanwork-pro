@@ -62,6 +62,28 @@ Từ đó, code đẩy lên nhánh `claude/he-thong-that` và đạt kiểm th�
 
 Không chạy web ở máy cá nhân và máy chủ cùng lúc: hai nơi sẽ có hai dữ liệu khác nhau. Muốn quay về máy cá nhân: tắt máy chủ trước, rồi xóa `data/DA-CHUYEN-MAY-CHU.txt`.
 
+## Chạy 24/7 trên điện thoại Android cũ, miễn phí
+
+Điện thoại cắm sạc, nối Wi-Fi sẽ giữ web thay máy tính. Không cần thẻ, không cần máy chủ thuê. Cần Android 7 trở lên; iPhone không dùng được.
+
+**Chuẩn bị điện thoại**
+1. Cài **Termux** và **Termux:Boot** từ f-droid.org (không dùng bản Google Play). Mở Termux:Boot một lần.
+2. Trong cài đặt máy, cho hai ứng dụng này tự khởi chạy và tắt tiết kiệm pin (Xiaomi: Cài đặt → Ứng dụng → Quản lý ứng dụng → Termux → bật **Tự khởi chạy**, **Tiết kiệm pin** chọn **Không hạn chế**). Trong danh sách ứng dụng gần đây, giữ vào Termux và bấm ổ khóa. Hãng máy tự tắt ứng dụng nền là nguyên nhân hay gặp nhất làm web tắt.
+3. Android 12 trở lên còn tự tắt tiến trình con: xem `settings_enable_monitor_phantom_procs`. Android 11 trở xuống không bị.
+
+**Chuyển web sang**
+1. Trên chính điện thoại đó, mở `/admin.html`, đăng nhập Super Admin, vào **Cài đặt → Máy đang chạy web → Chuyển web sang điện thoại Android**, nhập lại mật khẩu.
+2. Bấm **Chép**, mở Termux, giữ ngón tay trên màn hình, chọn **Paste**, bấm Enter. Chờ đến khi hiện **XONG** (khoảng 5 đến 15 phút tùy mạng).
+
+Web ở máy cũ chỉ dừng khi điện thoại đã mở thử được dữ liệu. Điện thoại không lên được web thì máy cũ tự chạy lại sau khoảng 10 phút. Lệnh chứa mã dùng một lần, hết hạn sau 30 phút: **không gửi cho ai**, ai có nó lấy được toàn bộ dữ liệu.
+
+Từ đó code đẩy lên nhánh `claude/he-thong-that` và đạt kiểm thử thì điện thoại tự lấy về (2 phút hỏi một lần), sao lưu trước, bản mới không chạy được thì tự quay về. Mục **Máy đang chạy web** cho biết máy nào đang giữ web, bản đang chạy, lần cập nhật gần nhất, và có nút chép nhật ký (đã che số điện thoại, khóa) để gửi người sửa lỗi.
+
+- Web tắt: mở Termux trên điện thoại đó, web tự chạy lại sau nửa phút.
+- Mất điện hoặc mất Wi-Fi thì web tắt theo. Cắm sạc liên tục có thể làm phồng pin, để máy nơi thoáng và nhìn qua mỗi tháng.
+- Đưa web về máy tính: tạo mã chuyển như trên, rồi trên máy tính chạy `node scripts/nhan-chuyen.js https://TEN-MIEN MA-CHUYEN` (mã là cụm cuối của dòng lệnh). Dữ liệu cũ trên máy tính được đổi tên và giữ lại. Chiều này chưa thử trên Windows thật.
+- Nên tải một bản sao lưu về nơi khác mỗi tuần, vì điện thoại hỏng là mất dữ liệu từ lần sao lưu cuối.
+
 ## Đưa lên máy chủ bằng Docker (cho người có kỹ thuật)
 
 Cần một máy chủ (VPS) Ubuntu đã cài Docker và một tên miền trỏ về máy chủ đó. Mức khởi điểm: 2 GB RAM. Chạy thêm AI tại chỗ thì nên có thêm khoảng 8 GB.

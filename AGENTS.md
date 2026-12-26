@@ -27,6 +27,10 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 - Số hotline nằm trong mục Cài đặt (hai ô), không viết vào code. Thông tin đơn (thẻ, chi tiết, khung chat, dữ liệu `/public/orders`) chỉ có tên cán bộ phụ trách, không có số. Số chỉ trả về từ `/public/contact` khi khách bấm Liên hệ; đơn không có cán bộ thì là hotline.
 - Đẩy lên nhánh `claude/he-thong-that` là đưa lên web thật nếu máy chủ đã cài: máy chủ tự lấy commit đạt kiểm thử trong vài phút. Việc dang dở thì để ở nhánh khác.
 - Không đưa `KHOI-TAO-MAY-CHU.txt` hay thư mục `data/` lên git.
+- Không bao giờ để hai máy cùng chạy web: hai dữ liệu tách đôi và Zalo bị nối hai nơi. `DA-CHUYEN-MAY-CHU.txt` và `CHO-MAY-MOI.json` trong `data/` là chốt chặn, đừng xóa khi máy kia còn chạy.
+- Không tạo `data/tu-cap-nhat.txt` trong thư mục đang được sửa trực tiếp: tự cập nhật dùng `git reset --hard`. Có sửa tay thì nó tự dừng, nhưng đừng dựa vào điều đó.
+- Nhật ký hiện ra ngoài phải qua `mask()` trong `server/machine.js`.
+- Kiểm tra bản sửa đã lên web chưa: `/api/health` trả `version` là 7 ký tự đầu của commit đang chạy.
 
 ## Bản đồ
 | Phần | Nơi |
@@ -39,6 +43,8 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 | Trợ lý | `server/agent/`, chỉ dẫn trong `server/agent/chi-dan/` |
 | Mở link internet, tên miền | `scripts/mo-link.js`, `scripts/ket-noi-ten-mien.js`, chạy ngầm `scripts/chay-ngam.js` |
 | Máy chủ 24/7, tự cập nhật | `scripts/chuyen-may-chu.js`, `scripts/may-chu/`, ca thử `tests/thu-may-chu.sh` |
+| Chạy trên điện thoại Android | `server/move.js` (mã chuyển, gói dữ liệu), `scripts/dien-thoai/cai-dat.sh`, `scripts/nhan-chuyen.js`, `scripts/tu-cap-nhat.js`, chờ máy mới trong `scripts/mo-link.js`, ca thử `tests/thu-dien-thoai.sh` |
+| Tình trạng máy, nhật ký gửi đi | `server/machine.js` |
 | Trang công khai | `public/index.html`, `public/app.js` |
 | Giao diện điện thoại | cuối `public/styles.css` (từ 860px trở xuống), `phoneCard`, `openFilterSheet`, `setupPhone` trong `public/app.js` |
 | Khung trợ lý trên web khách | phần "Trợ lý" trong `public/app.js`; câu trả lời của công ty nhập ở Cài đặt → Kiến thức trợ lý (`agent_topics`), không viết vào code |

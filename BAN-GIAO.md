@@ -55,7 +55,8 @@ Máy chủ và phân quyền, trang quản trị, quét nhóm Zalo có tiến đ
 
 ## Việc còn dở
 1. Thử lại mục lấy tin cũ ở trên, còn lỗi thì sửa tiếp trong `server/zalo/zca-adapter.js`.
-2. Máy chủ chạy 24/7: đăng ký Oracle Cloud bị từ chối ở bước cuối dù thẻ đã xác minh; chủ dự án đang nhờ Oracle hỗ trợ. Không tạo thêm tài khoản Oracle khác. Dự phòng: Google Cloud e2-micro (chưa thử web trên máy này; máy đặt ở Mỹ nên Zalo có thể đòi xác minh lại). Có máy chủ rồi thì dùng `CHUYEN-LEN-MAY-CHU.bat`, xem README.
+2. Chuyển web sang điện thoại Android cũ (chủ dự án chọn ngày 26/12/2026, chỉ dùng cách miễn phí): Xiaomi Mi 9T Pro, MIUI 12.5.2, RAM 8 GB. Bộ cài đã xong, đã thử trên Termux trong Docker, **chưa thử trên điện thoại thật**. Cách làm ở README, mục "Chạy 24/7 trên điện thoại Android cũ". Trước khi chuyển, máy Windows phải đang chạy bản có mục "Máy đang chạy web". Chuyển xong thì sửa lại phần Hiện trạng và "Đưa bản sửa lên web thật" ở trên: từ lúc đó đẩy nhánh này là lên web thật.
+   Phương án khác, đang để đó: đăng ký Oracle Cloud bị từ chối ở bước cuối dù thẻ đã xác minh; chủ dự án đang nhờ Oracle hỗ trợ. Không tạo thêm tài khoản Oracle khác. Dự phòng: Google Cloud e2-micro (chưa thử web trên máy này; máy đặt ở Mỹ nên Zalo có thể đòi xác minh lại). Có máy chủ rồi thì dùng `CHUYEN-LEN-MAY-CHU.bat`, xem README.
 3. Tin tuyển dụng chỉ có ảnh: chưa đọc được chữ trong ảnh.
 4. Trước mắt nên đặt Windows không ngủ khi cắm điện.
 
