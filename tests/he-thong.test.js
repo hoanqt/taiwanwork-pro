@@ -626,9 +626,10 @@ test("Bản mới lỗi thì bản cũ gần đó vẫn mở được dữ liệ
 
 test("Trang web gắn dấu phiên bản vào tệp giao diện để khách thấy bản mới ngay", async () => {
   const w = await boot(); const get = async p => { const r = await fetch(w.base.replace(/\/api$/, "") + p); return { r, t: await r.text() }; };
-  for (const [page, files] of [["/", ["styles.css", "config.js", "app.js"]], ["/index.html", ["app.js"]], ["/admin.html", ["styles.css", "admin.css", "admin.js"]]]) {
+  for (const [page, files] of [["/", ["khach.css", "config.js", "ban-do.js", "khach.js"]], ["/index.html", ["khach.js"]], ["/admin.html", ["styles.css", "admin.css", "admin.js"]]]) {
     const { r, t } = await get(page); assert.equal(r.status, 200); assert.match(r.headers.get("content-type"), /text\/html/); assert.match(r.headers.get("content-security-policy"), /default-src 'self'/); assert.equal(r.headers.get("cache-control"), "no-cache");
-    for (const f of files) { const m = new RegExp(`"\\./${f.replace(".", "\\.")}\\?v=([0-9a-f]{10})"`).exec(t); assert.ok(m, `${page} thiếu dấu phiên bản của ${f}`); assert.equal((await get(`/${f}?v=${m[1]}`)).r.status, 200); }
+    for (const f of files) { const m = new RegExp(`"\\./${f.replace(".", "\\.")}\\?v=([0-9a-f]{10})"`).exec(t); assert.ok(m, `${page} thiếu dấu phiên bản của ${f}`); const { r } = await get(`/${f}?v=${m[1]}`); assert.equal(r.status, 200); assert.match(r.headers.get("cache-control"), /immutable/, "đúng dấu thì máy khách giữ luôn"); }
+    for (const p of [`/${files[0]}`, `/${files[0]}?v=0123456789`]) assert.equal((await get(p)).r.headers.get("cache-control"), "no-cache", "không có dấu hoặc dấu cũ thì không được giữ");
   }
   assert.ok(!/unsafe-inline/.test((await get("/admin.html")).r.headers.get("content-security-policy").split("style-src")[0]), "trang quản trị vẫn cấm mã chèn trong trang");
   await w.stop();
@@ -889,16 +890,27 @@ test("Đường dẫn riêng của đơn: Zalo, Facebook thấy đúng tên đơ
   const o = (await w.call("POST", "/admin/orders", { token: T, body: { title: 'Hàn "xì" <b>– Đài Trung', region: "Đài Trung", industry: "Công xưởng", total_slots: 2, gender: "Nam", base_salary_ntd: null, company_name: "Nhà máy Thử", publish: true } })).data.order;
   const r = await fetch(`${site}/don/${o.id}`), html = await r.text(); assert.equal(r.status, 200); assert.ok(!html.includes(o.code) && !/<b>– Đài Trung/.test(html), "tên đơn phải được viết an toàn trong trang");
   assert.match(html, /<meta property="og:title" content="Hàn &quot;xì&quot;/); assert.match(html, /og:description" content="Lương cơ bản 30\.900 Đài tệ \(tạm ghi, hỏi cán bộ\), tuyển 2 nam/); assert.ok(!/(?:src|href)="\.\//.test(html), "trang nằm sâu hơn một cấp nên tệp phải gọi từ gốc");
-  const src = /src="(\/app\.js\?v=\w+)"/.exec(html)[1]; assert.equal((await fetch(site + src)).status, 200);
+  const src = /src="(\/khach\.js\?v=\w+)"/.exec(html)[1]; assert.equal((await fetch(site + src)).status, 200);
   await w.call("POST", `/admin/orders/${o.id}/archive`, { token: T, body: { reason: "thử" } });
   for (const p of [`/don/${o.id}`, "/don/99999", "/don/abc"]) { const x = await fetch(site + p, { redirect: "manual" }); assert.equal(x.status, 302, p); assert.equal(x.headers.get("location"), "/"); }
   await w.stop();
 });
 
+test("Trang khách mang sẵn danh sách đơn: đúng như máy chủ trả cho khách, không có mã đơn dù cán bộ đang đăng nhập, chữ trong tin không thành thẻ HTML", async () => {
+  const w = await boot(), T = w.tokens.super_admin, site = w.base.replace(/\/api$/, "");
+  const o = (await w.call("POST", "/admin/orders", { token: T, body: { code: "MS 8877", title: "Hàn xì </script><script>alert(1)</script> $& $1", region: "Đài Trung", industry: "Công xưởng", total_slots: 2, gender: "Nam", publish: true } })).data.order;
+  const guest = (await w.call("GET", "/public/orders")).data, meta = (await w.call("GET", "/public/meta")).data;
+  for (const p of ["/", "/index.html", `/don/${o.id}`]) {
+    const html = await (await fetch(site + p, { headers: { authorization: `Bearer ${T}` } })).text(), m = /<script type="application\/json" id="du-lieu">([^<]*)<\/script>/.exec(html); assert.ok(m, p);
+    const d = JSON.parse(m[1]); assert.deepEqual(d.list, guest, p); assert.deepEqual(d.meta, meta); assert.ok(Math.abs(Date.now() - d.at) < 60e3); assert.equal(d.list.orders[0].code, undefined); assert.ok(!html.includes("MS 8877") && !html.includes("<script>alert"), p);
+  }
+  assert.ok(!(await (await fetch(site + "/admin.html")).text()).includes("du-lieu")); await w.stop();
+});
+
 test("Nén dữ liệu gửi cho khách, trừ phần đăng nhập", async () => {
   const w = await boot(), http = require("http"), get = (p, gz = true) => new Promise((ok, no) => http.get(w.base.replace(/\/api$/, "") + p, { headers: gz ? { "accept-encoding": "gzip" } : {} }, r => { const b = []; r.on("data", d => b.push(d)).on("end", () => ok({ r, body: Buffer.concat(b) })); }).on("error", no));
-  for (const p of ["/", "/app.js", "/styles.css"]) { const a = await get(p), b = await get(p, false); assert.equal(a.r.headers["content-encoding"], "gzip", p); assert.equal(b.r.headers["content-encoding"], undefined); assert.ok(a.body.length < b.body.length / 2); assert.ok(require("zlib").gunzipSync(a.body).equals(b.body), p); assert.match(a.r.headers.vary, /Accept-Encoding/); }
-  assert.equal((await get("/api/auth/state")).r.headers["content-encoding"], undefined); await w.stop();
+  for (const p of ["/khach.js", "/khach.css"]) { const a = await get(p), b = await get(p, false); assert.equal(a.r.headers["content-encoding"], "gzip", p); assert.equal(b.r.headers["content-encoding"], undefined); assert.ok(a.body.length < b.body.length / 2); assert.ok(require("zlib").gunzipSync(a.body).equals(b.body), p); assert.match(a.r.headers.vary, /Accept-Encoding/); }
+  assert.equal((await get("/")).r.headers["content-encoding"], "gzip"); assert.equal((await get("/api/auth/state")).r.headers["content-encoding"], undefined); await w.stop();
 });
 
 test("Nâng cấp dữ liệu cũ: đơn Zalo có sẵn nguồn là nhóm và người đăng, có bản sao trước khi nâng cấp", () => {

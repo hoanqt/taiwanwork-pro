@@ -7,6 +7,7 @@ const $ = id => document.getElementById(id);
 const PHONE = window.matchMedia("(max-width: 900px)");
 const icon = (n, s = 20) => `<svg class="ic" width="${s}" height="${s}" aria-hidden="true"><use href="#${n}"/></svg>`;
 function esc(v) { return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+const last = a => a[a.length - 1]; // iPhone cũ chưa có a.at(-1)
 const known = v => v !== null && v !== undefined && v !== "";
 const cap = s => s.replace(/^[^\p{L}\p{N}]*\p{L}/u, c => c.toUpperCase());
 
@@ -77,7 +78,8 @@ const peopleText = o => `${o.gender || "Nam, nữ: đang cập nhật"}${known(o
 const vnDate = d => (d ? d.split("-").reverse().join("/") : "");
 /** Các ô khách hay hỏi mà tin tuyển dụng chưa ghi. */
 const updating = o => [[o.fee_text, "chi phí"], [o.housing_text, "ăn ở"], [o.overtime_text, "tăng ca"]].filter(([v]) => !v).map(([, k]) => k);
-const overtimeShort = o => cap(tidy(o.overtime_text).replace(/^(?:có\s+)?(?:tăng ca|làm thêm)\s*[:,-]?\s*(?=\S)/i, "")) || "";
+/** Tin chỉ ghi trống "Tăng ca" thì hiểu là có tăng ca, chưa ghi bao nhiêu giờ. */
+const overtimeShort = o => { const t = tidy(o.overtime_text).replace(/\btca\b/gi, "tăng ca"); return /^(?:có\s+)?(?:tăng ca|làm thêm)[\s.:,-]*$/i.test(t) ? "Có, chưa ghi số giờ" : cap(t.replace(/^(?:có\s+)?(?:tăng ca|làm thêm)\s*[:,-]?\s*(?=\S)/i, "")); };
 /** Khách phải biết đơn do công ty đang đứng tên web tuyển hay của đơn vị khác. Chưa ai xác nhận thì nói chưa xác nhận. */
 const supplierText = o => (o.supplier === "company" ? `${COMPANY.short || COMPANY.name || "Công ty"} trực tiếp tuyển` : o.supplier === "other" ? "Đơn vị khác tuyển, anh/chị hỏi cán bộ tên và giấy phép của đơn vị đó" : "Đang cập nhật, anh/chị hỏi cán bộ trước khi nộp hồ sơ");
 /** Nhận ra một đơn trong ba dòng: việc gì, ở đâu, lương bao nhiêu. Dùng ở thanh trợ lý, khung nói và khung trò chuyện, để khách luôn biết đang hỏi về đơn nào. */
@@ -128,7 +130,9 @@ const words = s => s.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const hay = new Map();
 function hayOf(o) { if (!hay.has(o)) { const t = words([o.code, o.title, o.county || o.region, mienName(o.region), o.industry, o.summary, o.company_name, o.location_detail, o.housing_text].filter(Boolean).join(" ").toLowerCase().normalize("NFC")); hay.set(o, [` ${t} `, ` ${plain(t)} `]); } return hay.get(o); }
 /** Gõ có dấu thì so có dấu, gõ không dấu cũng ra. Ưu tiên đúng cả từ ("hàn" không ra "hàng"), không có mới lấy từ đang gõ dở. */
-function searcher(q) {
+let SEARCH = {}; // một lần gõ chữ thì nhiều chỗ cùng cần kết quả tìm: tính một lần rồi dùng chung
+function searcher(q) { if (SEARCH.q !== q || SEARCH.of !== ORDERS) SEARCH = { q, of: ORDERS, f: makeSearch(q) }; return SEARCH.f; }
+function makeSearch(q) {
   let t = words(q.toLowerCase().normalize("NFC")); if (!t) return null;
   for (const [a, b] of SAME) t = ` ${t} `.replace(` ${a} `, ` ${b} `).trim();
   // Tên huyện, miền, nhóm việc là một cụm: "đài nam" không được ra đơn ở Đài Trung có chữ "nam".
@@ -151,7 +155,7 @@ function sorted(list) {
 }
 const countBy = (list, k) => { const c = {}; for (const o of list) c[o[k] || ""] = (c[o[k] || ""] || 0) + 1; return c; };
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 12;
 let SHOWN = PAGE_SIZE;
 function set(patch) { Object.assign(S, patch); SHOWN = PAGE_SIZE; draw(); }
 const setRegion = r => set({ region: S.region === r ? "" : r, county: "" });
@@ -255,14 +259,22 @@ function card(o) {
     <div class="don-chan">${fit || `<span class="hop">${esc(o.industry || "")}</span>`}${closed ? "" : `<span class="don-nut" onclick="event.stopPropagation()">${staffToken() || !PHONE.matches ? `<button type="button" class="btn btn-nhe" onclick="copyCTV(${o.id})">Copy tin</button>` : ""}${leadBtn(o, "order", "btn btn-nhat") || `<button type="button" class="btn btn-nhat" onclick="openContact(${o.id})">Liên hệ</button>`}</span>`}</div>
   </article>`;
 }
-function showMore() { SHOWN += PAGE_SIZE; drawList(); }
+let LIST = [];
+const moreBtn = () => (LIST.length > SHOWN ? `<button type="button" class="btn btn-vien them" onclick="showMore()">Xem thêm ${Math.min(LIST.length - SHOWN, PAGE_SIZE)} đơn, còn ${LIST.length - SHOWN}</button>` : "");
+/** Thêm đơn vào cuối danh sách, không vẽ lại những đơn đang có. Lướt gần tới cuối thì tự thêm (watchMore), nút chỉ để phòng khi máy không tự thêm được. */
+function showMore() {
+  const btn = document.querySelector("#orders-grid .them"); if (!btn) return;
+  btn.insertAdjacentHTML("beforebegin", LIST.slice(SHOWN, SHOWN + PAGE_SIZE).map(card).join("")); SHOWN += PAGE_SIZE; btn.outerHTML = moreBtn(); watchMore();
+}
+const NEAR = "IntersectionObserver" in window ? new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) showMore(); }, { rootMargin: "0px 0px 1400px" }) : null;
+function watchMore() { if (!NEAR) return; NEAR.disconnect(); const b = document.querySelector("#orders-grid .them"); if (b) NEAR.observe(b); }
 function drawList() {
-  const list = sorted(pick()), left = list.length - SHOWN, on = active(), chips = on.filter(x => x[2] !== "lens");
+  const list = LIST = sorted(pick()), on = active(), chips = on.filter(x => x[2] !== "lens");
   const where = S.county ? ` ở ${S.county}` : S.region ? ` ở ${inMien(S.region)}` : "", what = S.industry ? ` ${S.industry.toLowerCase()}` : "";
   $("orders-count-label").textContent = list.length ? `${list.length} đơn${what}${where}${S.closed ? " đã hết hạn" : ""}` : "Chưa có đơn khớp";
   $("dang-loc").innerHTML = chips.length ? chips.map(([t], i) => `<button type="button" data-i="${i}" aria-label="Bỏ ${esc(t)}">${esc(t)}${icon("i-x", 14)}</button>`).join("") + (chips.length > 1 ? '<button type="button" class="xoa" data-i="all">Xóa hết</button>' : "") : "";
   $("dang-loc").onclick = e => { const b = e.target.closest("[data-i]"); if (b) b.dataset.i === "all" ? resetFilters() : chips[b.dataset.i][1](); };
-  $("orders-grid").innerHTML = list.slice(0, SHOWN).map(card).join("") + (left > 0 ? `<button type="button" class="btn btn-vien them" onclick="showMore()">Xem thêm ${Math.min(left, PAGE_SIZE)} đơn, còn ${left}</button>` : "");
+  $("orders-grid").innerHTML = list.slice(0, SHOWN).map(card).join("") + moreBtn(); watchMore();
   $("orders-empty").classList.toggle("hidden", list.length > 0); if (!list.length) drawEmpty(on);
 }
 /** Không có đơn khớp: chỉ ra bỏ điều kiện nào thì có bao nhiêu đơn, thay vì bắt khách mò. */
@@ -310,7 +322,7 @@ const DETAIL = []; // các đơn mở nối tiếp nhau, nút quay lại về đ
 function openDetail(id) {
   const o = findOrder(id); if (!o) return;
   if (!isOpen("detail")) DETAIL.length = 0;
-  if (DETAIL.at(-1) !== o.id) DETAIL.push(o.id);
+  if (last(DETAIL) !== o.id) DETAIL.push(o.id);
   SEEN = [o.id, ...SEEN.filter(x => x !== o.id)].slice(0, 60); store.set("tw_xem", SEEN);
   const c = document.querySelector(`#orders-grid [data-id="${o.id}"]`); if (c && !c.querySelector(".xem")) { let n = c.querySelector(".nhans"); if (!n) { n = document.createElement("div"); n.className = "nhans"; c.querySelector(".don-dau").after(n); } n.insertAdjacentHTML("beforeend", '<span class="nhan xem">Đã xem</span>'); }
   drawDetail(); show("detail"); $("ct-body").scrollTop = 0;
@@ -324,7 +336,7 @@ function similar(o) {
 const miniRow = o => `<button type="button" class="dong-don ${mienCls(o.region)}" onclick="openDetail(${o.id})"><span class="o-nghe">${jobIcon(o, 22)}</span><span><b>${esc(jobName(o))}</b><small>${esc(placeText(o))}</small></span><em>${esc(known(o.total_income_min_ntd) ? incomeText(o) : moneyPrimary(o.base_salary_ntd))}${o.salary_assumed && !known(o.total_income_min_ntd) ? "<small>tạm ghi</small>" : ""}</em></button>`;
 const STATE = { ok: ["i-ok", "Đạt"], no: ["i-x", "Chưa đạt"], ask: ["i-hoi", "Hỏi cán bộ"] };
 function drawDetail() {
-  const o = findOrder(DETAIL.at(-1)); if (!o) return;
+  const o = findOrder(last(DETAIL)); if (!o) return;
   const closed = o.status === "closed", rows = checks(o), row = (k, v, always) => (v || always ? `<div><dt>${k}</dt>${v ? `<dd>${esc(tidy(v))}</dd>` : `<dd class="cho">${UNKNOWN}</dd>`}</div>` : ""), near = similar(o);
   const [x, y] = o.county && BAN_DO[o.county] ? BAN_DO[o.county].c : (([bx, by, w, h]) => [bx + w / 2, by + h / 2])(mapBox(MAIN.filter(n => !o.region || BAN_DO[n].r === o.region)));
   const map = `<svg viewBox="${(x - 96).toFixed(1)} ${(y - 84).toFixed(1)} 168 138" aria-hidden="true"><g class="dat">${landPaths((n, v) => (o.county ? n === o.county : v.r === o.region), o.county === "Bành Hồ")}</g></svg>`;
@@ -370,10 +382,11 @@ let LAST_FOCUS = null;
 function show(id) {
   if (!OPEN.length) LAST_FOCUS = document.activeElement;
   if (!isOpen(id)) OPEN.push(id); else OPEN.push(OPEN.splice(OPEN.indexOf(id), 1)[0]);
+  $("toast").classList.add("hidden"); // lời báo ngắn không được che chữ của tấm vừa mở
   const el = $(id); el.style.zIndex = 80 + OPEN.length; el.classList.remove("hidden"); sync();
 }
 function hide(id) { const i = OPEN.indexOf(id); if (i >= 0) OPEN.splice(i, 1); $(id).classList.add("hidden"); OPEN.forEach((x, n) => { $(x).style.zIndex = 81 + n; }); if (!OPEN.length && LAST_FOCUS && LAST_FOCUS.isConnected) LAST_FOCUS.focus({ preventScroll: true }); sync(); }
-function closeTop() { const id = OPEN.at(-1); if (id) (CLOSERS[id] || hide)(id); }
+function closeTop() { const id = last(OPEN); if (id) (CLOSERS[id] || hide)(id); }
 let IN_DEEP = false, SKIP_POP = false, SYNCING = false, VIEW = "tim";
 function sync() {
   document.body.classList.toggle("co-phu", OPEN.length > 0);
@@ -681,7 +694,8 @@ function drawDock() {
   $("dock-chu").innerHTML = o ? whichOrder(o, "Hỏi trợ lý về đơn") : "<b>Hỏi trợ lý</b>";
   if (!SpeechRec) $("dock-mic").classList.add("hidden");
   dock.className = `dock${AGENT_ON ? "" : " hidden"}${o ? ` on-order ${mienCls(o.region)}` : ""}`;
-  document.querySelectorAll("#orders-grid .order-card").forEach(c => c.classList.toggle("is-watched", !!o && Number(c.dataset.id) === o.id));
+  const was = document.querySelector("#orders-grid .is-watched"), now = o && document.querySelector(`#orders-grid [data-id="${o.id}"]`);
+  if (was && was !== now) was.classList.remove("is-watched"); if (now) now.classList.add("is-watched");
 }
 function setDockOrder(id) {
   if (id === DOCK_ORDER) return;
@@ -712,20 +726,23 @@ function setupDock() {
   // Máy tính có chuột: đơn đang xem là đơn dưới con trỏ, rời danh sách thì giữ đơn cuối cùng vài giây để kịp đưa chuột tới trợ lý.
   $("orders-grid").addEventListener("mouseover", e => { if (PHONE.matches) return; const c = e.target.closest(".order-card"); if (c) { clearTimeout(wait); wait = setTimeout(() => setDockOrder(Number(c.dataset.id)), 220); } });
   $("orders-grid").addEventListener("mouseleave", () => { if (PHONE.matches) return; clearTimeout(wait); wait = setTimeout(() => { if (!$("dock").matches(":hover, :focus-within")) setDockOrder(null); }, 4000); });
-  new MutationObserver(() => { seen = null; if (PHONE.matches) setDockOrder(orderInView()); else if (DOCK_ORDER && !document.querySelector(`#orders-grid [data-id="${DOCK_ORDER}"]`)) setDockOrder(null); }).observe($("orders-grid"), { childList: true });
+  new MutationObserver(() => { if (PHONE.matches) setDockOrder(seen = orderInView()); else if (DOCK_ORDER && !document.querySelector(`#orders-grid [data-id="${DOCK_ORDER}"]`)) setDockOrder(null); }).observe($("orders-grid"), { childList: true });
   $("vs-wave").innerHTML = "<i></i>".repeat(31);
 }
 
 // ===== Khởi động, thông tin công ty =====
 const telLink = p => `<a class="tel" href="tel:${esc(p)}">${esc(fmtPhone(p))}</a>`;
+/** Danh sách đơn máy chủ gửi kèm trong trang (server/app.js, withData), nên mở web là có đơn ngay, không chờ thêm lượt hỏi. Chỉ dùng một lần. */
+function carried() { const el = $("du-lieu"); if (!el) return null; el.remove(); try { return JSON.parse(el.textContent); } catch { return null; } }
 async function boot() {
   $("site-notice").classList.add("hidden");
   if (NO_SERVER) { showNotice("Web đang được nâng cấp", "Danh sách đơn hàng sẽ hiển thị khi máy chủ mới được nối vào. Vui lòng quay lại sau.", false); $("orders-count-label").textContent = "Chưa có dữ liệu"; return; }
   // Bản đồ có sẵn trong web nên vẽ ngay, mạng chậm khách cũng không nhìn trang trống.
-  if (!ORDERS.length) { REGIONS = Object.fromEntries(Object.keys(MIEN).map(r => [r, []])); drawMap(); $("orders-grid").innerHTML = '<div class="xuong"></div>'.repeat(3); }
+  const first = carried();
+  if (!ORDERS.length && !first) { REGIONS = Object.fromEntries(Object.keys(MIEN).map(r => [r, []])); drawMap(); $("orders-grid").innerHTML = '<div class="xuong"></div>'.repeat(3); }
   let m, list;
   // Hai lệnh gọi cùng lúc: mạng chậm thì đỡ một lượt chờ.
-  try { [m, list] = await Promise.all([api("/api/public/meta"), api("/api/public/orders")]); }
+  try { [m, list] = first ? [first.meta, first.list] : await Promise.all([api("/api/public/meta"), api("/api/public/orders")]); }
   catch (err) { showNotice("Chưa tải được đơn hàng", err.message, true); $("orders-count-label").textContent = "Chưa tải được dữ liệu"; $("orders-grid").innerHTML = ""; return; }
   REGIONS = m.regions; INDUSTRIES = m.industries; NTD_TO_VND = m.ntd_to_vnd; HOTLINES = m.hotlines || []; COMPANY = m.company || {}; LEAD_FORM = m.lead_form || { enabled: false }; ORDERS = list.orders || []; AGENT_ON = m.agent_enabled !== false; hay.clear();
   document.querySelectorAll(".brand-name").forEach(e => { e.textContent = m.site_name; }); $("footer-name").textContent = COMPANY.short ? `${m.site_name}, ${COMPANY.short}` : m.site_name;
@@ -739,6 +756,8 @@ async function boot() {
   if (link && !DETAIL.length) (findOrder(link[1]) ? openDetail(Number(link[1])) : showToast("Đơn này không còn trên web. Mời anh/chị xem các đơn đang tuyển."));
   $("chat-note").hidden = !m.save_questions; $("dock").classList.toggle("hidden", !AGENT_ON);
   if (AGENT_ON) drawDock();
+  // Cán bộ cần thêm mã đơn. Trang mở lại từ bộ nhớ máy (bấm Quay lại, mở lại thẻ cũ) thì danh sách kèm theo có thể đã cũ. Hai trường hợp này lấy lại ngay.
+  if (first && (staffToken() || Math.abs(Date.now() - first.at) > 90e3)) TWApp.refresh();
   api("/api/public/officers").then(r => { OFFICERS = r.officers; if (VIEW === "cty") drawOfficers(); }).catch(() => {});
 }
 
@@ -771,12 +790,12 @@ TWApp.busy = () => OPEN.length > 0 || CHAT_HISTORY.length > 0 || active().some(x
 /** Mở lại app sau lúc nghỉ: lấy lại danh sách đơn, giữ nguyên chỗ đang xem. */
 TWApp.refresh = async () => {
   if (NO_SERVER) return; if (!ORDERS.length) return boot();
-  try { const r = await api("/api/public/orders"); ORDERS = r.orders || ORDERS; hay.clear(); SINCE = visit(); draw(); if (VIEW === "toi") drawMine(); } catch { /* mất mạng thì giữ danh sách đang có */ }
+  try { const r = await api("/api/public/orders"); ORDERS = r.orders || ORDERS; hay.clear(); SINCE = visit(); $("staff-link").classList.toggle("hidden", !r.staff); draw(); if (VIEW === "toi") drawMine(); if (DETAIL.length) drawDetail(); } catch { /* mất mạng thì giữ danh sách đang có */ }
 };
 
 let typing = null;
 history.scrollRestoration = "manual";
-$("f-q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { set({}); if (S.q && scrollY > 0 && PHONE.matches) scrollTo(0, 0); }, 120); $("goi-y").classList.toggle("hidden", !!$("f-q").value); });
+$("f-q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { set({}); if (S.q && scrollY > 0 && PHONE.matches) scrollTo(0, 0); }, 70); $("goi-y").classList.toggle("hidden", !!$("f-q").value); });
 $("f-q").addEventListener("focus", () => $("goi-y").classList.toggle("hidden", !!$("f-q").value));
 $("f-q").addEventListener("blur", () => setTimeout(() => $("goi-y").classList.add("hidden"), 200));
 $("goi-y").addEventListener("click", e => { const b = e.target.closest("[data-q]"); if (b) { $("f-q").value = b.dataset.q; $("goi-y").classList.add("hidden"); set({}); } });

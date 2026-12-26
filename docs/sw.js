@@ -6,18 +6,19 @@
  */
 const SHARE = "tin-chia-se";
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+// navigationPreload: hỏi máy chủ ngay lúc mở app, không chờ phần chạy nền này khởi động xong.
+self.addEventListener("activate", e => e.waitUntil((async () => { try { await self.registration.navigationPreload.enable(); } catch { /* máy chưa có thì vẫn chạy như thường */ } await self.clients.claim(); })()));
 
 self.addEventListener("fetch", e => {
   const r = e.request, u = new URL(r.url);
   if (u.origin !== self.location.origin || r.mode !== "navigate" || u.pathname.includes("/api/")) return;
   if (r.method === "POST" && u.pathname.endsWith("/admin.html")) e.respondWith(takeShare(r));
-  else if (r.method === "GET") e.respondWith(openPage(r));
+  else if (r.method === "GET") e.respondWith(openPage(r, e.preloadResponse));
 });
 
-async function openPage(r) {
+async function openPage(r, early) {
   try {
-    const res = await fetch(r);
+    const res = (await early) || await fetch(r);
     // 502, 504 và 52x, 530: Cloudflare không tới được máy đang chạy web.
     return res.status === 502 || res.status === 504 || (res.status >= 520 && res.status <= 530) ? notice("Web đang tạm nghỉ", "Có thể web đang đổi sang bản mới, thường dưới một phút. Trang này tự thử lại. Chờ lâu chưa được thì báo người quản trị xem máy đang chạy web.") : res;
   } catch { return notice("Chưa có mạng", "Kiểm tra Wi-Fi hoặc 4G. Có mạng lại thì trang này tự mở."); }

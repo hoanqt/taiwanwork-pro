@@ -62,7 +62,7 @@ Chủ dự án yêu cầu ngày 26/12/2026: ra lệnh ở đâu cũng được (
 | Đọc tin tuyển dụng, chống trùng | `server/parser.js`, `server/dedup.js` |
 | Quét, tiến độ, báo cáo | `server/scanner.js` |
 | Nguồn đơn: ai đăng tin, nhóm nào, ai lấy về web (`orders.imported_by`), ai đăng lại; tìm và lọc theo nguồn | `server/sources.js`, trang `sources` trong `public/admin.js`. Chỉ cán bộ đã đăng nhập thấy, không đưa vào `publicView` |
-| Khách để lại số, chia khách, tự xóa sau hạn giữ | `server/leads.js`, trang `leads` trong `public/admin.js`, biểu mẫu `openLead` trong `public/app.js` |
+| Khách để lại số, chia khách, tự xóa sau hạn giữ | `server/leads.js`, trang `leads` trong `public/admin.js`, biểu mẫu `openLead` trong `public/khach.js` |
 | Khách hỏi gì, số liệu ngày, đề xuất, đường đọc báo cáo cho Claude | `server/insight.js`, `_record` trong `server/agent/index.js`, trang `insight` trong `public/admin.js`, `scripts/bao-cao-an-danh.js` |
 | Đường dẫn riêng của đơn, nén dữ liệu gửi đi | `server/order-page.js`, `server/compress.js` |
 | Zalo | `server/zalo/` |
@@ -74,10 +74,9 @@ Chủ dự án yêu cầu ngày 26/12/2026: ra lệnh ở đâu cũng được (
 | Tự đồng bộ chạy ngầm trên Windows, chép dữ liệu về máy tính | `scripts/tu-dong-bo.js`, phía web `server/offsite.js`, ca thử `tests/tu-dong-bo.test.js` |
 | Xem thử bản đang sửa, không nối Zalo | `scripts/chay-thu.js`, `CHAY-THU.bat` (cổng 3100, dữ liệu chép trong `data/chay-thu`) |
 | Tình trạng máy, nhật ký gửi đi | `server/machine.js` |
-| Trang công khai | `public/index.html`, `public/app.js` |
-| Giao diện điện thoại | cuối `public/styles.css` (từ 860px trở xuống), `phoneCard`, `openFilterSheet`, `setupPhone` trong `public/app.js` |
-| Khung trợ lý trên web khách | phần "Trợ lý" trong `public/app.js`; câu trả lời của công ty nhập ở Cài đặt → Kiến thức trợ lý (`agent_topics`), không viết vào code |
-| Giao diện mới của khách, đang ở trang xem thử `/moi.html`, chờ chủ dự án duyệt mới thay trang chính | `public/moi.html`, `khach.js`, `khach.css` (không dùng `styles.css`), `ban-do.js` (bản đồ huyện), chữ `chu-latin.woff2`, `chu-viet.woff2`; ca thử `tests/giao-dien-khach.test.js`. Mỗi miền một màu (`.m-bac`, `.m-trung`, `.m-nam`, `.m-dong`), dùng thống nhất ở bản đồ, thẻ và trang đơn. Lọc, so điều kiện làm trên máy khách; tuổi, chiều cao, đơn đã lưu chỉ nằm trong máy khách (`tw_toi`, `tw_luu`, `tw_xem`), không gửi lên máy chủ |
+| Trang của khách | `public/index.html`, `khach.js`, `khach.css` (không dùng `styles.css`, tệp đó chỉ còn cho trang quản trị), `ban-do.js` (bản đồ huyện), chữ `chu-latin.woff2`, `chu-viet.woff2`; ca thử `tests/giao-dien-khach.test.js`. Mỗi miền một màu (`.m-bac`, `.m-trung`, `.m-nam`, `.m-dong`), dùng thống nhất ở bản đồ, thẻ và trang đơn. Lọc, tìm, so điều kiện làm trên máy khách; tuổi, chiều cao, đơn đã lưu chỉ nằm trong máy khách (`tw_toi`, `tw_luu`, `tw_xem`), không gửi lên máy chủ |
+| Tốc độ trang khách | Máy chủ gửi kèm danh sách đơn ngay trong trang (`withData` trong `server/app.js`, `carried` trong `khach.js`), chỉ dùng bản dành cho khách. Tệp có đúng dấu `?v=` được máy khách giữ 1 năm. Danh sách tự thêm đơn khi lướt gần cuối (`showMore`, `watchMore`). Sửa các chỗ này thì đo lại, đừng để tìm và lọc phải hỏi máy chủ |
+| Khung trợ lý trên web khách | phần "Trợ lý" trong `public/khach.js`; câu trả lời của công ty nhập ở Cài đặt → Kiến thức trợ lý (`agent_topics`), không viết vào code |
 | Trang quản trị | `public/admin.html`, `public/admin.js`, `public/admin.css` |
 | Bản GitHub Pages | `docs/` chép từ `public/`, trừ `docs/config.js` và `docs/euro.html` |
 

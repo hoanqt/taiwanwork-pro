@@ -26,7 +26,7 @@ function compressedFiles(dir) {
     const m = /^\/([\w-]+\.(?:js|css))$/.exec(req.path); if (!m || !takes(req)) return next();
     const f = path.join(dir, m[1]); let at; try { at = fs.statSync(f).mtimeMs; } catch { return next(); }
     if (kept.get(f)?.at !== at) kept.set(f, { at, body: zlib.gzipSync(fs.readFileSync(f), { level: 9 }) });
-    res.vary("Accept-Encoding"); res.set({ "Cache-Control": "no-cache", "Content-Encoding": "gzip" }).type(m[1].endsWith(".css") ? "css" : "js").send(kept.get(f).body);
+    res.vary("Accept-Encoding"); res.set({ "Cache-Control": res.locals.keep || "no-cache", "Content-Encoding": "gzip" }).type(m[1].endsWith(".css") ? "css" : "js").send(kept.get(f).body);
   };
 }
 
