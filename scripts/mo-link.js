@@ -34,6 +34,9 @@ function findLink(text) {
   return m ? m[0] : "";
 }
 
+/** Dòng lỗi của cloudflared; nó tắt ngay mà không ghi ERR thì lấy mấy dòng cuối, nếu không sẽ không biết vì sao. */
+function toolError(log) { const all = log.split("\n").filter(l => l.trim()), err = all.filter(l => / ERR /.test(l)); return (err.length ? err : all).slice(-3).join("\n"); }
+
 async function getTool(dir = path.join(ROOT, "cong-cu"), fetchImpl = fetch, key = `${process.platform}-${process.arch}`) {
   // Trên điện thoại (Termux) dùng bản cloudflared của kho Termux: bản cho Linux không phân giải được tên miền trên Android.
   if (key.startsWith("android-")) { const f = path.join(process.env.PREFIX || "", "bin", "cloudflared"); if (fs.existsSync(f)) return f; throw new Error("Thiếu công cụ mở link. Trong Termux gõ: pkg install cloudflared"); }
@@ -145,7 +148,7 @@ async function main() {
       for (let i = 0; i < 60 && !exited && !stopping; i++) { link = link || findLink(log); if (link && /Registered tunnel connection/.test(log)) break; await wait(500); }
       let ok = false;
       for (let i = 0; link && i < 30 && !exited && !stopping; i++) { if ((ok = await reachable(link))) break; await wait(2000); }
-      if (!ok) { if (!stopping) console.error((fixed ? "Chưa vào được tên miền. Kiểm tra trên Cloudflare tên miền đã Active chưa. Nếu rồi, chạy lại KET-NOI-TEN-MIEN.bat.\n" : "Chưa mở được link. Kiểm tra mạng, sẽ thử lại.\n") + log.split("\n").filter(l => / ERR /.test(l)).slice(-3).join("\n")); tunnel.kill(); if (round >= 5) throw new Error("Đã thử nhiều lần không được. Mạng này có thể chặn Cloudflare, hãy thử mạng khác (ví dụ phát 4G)."); continue; }
+      if (!ok) { if (!stopping) console.error((fixed ? "Chưa vào được tên miền. Kiểm tra trên Cloudflare tên miền đã Active chưa. Nếu rồi, chạy lại KET-NOI-TEN-MIEN.bat.\n" : "Chưa mở được link. Kiểm tra mạng, sẽ thử lại.\n") + toolError(log)); tunnel.kill(); if (round >= 5) throw new Error("Đã thử nhiều lần không được. Mạng này có thể chặn Cloudflare, hãy thử mạng khác (ví dụ phát 4G)."); continue; }
       round = 0;
       fs.writeFileSync(LINK_FILE, "\ufeff" + messageFor(link, !!fixed).replace(/\n/g, "\r\n"));
       console.log(`\n${"=".repeat(64)}\n  LINK CHO NHÂN VIÊN:  ${link}\n  LINK CHO CÁN BỘ:     ${link}/admin.html\n${"=".repeat(64)}\nTin nhắn soạn sẵn nằm trong tệp LINK-NHAN-VIEN.txt, chép gửi vào nhóm Zalo.\nGIỮ CỬA SỔ NÀY MỞ, đóng là web tắt. Muốn chạy không cần cửa sổ: bấm đúp CHAY-NGAM.bat\n`);
@@ -157,4 +160,4 @@ async function main() {
 }
 
 if (require.main === module) main();
-module.exports = { findLink, getTool, messageFor, reachable, yieldTo, TOOLS };
+module.exports = { findLink, toolError, getTool, messageFor, reachable, yieldTo, TOOLS };
