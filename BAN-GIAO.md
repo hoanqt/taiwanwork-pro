@@ -21,7 +21,7 @@ Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là 
 - **Phần tự đồng bộ trên máy Windows** (`scripts/tu-dong-bo.js`) chạy ngầm, tự bật khi mở máy (tệp `TaiwanWork-dong-bo.bat` trong thư mục Startup) hoặc khi mở Claude Code: 3 phút lấy bản mới một lần, tệp sửa để yên 10 phút thì tự kiểm thử và đưa lên web. Nhật ký `data/nhat-ky-dong-bo.txt`. Xem: `node scripts/tu-dong-bo.js tinh-trang`; tắt: `tat`; bật lại: `bat`. Bản sửa bị kẹt được gửi sang nhánh `claude/cho-xu-ly-...`, cách xử lý ở `AGENTS.md`.
 - Không chạy web ở thư mục trên máy Windows nữa, mở lên là bị chặn. Muốn xem thử bản đang sửa: bấm đúp `CHAY-THU.bat`.
 - Không vào thẳng được điện thoại từ xa. Việc cần gõ trong Termux thì phải nhờ chủ dự án.
-- 12:43 ngày 26/12/2026: đưa thử bản sửa đầu tiên từ máy Windows lên web thật bằng `len-web`.
+- 12:43 ngày 26/12/2026: đưa thử bản sửa đầu tiên từ máy Windows lên web thật bằng `len-web`. 13:58 cùng ngày: bật phần tự đồng bộ ngầm trên máy này; câu này được sửa rồi để yên, chính phần ngầm tự đưa lên.
 
 ## Bản lưu để quay về
 Bản lưu là nhánh `claude/ban-luu-NĂM-THÁNG-NGÀY` trên GitHub, giữ nguyên bản web thật đã chạy tốt. Chỉ có code, không có dữ liệu. Không sửa, không đẩy thêm vào các nhánh này. (Dùng nhánh chứ không dùng nhãn vì phiên Claude trên mây không đẩy được nhãn.)
