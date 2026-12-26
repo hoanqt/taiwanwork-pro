@@ -244,7 +244,7 @@ class Database {
     this.raw.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
     this.cache = new Map();
     this.depth = 0;
-    this._migrate();
+    try { this._migrate(); } catch (err) { this.raw.close(); throw err; } // Windows khóa tệp còn mở, không đóng thì không khôi phục bản sao lưu được
   }
 
   _migrate() {
