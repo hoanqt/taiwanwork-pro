@@ -85,7 +85,18 @@ dialog::backdrop { background: rgba(7, 25, 34, .55); }
 .menu-btn { display: none; }
 body.admin .toast { z-index: 100; top: auto; bottom: 24px; }
 table.log td:last-child { min-width: 260px; overflow-wrap: anywhere; }
+.src { font-size: 13.5px; color: var(--text-muted); margin-top: 4px; line-height: 1.6; overflow-wrap: anywhere; }
+.src .link { font-size: inherit; text-align: left; display: inline; }
+.bysrc { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; align-items: center; }
+.bysrc .select { width: auto; flex: 0 1 230px; min-width: 0; }
+.origin { margin: 0; background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+.origin div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; padding: 3px 0; }
+.origin dt { color: var(--text-muted); }
+.origin dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 @media (max-width: 860px) {
+  .bysrc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bysrc .select { width: 100%; }
+  .origin div { grid-template-columns: 108px minmax(0, 1fr); }
   .shell { display: block; }
   .side { position: sticky; height: auto; z-index: 20; flex-direction: row; overflow-x: auto; padding: 8px; gap: 4px; align-items: center; }
   .side-brand, .side-foot > div { display: none; }

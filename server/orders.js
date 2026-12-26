@@ -5,6 +5,7 @@ const { can } = require("./permissions");
 const { normalizeVi, stripContacts, parseOrder, isTradeFee, dropTradeFee } = require("./parser");
 const { contentKey, similarity } = require("./dedup");
 const { REQUIRED_CHOICES } = require("./settings");
+const { SourceService, words, searchText } = require("./sources");
 const { wageNote, wageWarning } = require("./agent/knowledge");
 
 const TEXT = { title: 140, company_name: 160, location_detail: 200, overtime_text: 200, housing_text: 200, fee_text: 200, contract_text: 100, interview_type: 120, approval_no: 60, requirements: 800, summary: 1500 };
@@ -53,6 +54,7 @@ function cleanInput(data, { partial = false } = {}) {
 
 class OrderService {
   constructor({ db, audit, settings, users, now = Date.now }) {
+    this.sources = new SourceService({ db });
     Object.assign(this, { db, audit, settings, users, now });
   }
 
@@ -145,7 +147,7 @@ class OrderService {
     try {
       return this.db.tx(() => {
         const row = this.insert({
-          ...o, source: "manual", status: publish ? "published" : "pending", created_by: actor.name, published_by: publish ? actor.name : null,
+          ...o, source: "manual", status: publish ? "published" : "pending", created_by: actor.name, imported_by: actor.name, published_by: publish ? actor.name : null,
           pending_reasons_json: JSON.stringify(publish ? [] : ["Đơn nhập tay, chờ duyệt"])
         });
         this.audit.write(actor, publish ? "Tạo và đăng đơn" : "Tạo đơn chờ duyệt", `${row.code} (#${row.id})`, null, o);
@@ -264,21 +266,24 @@ class OrderService {
   }
 
   // ---------- Danh sách cho trang quản trị ----------
-  listStaff({ status = "all", q = "", group = "", page = 1, size = 20 } = {}) {
-    let rows = this.db.all("SELECT * FROM orders WHERE (?='all' OR status=?) AND (?='' OR group_id=?) ORDER BY updated_at DESC, id DESC", status, status, group, group);
-    const nq = normalizeVi(q).trim();
-    if (nq) rows = rows.filter(o => normalizeVi(`${o.code} #${o.id} ${o.title} ${o.company_name} ${o.region} ${o.county} ${o.group_name} ${o.sender_name} ${o.source_name} ${o.source_officer} ${o.summary}`).includes(nq));
-    return { total: rows.length, page, size, orders: rows.slice((page - 1) * size, page * size).map(o => this.staffView(o)) };
+  /** Tìm theo từng từ, không cần đúng thứ tự: "lan đài trung" ra đơn chị Lan đăng ở Đài Trung. source, poster, importer là khóa lấy từ trang Nguồn đơn. */
+  listStaff({ status = "all", q = "", group = "", source = "", poster = "", importer = "", page = 1, size = 20 } = {}) {
+    const idx = this.sources.index(), find = words(q), names = find.length ? new Map(this.db.all("SELECT id, name FROM users").map(u => [u.id, u.name])) : null, found = { published: 0, pending: 0, closed: 0, archived: 0 };
+    let rows = this.db.all("SELECT * FROM orders WHERE (?='' OR group_id=?) ORDER BY updated_at DESC, id DESC", group, group).map(o => [o, this.sources.of(o, idx)]).filter(([, s]) => this.sources.match(s, { source, poster, importer }));
+    if (find.length) rows = rows.filter(([o, s]) => { const text = normalizeVi(`${o.code} #${o.id} ${o.title} ${o.company_name} ${o.region} ${o.county} ${o.industry} ${o.group_name} ${o.sender_name} ${searchText(s)} ${names.get(o.officer_id) || ""} ${o.summary}`); return find.every(w => text.includes(w)); });
+    for (const [o] of rows) found[o.status]++;
+    if (status !== "all") rows = rows.filter(([o]) => o.status === status);
+    return { total: rows.length, page, size, found, orders: rows.slice((page - 1) * size, page * size).map(([o, s]) => this.staffView(o, s)) };
   }
 
   /** Đơn vị tuyển: lựa chọn riêng của đơn trước, không có thì theo nhóm Zalo. Chuỗi rỗng là chưa ai xác nhận. */
   _suppliers() { return new Map(this.db.all("SELECT id, supplier FROM zalo_groups WHERE supplier<>''").map(g => [g.id, g.supplier])); }
 
-  staffView(o) {
+  staffView(o, origin = this.sources.of(o, this.sources.index(o.id))) {
     const { content_key, pending_reasons_json, region, ...rest } = o;
     const sim = o.similar_order_id ? this.byId(o.similar_order_id) : null;
     return {
-      ...rest, region, pending_reasons: JSON.parse(pending_reasons_json), missing: this.missingFields(o),
+      ...rest, region, origin, pending_reasons: JSON.parse(pending_reasons_json), missing: this.missingFields(o),
       similar: sim ? { id: sim.id, code: sim.code, title: sim.title, status: sim.status, score: o.similar_score, order: comparable(sim) } : null
     };
   }

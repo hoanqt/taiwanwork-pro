@@ -63,6 +63,7 @@ Máy chủ và phân quyền, trang quản trị, quét nhóm Zalo có tiến đ
 Chủ dự án đã duyệt làm giai đoạn 1, 2, 3 liền nhau.
 1. **An toàn và lòng tin (đã lên web 26/12/2026, bản 3b9744b):** tên đơn theo mẫu "Việc – Nơi", ô thiếu ghi "Đang cập nhật", nhắc lương thấp hơn mức tối thiểu ngay trên đơn, ẩn mã phí nội bộ, tách tin gộp thành từng đơn, tên công ty và giấy phép ở đầu và chân trang, dòng "Đơn vị tuyển" trong từng đơn. Số điện thoại cán bộ trong trang quản trị chỉ quản lý thấy đủ.
    Chờ chủ dự án: chọn từng nhóm Zalo là của công ty hay đơn vị khác (Quản trị → Nhóm Zalo); địa chỉ, người đại diện, giờ làm việc; bảng chi phí. Số giấy phép ghi đúng theo chủ dự án cung cấp.
+   Thêm theo yêu cầu ngày 26/12/2026: lương tạm ghi, nhóm đơn mới, tự hết hạn sau 15 ngày (bản 41e140e); trang **Nguồn đơn** cho cán bộ: đơn của nhóm Zalo nào, ai đăng tin, ai thêm nhóm, ai lấy về web. Trang Đơn hàng tìm được theo tên người, tên nhóm, gõ không dấu và không cần đúng thứ tự từ.
 2. **Thu khách (đang làm):** nút Nhận tư vấn, sổ khách hàng, chia khách. Chủ dự án phải xem câu xin đồng ý lưu dữ liệu trước khi phần này lên web thật.
 3. **Lưu câu hỏi, AI đề xuất:** làm sau giai đoạn 2.
 

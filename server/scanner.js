@@ -4,6 +4,7 @@ const { splitOrders, parseOrder, PARSER_VERSION } = require("./parser");
 const { contentKey } = require("./dedup");
 const { cleanInput, vnToday } = require("./orders");
 const { wageWarning } = require("./agent/knowledge");
+const { AUTO } = require("./sources");
 
 const WINDOWS = { new: "Từ lần quét trước", "24h": "24 giờ qua", "7d": "7 ngày qua", "30d": "30 ngày qua" };
 const DAYS = { "24h": 1, "7d": 7, "30d": 30 };
@@ -217,6 +218,9 @@ class ScanService {
     return "orders";
   }
 
+  /** Người bấm lần quét này, để cán bộ biết đơn do ai lấy về. */
+  _importer(scanId) { const s = this.db.get("SELECT user_id, user_name FROM scans WHERE id=?", scanId); return s && s.user_id ? s.user_name : AUTO; }
+
   _item(scanId, g, m, i, r, text = m.text) {
     this.db.insert("scan_items", { scan_id: scanId, group_id: g.id, msg_id: m.msg_id, item_index: i, result: r.result, title: String(r.title || "").slice(0, 160), reason: r.reason || "", order_id: r.order_id || null, duplicate_of: r.duplicate_of || null, sender_name: m.sender_name, msg_ts: m.ts, excerpt: String(text).slice(0, 600) });
   }
@@ -247,7 +251,7 @@ class ScanService {
     const officer = g.officer_id && this.db.get("SELECT 1 AS x FROM users WHERE id=? AND status='active'", g.officer_id) ? g.officer_id : null;
     const o = this.orders.insert({
       ...row, content_key: key, status: publish ? "published" : "pending", source: "zalo", officer_id: officer, group_id: g.id, group_name: g.name, source_name: g.name, source_officer: m.sender_name || "", msg_id: m.msg_id, item_index: i, msg_ts: m.ts,
-      sender_name: m.sender_name, raw_text: text, pending_reasons_json: JSON.stringify(reasons), similar_order_id: sim ? sim.order.id : null, similar_score: sim ? sim.score : null, created_by: "Quét Zalo", published_by: publish ? "Tự động đăng" : null
+      sender_name: m.sender_name, raw_text: text, pending_reasons_json: JSON.stringify(reasons), similar_order_id: sim ? sim.order.id : null, similar_score: sim ? sim.score : null, created_by: "Quét Zalo", imported_by: this._importer(scanId), published_by: publish ? "Tự động đăng" : null
     });
     return { result: publish ? "published" : "pending", title: `${o.code} – ${title}`, order_id: o.id, reason: reasons.join(". ") };
   }

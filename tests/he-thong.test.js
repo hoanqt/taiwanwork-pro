@@ -317,6 +317,33 @@ test("Quét Zalo: nguồn lấy đơn là tên nhóm, tên cán bộ là tên Za
   await w.stop();
 });
 
+test("Nguồn đơn: biết ai đăng tin, nhóm nào, ai lấy về, ai cũng đăng lại; tìm và lọc theo từng người; khách không thấy", async () => {
+  const w = await boot(); await w.mk("recruiter", "0900000012"); await w.mk("viewer", "0900000013"); const z = w.zalo, tk = w.tokens.super_admin; z.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }, { id: "B", name: "Nhóm B", member_count: 9 }, { id: "C", name: "Nhóm Trống", member_count: 2 }]; await w.connect(); await w.addGroups(["A", "B", "C"]);
+  const same = order({ code: "MS 9201" });
+  z.messages = [msg("A", same, 5, { sender_uid: "u7", sender_name: "Hoa Xuân" }), msg("B", same, 3, { sender_uid: "u8", sender_name: "Lan Cò" }), msg("B", order({ code: "MS 9202", company: "Nhà máy Bình Minh" }), 2, { sender_uid: "u8", sender_name: "Lan Cò" })];
+  await w.scan(); await w.scan();
+  const paste = (await w.call("POST", "/admin/orders", { token: w.tokens.recruiter, body: { title: "Đơn dán tay", company_name: "Xưởng Tay", industry: "CNC", region: "Đài Trung", total_slots: 2, base_salary_ntd: 31000, source_name: "Đối tác Sao Mai", source_officer: "Anh Bảy" } })).data.order;
+  const list = async q => (await w.call("GET", `/admin/orders?${new URLSearchParams({ status: "all", ...q })}`, { token: tk })).data, codes = r => r.orders.map(o => o.code).sort();
+  const admin = w.sys.db.get("SELECT name FROM users WHERE role='super_admin'").name, rec = w.sys.db.get("SELECT name FROM users WHERE role='recruiter'").name;
+
+  const o = (await list({ q: "MS 9201" })).orders[0].origin;
+  assert.deepEqual([o.poster, o.source_name, o.importer, o.how, o.group_added_by], ["Hoa Xuân", "Nhóm A", admin, "scan", admin]);
+  assert.deepEqual(o.again.map(x => [x.poster, x.group_name, x.times]), [["Lan Cò", "Nhóm B", 1]], "quét hai lần vẫn chỉ tính một lần đăng lại");
+  assert.deepEqual([paste.origin.poster, paste.origin.source_name, paste.origin.importer, paste.origin.how], ["Anh Bảy", "Đối tác Sao Mai", rec, "manual"]);
+
+  assert.deepEqual(codes(await list({ q: "lan co" })), ["MS 9201", "MS 9202"], "tìm người đăng ra cả đơn người đó đăng lại, gõ không dấu cũng được");
+  assert.deepEqual(codes(await list({ q: "cò bình minh" })), ["MS 9202"], "gõ nhiều từ, không cần đúng thứ tự");
+  assert.deepEqual(codes(await list({ q: rec })), [paste.code]);
+  const r = (await w.call("GET", "/admin/sources", { token: w.tokens.viewer })).data, row = n => r.rows.find(x => x.name === n);
+  assert.deepEqual([row("Nhóm A").total, row("Nhóm B").total, row("Nhóm Trống").total, row("Đối tác Sao Mai").total], [1, 1, 0, 1]); assert.equal(row("Nhóm Trống").added_by, admin);
+  assert.deepEqual(row("Nhóm B").sides.poster.map(x => [x.name, x.n]), [["Lan Cò", 1]]);
+  for (const v of [["source", "group"], ["poster", "poster"], ["importer", "importer"]]) for (const x of r.facets[v[1]]) { const got = await list({ [v[0]]: x.key }); assert.equal(got.total, x.n, `lọc ${x.name} ra đúng số đơn đã báo`); assert.equal(Object.values(got.found).reduce((a, b) => a + b, 0), x.n); }
+  assert.deepEqual((await w.call("GET", "/admin/sources?by=importer&q=" + encodeURIComponent(rec), { token: tk })).data.rows.map(x => [x.name, x.total]), [[rec, 1]]);
+  assert.equal((await w.call("GET", "/admin/sources")).status, 401);
+  const pub = JSON.stringify([(await w.call("GET", "/public/orders")).data, (await w.call("GET", "/public/meta")).data]); for (const x of ["Hoa Xuân", "Lan Cò", "Nhóm A", "Anh Bảy", "Sao Mai", "imported_by", "origin"]) assert.ok(!pub.includes(x), `khách không thấy ${x}`);
+  await w.stop();
+});
+
 test("Tin cũ: quét thường không có thì nói rõ lý do, lấy từ điện thoại rồi tự quét ra đơn", async () => {
   const w = await boot(); const tk = w.tokens.super_admin, wait = ms => new Promise(r => setTimeout(r, ms));
   assert.equal((await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 3 } })).status, 409, "chưa kết nối Zalo");
@@ -567,9 +594,12 @@ test("Đơn đăng quá 15 ngày tự hết hạn; nhóm đăng lại thì mở 
 test("Xếp nhóm đơn: đọc việc phải làm để biết trồng trọt, chăn nuôi, cơ khí, xây dựng; không rõ thì vào Đơn hàng khác", async () => {
   const { parseOrder } = require("../server/parser"), of = work => parseOrder(`Công ty: Xưởng A\nCông việc: ${work}\nĐịa điểm: Đài Trung\nSố lượng: 2 nam`).industry;
   const T = { "Nông nghiệp": ["trồng cây, chăm sóc cây", "thu hoạch hoa quả", "hái chè, cắt cỏ", "chăm sóc vườn hoa lan", "nuôi trồng nấm", "trồng và chăm sóc rau trong nhà kính", "trong cay an qua", "làm cỏ, phun thuốc"], "Chăn nuôi": ["nuôi gà", "nuôi lợn, dọn chuồng", "chăn nuôi bò sữa", "Nuôi ngỗng, vệ sinh phân ngỗng", "cho cá ăn, nuôi cá", "nuoi heo"],
-    "Cơ khí, thợ hàn": ["hàn điện", "hàn xì, làm kết cấu thép", "thợ hàn", "Sản xuất thiết bị cơ khí, lắp đặt dây chuyền sản xuất"], "Xây dựng, lắp đặt": ["lắp đặt đường ống nước", "làm điện nước", "xây trát, cốp pha", "Thi công công trình điện lực", "lắp ráp giàn giáo"],
-    "Công xưởng": ["đóng gói cá đông lạnh", "sx hộp quà cao cấp", "đứng máy ép nhựa trong nhà xưởng, 2 người một ca"], "CNC": ["đứng máy CNC"], "Điện tử": ["hàn bản mạch điện tử"], "Giúp việc gia đình": ["chăm ông, nấu cơm, trồng rau"] };
+    "Cơ khí, thợ hàn": ["hàn điện", "hàn xì, làm kết cấu thép", "thợ hàn", "Sản xuất thiết bị cơ khí, lắp đặt dây chuyền sản xuất"], "Xây dựng, lắp đặt": ["lắp đặt đường ống nước", "làm điện nước", "xây trát, cốp pha", "Thi công công trình điện lực", "lắp ráp giàn giáo", "thi công nhà ga tàu điện ngầm\nYêu cầu: biết hàn điện cơ bản"],
+    "Công xưởng": ["đóng gói cá đông lạnh", "sx hộp quà cao cấp", "đứng máy ép nhựa trong nhà xưởng, 2 người một ca"], "CNC": ["đứng máy CNC"], "Điện tử": ["hàn bản mạch điện tử", "Mô tả công việc Sản xuất tấm bản mạch sợi thủy tinh: thao tác máy, Tiền ăn ở 4000NT$( bao gồm cả điện nước), ăn ở trong công xưởng"], "Giúp việc gia đình": ["chăm ông, nấu cơm, trồng rau"] };
   for (const [group, works] of Object.entries(T)) for (const x of works) assert.equal(of(x), group, x);
+  const title = work => parseOrder(`Công việc: ${work}\nĐịa điểm: Đài Trung`).title;
+  assert.equal(title("Mô tả công việc Sản xuất tấm bản mạch: thao tác máy"), "Sản xuất tấm bản mạch, thao tác máy – Đài Trung"); assert.equal(title("cty sản xuât linh kiện ô tô, sang thao tác máy mài"), "Sản xuất linh kiện ô tô, thao tác máy mài – Đài Trung");
+  assert.equal(title("sang làm các công việc liên quan tới cơ khí ( nhà máy chế tạo)"), "Làm cơ khí – Đài Trung"); assert.match(title("àm việc tại nông trại"), /^Làm việc tại nông trại/);
   const w = await boot(), tk = w.tokens.super_admin; w.zalo.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]); await w.set({ auto_publish: true });
   w.zalo.messages = [msg("A", "MS 8101\nCông ty: Cát Tường\nĐịa điểm: Đài Trung\nSố lượng: 2 nam\nCông việc: theo sắp xếp của chủ\nTuổi: 20-38\nLương cơ bản: 31.000 đài tệ", 1), msg("A", order({ code: "MS 8102", work: "trồng rau, thu hoạch rau" }), 1)]; await w.scan();
   const m = (await w.call("GET", "/public/meta")).data.industries; for (const g of ["Nông nghiệp", "Chăn nuôi", "Cơ khí, thợ hàn", "Xây dựng, lắp đặt", "Đơn hàng khác"]) assert.ok(m.includes(g), g); assert.equal(m.at(-1), "Đơn hàng khác");
@@ -649,7 +679,7 @@ test("Trợ lý: hỏi đơn gấp ra đúng đơn tuyển gấp, không nhầm 
 test("Nâng cấp dữ liệu cũ: đơn Zalo có sẵn nguồn là nhóm và người đăng, có bản sao trước khi nâng cấp", () => {
   const fs = require("fs"), path = require("path"), os = require("os"), { DatabaseSync } = require("node:sqlite"), { Database } = require("../server/db");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-nc-")), f = path.join(dir, "a.sqlite"); new Database(f).close();
-  const raw = new DatabaseSync(f); raw.exec("ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; ALTER TABLE orders DROP COLUMN supplier; ALTER TABLE zalo_groups DROP COLUMN supplier; ALTER TABLE orders DROP COLUMN salary_assumed; ALTER TABLE orders DROP COLUMN posted_at; ALTER TABLE orders DROP COLUMN closed_reason; UPDATE orders SET industry='Xây dựng'; PRAGMA user_version=1");
+  const raw = new DatabaseSync(f); raw.exec("ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; ALTER TABLE orders DROP COLUMN supplier; ALTER TABLE zalo_groups DROP COLUMN supplier; ALTER TABLE orders DROP COLUMN salary_assumed; ALTER TABLE orders DROP COLUMN posted_at; ALTER TABLE orders DROP COLUMN closed_reason; DROP INDEX idx_scan_items_order; DROP INDEX idx_scan_items_dup; ALTER TABLE orders DROP COLUMN imported_by; UPDATE orders SET industry='Xây dựng'; PRAGMA user_version=1");
   raw.exec("INSERT INTO orders (code,status,title,source,group_id,group_name,msg_id,item_index,sender_name,content_key,created_at,updated_at) VALUES ('MS 1','published','A','zalo','g','Nhóm A','m',0,'Người Đăng','k1','x','x'),('TW-1','pending','B','manual',NULL,'',NULL,NULL,'','k2','x','x')"); raw.close();
   const db = new Database(f); assert.deepEqual(db.all("SELECT code, source_name, source_officer FROM orders ORDER BY id").map(r => ({ ...r })), [{ code: "MS 1", source_name: "Nhóm A", source_officer: "Người Đăng" }, { code: "TW-1", source_name: "", source_officer: "" }]); db.close();
   assert.ok(fs.readdirSync(dir).some(x => x.includes("truoc-nang-cap-v1"))); fs.rmSync(dir, { recursive: true, force: true });

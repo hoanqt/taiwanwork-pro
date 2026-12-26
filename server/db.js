@@ -232,6 +232,14 @@ const MIGRATIONS = [
   UPDATE orders SET closed_reason = 'deadline' WHERE status = 'closed' AND deadline < date(updated_at, '+7 hours');
   UPDATE orders SET posted_at = CASE WHEN source = 'zalo' AND msg_ts IS NOT NULL AND COALESCE(published_by, 'Tự động đăng') = 'Tự động đăng' THEN strftime('%Y-%m-%dT%H:%M:%fZ', msg_ts / 1000.0, 'unixepoch') ELSE COALESCE(published_at, created_at) END;
   UPDATE orders SET posted_at = MAX(posted_at, (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(i.msg_ts) / 1000.0, 'unixepoch') FROM scan_items i WHERE i.duplicate_of = orders.id AND i.msg_ts IS NOT NULL)) WHERE id IN (SELECT duplicate_of FROM scan_items WHERE duplicate_of IS NOT NULL AND msg_ts IS NOT NULL);
+  `,
+  // 6: ai lấy đơn về web, ghi thẳng vào đơn để xem và tìm theo người lấy. Đơn cũ lấy theo người bấm lần quét đã tạo ra đơn.
+  `
+  ALTER TABLE orders ADD COLUMN imported_by TEXT NOT NULL DEFAULT '';
+  CREATE INDEX idx_scan_items_order ON scan_items(order_id);
+  CREATE INDEX idx_scan_items_dup ON scan_items(duplicate_of);
+  UPDATE orders SET imported_by = COALESCE(created_by, '') WHERE source = 'manual';
+  UPDATE orders SET imported_by = COALESCE((SELECT CASE WHEN s.user_id IS NULL THEN 'Tự động quét' ELSE s.user_name END FROM scan_items i JOIN scans s ON s.id = i.scan_id WHERE i.order_id = orders.id ORDER BY i.id LIMIT 1), '') WHERE source = 'zalo';
   `
 ];
 

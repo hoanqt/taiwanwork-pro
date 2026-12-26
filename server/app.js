@@ -137,7 +137,9 @@ function createApp(s) {
   route("GET", "/admin/meta", "auth", req => ({ roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.list().filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, phone: can(req.user.role, "groups.manage") ? u.phone : `...${u.phone.slice(-3)}` })), order_sources: orders.sourceHints() }));
 
   // ===== Đơn hàng =====
-  route("GET", "/admin/orders", "orders.view", req => ({ ...orders.listStaff({ status: str(req.query.status) || "all", q: str(req.query.q), group: str(req.query.group), page: page(req.query.page), size: page(req.query.size || 20, 100) }), counts: orders.counts() }));
+  route("GET", "/admin/orders", "orders.view", req => ({ ...orders.listStaff({ status: str(req.query.status) || "all", q: str(req.query.q), group: str(req.query.group), source: str(req.query.source), poster: str(req.query.poster), importer: str(req.query.importer), page: page(req.query.page), size: page(req.query.size || 20, 100) }), counts: orders.counts() }));
+  // Nguồn đơn: chỉ cán bộ đã đăng nhập. Khách không bao giờ thấy tên nhóm, người đăng hay người lấy về.
+  route("GET", "/admin/sources", "orders.view", req => orders.sources.list({ by: str(req.query.by), q: str(req.query.q) }));
   route("GET", "/admin/orders/:id", "orders.view", req => { const o = orders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return { order: orders.staffView(o) }; });
   route("POST", "/admin/orders/preview", "orders.create", req => {
     const text = str(req.body?.text).slice(0, 20000); const parts = splitOrders(text);

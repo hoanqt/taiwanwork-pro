@@ -56,6 +56,7 @@ Chủ dự án yêu cầu ngày 26/12/2026: ra lệnh ở đâu cũng được (
 | API và quyền | `server/app.js`, `server/permissions.js` |
 | Đọc tin tuyển dụng, chống trùng | `server/parser.js`, `server/dedup.js` |
 | Quét, tiến độ, báo cáo | `server/scanner.js` |
+| Nguồn đơn: ai đăng tin, nhóm nào, ai lấy về web (`orders.imported_by`), ai đăng lại; tìm và lọc theo nguồn | `server/sources.js`, trang `sources` trong `public/admin.js`. Chỉ cán bộ đã đăng nhập thấy, không đưa vào `publicView` |
 | Zalo | `server/zalo/` |
 | Trợ lý | `server/agent/`, chỉ dẫn trong `server/agent/chi-dan/` |
 | Mở link internet, tên miền | `scripts/mo-link.js`, `scripts/ket-noi-ten-mien.js`, chạy ngầm `scripts/chay-ngam.js` |

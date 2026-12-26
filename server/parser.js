@@ -30,7 +30,7 @@ const INDUSTRY_KEYS = [
   ["Hộ lý", ["ho ly", "duong lao", "vien duong", "cham soc nguoi gia", "cham soc nguoi cao tuoi", "cham soc nguoi benh", "cham soc benh nhan", "cham nguoi benh"]],
   ["CNC", ["cnc", "may phay", "may tien", "tien phay"]],
   ["Cơ khí, thợ hàn", ["tho han", "han dien", "han xi", "han que", "han tig", "han mig", "han co2", "han argon", "han kim loai", "han khung", "han ket cau", "ket cau thep", "co khi che tao", "tho co khi", "tho nguoi"]],
-  ["Xây dựng, lắp đặt", ["xay dung", "xay trat", "cop pha", "cot pha", "coppha", "buoc sat", "be tong", "cong trinh", "cong truong", "gian giao", "tho xay", "op lat", "dien nuoc", "dien lanh", "ong nuoc", "lap dat", "phu cau", "xe cau", "thang may", "noi that cong trinh"]],
+  ["Xây dựng, lắp đặt", ["xay dung", "xay trat", "cop pha", "cot pha", "coppha", "buoc sat", "be tong", "cong trinh", "cong truong", "thi cong", "gian giao", "tho xay", "op lat", "dien nuoc", "dien lanh", "ong nuoc", "lap dat", "phu cau", "xe cau", "thang may", "noi that cong trinh"]],
   ["Cơ khí, thợ hàn", ["co khi", "gia cong kim loai"]],
   ["Dệt may", ["det may", "det vai", "det nhuom", "may mac", "may cong nghiep", "cuon vai", "nhuom vai", "xuong det", "xuong may", "keo soi", "soi vai"]],
   ["Chăn nuôi", ["chan nuoi", "bo sua", "vat sua", "trai lon", "trai heo", "trai ga", "trai bo", "trai vit", "nuoi ga", "nuoi lon", "nuoi heo", "nuoi bo", "nuoi vit", "nuoi ngong", "nuoi de", "nuoi ca", "nuoi tom", "gia cam", "gia suc", "chuong trai"]],
@@ -239,12 +239,13 @@ function jobName(work, product = "", vague = false) {
   let s = vague && product ? `Sản xuất ${product}` : String(work || "");
   s = s.normalize("NFC").replace(/[（(][^）)]*[）)]?/g, " ").replace(/[\p{Script=Han}\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f\u3000-\u303f]+/gu, " ").replace(/…|\.{2,}/g, ", ").replace(/\s+/g, " ").trim();
   if (s === s.toUpperCase() && /\p{L}{4}/u.test(s)) s = s.toLowerCase();
-  s = s.replace(/(?<!\p{L})(?:sxct|sx|sxsx)(?!\p{L})/giu, "sản xuất").replace(/(?<!\p{L})sps?(?!\p{L})/giu, "sản phẩm").replace(/(?<!\p{L})cv(?!\p{L})/giu, "công việc").replace(/^\d{1,2}\s*[.)]\s*/, "");
+  s = s.replace(/(?<!\p{L})(?:sxct|sx|sxsx)(?!\p{L})/giu, "sản xuất").replace(/(?<!\p{L})sps?(?!\p{L})/giu, "sản phẩm").replace(/(?<!\p{L})cv(?!\p{L})/giu, "công việc").replace(/^\d{1,2}\s*[.)]\s*/, "").replace(/sản xuât/giu, "sản xuất");
+  s = s.replace(/^sang\s+(?=làm|thao tác|sản xuất|phụ)/iu, "").replace(/^làm\s+(?:các\s+)?công việc liên quan\s+(?:tới|đến|về)\s+/iu, "làm ");
   s = s.replace(/^(?:(?:công ty|cty|nhà máy|công xưởng|xưởng)\s+(?=chuyên|sản xuất|làm))?(?:chuyên\s+)?/iu, "").replace(/^(?:công việc\s*(?:là)?\s*:?\s*)?(?:thực hiện|phụ trách|đảm nhận)\s+(?:các\s+)?công việc\s+(?!khác)/iu, "").replace(/^làm\s+(?:các\s+)?công việc\s+(?=trong|tại|ở)/iu, "làm việc ").replace(/^làm\s+xưởng\s+(?=sản xuất)/iu, "");
   s = s.replace(/^(?:sản phẩm)\s*[:\-]\s*/iu, "sản xuất ").replace(/^(sản xuất\s+)(\p{Lu})(?=\p{Ll})/iu, (_, a, b) => a + b.toLowerCase());
   const out = [], seen = new Set(); let len = 0;
   for (let p of s.split(/[,.;:•/+\n]|\s[-–]\s|(?<=\p{L})-\s/u)) {
-    p = stripDecor(p.replace(/\s+(?:và\s+)?(?:làm\s+)?(?:các|những|một số|1 số)\s+(?:công\s*)?việc\s+(?:khác|liên quan|do|theo|được|mà|khac).*$/iu, "").replace(/\s+(?:và\s+)?(?:làm\s+|nghe\s+)?(?:việc\s+)?theo\s+(?:sự|yêu cầu|phân công|sắp xếp|chỉ định).*$/iu, "").replace(/\s+(?:do|mà)\s+chủ.*$/iu, "").replace(/\s+rất\s+nhiều.*$/iu, "")).replace(/^và\s+/iu, "").replace(/\s+(?:và|của|cho|với|để|trong)$/iu, "");
+    p = stripDecor(p.replace(/\s+(?:và\s+)?(?:làm\s+)?(?:các|những|một số|1 số)\s+(?:công\s*)?việc\s+(?:khác|liên quan|do|theo|được|mà|khac).*$/iu, "").replace(/\s+(?:và\s+)?(?:làm\s+|nghe\s+)?(?:việc\s+)?theo\s+(?:sự|yêu cầu|phân công|sắp xếp|chỉ định).*$/iu, "").replace(/\s+(?:do|mà)\s+chủ.*$/iu, "").replace(/\s+rất\s+nhiều.*$/iu, "")).replace(/^(?:và|sang)\s+(?=\p{L})/iu, "").replace(/\s+(?:và|của|cho|với|để|trong)$/iu, "");
     const n = normalizeVi(p);
     if (n.replace(/[^a-z]/g, "").length < 3 || VAGUE.test(n) || seen.has(n) || (out.length && !n.includes(" ") && n.length < 5)) continue;
     if (out.length && len + p.length + 2 > 54) break;
@@ -277,7 +278,9 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   // "Các công việc do chủ sắp xếp" không nói gì cho người đọc, nên lấy sản phẩm làm ra khi có.
   const written = vague && product ? cut(`Sản xuất ${product.charAt(0).toLowerCase()}${product.slice(1)}. ${duty.charAt(0).toUpperCase()}${duty.slice(1)}`, 400) : duty || trade;
   // Tin không có mục công việc thì lấy câu có nói việc phải làm. Không thấy thì để trống, web ghi là đang cập nhật.
-  const work = written || cut(jobSentence(lines), 300);
+  const work = (written || cut(jobSentence(lines), 300)).replace(/^mô tả(?:\s+công việc)?\s*:?\s+(?=\p{L})/iu, "").replace(/^àm(?=\s)/u, "làm");
+  // Câu kể tiền ăn ở viết liền sau việc làm ("bao gồm cả điện nước", "ở trong công xưởng") không nói lên ngành nghề.
+  const duties = work.replace(/(?:(?:tiền|phí)\s*)?(?<!\p{L})(?:ăn\s*ở|ktx|ký túc xá)(?!\p{L}).*$/isu, "");
   const slotLine = labeled(lines, "số\\s*lượng(?:\\s*tuyển)?|sl|cần\\s*tuyển|tuyển(?:\\s*dụng)?|chỉ\\s*tiêu");
   const otLine = labeled(lines, "tăng\\s*ca|tca|làm\\s*thêm");
   const housing = labeled(lines, "(?:phí|tiền|chế\\s*độ|phí\\s*trừ)?\\s*ăn\\s*ở|(?:chỗ|nơi)\\s*ở|ký\\s*túc\\s*xá|ktx|ăn\\s*uống") || housingInText(lines);
@@ -305,7 +308,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
     return first(pair[1]) < first(pair[0]) ? pair[1] : pair[0];
   };
   const care = [trade, work].map(t => byWord(normalizeVi(t))).find(i => i === "Giúp việc gia đình" || i === "Hộ lý"); // chăm người là việc chính dù có phụ trồng rau, nuôi gà
-  const industry = care || farmJob(`${trade}\n${work}\n${product}`) || byWord(normalizeVi(trade)) || byWord(normalizeVi(work)) || farmJob(pub) || byWord(noParens);
+  const industry = care || farmJob(`${trade}\n${work}\n${product}`) || byWord(normalizeVi(trade)) || byWord(normalizeVi(duties)) || farmJob(pub) || byWord(noParens);
 
   const couple = /(cap vo chong|cap vc|vo chong|nhan vc)/.test(norm) ? !/(khong nhan|khong lay|ko nhan|ko lay) (cap )?(vo chong|vc)/.test(norm) : null;
   let { slots, gender, mixed } = parseGenderSlots(slotLine, norm);
@@ -448,6 +451,6 @@ function splitNumbered(lines) {
 }
 
 /** Tăng số này khi sửa cách đọc tin: lúc khởi động, đơn quét từ Zalo mà chưa ai sửa tay sẽ được đọc lại. */
-const PARSER_VERSION = 4;
+const PARSER_VERSION = 5;
 
 module.exports = { PARSER_VERSION, parseOrder, splitOrders, stripContacts, stripStickers, isTradeFee, dropTradeFee, jobName, normalizeVi, COUNTY_KEYS, INDUSTRY_KEYS, hasWord, orderSignals };
