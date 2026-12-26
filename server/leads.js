@@ -36,7 +36,7 @@ function privacyPolicy(c) {
   const co = companyInfo(c), months = c.lead_keep_months, who = [co.name, co.license_no && `giấy phép số ${co.license_no}`, co.address && `địa chỉ ${co.address}`].filter(Boolean).join(", ");
   return [
     ["Ai giữ thông tin", `${who}. Mọi yêu cầu về thông tin cá nhân, anh/chị gọi hoặc nhắn Zalo hotline trên web.`],
-    ["Web lưu những gì", "Khi anh/chị bấm Nhận tư vấn và tích ô đồng ý: họ tên, số điện thoại, giờ muốn được gọi, đơn đang xem, thời điểm và nội dung đã đồng ý. Sau đó cán bộ ghi thêm kết quả các lần gọi. Web không hỏi số căn cước, hộ chiếu hay tài khoản ngân hàng. Đừng gửi các giấy tờ này qua khung trợ lý."],
+    ["Web lưu những gì", "Khi anh/chị bấm Tư Vấn Miễn Phí và tích ô đồng ý: họ tên, số điện thoại, giờ muốn được gọi, đơn đang xem, thời điểm và nội dung đã đồng ý. Sau đó cán bộ ghi thêm kết quả các lần gọi. Web không hỏi số căn cước, hộ chiếu hay tài khoản ngân hàng. Đừng gửi các giấy tờ này qua khung trợ lý."],
     ...(c.save_questions ? [["Câu hỏi với trợ lý", `Web giữ nội dung câu hỏi ${KEEP_DAYS} ngày để sửa cho trợ lý trả lời đúng hơn, rồi xóa, chỉ còn con số thống kê. Trước khi lưu, máy tự che số điện thoại, số giấy tờ và tên. Câu hỏi không gắn với tên hay số anh/chị để lại.${c.claude_report ? " Bản đã che được công cụ AI Claude đọc để tìm chỗ web cần sửa." : ""}`]] : []),
     ["Dùng để làm gì", "Để gọi điện hoặc nhắn Zalo tư vấn việc đi làm ở nước ngoài. Nếu anh/chị tích thêm ô nhận đơn mới, công ty báo khi có đơn phù hợp. Không dùng vào việc khác."],
     ["Ai xem được", "Cán bộ được giao tư vấn cho anh/chị và quản lý của công ty. Tên và số điện thoại được mã hóa khi lưu. Công ty không bán và không chuyển cho nơi khác khi anh/chị chưa đồng ý riêng. Nếu đơn do đơn vị khác tuyển, cán bộ phải hỏi anh/chị trước khi chuyển thông tin sang đơn vị đó."],
@@ -99,7 +99,7 @@ class LeadService {
 
   /** Kiểm tra thông tin khách điền. Gọi trước khi đếm số lần gửi, để khách gõ nhầm rồi sửa lại không bị tính là gửi quá nhiều. */
   check(data) {
-    const c = this.settings.all(); if (!formOpen(c)) throw new AppError(503, "Phần nhận tư vấn đang tắt. Anh/chị gọi hotline giúp công ty.", "LEADS_OFF");
+    const c = this.settings.all(); if (!formOpen(c)) throw new AppError(503, "Phần Tư Vấn Miễn Phí đang tắt. Anh/chị gọi hotline giúp công ty.", "LEADS_OFF");
     if (data.consent !== true) throw new AppError(400, "Anh/chị cần tích ô đồng ý thì công ty mới được lưu số để gọi lại.", "NO_CONSENT");
     if (Number(data.consent_version) !== CONSENT_VERSION) throw new AppError(409, "Nội dung đồng ý vừa được cập nhật. Anh/chị tải lại trang và đọc lại giúp.", "CONSENT_CHANGED");
     return { c, name: requireLeadName(data.name), phone: requireLeadPhone(data.phone) };

@@ -131,14 +131,14 @@ async function openContact(orderId, officerId) {
   } catch (err) { $("call-modal-body").innerHTML = `<p style="margin:0;">${esc(err.message)}</p>`; }
 }
 
-/** Nút Nhận tư vấn chỉ hiện khi công ty đã bật và đã duyệt nội dung xin đồng ý; câu chữ lấy từ máy chủ. */
+/** Nút Tư Vấn Miễn Phí chỉ hiện khi công ty đã bật và đã duyệt nội dung xin đồng ý; câu chữ lấy từ máy chủ. */
 let LEAD_FORM = { enabled: false };
-const leadBtn = (o, from = "order", cls = "btn btn-brand") => (LEAD_FORM.enabled && (!o || o.status !== "closed") ? `<button type="button" class="${cls}" onclick="openLead(${o ? o.id : "null"},'${from}')">Nhận tư vấn</button>` : "");
+const leadBtn = (o, from = "order", cls = "btn btn-brand") => (LEAD_FORM.enabled && (!o || o.status !== "closed") ? `<button type="button" class="${cls}" onclick="openLead(${o ? o.id : "null"},'${from}')">Tư Vấn Miễn Phí</button>` : "");
 function openLead(orderId, from = "page") {
   if (!LEAD_FORM.enabled) return openContact(orderId);
   const o = orderId ? findOrder(orderId) : null, c = LEAD_FORM.consent;
   for (const id of ["detail-modal", "call-modal"]) if (!$(id).classList.contains("hidden")) closeModal(id);
-  $("lead-title").textContent = "Nhận tư vấn"; $("lead-body").innerHTML = `<form id="lead-form" class="lead" novalidate>
+  $("lead-title").textContent = "Tư Vấn Miễn Phí"; $("lead-body").innerHTML = `<form id="lead-form" class="lead" novalidate>
     <p class="lead-about">${o ? `Đơn: <strong>${esc(o.title)}</strong>` : "Cán bộ gọi lại, tư vấn đơn hợp với anh/chị."}</p>
     <label class="lead-f">Họ và tên<input class="input" name="name" autocomplete="name" maxlength="60" required></label>
     <label class="lead-f">Số điện thoại có Zalo<input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required></label>

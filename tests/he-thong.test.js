@@ -676,10 +676,10 @@ test("Trợ lý: hỏi đơn gấp ra đúng đơn tuyển gấp, không nhầm 
   await w.stop();
 });
 
-/** Bật phần Nhận tư vấn như khi công ty đã duyệt nội dung xin đồng ý. */
+/** Bật phần Tư Vấn Miễn Phí như khi công ty đã duyệt nội dung xin đồng ý. */
 const openLeads = async w => { assert.equal((await w.set({ hotline_phone: "0900000009", lead_form_enabled: true })).status, 200); const f = (await w.call("GET", "/public/meta")).data.lead_form; assert.equal(f.enabled, true); return (x = {}) => w.call("POST", "/public/leads", { body: { name: "Nguyễn Văn Thử", phone: "0900000101", call_slot: "asap", source: "order", consent: true, consent_version: f.consent.version, ...x } }); };
 
-test("Nhận tư vấn: tắt được, thiếu tên công ty hay hotline thì không hiện; phải tự tích đồng ý mới lưu; tên và số được mã hóa, không lộ ở nhật ký hay trang công khai", async () => {
+test("Tư Vấn Miễn Phí: tắt được, thiếu tên công ty hay hotline thì không hiện; phải tự tích đồng ý mới lưu; tên và số được mã hóa, không lộ ở nhật ký hay trang công khai", async () => {
   const w = await boot();
   assert.deepEqual((await w.call("GET", "/public/meta")).data.lead_form, { enabled: false }, "chưa có hotline để khách yêu cầu xóa thì không được xin thông tin");
   await w.set({ hotline_phone: "0900000009", lead_form_enabled: false }); assert.deepEqual((await w.call("GET", "/public/meta")).data.lead_form, { enabled: false });

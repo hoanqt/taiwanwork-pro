@@ -1779,7 +1779,7 @@ button { font-family: inherit; }
 .ins-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.5; }
 .ins-steps svg { vertical-align: -3px; }
 
-/* ---------- Nhận tư vấn ---------- */
+/* ---------- Tư Vấn Miễn Phí ---------- */
 .lead { display: grid; gap: 12px; }
 .lead p { margin: 0; }
 .lead-about { font-size: 14.5px; line-height: 1.5; }

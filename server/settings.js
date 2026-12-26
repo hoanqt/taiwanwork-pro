@@ -30,7 +30,7 @@ const DEFAULTS = {
   /** Chủ dự án quyết ngày 26/12/2026: đơn đăng quá số ngày này tự chuyển sang Hết hạn. 0 là không tự chuyển. */
   expire_days: 15,
   ntd_to_vnd: 800,
-  /** Nút Nhận tư vấn. Chủ dự án duyệt nội dung xin đồng ý (server/leads.js) và quyết ngày 26/12/2026: 1 tháng không liên hệ thì xóa hẳn thông tin khách. */
+  /** Nút Tư Vấn Miễn Phí. Chủ dự án duyệt nội dung xin đồng ý (server/leads.js) và quyết ngày 26/12/2026: 1 tháng không liên hệ thì xóa hẳn thông tin khách. */
   lead_form_enabled: true,
   lead_call_minutes: 120,
   lead_keep_months: 1,
