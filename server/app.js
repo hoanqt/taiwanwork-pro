@@ -93,7 +93,7 @@ function createApp(s) {
   route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled, save_questions: c.save_questions, company: companyInfo(c), lead_form: leads.formInfo() }; });
   // Mã đơn chỉ dành cho admin và cán bộ đã đăng nhập. Người lao động, cộng tác viên xem web thì không nhận được mã, kể cả trong dữ liệu.
   const isStaff = req => !!req.user && !req.user.must_change_password;
-  route("GET", "/public/orders", "public", req => { const staff = isStaff(req), list = orders.queryPublic(req.query, { withCode: staff }), page = list.slice(0, 300); return { count: list.length, staff, orders: staff ? page : page.map(o => orders.guestView(o)) }; });
+  route("GET", "/public/orders", "public", req => { const staff = isStaff(req), list = orders.queryPublic(req.query, { withCode: staff }), page = list.slice(0, 600); return { count: list.length, staff, orders: staff ? page : page.map(o => orders.guestView(o)) }; });
   route("GET", "/public/orders/:id", "public", req => { const o = orders.publicById(req.params.id); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: isStaff(req) ? o : orders.guestView(o) }; });
   route("GET", "/public/officers", "public", () => { const open = orders.queryPublic({ status: "recruiting" }); return { officers: users.listPublic().map(u => ({ ...u, open_orders: open.filter(o => o.officer && o.officer.id === u.id).length })) }; });
   route("POST", "/public/contact", "public", req => {
@@ -286,9 +286,10 @@ function createApp(s) {
     return web.v;
   }
   const pageFile = f => fs.readFileSync(path.join(pub, f), "utf8").replace('<html lang="vi">', () => `<html lang="vi" data-web="${webStamp()}">`);
-  app.get(["/", "/index.html", "/admin.html"], (req, res) => {
-    const admin = req.path === "/admin.html", html = pageFile(admin ? "admin.html" : "index.html");
-    if (!admin) opened(req);
+  // /moi.html: giao diện mới cho người lao động, để chủ dự án xem thử trước khi thay trang chính. Không tính vào lượt mở trang.
+  app.get(["/", "/index.html", "/moi.html", "/admin.html"], (req, res) => {
+    const admin = req.path === "/admin.html", draft = req.path === "/moi.html", html = pageFile(admin ? "admin.html" : draft ? "moi.html" : "index.html");
+    if (!admin && !draft) opened(req);
     res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(!admin) }).type("html").send(html.replace(/((?:src|href)="\.\/)([\w-]+\.(?:js|css))"/g, (all, head, f) => { const v = stamp(f); return v ? `${head}${f}?v=${v}"` : all; }));
   });
   // Đường dẫn riêng của từng đơn, để gửi Zalo, Facebook có sẵn tên đơn và lương. Đơn đã gỡ thì về trang chủ.
@@ -301,7 +302,8 @@ function createApp(s) {
   // Tin chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở ô dán tin, máy chủ không đọc nội dung.
   app.post("/admin.html", (_req, res) => res.redirect(303, "/admin.html#dan-tin"));
   app.use(compressedFiles(pub));
-  app.use(express.static(pub, { index: "index.html", setHeaders: (res, f) => { res.set("Cache-Control", "no-cache"); if (f.endsWith(".html")) res.set("Content-Security-Policy", csp(!f.endsWith("admin.html"))); } }));
+  app.use(express.static(pub, { index: "index.html", setHeaders: (res, f) => { res.set("Cache-Control", f.endsWith(".woff2") ? "public, max-age=31536000, immutable" : "no-cache"); // tệp chữ không đổi nội dung, đổi thì đặt tên khác
+    if (f.endsWith(".html")) res.set("Content-Security-Policy", csp(!f.endsWith("admin.html"))); } }));
   app.get("/quan-tri", (_req, res) => res.redirect("/admin.html"));
   app.use((_req, res) => res.status(404).type("text/plain; charset=utf-8").send("Không tìm thấy trang."));
 

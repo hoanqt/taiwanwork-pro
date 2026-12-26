@@ -72,6 +72,10 @@ Chủ dự án đã duyệt làm giai đoạn 1, 2, 3 liền nhau.
    Claude chạy theo lịch đọc báo cáo đã che và gửi thêm đề xuất. Hai công tắc ở Cài đặt → Trợ lý AI. Trợ lý vẫn trả lời theo luật, không tự học khi chưa ai duyệt.
    Đo kết quả bằng con số "Trợ lý chưa giúp được": giảm dần là tốt.
 
+## Giao diện mới cho người lao động (26/12/2026, chờ duyệt)
+Chủ dự án muốn app dễ tìm, đẹp để người lao động cài vào là dùng tiếp. Bản mới nằm ở `/moi.html`, chạy bằng đơn thật, trang chính chưa đổi. Có: tìm bằng bản đồ Đài Loan, nhập tuổi và chiều cao một lần rồi xem đơn hợp với mình, lưu đơn, đơn vừa xem, đơn tương tự, đơn mới từ lần trước, thanh dưới ba mục Tìm việc, Của tôi, Công ty.
+Khi được duyệt: đổi `moi.html` thành `index.html` (bỏ dòng `noindex`, bỏ `/moi.html` trong `server/app.js`), xóa `public/app.js`, sửa các ca thử đang đọc `app.js`. Phần "Top 10" của trang cũ được thay bằng nhóm Tuyển gấp, Mới đăng. Chưa thử trên iPhone, Android thật.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **TaiwanWork** (khách, cài từ trang chủ) và **TW Quản lý** (cán bộ, cài từ `/admin.html`). Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
 Từ 26/12/2026 app tự nhận bản mới khi mở lại. App đang mở từ trước ngày đó phải đóng hẳn rồi mở lại một lần. Cán bộ xem được bản đang dùng ở Tài khoản của tôi. Tên và biểu tượng app trên iPhone chỉ đổi khi cài lại. Chưa thử phần tự nhận bản mới trên iPhone, Android thật.

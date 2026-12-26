@@ -11,7 +11,7 @@ const { spawnSync } = require("child_process");
 const ROOT = path.resolve(__dirname, ".."), BRANCH = "claude/he-thong-that", WEB = process.env.TW_WEB || "https://donhangxkld.dpdns.org";
 const wait = ms => new Promise(r => setTimeout(r, ms));
 /** Kho GitHub ai cũng xem được. Tệp mới chỉ được đưa lên khi nằm trong các thư mục code và đúng loại; tệp Word, Excel, ảnh chụp để nhầm chỗ thì ở lại máy. */
-const NEW_OK = /^(server|public|docs|scripts|tests|\.github|\.claude)\/.+\.(js|css|html|md|json|webmanifest|svg|png|ico|sh|bat|ps1|yml)$|^[^/]+\.bat$/;
+const NEW_OK = /^(server|public|docs|scripts|tests|\.github|\.claude)\/.+\.(js|css|html|md|json|webmanifest|svg|png|ico|sh|bat|ps1|yml)$|^[^/]+\.bat$|^(public|docs)\/chu-[a-z]+\.woff2$/; // woff2: tệp chữ của giao diện
 const SECRETS = [
   [/(?<!\d)(?:0|\+?84)[ .]?[35789]\d(?:[ .]?\d){7}(?!\d)/, "số điện thoại"],
   [/sk-[\w-]{20,}|AIza[\w-]{30,}|gh[pousr]_\w{30,}|github_pat_\w{20,}|-----BEGIN [A-Z ]*PRIVATE KEY/, "khóa bí mật"]
