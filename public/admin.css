@@ -119,6 +119,11 @@ table.log td:last-child { min-width: 260px; overflow-wrap: anywhere; }
 .pdays input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 #phone .big { max-width: 460px; }
 #pst .warn { margin: 12px 0 0; }
+.warn .wide { flex: 1 1 100%; line-height: 1.6; }
+#zl { scroll-margin-top: 76px; }
+#zl .zl-now { margin: 0 0 8px; }
+#zl p.muted { margin: 0 0 8px; }
+#zl .ins-steps .btn { margin-top: 4px; }
 .ins { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .ins img { border-radius: 13px; }
 .ins-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; line-height: 1.5; }

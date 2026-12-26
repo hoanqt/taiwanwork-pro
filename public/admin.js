@@ -122,6 +122,61 @@
   const S = { running: "Đang quét", done: "Hoàn tất", cancelled: "Đã hủy", error: "Lỗi", interrupted: "Bị ngắt", partial: "Thiếu một phần", skipped: "Bỏ qua", waiting: "Chờ", fetching: "Đang tải tin", fetched: "Đã tải tin", processing: "Đang đọc đơn", published: "Đang đăng", pending: "Chờ duyệt", closed: "Đã đóng", archived: "Lưu trữ", active: "Đang dùng", paused: "Tạm dừng", locked: "Đã khóa" };
   const st = (s, label) => `<span class="pill-s s-${esc(s)}">${esc(label || S[s] || s)}</span>`;
 
+  // ---------- Tài khoản Zalo đang nối ----------
+  const zaloName = a => `<strong>${esc(a.name)}</strong>${a.phone_tail ? ` (số cuối ${esc(a.phone_tail)})` : ""}`;
+  const openZalo = label => `<a class="btn btn-zalo" href="${TWApp.zalo}">${label}</a>`;
+  /**
+   * Khung dùng chung cho trang Quét đơn và Kết nối Zalo: đang nối Zalo nào, nối lần đầu, đổi sang Zalo khác.
+   * Đổi Zalo thì tài khoản cũ vẫn chạy tới khi tài khoản mới đăng nhập xong. full = có thêm nút ngắt kết nối. changed = gọi khi tài khoản hoặc tình trạng nối đã đổi.
+   */
+  function zaloPanel(el, ok, { full = false, note = "", changed = () => {} } = {}) {
+    let last = "", was = null, t = null; const BUSY = ["connecting", "waiting_qr", "scanned"], can = may("zalo.connect"), here = TWApp.phone();
+    const steps = (l, first) => {
+      if (l.state === "waiting_qr" && l.qr) {
+        const img = `<img class="qr" src="${esc(l.qr)}" alt="Mã QR đăng nhập Zalo">`;
+        return here ? `<div class="same"><strong>Zalo nằm trên chính điện thoại này</strong><ol class="ins-steps"><li><button class="btn btn-brand btn-sm" data-act="saveqr">Lưu ảnh mã QR</button></li><li>${openZalo("Mở Zalo")}</li><li>Trong Zalo bấm biểu tượng quét mã QR, chọn <strong>ảnh có sẵn</strong>, lấy ảnh vừa lưu.</li><li>Bấm <strong>Đăng nhập</strong>, rồi quay lại đây.</li></ol></div><div class="same"><strong>Zalo nằm trên điện thoại khác</strong><p class="muted">Dùng Zalo trên máy đó quét thẳng mã này.</p>${img}</div><p class="muted">Mã dùng được khoảng một phút rưỡi, hết hạn thì lấy mã mới.</p>`
+          : `<div class="same">${img}<ol class="ins-steps"><li>Mở Zalo trên điện thoại, bấm biểu tượng quét mã QR.</li><li>Quét mã này, bấm <strong>Đăng nhập</strong>.</li></ol><p class="muted">Mã dùng được khoảng một phút rưỡi, hết hạn thì lấy mã mới.</p></div>`;
+      }
+      if (BUSY.includes(l.state)) return "";
+      return first ? `<ol class="ins-steps"><li>Mở Zalo trên điện thoại, xem đã đăng nhập đúng Zalo có các nhóm đơn chưa. Zalo hỏi số điện thoại thì đăng nhập trước.${here ? `<br>${openZalo("Mở Zalo")}` : ""}</li><li>Quay lại đây bấm <strong>Lấy mã QR</strong>.</li></ol>` : "";
+    };
+    const draw = z => {
+      const on = z.state === "connected", l = z.swap || (on ? null : z), busy = l && BUSY.includes(l.state), miss = z.groups_missing || [];
+      const sig = JSON.stringify([z.state, z.message, z.account, z.swap, z.qr, miss]); if (sig === last) return; last = sig;
+      const top = on ? `<p class="zl-now">${st("connected", "Đã nối")} Zalo ${zaloName(z.account)}</p>${miss.length ? `<div class="warn bad"><span>Zalo này không có trong ${miss.length} nhóm đang dùng: ${esc(miss.slice(0, 3).join(", "))}${miss.length > 3 ? "..." : ""}. Những nhóm đó sẽ không có tin.</span>${may("groups.manage") ? '<button class="btn btn-outline btn-sm" data-act="to" data-p="groups">Chọn nhóm của Zalo này</button>' : ""}</div>` : ""}${note}`
+        : `<p class="zl-now">${st(z.state === "error" ? "error" : "pending", busy ? "Đang chờ đăng nhập" : "Chưa nối Zalo")} ${esc(z.message || "Nối Zalo để quét được đơn trong nhóm.")}</p>${z.account && !busy ? `<p class="muted">Lần trước nối Zalo ${zaloName(z.account)}.</p>` : ""}`;
+      const login = !l ? "" : !can ? '<p class="muted">Nhờ Super Admin nối Zalo.</p>' : `${on ? `<div class="same"><p><strong>Đổi sang Zalo khác.</strong> ${esc(l.message)}</p></div>` : ""}${steps(l, !on)}`;
+      const btn = [];
+      if (can) {
+        if (busy) btn.push('<button class="btn btn-outline" data-act="zstop">Hủy</button>');
+        else {
+          if (l) btn.push(`<button class="btn btn-brand" data-act="zqr">${on ? "Lấy mã QR mới" : "Lấy mã QR"}</button>`); else btn.push('<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo khác</button>');
+          if (!on && z.has_saved_session) btn.push('<button class="btn btn-outline" data-act="zagain">Nối lại Zalo cũ</button>');
+          if (on && l) btn.push('<button class="btn btn-outline" data-act="zstop">Giữ Zalo cũ</button>');
+          if (on && full && !l) btn.push('<button class="btn btn-danger btn-sm" data-act="zoff">Ngắt kết nối</button>');
+        }
+      }
+      el.innerHTML = `${top}${login}${btn.length ? `<div class="row" style="margin-top:12px;">${btn.join("")}</div>` : ""}`;
+    };
+    const tick = async () => {
+      clearTimeout(t); const z = await api("GET", "/admin/zalo").catch(() => null); if (!ok() || !el.isConnected) return; clearTimeout(t);
+      if (z) { draw(z); const now = `${z.state === "connected"} ${z.state === "connected" ? z.account.uid : ""}`; if (was !== null && was !== now) { was = now; return changed(z); } was = now; }
+      t = setTimeout(tick, z && (z.swap || z.state !== "connected") ? 2000 : 8000);
+    };
+    const now = async p => { await p; await tick(); };
+    // iPhone lưu ảnh qua bảng Chia sẻ. Android tải thẳng về, ảnh nằm trong thư viện.
+    const saveqr = async () => {
+      const bin = atob(($("img.qr", el)?.src || "").split(",")[1] || ""), file = new File([Uint8Array.from(bin, c => c.charCodeAt(0))], "ma-qr-zalo.png", { type: "image/png" });
+      if (TWApp.ios && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* bấm hủy */ } return; }
+      const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast("Đã lưu ảnh mã QR. Giờ bấm Mở Zalo.");
+    };
+    const acts = {
+      saveqr, to: d => go(d.p), zqr: async () => { await now(api("POST", "/admin/zalo/qr")); el.scrollIntoView({ block: "start" }); }, zstop: () => now(api("POST", "/admin/zalo/qr/cancel")), zagain: () => now(api("POST", "/admin/zalo/reconnect")),
+      zoff: () => { confirmBox("Ngắt kết nối Zalo?", "Hệ thống sẽ ngừng nhận tin và quên phiên đăng nhập này. Muốn dùng lại phải quét mã QR.", "Ngắt kết nối", () => now(api("POST", "/admin/zalo/disconnect"))); }
+    };
+    return { acts, tick };
+  }
+
   // ---------- Bảng kết quả quét ----------
   const COLS = [["found", "Quét được", ""], ["published", "Đã đăng", "published"], ["duplicate", "Trùng", "duplicate"], ["pending", "Chờ duyệt", "pending"], ["expired", "Hết hạn", "expired"], ["error", "Lỗi", "error"]];
   function scanTable(v) {
@@ -227,13 +282,13 @@
       const [g, cur, hist, phone] = await Promise.all([api("GET", "/admin/groups"), api("GET", "/admin/scans/current"), api("GET", "/admin/scans?size=10"), api("GET", "/admin/zalo/phone-sync").catch(() => null)]); if (!ok()) return;
       const active = g.groups.filter(x => x.status === "active"), can = may("scan.run");
       const linked = g.zalo.state === "connected", handheld = matchMedia("(max-width: 860px)").matches, login = g.zalo.login_at ? ` (${when(g.zalo.login_at)})` : "";
-      const startBox = can ? `<div class="panel" id="startbox"><h2>Quét tin mới</h2>${!active.length ? '<p>Chưa có nhóm nào đang dùng. Hãy thêm nhóm trong mục Nhóm Zalo trước.</p>' : `<div class="form"><div class="wide" id="gl"><label class="check"><input type="checkbox" id="all" checked> <strong>Tất cả ${active.length} nhóm đang dùng</strong></label>${active.map(x => `<label class="check"><input type="checkbox" class="g" value="${esc(x.id)}" checked> <span>${esc(x.name)} <span class="muted">${x.last_scan_at ? `quét lần trước ${when(x.last_scan_at)}` : "chưa quét lần nào"}</span></span></label>`).join("")}</div><div class="f"><label for="win">Khoảng thời gian</label><select class="select" id="win">${Object.entries(meta.windows).map(([k, l]) => opt(k, l, "new")).join("")}</select></div></div><p id="est" class="muted">Đang tính thời gian dự kiến...</p><button class="btn btn-brand" style="padding:12px 22px;font-size:15px;" data-act="start" ${g.zalo.state === "connected" ? "" : "disabled"}>Bắt đầu quét</button>${g.zalo.state === "connected" ? "" : `<div class="warn bad" style="margin-top:12px;"><span>${esc(g.zalo.message || "Chưa kết nối Zalo nên chưa quét được.")}</span></div>`}`}</div>` : "";
+      const startBox = can ? `<div class="panel" id="startbox"><h2>Quét tin mới</h2>${!active.length ? '<p>Chưa có nhóm nào đang dùng. Hãy thêm nhóm trong mục Nhóm Zalo trước.</p>' : `<div class="form"><div class="wide" id="gl"><label class="check"><input type="checkbox" id="all" checked> <strong>Tất cả ${active.length} nhóm đang dùng</strong></label>${active.map(x => `<label class="check"><input type="checkbox" class="g" value="${esc(x.id)}" checked> <span>${esc(x.name)} <span class="muted">${x.last_scan_at ? `quét lần trước ${when(x.last_scan_at)}` : "chưa quét lần nào"}</span></span></label>`).join("")}</div><div class="f"><label for="win">Khoảng thời gian</label><select class="select" id="win">${Object.entries(meta.windows).map(([k, l]) => opt(k, l, "new")).join("")}</select></div></div><p id="est" class="muted">Đang tính thời gian dự kiến...</p><button class="btn btn-brand" style="padding:12px 22px;font-size:15px;" data-act="start" ${g.zalo.state === "connected" ? "" : "disabled"}>Bắt đầu quét</button>${g.zalo.state === "connected" ? "" : `<div class="warn bad" style="margin-top:12px;"><span>Nối Zalo ở khung đầu trang trước đã.</span></div>`}`}</div>` : "";
       // Trên điện thoại đây là việc chính nên đứng đầu trang; trên máy tính đứng sau phần quét tin mới.
-      const phoneBox = phone && may("groups.manage") && active.length ? `<div class="panel" id="phone"><h2>${handheld ? "Quét tin trong Zalo trên điện thoại" : "Lấy tin cũ từ điện thoại"}</h2>
-          ${linked ? `<div class="pdays" role="group" aria-label="Lấy tin của mấy ngày">${[1, 2, 3, 7, 14].map(d => `<label><input type="radio" name="pd" value="${d}" ${d === 3 ? "checked" : ""}><span>${d} ngày</span></label>`).join("")}</div><button class="btn btn-brand big" data-act="phone">Quét đơn trong Zalo</button><div id="pst" role="status" aria-live="polite"></div>
-          <p class="muted">Bấm quét, mở Zalo trên điện thoại đang đăng nhập và bấm đồng ý, rồi quay lại đây. Chỉ lấy tin của ${active.length} nhóm đang dùng, không lấy chat riêng.${g.zalo.phone_reader === "error" ? " <strong>Zalo vừa đổi cách gửi tin cũ nên phần này tạm hỏng. Tin mới vẫn đọc được.</strong>" : ""}${handheld ? "" : ` Dùng cho tin đăng trước lúc web kết nối Zalo${login}.`}</p>` : `<div class="warn bad"><span>${esc(g.zalo.message || "Chưa kết nối Zalo nên chưa quét được.")}</span>${may("zalo.connect") ? '<button class="btn btn-brand" data-act="to" data-p="zalo">Kết nối Zalo</button>' : ""}</div>`}</div>` : "";
-      const heard = linked && g.zalo.heard ? `<p class="muted" style="margin:-8px 0 14px;">${st("connected", "Đang nghe Zalo")} Từ ${when(new Date(g.zalo.heard.since).toISOString())}: nghe được ${nf(g.zalo.heard.group)} tin nhóm, trong đó ${nf(g.zalo.heard.kept)} tin của nhóm đang dùng.</p>` : "";
-      m.innerHTML = `<div class="head"><h1>Quét đơn từ nhóm Zalo</h1>${may("orders.create") ? '<button class="btn btn-outline" data-act="paste">Dán tin Zalo</button>' : ""}</div>${heard}<div id="live"></div>
+      const phoneBox = phone && linked && may("groups.manage") && active.length ? `<div class="panel" id="phone"><h2>${handheld ? "Quét tin trong Zalo trên điện thoại" : "Lấy tin cũ từ điện thoại"}</h2>
+          <div class="pdays" role="group" aria-label="Lấy tin của mấy ngày">${[1, 2, 3, 7, 14].map(d => `<label><input type="radio" name="pd" value="${d}" ${d === 3 ? "checked" : ""}><span>${d} ngày</span></label>`).join("")}</div><button class="btn btn-brand big" data-act="phone">Quét đơn trong Zalo</button><div id="pst" role="status" aria-live="polite"></div>
+          <p class="muted">Bấm quét, rồi mở Zalo ${zaloName(g.zalo.account)} trên điện thoại đang đăng nhập nó và bấm <strong>Đồng bộ ngay</strong>. Chỉ lấy tin của ${active.length} nhóm đang dùng, không lấy chat riêng.${g.zalo.phone_reader === "error" ? " <strong>Zalo vừa đổi cách gửi tin cũ nên phần này tạm hỏng. Tin mới vẫn đọc được.</strong>" : ""}${handheld ? "" : ` Dùng cho tin đăng trước lúc web kết nối Zalo${login}.`}</p></div>` : "";
+      const heard = linked && g.zalo.heard ? `<p class="muted">Từ ${when(new Date(g.zalo.heard.since).toISOString())} nghe được ${nf(g.zalo.heard.group)} tin nhóm, trong đó ${nf(g.zalo.heard.kept)} tin của nhóm đang dùng.</p>` : "";
+      m.innerHTML = `<div class="head"><h1>Quét đơn từ nhóm Zalo</h1>${may("orders.create") ? '<button class="btn btn-outline" data-act="paste">Dán tin Zalo</button>' : ""}</div><div class="panel" id="zl"><p class="muted" style="margin:0;">Đang xem Zalo...</p></div><div id="live"></div>
         ${handheld ? phoneBox + startBox : startBox + phoneBox}
         <div class="panel"><div class="head" style="margin-bottom:6px;"><h2 style="margin:0;">Lịch sử quét</h2><button class="btn btn-outline btn-sm" data-act="xlsx">Tải Excel</button></div><div id="hist"></div></div>`;
       const drawHist = h => { $("#hist").innerHTML = h.scans.filter(s => s.status !== "running").map((s, i) => `<details ${i === 0 && !(arg && arg.done) ? "open" : ""} style="border-top:1px solid var(--border);padding:10px 0;"><summary style="cursor:pointer;">${st(s.status)} <strong>${when(s.started_at)}</strong> • ${esc(s.user_name)} • ${esc(s.window_name)} • quét được ${s.total.found}, đăng ${s.total.published}, trùng ${s.total.duplicate}</summary>${s.message ? `<p class="muted">${esc(s.message)}</p>` : ""}${scanTable(s)}</details>`).join("") || '<p class="muted">Chưa có lần quét nào.</p>'; };
@@ -242,9 +297,24 @@
       const est = async () => { const e = $("#est"); if (!e) return; const ids = picked(); const b = $('[data-act="start"]'); if (!ids.length) { e.textContent = "Hãy chọn ít nhất một nhóm."; b.disabled = true; return; } b.disabled = g.zalo.state !== "connected"; try { const r = await api("POST", "/admin/scans/estimate", { group_ids: ids }); e.innerHTML = r.estimated_ms ? `Dự kiến xong trong khoảng <strong>${dur(r.estimated_ms)}</strong> cho ${r.groups} nhóm.` : "Chưa có lần quét nào để tính thời gian. Lần đầu hệ thống sẽ báo thời gian khi đang chạy."; } catch (err) { e.textContent = err.message; } };
       m.onchange = e => { if (e.target.id === "all") $$(".g", m).forEach(x => { x.checked = e.target.checked; }); else if (e.target.classList.contains("g")) $("#all").checked = $$(".g", m).every(x => x.checked); est(); };
       // Tiến trình lấy tin cũ: hỏi máy chủ 2 giây một lần cho đến khi điện thoại gửi xong hoặc báo lỗi.
-      const drawPhone = p => { const e = $("#pst"); if (!e || !p || p.state === "idle") return; const wait = p.state === "running" && p.step !== "receiving"; e.innerHTML = `<div class="warn${p.state === "error" ? " bad" : p.state === "done" ? " okbox" : ""}"><span>${esc(p.text || p.message)}</span>${wait && TWApp.phone() ? '<a class="btn btn-zalo" href="zalo://">Mở Zalo để đồng ý</a>' : ""}</div>`; $('[data-act="phone"]', m).disabled = p.state === "running"; };
-      const pollPhone = async () => { if (!ok()) return; const p = await api("GET", "/admin/zalo/phone-sync").catch(() => null); if (!ok()) return; drawPhone(p); if (p && p.state === "running") setTimeout(pollPhone, 2000); else if (p && p.state === "done" && p.saved) { stopTimer(); go("scan"); } };
-      if (phone) { drawPhone(phone); if (phone.state === "running") setTimeout(pollPhone, 2000); }
+      const zp = zaloPanel($("#zl"), ok, { note: heard, changed: () => { stopTimer(); go("scan"); } }), who = linked ? zaloName(g.zalo.account) : "", swapBtn = may("zalo.connect") ? '<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo khác</button>' : "";
+      let phoneT = null, shown = "", ran = false;
+      const drawPhone = p => {
+        const e = $("#pst"); if (!e || !p || p.state === "idle") return; const run = p.state === "running", wait = run && p.step !== "receiving", here = TWApp.phone();
+        const sig = JSON.stringify([p.state, p.step, p.text, p.message]); $('[data-act="phone"]', m).disabled = run;
+        if (sig !== shown) {
+          shown = sig;
+          const help = wait ? `${here ? openZalo("Mở Zalo trên máy này") : ""}<div class="wide muted">Hộp hỏi chỉ hiện trên điện thoại đang đăng nhập Zalo ${who}. ${here ? "Zalo mở ra mà là tài khoản khác hoặc đòi đăng nhập thì cầm đúng điện thoại kia, hoặc nối Zalo của máy này:" : "Không còn dùng Zalo đó thì nối Zalo khác:"} ${swapBtn}</div>`
+            : p.state === "error" && p.phone_side ? `<ol class="ins-steps wide"><li>Mở Zalo trên điện thoại, vào <strong>Cá nhân</strong> xem có đúng là ${who} không.</li><li>Đúng rồi: để Zalo mở trên màn hình, quay lại bấm <strong>Quét đơn trong Zalo</strong>.</li><li>Khác tài khoản: ${swapBtn || "nhờ Super Admin nối Zalo của máy này."}</li></ol>` : "";
+          e.innerHTML = `<div class="warn${p.state === "error" ? " bad" : p.state === "done" ? " okbox" : ""}"><span>${esc(p.text || p.message)} <span class="muted" id="pwait" aria-hidden="true"></span></span>${help}</div>`;
+        }
+        const w = $("#pwait"); if (w) w.textContent = run ? `Đã chờ ${dur(Date.now() - Date.parse(p.started_at))}.` : "";
+      };
+      const pollPhone = async () => { clearTimeout(phoneT); if (!ok()) return; const p = await api("GET", "/admin/zalo/phone-sync").catch(() => null); if (!ok()) return; clearTimeout(phoneT); drawPhone(p); if (!p || p.state === "running") { ran ||= !!p; phoneT = setTimeout(pollPhone, 2000); } else if (p.state === "done" && p.saved && ran) { stopTimer(); go("scan"); } };
+      if (phone) { drawPhone(phone); if (phone.state === "running") pollPhone(); }
+      // Vừa từ Zalo quay lại thì cập nhật ngay, không đợi nhịp hỏi máy chủ đã bị điện thoại làm chậm.
+      const back = () => { if (!ok()) return document.removeEventListener("visibilitychange", back); if (!document.hidden) { if (linked) pollPhone(); zp.tick(); } };
+      document.addEventListener("visibilitychange", back); zp.tick();
       let watching = null;
       const drawLive = v => {
         const p = v.progress, L = $("#live");
@@ -264,7 +334,7 @@
         } catch (err) { if (ok() && me) toast(err.message); }
         if (ok() && me) timer = setTimeout(poll, watching ? 1500 : 6000);
       };
-      act(m, { paste: () => pasteOrder(), to: d => go(d.p), phone: async () => { drawPhone(await api("POST", "/admin/zalo/phone-sync", { days: Number($("input[name=pd]:checked", m).value) })); setTimeout(pollPhone, 1500); }, start: async () => { const all = $("#all").checked; await api("POST", "/admin/scans", { group_ids: all ? [] : picked(), window: $("#win").value }); stopTimer(); await poll(); }, cancel: async d => { drawLive(await api("POST", `/admin/scans/${d.id}/cancel`)); }, items: showItems, review: () => go("orders", { status: "pending", q: "", group: "", page: 1 }), xlsx: () => download("/admin/scans/export.xlsx", "lich-su-quet.xlsx") });
+      act(m, { ...zp.acts, paste: () => pasteOrder(), phone: async () => { drawPhone(await api("POST", "/admin/zalo/phone-sync", { days: Number($("input[name=pd]:checked", m).value) })); phoneT = setTimeout(pollPhone, 300); }, start: async () => { const all = $("#all").checked; await api("POST", "/admin/scans", { group_ids: all ? [] : picked(), window: $("#win").value }); stopTimer(); await poll(); }, cancel: async d => { drawLive(await api("POST", `/admin/scans/${d.id}/cancel`)); }, items: showItems, review: () => go("orders", { status: "pending", q: "", group: "", page: 1 }), xlsx: () => download("/admin/scans/export.xlsx", "lich-su-quet.xlsx") });
       if (can && active.length) est();
       if (arg && arg.done) {
         const v = await api("GET", `/admin/scans/${arg.done}`); if (!ok()) return;
@@ -330,24 +400,11 @@
     },
 
     async zalo(m, _a, ok) {
-      let last = "";
-      const draw = async () => {
-        const z = await api("GET", "/admin/zalo"); if (!ok()) return;
-        const sig = JSON.stringify(z); if (sig !== last) {
-          last = sig; const busy = ["connecting", "waiting_qr", "scanned"].includes(z.state);
-          m.innerHTML = `<div class="head"><h1>Kết nối Zalo</h1></div><div class="panel">${z.state === "connected" ? `<p>${st("connected", "Đang kết nối")} Tài khoản: <strong>${esc(z.account.name)}</strong></p><p class="muted">Tin mới trong các nhóm đã thêm được nhận ngay khi có người đăng.</p><button class="btn btn-danger" data-act="off">Ngắt kết nối</button>` : `<p>${st(z.state === "error" ? "error" : "pending", busy ? "Đang kết nối" : z.state === "error" ? "Có lỗi" : "Chưa kết nối")} ${esc(z.message)}</p>${z.qr ? `<img class="qr" src="${esc(z.qr)}" alt="Mã QR đăng nhập Zalo">${TWApp.phone() ? `<div class="same"><strong>Zalo nằm trên chính điện thoại này?</strong><ol class="ins-steps"><li><button class="btn btn-outline btn-sm" data-act="saveqr">Lưu ảnh mã QR</button></li><li>Mở Zalo, bấm biểu tượng quét mã QR, chọn <strong>Ảnh có sẵn</strong>.</li><li>Chọn ảnh vừa lưu, bấm Đăng nhập. Làm nhanh vì mã chỉ dùng được khoảng một phút rưỡi.</li></ol></div>` : ""}` : ""}<div class="row" style="margin-top:12px;">${busy ? '<button class="btn btn-outline" data-act="stop">Hủy</button>' : `${z.has_saved_session ? '<button class="btn btn-outline" data-act="again">Kết nối lại phiên cũ</button>' : ""}<button class="btn btn-brand" data-act="qr">Lấy mã QR</button>`}</div>`}</div>
-            <div class="warn bad"><span><strong>Rủi ro cần biết:</strong> phần này dùng thư viện không chính thức mô phỏng Zalo Web, Zalo có thể khóa tài khoản. Hãy dùng một số Zalo phụ, không dùng số hotline của công ty. Hệ thống chỉ đọc tin, không gửi tin nào.</span></div>`;
-        }
-        timer = setTimeout(() => draw().catch(() => {}), z.state === "connected" ? 8000 : 2000);
-      };
-      const now = async p => { await p; stopTimer(); last = ""; await draw(); };
-      const saveQr = async () => {
-        const src = $("img.qr", m)?.src || "", bin = atob(src.split(",")[1] || ""), file = new File([Uint8Array.from(bin, c => c.charCodeAt(0))], "ma-qr-zalo.png", { type: "image/png" });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* bấm hủy */ } return; }
-        const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast("Đã lưu ảnh mã QR.");
-      };
-      act(m, { saveqr: saveQr, qr: () => now(api("POST", "/admin/zalo/qr")), stop: () => now(api("POST", "/admin/zalo/qr/cancel")), again: () => now(api("POST", "/admin/zalo/reconnect")), off: () => { confirmBox("Ngắt kết nối Zalo?", "Hệ thống sẽ ngừng nhận tin và quên phiên đăng nhập này. Muốn dùng lại phải quét mã QR.", "Ngắt kết nối", () => now(api("POST", "/admin/zalo/disconnect"))); } });
-      await draw();
+      m.innerHTML = `<div class="head"><h1>Kết nối Zalo</h1></div><div class="panel" id="zl"><p class="muted" style="margin:0;">Đang xem Zalo...</p></div>
+        <div class="warn bad"><span><strong>Rủi ro cần biết:</strong> phần này dùng thư viện không chính thức mô phỏng Zalo Web, Zalo có thể khóa tài khoản. Hãy dùng một số Zalo phụ, không dùng số hotline của công ty. Hệ thống chỉ đọc tin, không gửi tin nào.</span></div>`;
+      const zp = zaloPanel($("#zl"), ok, { full: true, note: '<p class="muted">Tin mới trong các nhóm đã thêm được nhận ngay khi có người đăng.</p>', changed: () => go("zalo") });
+      const back = () => { if (!ok()) return document.removeEventListener("visibilitychange", back); if (!document.hidden) zp.tick(); };
+      document.addEventListener("visibilitychange", back); act(m, zp.acts); await zp.tick();
     },
 
     async users(m, _a, ok) {

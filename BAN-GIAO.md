@@ -54,7 +54,8 @@ git status
 Máy chủ và phân quyền, trang quản trị, quét nhóm Zalo có tiến độ và báo cáo trùng, trợ lý AI, tên miền, chạy ngầm, app cài điện thoại (người lao động và cán bộ), đọc số lượng và giới tính kiểu "1.nam, 2-nữ, 3,- nữ", ẩn mã đơn với khách, bộ giải mã tin cũ theo bản Zalo tháng 12/2026.
 
 ## Chưa xác nhận trên thật
-- **Lấy tin cũ 1-3 ngày từ điện thoại:** bộ giải mã đã chạy được, nhưng chưa lần nào đồng bộ trọn vẹn. Lần 1 điện thoại chưa bấm kịp, lần 2 Zalo không đáp (`Request timed out (cmd 590)`), đã thêm tự thử lại. Cách thử: Quản trị → Quét đơn → Quét đơn trong Zalo, chọn 3 ngày, rồi trong 3 phút mở Zalo trên điện thoại bấm **Đồng bộ ngay**. Xem kết quả trong nhật ký.
+- **Lấy tin cũ 1-3 ngày từ điện thoại:** bộ giải mã đã chạy được, nhưng chưa lần nào đồng bộ trọn vẹn. Lần 1 điện thoại chưa bấm kịp, lần 2 Zalo không đáp (`Request timed out (cmd 590)`), lần 3 (12:29 ngày 26/12) điện thoại im lặng hết 3 phút. Lần 3 bấm trên máy Mi 9T Pro; nhiều khả năng Zalo đang nối với web nằm trên điện thoại khác, chưa xác nhận được. Đã sửa: hiện tên Zalo đang nối, im 25 giây thì gọi lại (tổng khoảng 4 phút), nối Zalo khác ngay ở trang Quét đơn. Cách thử: Quản trị → Quét đơn, xem khung đầu trang đang nối Zalo nào, bấm Quét đơn trong Zalo, mở đúng Zalo đó bấm **Đồng bộ ngay**. Lỗi thì nhật ký ghi `đã gọi N lần, điện thoại báo: ...`: "không gì cả" là không tới được điện thoại, có `transfer_status:2` là Zalo chạy ngầm, `:3` là đã hiện hộp hỏi.
+- Nút mở Zalo trên Android dạng `intent://` và đăng nhập Zalo bằng ảnh mã QR lưu sẵn trên cùng điện thoại: chưa thử trên máy thật.
 - Tự lấy tin cũ ngay lúc quét mã QR đăng nhập Zalo.
 - Micro của trợ lý và việc cài app trên iPhone, Android thật.
 

@@ -3,6 +3,7 @@ const { encrypt, decrypt } = require("../security");
 
 const KEY = "zalo_session";
 const RETRY_MS = [10e3, 30e3, 60e3, 300e3];
+const BUSY = ["connecting", "waiting_qr", "scanned"], bare = id => String(id || "").replace(/^g/, "");
 
 const REASONS = {
   duplicate: "Tài khoản Zalo này vừa được mở trên Zalo Web ở nơi khác nên kết nối bị ngắt. Hãy đóng nơi đó rồi bấm Kết nối lại.",
@@ -11,18 +12,22 @@ const REASONS = {
 };
 
 const LOGIN_AT = "zalo_login_at";
+const NO_NAME = "Tài khoản Zalo";
 const PHONE_STEPS = {
-  calling: "Đang gọi tới điện thoại đang đăng nhập Zalo...",
-  sleeping: "Điện thoại chưa mở Zalo. Mở ứng dụng Zalo trên điện thoại lên giúp tôi.",
-  confirm: "Điện thoại đang hỏi. Mở Zalo trên điện thoại, hiện hộp \"Đồng bộ tin nhắn\" thì bấm Đồng bộ ngay. Có 3 phút để bấm.",
-  receiving: "Điện thoại đã đồng ý, đang nhận tin..."
+  calling: who => `Đang gọi tới ${who}. Mở Zalo này trên điện thoại đang đăng nhập nó.`,
+  silent: who => `Chưa thấy ${who} trả lời. Mở đúng Zalo này trên điện thoại và để màn hình sáng, web đang tự gọi lại.`,
+  sleeping: who => `Đã thấy điện thoại của ${who}, nhưng Zalo đang chạy ngầm. Mở Zalo lên màn hình để hộp hỏi hiện ra.`,
+  confirm: who => `Điện thoại của ${who} đang hỏi. Trong Zalo hiện hộp "Đồng bộ tin nhắn" thì bấm Đồng bộ ngay. Có 3 phút để bấm.`,
+  receiving: () => "Điện thoại đã đồng ý, đang nhận tin..."
 };
+/** Loại lỗi mà lỗi nằm ở phía điện thoại: trang quản trị hiện thêm cách kiểm tra đúng tài khoản và nút nối Zalo khác. */
+const PHONE_SIDE = /did not answer|did not come back|logged out/;
 const PHONE_ERRORS = [
   [/rejected/, "Yêu cầu đã bị từ chối trên điện thoại. Bấm thử lại và chọn đồng ý."], [/cancelled/, "Việc đồng bộ đã bị hủy trên điện thoại."],
-  [/busy/, "Điện thoại đang đồng bộ với một máy khác. Chờ vài phút rồi thử lại."], [/storage/, "Điện thoại sắp hết bộ nhớ nên không đồng bộ được."], [/logged out/, "Điện thoại đã đăng xuất Zalo."],
+  [/busy/, "Điện thoại đang đồng bộ với một máy khác. Chờ vài phút rồi thử lại."], [/storage/, "Điện thoại sắp hết bộ nhớ nên không đồng bộ được."], [/logged out/, "Zalo trên điện thoại đã đăng xuất. Mở Zalo, đăng nhập lại rồi bấm quét."],
   [/Request timed out/, "Đường truyền tới Zalo bị kẹt, web đang tự nối lại. Chờ khoảng 1 phút rồi bấm quét lại."],
   [/not confirmed/, "Hết 3 phút mà trên điện thoại chưa bấm Đồng bộ ngay. Mở sẵn Zalo trên điện thoại rồi bấm quét lại, hộp hỏi sẽ hiện trong Zalo."],
-  [/did not answer|did not come back/, "Điện thoại không trả lời. Mở sẵn ứng dụng Zalo trên điện thoại, để màn hình sáng, rồi thử lại."],
+  [/did not answer|did not come back/, who => `Đã gọi nhiều lần nhưng ${who} không trả lời.`],
   [/stopped sending/, "Điện thoại ngừng gửi giữa chừng. Giữ Zalo mở trên màn hình và thử lại, có thể chọn ít ngày hơn."],
   [/not connected|closed/i, "Mất kết nối tới Zalo. Vào mục Kết nối Zalo kiểm tra rồi thử lại."], [/not compatible|libzproto/, "Zalo vừa đổi phiên bản web nên cách lấy tin cũ tạm chưa dùng được. Tin mới vẫn đọc bình thường."]
 ];
@@ -32,6 +37,7 @@ class ZaloService {
   constructor({ db, settings, audit, groups, adapter, secretKey, sleep = ms => new Promise(r => setTimeout(r, ms)), pageDelayMs = 1200, maxPages = 20, retryMs = RETRY_MS, onLog = () => {}, onInfo = () => {} }) {
     Object.assign(this, { db, settings, audit, groups, adapter, secretKey, sleep, pageDelayMs, maxPages, retryMs, onLog, onInfo });
     this.state = "disconnected"; this.message = ""; this.account = null; this.session = null; this.qr = null; this.groupCache = null; this.attempt = 0; this.timer = null; this.epoch = 0;
+    this.swap = null; this.loginRun = 0; this.joined = null;
     this.phone = { state: "idle" }; this.onPhoneDone = null; this.kept = 0; this.reader = { state: "unknown" };
   }
 
@@ -39,51 +45,71 @@ class ZaloService {
   hasSavedSession() { return !!this.settings.getRaw(KEY); }
 
   status({ withQr = false } = {}) {
-    return { state: this.state, message: this.message, account: this.account, has_saved_session: this.hasSavedSession(), login_at: this.settings.getRaw(LOGIN_AT), qr: withQr ? this.qr : null, heard: this.connected && this.session.heard ? { ...this.session.heard, kept: this.kept } : null, phone_reader: this.reader.state };
+    return { state: this.state, message: this.message, account: this.account, has_saved_session: this.hasSavedSession(), login_at: this.settings.getRaw(LOGIN_AT), qr: withQr ? this.qr : null, heard: this.connected && this.session.heard ? { ...this.session.heard, kept: this.kept } : null, phone_reader: this.reader.state, groups_missing: this._missing(), swap: this.swap && { state: this.swap.state, message: this.swap.message, qr: withQr ? this.swap.qr : null } };
   }
+  /** Nhóm đang dùng mà tài khoản đang nối không tham gia: không bao giờ có tin. null = chưa biết. */
+  _missing() { return this.connected && this.joined ? this.groups.active().filter(g => !this.joined.has(bare(g.id))).map(g => g.name) : null; }
+  get who() { const a = this.account || {}; return `Zalo "${a.name || NO_NAME}"${a.phone_tail ? ` (số cuối ${a.phone_tail})` : ""}`; }
 
   _save() { if (this.session) this.settings.setRaw(KEY, encrypt(this.secretKey, JSON.stringify({ credentials: this.session.currentCredentials(), account: this.account }))); }
 
+  /** Lấy mã QR. Đang nối sẵn một tài khoản thì giữ nguyên nó cho tới khi tài khoản mới đăng nhập xong, bỏ dở giữa chừng không mất gì. */
   startQr(actor) {
-    if (this.state === "connected") throw new AppError(409, "Đang có tài khoản Zalo kết nối. Hãy ngắt trước khi đổi tài khoản.");
-    if (["waiting_qr", "scanned", "connecting"].includes(this.state)) return this.status({ withQr: true });
-    clearTimeout(this.timer);
-    const epoch = ++this.epoch, mine = () => epoch === this.epoch;
-    this.state = "connecting"; this.message = "Đang lấy mã QR từ Zalo..."; this.qr = null;
+    const swapping = this.connected, now = swapping ? this.swap : this;
+    if (now && BUSY.includes(now.state)) return this.status({ withQr: true });
+    if (!swapping) { clearTimeout(this.timer); this.epoch++; if (this.swap) { this.adapter.cancelQr(); this.swap = null; } }
+    const run = ++this.loginRun, epoch = this.epoch, mine = () => run === this.loginRun && (swapping || epoch === this.epoch);
+    const set = (state, message, qr = null) => { if (!mine()) return; if (swapping) this.swap = { state, message, qr }; else Object.assign(this, { state, message, qr }); };
+    set("connecting", "Đang lấy mã QR từ Zalo...");
     this.adapter.loginQr({
-      onQr: image => { if (mine()) { this.state = "waiting_qr"; this.qr = image; this.message = "Mở Zalo trên điện thoại, chọn Quét mã QR."; } },
-      onScanned: name => { if (mine()) { this.state = "scanned"; this.qr = null; this.message = `${name || "Bạn"} đã quét mã. Hãy bấm Đăng nhập trên điện thoại.`; } },
-      onExpired: () => { if (mine()) { this.state = "error"; this.qr = null; this.message = "Mã QR đã hết hạn. Bấm Lấy mã QR mới."; } },
-      onDeclined: () => { if (mine()) { this.state = "error"; this.qr = null; this.message = "Bạn đã từ chối đăng nhập trên điện thoại."; } }
+      onQr: image => set("waiting_qr", "Mở Zalo trên điện thoại, chọn Quét mã QR.", image),
+      onScanned: name => set("scanned", `${name || "Bạn"} đã quét mã. Hãy bấm Đăng nhập trên điện thoại.`),
+      onExpired: () => set("error", "Mã QR đã hết hạn. Bấm Lấy mã QR mới."),
+      onDeclined: () => set("error", "Bạn đã từ chối đăng nhập trên điện thoại.")
     }).then(async session => {
       if (!mine()) { session.stop(); return; }
-      await this._attach(session, epoch, actor);
+      const old = this.session; clearTimeout(this.timer); this.swap = null;
+      const next = ++this.epoch; if (old) old.stop();
+      if (!await this._attach(session, next, actor)) return;
       this.settings.setRaw(LOGIN_AT, new Date().toISOString());
-      this.audit.write(actor, "Kết nối Zalo", this.account.name);
+      this.audit.write(actor, old ? "Đổi tài khoản Zalo" : "Kết nối Zalo", this.account.name);
     }).catch(err => {
-      if (!mine()) return;
+      if (run !== this.loginRun) return;
       this.onLog("Đăng nhập Zalo lỗi:", err.message);
-      this.qr = null;
-      if (this.state !== "error") { this.state = "error"; this.message = "Không đăng nhập được Zalo. Kiểm tra mạng của máy chủ rồi thử lại."; }
+      const s = swapping ? this.swap : this; if (s && s.state !== "error") set("error", "Không đăng nhập được Zalo. Kiểm tra mạng của máy chủ rồi thử lại.");
     });
     return this.status({ withQr: true });
   }
 
-  cancelQr() { this.epoch++; this.adapter.cancelQr(); this.state = "disconnected"; this.qr = null; this.message = ""; }
+  cancelQr() {
+    this.loginRun++; this.adapter.cancelQr();
+    if (this.swap || this.connected) { this.swap = null; return; }
+    this.epoch++; this.state = "disconnected"; this.qr = null; this.message = "";
+  }
 
   async _attach(session, epoch, actor = null) {
-    this.session = session; this.qr = null; this.groupCache = null; this.kept = 0;
-    this.account = await session.account();
+    const before = this.account || {};
+    this.session = session; this.qr = null; this.groupCache = null; this.joined = null; this.kept = 0;
+    const a = await session.account(); if (epoch !== this.epoch) { session.stop(); return false; }
+    // Zalo có lúc không trả tên: cùng tài khoản thì giữ tên đã biết, để trang quản trị luôn nói được đang nối Zalo nào.
+    const same = before.uid === a.uid; this.account = { ...a, name: a.name || (same && before.name) || NO_NAME, phone_tail: a.phone_tail || (same && before.phone_tail) || null };
+    if (!same && this.phone.state !== "idle") this.phone = { state: "idle" };
     this._save();
     this.state = "connected"; this.message = ""; this.onInfo("Đã kết nối Zalo, đang nghe tin nhóm");
     session.listen({
       onConnected: () => { if (epoch === this.epoch) { this.attempt = 0; this.state = "connected"; this.message = ""; } },
-      onMessage: m => { if (epoch === this.epoch && this.receive(m, "truc_tiep")) this.kept++; },
+      onMessage: m => { if (epoch !== this.epoch) return; if (this.joined) this.joined.add(bare(m.group_id)); if (this.receive(m, "truc_tiep")) this.kept++; },
       // Đã tích đồng bộ ngay lúc quét QR: lấy luôn tin 3 ngày của các nhóm đang dùng, khỏi hỏi điện thoại lần nữa.
       onSyncOffer: () => { if (epoch === this.epoch && this.connected && this.phone.state !== "running" && this.groups.active().length) { try { this.syncPhone(actor, 3); } catch (err) { this.onLog("Tự lấy tin cũ lỗi:", err.message); } } },
       onClosed: why => { if (epoch === this.epoch) this._closed(why); }
     });
-    this.checkReader(epoch);
+    this.checkReader(epoch); this.checkGroups(epoch); return true;
+  }
+
+  async checkGroups(epoch = this.epoch) {
+    if (!this.session || !this.session.joinedIds) return;
+    try { const ids = await this.session.joinedIds(); if (epoch !== this.epoch) return; this.joined = new Set(ids.map(bare)); const none = this._missing(); if (none && none.length) this.onInfo(`Tài khoản Zalo đang nối không có trong ${none.length} nhóm đang dùng`); }
+    catch (err) { this.onLog("Xem nhóm của tài khoản Zalo lỗi:", err.message); }
   }
 
   /** Thử bộ giải mã tin cũ ngay khi kết nối. Kết quả ghi vào nhật ký và hiện ở trang Quét đơn. */
@@ -116,7 +142,7 @@ class ZaloService {
     const epoch = ++this.epoch;
     this.state = "connecting"; this.message = "Đang kết nối lại Zalo...";
     try {
-      const data = JSON.parse(decrypt(this.secretKey, saved));
+      const data = JSON.parse(decrypt(this.secretKey, saved)); this.account ||= data.account || null;
       const session = await this.adapter.restore(data.credentials);
       if (epoch !== this.epoch) { session.stop(); return this.status(); }
       await this._attach(session, epoch);
@@ -130,7 +156,7 @@ class ZaloService {
   }
 
   disconnect(actor) {
-    this.epoch++; clearTimeout(this.timer);
+    this.epoch++; this.loginRun++; clearTimeout(this.timer); if (this.swap) { this.adapter.cancelQr(); this.swap = null; }
     if (this.session) this.session.stop();
     const name = this.account ? this.account.name : "";
     Object.assign(this, { session: null, account: null, state: "disconnected", message: "", qr: null, groupCache: null });
@@ -144,6 +170,7 @@ class ZaloService {
   async listJoinedGroups({ refresh = false } = {}) {
     const s = this._need();
     if (!this.groupCache || refresh || Date.now() - this.groupCache.at > 5 * 60e3) this.groupCache = { at: Date.now(), list: await s.listGroups() };
+    this.joined = new Set(this.groupCache.list.map(g => bare(g.id)));
     return this.groupCache.list;
   }
 
@@ -164,7 +191,7 @@ class ZaloService {
     catch (err) { this.onLog("Hỏi tên người đăng lỗi:", err.message); }
   }
 
-  phoneStatus() { return { ...this.phone, text: this.phone.step ? PHONE_STEPS[this.phone.step] : this.phone.message || "" }; }
+  phoneStatus() { return { ...this.phone, text: this.phone.step ? PHONE_STEPS[this.phone.step](this.who) : this.phone.message || "" }; }
 
   /**
    * Zalo chỉ trả tin nhóm kể từ lúc máy này đăng nhập. Tin cũ hơn chỉ còn trên điện thoại, nên phải xin điện thoại gửi sang.
@@ -185,9 +212,9 @@ class ZaloService {
       Object.assign(job, { state: "done", step: null, saved, groups: groups.size, message: `Đã lấy ${saved} tin mới từ ${groups.size} nhóm.${lost.length ? ` Trong ${n} ngày qua điện thoại không có tin của: ${lost.join(", ")}.` : ""}` });
       if (saved && this.onPhoneDone) this.onPhoneDone(actor, job);
     }).catch(err => {
-      this.onLog("Lấy tin cũ từ điện thoại lỗi:", err.message);
+      this.onLog("Lấy tin cũ từ điện thoại lỗi:", err.message, err.trace ? `(${err.trace})` : "");
       const known = PHONE_ERRORS.find(([re]) => re.test(err.message));
-      Object.assign(job, { state: "error", step: null, message: known ? known[1] : "Chưa lấy được tin cũ từ điện thoại. Thử lại sau ít phút." });
+      Object.assign(job, { state: "error", step: null, phone_side: PHONE_SIDE.test(err.message), message: known ? (typeof known[1] === "function" ? known[1](this.who) : known[1]) : "Chưa lấy được tin cũ từ điện thoại. Thử lại sau ít phút." });
     });
     return this.phoneStatus();
   }

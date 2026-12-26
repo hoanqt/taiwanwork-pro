@@ -12,6 +12,8 @@ const chunk = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) =
 
 const bare = id => String(id || "").replace(/^g/, ""); // Zalo có chỗ ghi mã nhóm kèm chữ g ở đầu
 const REQUEST_SYNC = 590, DEAF_MS = 10 * 60e3;
+// Thư viện chỉ gọi điện thoại một lần rồi ngồi chờ. Lời gọi không tới nơi (Zalo chưa mở, máy vừa ngủ) thì mở Zalo sau đó cũng không thấy hộp hỏi. Nên im lặng 25 giây là gọi lại, trong khoảng 4 phút.
+const SILENT_MS = 25e3, IDLE_MS = 40e3, CONFIRM_MS = 180e3, CALL_MS = 240e3;
 const QUIET = { logging: false, checkUpdate: false, selfListen: true };
 
 /** Đưa tin nhắn của zca-js về dạng chung của hệ thống. Trả null nếu không phải tin nhóm. */
@@ -44,16 +46,19 @@ function mapSynced(m, groupId, uid, name) {
 }
 
 class ZcaSession {
-  constructor(api, credentials) { this.api = api; this.credentials = credentials; this.heard = { since: Date.now(), group: 0, unreadable: 0, last_at: null }; this.tempKey = ""; }
+  constructor(api, credentials) { this.api = api; this.credentials = credentials; this.heard = { since: Date.now(), group: 0, unreadable: 0, last_at: null }; this.tempKey = ""; this.syncSeen = []; }
 
+  /** Tên và 3 số cuối của tài khoản đang nối, để người dùng biết phải mở Zalo nào. Không đưa cả số điện thoại ra ngoài. */
   async account() {
     const uid = String(this.api.getOwnId());
     try {
-      const r = await this.api.fetchAccountInfo();
-      const p = r.profile || r;
-      return { uid, name: p.displayName || p.zaloName || "Tài khoản Zalo" };
-    } catch { return { uid, name: "Tài khoản Zalo" }; }
+      const r = await this.api.fetchAccountInfo(), p = r.profile || r, digits = String(p.phoneNumber || "").replace(/\D/g, "");
+      return { uid, name: p.displayName || p.zaloName || "", phone_tail: digits.length >= 9 ? digits.slice(-3) : null };
+    } catch { return { uid, name: "", phone_tail: null }; }
   }
+
+  /** Mã các nhóm tài khoản này đang tham gia, để biết nhóm đang dùng có thuộc tài khoản đang nối không. */
+  async joinedIds() { return Object.keys((await this.api.getAllGroups()).gridVerMap || {}).map(bare); }
 
   currentCredentials() {
     try { const cookies = this.api.getCookie().toJSON().cookies; if (cookies && cookies.length) return { ...this.credentials, cookie: cookies }; } catch { /* giữ phiên cũ */ }
@@ -100,15 +105,30 @@ class ZcaSession {
     const { runSyncSession, SyncTaskPriority, SyncDeviceStatus: S } = syncLib("session.cjs"), { decodeConversationChunk, decodeMessageChunk, SyncConversationType } = syncLib("proto.cjs");
     const steps = { [S.Idle]: "sleeping", [S.WaitingConfirm]: "confirm", [S.Active]: "receiving", [S.Confirmed]: "receiving", [S.BypassConfirmed]: "receiving" };
     const ctx = this.api.getContext(), zproto = await decoder.loadZProto(ctx), identity = zproto.generateKeyPair(), LIMIT = 2147483647;
-    let index = 0, key = this.tempKey; this.tempKey = "";
+    let index = 0, key = this.tempKey, calls = 0, state = null; this.tempKey = ""; this.syncSeen = [];
     // Người dùng tích "Đồng bộ tin nhắn" lúc quét QR thì Zalo cho một khóa dùng một lần, gửi kèm để điện thoại không hỏi lại.
-    const l = this.api.listener, line = { on: l.on.bind(l), off: l.off.bind(l), sendRequest: (cmd, sub, data, ms) => { if (cmd === REQUEST_SYNC && key) { data = { ...data, tempKey: key }; key = ""; } return l.sendRequest(cmd, sub, data, cmd === REQUEST_SYNC ? 20000 : ms); } };
-    const ask = (type, priority, queries) => runSyncSession(ctx, line, zproto, identity, { type, priority, queries, index: index++, deviceName: "Chrome - Windows", confirmTimeout: 180000, batchTimeout: 60000, onDeviceStatus: s => { if (steps[s]) onStep(steps[s]); } });
-    // Zalo có lúc không đáp yêu cầu đầu tiên. Thử lại một lần; vẫn im thì đường truyền đã kẹt, ngắt để web tự nối lại.
+    const l = this.api.listener, line = { on: l.on.bind(l), off: l.off.bind(l), sendRequest: (cmd, sub, data, ms) => { if (cmd === REQUEST_SYNC && key) data = { ...data, tempKey: key }; return l.sendRequest(cmd, sub, data, cmd === REQUEST_SYNC ? 20000 : ms); } };
+    const times = this.times || { silent: SILENT_MS, idle: IDLE_MS, confirm: CONFIRM_MS, call: CALL_MS };
+    const ask = (type, priority, queries) => {
+      state = null; calls++;
+      return runSyncSession(ctx, line, zproto, identity, {
+        type, priority, queries, index, deviceName: "Chrome - Windows", batchTimeout: 60000,
+        // Thư viện đọc lại số này mỗi khi điện thoại báo trạng thái: chưa đáp thì chờ ngắn để gọi lại, đang hỏi người dùng thì chờ lâu.
+        get confirmTimeout() { return state === null ? times.silent : state === S.Idle ? times.idle : times.confirm; },
+        onDeviceStatus: s => { state = s; key = ""; if (steps[s]) onStep(steps[s]); }
+      });
+    };
     const run = async (...a) => {
-      for (let turn = 0; ; turn++) {
-        try { return await ask(...a); }
-        catch (err) { if (!/Request timed out/.test(err.message)) throw err; if (turn) { if (l.ws) l.ws.terminate(); throw err; } await new Promise(r => setTimeout(r, this.retryWait ?? 3000)); }
+      const until = Date.now() + times.call;
+      for (let kept = 0; ;) {
+        try { const r = await ask(...a); index++; return r; }
+        catch (err) {
+          if (/did not answer|did not come back/.test(err.message) && Date.now() < until) { onStep(state === S.Idle ? "sleeping" : "silent"); continue; }
+          // Zalo có lúc không nhận yêu cầu đầu tiên. Thử lại một lần; vẫn im thì đường truyền đã kẹt, ngắt để web tự nối lại.
+          if (/Request timed out/.test(err.message) && !kept++) { await new Promise(r => setTimeout(r, this.retryWait ?? 3000)); continue; }
+          if (/Request timed out/.test(err.message) && l.ws) l.ws.terminate();
+          err.trace = `đã gọi ${calls} lần, điện thoại báo: ${this.syncSeen.join(" ") || "không gì cả"}`; throw err;
+        }
       }
     };
     const real = async ids => { const out = new Map(); for (const part of chunk([...ids], 50)) for (const [k, v] of Object.entries((await this.api.decryptGlobalID(part)).data || {})) if (v) out.set(k, String(v)); return out; };
@@ -139,7 +159,10 @@ class ZcaSession {
     });
     // Máy ngủ dậy hoặc đổi mạng có thể để lại kết nối chết mà không báo. Quá lâu không nghe thấy gì thì ngắt để nối lại.
     this.watch = setInterval(() => { const ws = l.ws; if (!ws || ws.readyState !== 1) return; if (Date.now() - beat > DEAF_MS) ws.terminate(); else try { ws.ping(); } catch { /* đang đóng */ } }, 60e3); this.watch.unref();
-    l.on("sync_event", e => { const d = e.data || {}, k = d.temp_key || d.tempKey; if (e.act === "transfer_after_login" && k) { this.tempKey = String(k); onSyncOffer(); } });
+    l.on("sync_event", e => {
+      const d = e.data || {}, k = d.temp_key || d.tempKey; if (this.syncSeen.length < 40) this.syncSeen.push(`${e.act}${d.status === undefined ? "" : `:${d.status}`}`);
+      if (e.act === "transfer_after_login" && k) { this.tempKey = String(k); onSyncOffer(); }
+    });
     l.on("message", m => {
       const x = mapMessage(m), group = m && m.type === ThreadType.Group;
       if (group) { this.heard.group++; this.heard.last_at = Date.now(); if (!x) this.heard.unreadable++; }

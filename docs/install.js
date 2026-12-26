@@ -12,6 +12,8 @@
   window.TWApp = {
     ios, embedded, installed, done: false,
     phone: () => /Android/i.test(ua) || ios,
+    /** Link mở app Zalo. Android: không mở được thì sang trang Zalo trên CH Play (có nút Mở), không im lặng như link zalo:// thường. */
+    zalo: /Android/i.test(ua) ? `intent://#Intent;scheme=zalo;package=com.zing.zalo;S.browser_fallback_url=${encodeURIComponent("https://play.google.com/store/apps/details?id=com.zing.zalo")};end` : "zalo://",
     onChange: f => subs.push(f),
     /** Trả về "xong" nếu trình duyệt tự cài, ngược lại là các bước bằng chữ để trang hiện ra. */
     async install() {

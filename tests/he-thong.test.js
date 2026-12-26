@@ -365,6 +365,44 @@ test("Cầu nối Zalo: chỉ xin điện thoại nội dung nhóm đã chọn, 
   } finally { decoder.loadZProto = realLoad; for (const [id, v] of Object.entries(old)) { if (v) require.cache[id] = v; else delete require.cache[id]; } }
 });
 
+test("Gọi điện thoại lấy tin cũ: Zalo chưa mở thì gọi lại, mở ra là thấy hộp hỏi; im mãi mới báo lỗi kèm dấu vết", async () => {
+  // Chạy với phần đồng bộ thật của zca-js, chỉ giả đường truyền và điện thoại: điện thoại không giữ lại lời gọi lúc nó chưa mở Zalo.
+  const { EventEmitter } = require("events"), decoder = require("../server/zalo/zproto"), realLoad = decoder.loadZProto; decoder.loadZProto = async () => ({ generateKeyPair: () => ({ publicKey: new Uint8Array(32), privateKey: new Uint8Array(32) }) });
+  const zca = require("zca-js"), login = zca.Zalo.prototype.login, line = new EventEmitter(), sent = []; let phone = () => {};
+  line.sendRequest = async (cmd, _sub, data) => { sent.push({ cmd, ...data }); if (cmd === 590) setTimeout(() => phone(data, status => line.emit("sync_event", { act: "transfer_status", data: { syncId: data.syncId, status } })), 1); return { code: 0, data: {} }; }; line.start = line.stop = () => {};
+  zca.Zalo.prototype.login = async () => ({ getContext: () => ({}), listener: line, getOwnId: () => "7", fetchAccountInfo: async () => ({ profile: { displayName: "Zalo Thử", phoneNumber: "0900000321" } }), getAllGroups: async () => ({ gridVerMap: { g12: "1", 34: "1" } }) });
+  try {
+    const { ZcaAdapter } = require("../server/zalo/zca-adapter"), s = await new ZcaAdapter().restore({}), steps = []; s.listen({ onMessage() {}, onConnected() {}, onClosed() {} }); s.times = { silent: 15, idle: 30, confirm: 2000, call: 400 };
+    assert.deepEqual(await s.account(), { uid: "7", name: "Zalo Thử", phone_tail: "321" }, "chỉ đưa ra 3 số cuối"); assert.deepEqual((await s.joinedIds()).sort(), ["12", "34"]);
+    let turn = 0; phone = (_d, say) => { turn++; if (turn === 3) say(2); if (turn === 4) { say(3); setTimeout(() => say(6), 60); } };
+    await assert.rejects(s.phoneHistory(["12"], 100, x => steps.push(x)), e => /rejected/.test(e.message) && /đã gọi 4 lần/.test(e.trace) && /transfer_status:2 transfer_status:3 transfer_status:6/.test(e.trace));
+    assert.deepEqual(steps, ["silent", "silent", "sleeping", "sleeping", "confirm"]); const calls = sent.filter(x => x.cmd === 590); assert.equal(calls.length, 4); assert.equal(new Set(calls.map(x => x.syncId)).size, 4); assert.ok(calls.every(x => x.ussidx === 0), "gọi lại vẫn là yêu cầu đầu tiên"); assert.equal(sent.filter(x => x.cmd === 591).length, 4, "lần gọi cũ được đóng trước khi gọi lại");
+    phone = () => {}; await assert.rejects(s.phoneHistory(["12"], 100), e => /did not answer/.test(e.message) && /không gì cả/.test(e.trace)); s.stop();
+  } finally { zca.Zalo.prototype.login = login; decoder.loadZProto = realLoad; }
+});
+
+test("Trang quản trị biết đang nối Zalo nào; đổi Zalo khác không làm mất kết nối cũ cho tới khi đăng nhập xong", async () => {
+  const w = await boot(), z = w.zalo, tk = w.tokens.super_admin, status = async () => (await w.call("GET", "/admin/zalo", { token: tk })).data;
+  z.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]); await wait(10);
+  let v = await status(); assert.deepEqual([v.account.name, v.account.phone_tail, v.groups_missing, v.swap], ["Zalo Phụ Thử", "321", [], null]);
+  z.steps = ["silent"]; z.phoneFail = "The phone did not answer the sync request, make sure it is online"; let go; z.phoneWait = new Promise(r => { go = r; });
+  const run = (await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 3 } })).data; assert.match(run.text, /Zalo "Zalo Phụ Thử" \(số cuối 321\)/); go(); await w.sys.zalo.phonePromise;
+  const end = (await w.call("GET", "/admin/zalo/phone-sync", { token: tk })).data; assert.equal(end.phone_side, true); assert.match(end.message, /Zalo Phụ Thử.*không trả lời/);
+
+  // Bỏ dở: Zalo cũ vẫn nghe tin.
+  z.autoLogin = false; const old = z.session; let r = await w.call("POST", "/admin/zalo/qr", { token: tk }); assert.equal(r.status, 200); await wait(5); v = await status(); assert.equal(v.state, "connected"); assert.equal(v.swap.state, "waiting_qr"); assert.match(v.swap.qr, /^data:image/);
+  await w.mk("recruiter", "0900000022"); assert.equal((await w.call("GET", "/admin/zalo", { token: w.tokens.recruiter })).data.swap.qr, null, "chỉ Super Admin thấy mã QR");
+  const drop = z.finish; await w.call("POST", "/admin/zalo/qr/cancel", { token: tk }); drop(); await wait(10); v = await status(); assert.deepEqual([v.state, v.swap, v.account.uid, old.stopped], ["connected", null, "1", false]);
+  old.h.onMessage(msg("A", order({ code: "MS 9101" }))); assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM zalo_messages").n, 1);
+
+  // Đăng nhập xong: chuyển hẳn sang Zalo mới, lỗi của lần gọi trước không còn, nhóm không thuộc Zalo mới được báo.
+  await w.call("POST", "/admin/zalo/qr", { token: tk }); await wait(5); z.account = { uid: "2", name: "Zalo Mới", phone_tail: null }; z.joined = [{ id: "B", name: "Nhóm B", member_count: 5 }]; z.finish(); await wait(20);
+  v = await status(); assert.deepEqual([v.state, v.account.name, v.swap, v.groups_missing, old.stopped], ["connected", "Zalo Mới", null, ["Nhóm A"], true]); assert.equal(w.sys.zalo.phoneStatus().state, "idle");
+  // Zalo không trả tên khi nối lại: vẫn giữ tên đã biết.
+  z.account = { uid: "2", name: "", phone_tail: null }; z.session.h.onClosed("network"); await wait(60); assert.equal((await status()).account.name, "Zalo Mới");
+  await w.stop();
+});
+
 test("Bộ giải mã tin cũ: tệp lạ thì báo không tương thích, không làm sập web; hỏng thì trang Quét đơn biết trước", async () => {
   const { instantiate } = require("../server/zalo/zproto"); assert.throws(() => instantiate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]), null), e => e.code === "ZPROTO" && /missing export/.test(e.message));
   const w = await boot(); w.zalo.checkFails = "libzproto is not compatible: thử"; await w.connect(); await new Promise(r => setTimeout(r, 30));

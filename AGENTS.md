@@ -17,6 +17,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 - Thanh trợ lý nổi (`#dock` trong `public/`) theo đơn đang ở ngang tầm mắt nhờ `data-id` trên mỗi `.order-card`. Đổi mẫu thẻ đơn thì giữ `data-id`. Nút cam chỉ dành cho việc nói.
 - Không đọc, lưu tin của nhóm Zalo chưa được thêm trong mục Nhóm Zalo. Không gửi tin Zalo.
 - Lấy tin cũ từ điện thoại phải đi qua `phoneHistory()` trong `server/zalo/zca-adapter.js`. Không gọi `api.syncMessages` vì lệnh đó tải cả chat riêng. Hàm này dùng tệp nội bộ của `zca-js`, nên đổi phiên bản thư viện thì phải chạy lại kiểm thử và thử với Zalo thật. Bộ giải mã là `server/zalo/zproto.js` của mình (bản trong zca-js 2.4.0 hỏng từ khi Zalo đổi tệp libzproto tháng 12/2026); mỗi lần kết nối Zalo, web tự thử bộ này và ghi kết quả vào nhật ký.
+- Hộp "Đồng bộ tin nhắn" chỉ hiện trên điện thoại đang đăng nhập đúng tài khoản Zalo mà web đang nối. Web không đọc được Zalo trên máy đang đăng nhập tài khoản nào, nên trang quản trị phải luôn nói rõ tên và 3 số cuối của Zalo đang nối (`zaloPanel` trong `public/admin.js`), không đưa cả số điện thoại ra. Đổi tài khoản thì giữ kết nối cũ tới khi tài khoản mới đăng nhập xong (`swap` trong `server/zalo/service.js`).
 - Không cho trợ lý AI công cụ ghi dữ liệu. Nó chỉ đề xuất, người dùng bấm nút mới lưu.
 - Không bịa số: chưa biết thời gian còn lại thì trả `null`, thiếu thông tin đơn thì để trống và báo thiếu.
 - Không xóa cứng đơn hàng. Dùng Lưu trữ.
