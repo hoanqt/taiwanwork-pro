@@ -3,7 +3,7 @@
 # Android ở đây là hệ Termux chạy trong Docker, KHÔNG phải điện thoại thật: chưa thử được việc hãng máy tự tắt ứng dụng nền.
 set -uo pipefail
 T=dien-thoai-thu; P=/data/data/com.termux/files; APP=$P/home/taiwanwork
-xem() { docker exec -u system $T bash -c "cloudflared --version; timeout 25 cloudflared tunnel --no-autoupdate --url http://127.0.0.1:3000; echo ma \$?" 2>&1 | tail -n 40; docker exec -u system $T bash -c "tail -n 40 $APP/data/nhat-ky-chay-ngam.txt; cat $APP/data/nhat-ky-cap-nhat.txt; tail -n 20 $P/home/taiwanwork-cai-dat.log" 2>/dev/null; cat may-cu.log; }
+xem() { docker exec -u system $T bash -c "cloudflared --version; SSL_CERT_FILE=$P/usr/etc/tls/cert.pem timeout 25 cloudflared tunnel --no-autoupdate --url http://127.0.0.1:3000; echo ma \$?" 2>&1 | tail -n 40; docker exec -u system $T bash -c "tail -n 40 $APP/data/nhat-ky-chay-ngam.txt; cat $APP/data/nhat-ky-cap-nhat.txt; tail -n 20 $P/home/taiwanwork-cai-dat.log" 2>/dev/null; cat may-cu.log; }
 bao() { if [ "$1" = 0 ]; then echo "ĐẠT: $2"; else echo "TRƯỢT: $2"; xem; exit 1; fi; }
 dt() { docker exec -u system -e CAP_NHAT_MOI_GIAY=15 -e BO_QUA_KIEM_THU=1 $T bash -c "$1"; }
 song() { for i in $(seq 1 60); do curl -fsS -m 3 http://127.0.0.1:3000/api/health >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }

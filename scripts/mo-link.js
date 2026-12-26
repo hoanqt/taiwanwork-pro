@@ -34,6 +34,12 @@ function findLink(text) {
   return m ? m[0] : "";
 }
 
+/** Trên Android, cloudflared dùng danh sách chứng chỉ do Termux cập nhật: danh sách của điện thoại cũ có thể thiếu hoặc hết hạn. */
+function toolEnv(env = process.env, platform = process.platform) {
+  const cert = platform === "android" ? path.join(env.PREFIX || "", "etc", "tls", "cert.pem") : "";
+  return cert && !env.SSL_CERT_FILE && fs.existsSync(cert) ? { ...env, SSL_CERT_FILE: cert } : env;
+}
+
 /** Dòng lỗi của cloudflared; nó tắt ngay mà không ghi ERR thì lấy mấy dòng cuối, nếu không sẽ không biết vì sao. */
 function toolError(log) { const all = log.split("\n").filter(l => l.trim()), err = all.filter(l => / ERR /.test(l)); return (err.length ? err : all).slice(-3).join("\n"); }
 
@@ -140,7 +146,7 @@ async function main() {
     for (let round = 0; !stopping; round++) {
       if (round) { console.log("\nLink cũ đã mất kết nối, đang mở link mới..."); fs.rmSync(LINK_FILE, { force: true }); await wait(Math.min(60, 5 * round) * 1000); }
       let log = "", exited = false;
-      tunnel = spawn(tool, fixed ? ["tunnel", "--no-autoupdate", "--config", tunnelConfig, "run"] : ["tunnel", "--no-autoupdate", "--url", local], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+      tunnel = spawn(tool, fixed ? ["tunnel", "--no-autoupdate", "--config", tunnelConfig, "run"] : ["tunnel", "--no-autoupdate", "--url", local], { env: toolEnv(), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
       tunnel.once("exit", () => { exited = true; }); tunnel.once("error", () => { exited = true; });
       const read = d => { log = (log + d).slice(-20000); }; tunnel.stdout.on("data", read); tunnel.stderr.on("data", read);
       console.log(fixed ? `Đang nối ${fixed} vào máy này...` : "Đang mở link ra internet...");
@@ -160,4 +166,4 @@ async function main() {
 }
 
 if (require.main === module) main();
-module.exports = { findLink, toolError, getTool, messageFor, reachable, yieldTo, TOOLS };
+module.exports = { findLink, toolError, toolEnv, getTool, messageFor, reachable, yieldTo, TOOLS };

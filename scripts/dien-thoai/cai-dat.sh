@@ -15,7 +15,7 @@ main() {
   say "1/4 Cai cong cu, mat vai phut. Giu man hinh sang."
   local OPT=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold) i
   for i in 1 2 3 4; do
-    if apt-get update -q >>"$LOG" 2>&1 && apt-get -yq "${OPT[@]}" full-upgrade >>"$LOG" 2>&1 && apt-get -yq "${OPT[@]}" install nodejs-lts git cloudflared curl >>"$LOG" 2>&1; then break; fi
+    if apt-get update -q >>"$LOG" 2>&1 && apt-get -yq "${OPT[@]}" full-upgrade >>"$LOG" 2>&1 && apt-get -yq "${OPT[@]}" install nodejs-lts git cloudflared curl ca-certificates >>"$LOG" 2>&1; then break; fi
     if [ "$i" = 4 ]; then tail -n 15 "$LOG"; echo "Khong cai duoc cong cu. Kiem tra Wi-Fi va bo nho trong roi chay lai."; exit 1; fi
     sleep 10
   done
