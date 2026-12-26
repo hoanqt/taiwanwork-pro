@@ -1,6 +1,12 @@
 node_modules/
+data/
 .env
-server/data/*.sqlite
-agents/state/*.json
-.vercel/
 *.log
+*.sqlite
+*.sqlite-*
+cong-cu/
+LINK-NHAN-VIEN.txt
+KHOI-TAO-MAY-CHU.txt
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/

@@ -1,0 +1,77 @@
+# Bàn giao dự án "website XKLĐ"
+
+Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là hiện trạng và việc còn dở. Xong việc nào thì sửa lại tệp này.
+
+## Hiện trạng
+- Web thật: https://donhangxkld.dpdns.org, trang quản trị thêm `/admin.html`.
+- Web chạy trên **điện thoại Android cũ của chủ dự án** (Xiaomi Mi 9T Pro, MIUI 12.5.2, ứng dụng Termux) từ 12:12 ngày 26/12/2026, ra internet qua Cloudflare Tunnel. Điện thoại mất điện, mất Wi-Fi hoặc MIUI tắt Termux là web tắt (Error 1033 hoặc 530). Cách bật lại: mở Termux trên điện thoại đó.
+- Máy Windows đã nghỉ: `data/DA-CHUYEN-MAY-CHU.txt` chặn không cho web chạy lại ở đó. Dữ liệu trên máy Windows là bản cũ từ lúc chuyển. **Không xóa tệp chặn khi điện thoại còn chạy web.**
+- Nhánh đang dùng: `claude/he-thong-that`. Nhánh `main` là bản cũ chạy GitHub Pages; chủ dự án chưa đồng ý gộp hay thay.
+- Dữ liệu nằm trên điện thoại, trong `~/taiwanwork` của Termux: `data/taiwanwork.sqlite`, sao lưu hằng ngày `data/sao-luu`, khóa `.env`, `data/secret.key`, `data/cloudflare/`. Máy Windows bật lên là tự chép thêm một bản về `data/sao-luu` của nó, mỗi ngày và sau mỗi lần web đổi bản, giữ 30 bản.
+
+## Đưa bản sửa lên web thật
+**Đẩy lên nhánh `claude/he-thong-that` là lên web thật.** Điện thoại hỏi GitHub 2 phút một lần, chỉ lấy commit đạt cả hai mục kiểm thử (Ubuntu và Windows), sao lưu trước, bản mới không chạy được thì tự quay về bản cũ. Phiên trên mây làm được trọn vẹn, chủ dự án chỉ cần nhắn từ điện thoại.
+1. Lấy bản mới: `node scripts/dong-bo.js lay`. Sửa, thêm ca kiểm thử. Chưa chắc thì sửa trên nhánh khác.
+2. Đổi phần chạy trên điện thoại (`scripts/`, `server/move.js`) thì đẩy nhánh thử trước, chờ mục "Thử điện thoại Android" đạt.
+3. `node scripts/dong-bo.js len-web "mô tả bản sửa"`: tự chép `docs/`, chặn số điện thoại và khóa, ghép với bản sửa từ máy khác, kiểm thử, đẩy lên rồi chờ web thật chạy đúng bản đó. Xem thêm https://donhangxkld.dpdns.org/api/health: `zalo` phải là `true`.
+4. `version` không đổi: bản đó chưa đạt kiểm thử, hoặc đã bị quay về. Nhờ chủ dự án vào Cài đặt → Máy đang chạy web → **Chép nhật ký gửi Claude**.
+
+- Sửa ở máy Windows (Claude Code, Antigravity) hay từ điện thoại (Claude) đều dùng đúng các bước trên. GitHub là nơi hai bên gặp nhau, web thật chỉ lấy từ GitHub. Hai bên cùng sửa một chỗ thì lệnh dừng lại, giữ nguyên cả hai và báo tên tệp.
+- Chỉ code đi qua GitHub. Đơn hàng, tài khoản được chép về máy Windows làm bản dự phòng, không bao giờ lên GitHub và không chép ngược từ máy Windows lên web.
+- **Phần tự đồng bộ trên máy Windows** (`scripts/tu-dong-bo.js`) chạy ngầm, tự bật khi mở máy (tệp `TaiwanWork-dong-bo.bat` trong thư mục Startup) hoặc khi mở Claude Code: 3 phút lấy bản mới một lần, tệp sửa để yên 10 phút thì tự kiểm thử và đưa lên web. Nhật ký `data/nhat-ky-dong-bo.txt`. Xem: `node scripts/tu-dong-bo.js tinh-trang`; tắt: `tat`; bật lại: `bat`. Bản sửa bị kẹt được gửi sang nhánh `claude/cho-xu-ly-...`, cách xử lý ở `AGENTS.md`.
+- Không chạy web ở thư mục trên máy Windows nữa, mở lên là bị chặn. Muốn xem thử bản đang sửa: bấm đúp `CHAY-THU.bat`.
+- Không vào thẳng được điện thoại từ xa. Việc cần gõ trong Termux thì phải nhờ chủ dự án.
+- 12:43 ngày 26/12/2026: đưa thử bản sửa đầu tiên từ máy Windows lên web thật bằng `len-web`.
+
+## Bản lưu để quay về
+Bản lưu là nhánh `claude/ban-luu-NĂM-THÁNG-NGÀY` trên GitHub, giữ nguyên bản web thật đã chạy tốt. Chỉ có code, không có dữ liệu. Không sửa, không đẩy thêm vào các nhánh này. (Dùng nhánh chứ không dùng nhãn vì phiên Claude trên mây không đẩy được nhãn.)
+- Mỗi ngày, trước lần đưa lên đầu tiên, `len-web` tự lưu bản đang chạy. Lưu thêm bằng tay: `node scripts/dong-bo.js luu`. Xem danh sách, kèm 15 bản gần nhất: `node scripts/dong-bo.js ds`.
+- Quay về: `node scripts/dong-bo.js quay-ve TÊN`, TÊN là tên bản lưu hoặc 7 ký tự của một bản gần đây. Bản có trước phần tự đồng bộ thì lệnh từ chối. Lệnh tạo một bản sửa mới có nội dung như bản lưu nên không mất lịch sử, dữ liệu trên web giữ nguyên. Từ lúc lưu mà `MIGRATIONS` trong `server/db.js` đã đổi thì lệnh từ chối, vì bản cũ không mở được dữ liệu mới.
+
+## Điện thoại giữ web bị hỏng hoặc mất
+Bản dữ liệu mới nhất nằm trong `data/sao-luu` trên máy Windows. Chắc chắn điện thoại không còn chạy web rồi mới làm: chạy `CUU-HO.bat`, chọn khôi phục bản mới nhất; xóa `data/DA-CHUYEN-MAY-CHU.txt`; bấm đúp `CHAY-NGAM.bat`. Tên miền, tài khoản giữ nguyên. Cách này chưa thử trên máy thật.
+
+## Nối thư mục trên máy Windows với GitHub (đã làm)
+Thư mục đó được chép bằng tệp nén nên có thể chưa có `.git`. Kiểm tra bằng `git status`; nếu chưa có thì chạy lần lượt, cách này giữ nguyên mọi tệp đang có, kể cả `data/` và `.env`:
+
+```
+git init
+git remote add origin https://github.com/hoanqt/taiwanwork-pro.git
+git fetch origin claude/he-thong-that
+git symbolic-ref HEAD refs/heads/claude/he-thong-that
+git reset --mixed FETCH_HEAD
+git branch --set-upstream-to=origin/claude/he-thong-that
+git status
+```
+
+`git status` phải sạch. Có tệp khác thì xem khác gì và hỏi chủ dự án, **không** dùng `git checkout .`, `git reset --hard` hay `git clean` ở đây: các lệnh đó có thể xóa dữ liệu thật.
+
+## Những điều chủ dự án đã quyết
+- Đăng ký dịch vụ với tư cách cá nhân, không dùng công ty.
+- Hotline chỉ một số, nằm trong Cài đặt. Thông tin đơn chỉ hiện tên cán bộ phụ trách, bấm Liên hệ mới ra số.
+- Mã đơn chỉ admin và cán bộ đã đăng nhập thấy.
+- Chỉ quét nhóm Zalo đã thêm. "Nguồn lấy đơn - cán bộ" tự điền tên Zalo của người đăng.
+- Trợ lý nổi ở góc dưới, đi theo đơn đang xem, có nói và gõ. Chạy được không cần khóa API.
+- Giao diện ưu tiên điện thoại: gọn, dễ lọc.
+- Trả lời chủ dự án bằng tiếng Việt, ngắn, nói rõ cái gì chưa thử.
+
+## Đã xong
+Máy chủ và phân quyền, trang quản trị, quét nhóm Zalo có tiến độ và báo cáo trùng, trợ lý AI, tên miền, chạy ngầm, app cài điện thoại (người lao động và cán bộ), đọc số lượng và giới tính kiểu "1.nam, 2-nữ, 3,- nữ", ẩn mã đơn với khách, bộ giải mã tin cũ theo bản Zalo tháng 12/2026.
+
+## Chưa xác nhận trên thật
+- **Lấy tin cũ 1-3 ngày từ điện thoại:** bộ giải mã đã chạy được, nhưng chưa lần nào đồng bộ trọn vẹn. Lần 1 điện thoại chưa bấm kịp, lần 2 Zalo không đáp (`Request timed out (cmd 590)`), lần 3 (12:29 ngày 26/12) điện thoại im lặng hết 3 phút. Lần 3 bấm trên máy Mi 9T Pro; nhiều khả năng Zalo đang nối với web nằm trên điện thoại khác, chưa xác nhận được. Đã sửa: hiện tên Zalo đang nối, im 25 giây thì gọi lại (tổng khoảng 4 phút), nối Zalo khác ngay ở trang Quét đơn. Cách thử: Quản trị → Quét đơn, xem khung đầu trang đang nối Zalo nào, bấm Quét đơn trong Zalo, mở đúng Zalo đó bấm **Đồng bộ ngay**. Lỗi thì nhật ký ghi `đã gọi N lần, điện thoại báo: ...`: "không gì cả" là không tới được điện thoại, có `transfer_status:2` là Zalo chạy ngầm, `:3` là đã hiện hộp hỏi.
+- Nút mở Zalo trên Android dạng `intent://` và đăng nhập Zalo bằng ảnh mã QR lưu sẵn trên cùng điện thoại: chưa thử trên máy thật.
+- Tự lấy tin cũ ngay lúc quét mã QR đăng nhập Zalo.
+- Micro của trợ lý và việc cài app trên iPhone, Android thật.
+
+## Việc còn dở
+1. Thử lại mục lấy tin cũ ở trên, còn lỗi thì sửa tiếp trong `server/zalo/zca-adapter.js`.
+2. Theo dõi web trên điện thoại vài ngày đầu: MIUI có thể tự tắt Termux sau vài giờ tắt màn hình, chưa có số liệu thật. Chưa thử khởi động lại điện thoại thật.
+   Phương án dự phòng, đang để đó: đăng ký Oracle Cloud bị từ chối ở bước cuối dù thẻ đã xác minh; chủ dự án đang nhờ Oracle hỗ trợ. Không tạo thêm tài khoản Oracle khác. Chủ dự án chỉ dùng cách miễn phí; Google Cloud e2-micro tính tiền địa chỉ mạng nên đã loại.
+3. Tin tuyển dụng chỉ có ảnh: chưa đọc được chữ trong ảnh.
+
+## Rủi ro cần nhớ
+- `zca-js` không phải kênh chính thức của Zalo, tài khoản có thể bị khóa. Nên dùng Zalo phụ để quét.
+- Tự động đăng có thể đang bật: đơn đủ thông tin lên web ngay, không chờ duyệt.
+- Một lúc chỉ để một trợ lý (Claude Code hoặc Antigravity) sửa thư mục này.
+- Đăng nhập, mật khẩu, mã xác minh, thẻ: chủ dự án tự nhập. Không hỏi qua chat.

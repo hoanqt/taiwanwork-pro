@@ -1,0 +1,26 @@
+name: Thử điện thoại Android
+on:
+  push:
+    paths: [scripts/dien-thoai/**, scripts/nhan-chuyen.js, scripts/tu-cap-nhat.js, scripts/chay-ngam.js, scripts/mo-link.js, server/move.js, tests/thu-dien-thoai.sh, .github/workflows/thu-dien-thoai.yml]
+permissions:
+  contents: read
+jobs:
+  termux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, anh: "termux/termux-docker:x86_64" }
+          - { os: ubuntu-24.04-arm, anh: "termux/termux-docker:aarch64" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: bash tests/thu-dien-thoai.sh
+        env:
+          NHANH: ${{ github.ref_name }}
+          ANH: ${{ matrix.anh }}

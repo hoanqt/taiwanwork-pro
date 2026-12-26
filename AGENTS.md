@@ -1,0 +1,72 @@
+# Quy tắc cho trợ lý lập trình (Antigravity, Claude Code...)
+
+Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, nói rõ cái gì đã thử và cái gì chưa.
+Đọc thêm `BAN-GIAO.md` (hiện trạng, việc còn dở) trước khi làm.
+
+## Tự động, không bắt chủ dự án bấm gì
+Chủ dự án yêu cầu ngày 26/12/2026: ra lệnh ở đâu cũng được (Claude trên điện thoại, Claude Code, Antigravity trên máy tính), các bên tự khớp nhau, tự lên web, tự sao lưu.
+- Sửa xong và đạt kiểm thử thì **tự chạy `node scripts/dong-bo.js len-web "mô tả"`**, không hỏi lại, không bảo chủ dự án bấm tệp `.bat` hay gõ lệnh. Chờ chữ XONG rồi mới báo xong.
+- Vẫn phải hỏi trước khi: xóa dữ liệu, đổi quyền hay mật khẩu, làm phát sinh chi phí, đụng nhánh `main`, gửi gì ra ngoài.
+- Trên máy Windows có phần tự đồng bộ chạy ngầm (`scripts/tu-dong-bo.js`): tệp sửa rồi để yên 10 phút là nó tự kiểm thử và đưa lên web. Đang làm dở việc dài, hoặc phải chờ chủ dự án trả lời giữa chừng, thì tạo tệp `data/TAM-DUNG-DONG-BO.txt`, xong thì xóa.
+- Việc bị kẹt: chạy `node scripts/dong-bo.js kiem`. Có nhánh `claude/cho-xu-ly-...` là bản sửa từ máy tính chưa ghép được: xem nó sửa gì, ghép vào `claude/he-thong-that` sao cho giữ ý của cả hai bên (dùng `git merge` để máy tính nhận ra bản của mình đã được ghép), sửa cho đạt kiểm thử, rồi `len-web`. Hai bên trái ý nhau thì hỏi chủ dự án chọn.
+
+## Trước khi sửa
+1. Chạy `node scripts/dong-bo.js lay` để lấy bản mới nhất, vì bản sửa có thể vừa làm ở máy khác hoặc từ điện thoại. Mở bằng Claude Code thì lệnh này tự chạy (`.claude/settings.json`); trợ lý khác phải tự chạy. Lệnh báo vướng thì đọc kỹ, không dùng `git reset --hard`, `git checkout .` hay `git clean` để gỡ.
+2. Đọc tệp liên quan và `tests/` của phần đó.
+
+## Không được làm
+- Không đưa lại dữ liệu mẫu, đơn giả, tin Zalo giả vào `server/`, `public/`, `docs/`. Lớp Zalo giả chỉ nằm trong `tests/`.
+- Không ghi mật khẩu, khóa, token, số điện thoại thật vào code, tài liệu hay git. Khóa chỉ nằm trong `.env`.
+- Không để trình duyệt quyết định quyền. Mọi đường dẫn API khai báo quyền trong `route()` ở `server/app.js`, danh sách quyền ở `server/permissions.js`.
+- Tệp `.js`, `.css` trong HTML phải viết dạng `./ten-tep.js` để máy chủ tự gắn dấu phiên bản, nếu không khách sẽ thấy giao diện cũ nhiều giờ.
+- App điện thoại: `public/app.webmanifest` (người lao động), `public/quan-ly.webmanifest` (cán bộ), `public/install.js`, `public/sw.js`. `sw.js` không được lưu trang, đơn hàng hay token; chỉ báo mất mạng và nhận tin chia sẻ.
+- Mã đơn chỉ dành cho người đã đăng nhập. Dữ liệu trả cho khách phải qua `guestView()`; câu trả lời của trợ lý qua `_out()` tự thay mã bằng tên đơn. Đừng in mã ở trang công khai nếu `o.code` trống.
+- Sửa cách đọc tin trong `server/parser.js` thì thêm ca vào bài thử "Đọc số lượng và giới tính" và tăng `PARSER_VERSION` để đơn đã quét được đọc lại.
+- Thanh trợ lý nổi (`#dock` trong `public/`) theo đơn đang ở ngang tầm mắt nhờ `data-id` trên mỗi `.order-card`. Đổi mẫu thẻ đơn thì giữ `data-id`. Nút cam chỉ dành cho việc nói.
+- Không đọc, lưu tin của nhóm Zalo chưa được thêm trong mục Nhóm Zalo. Không gửi tin Zalo.
+- Lấy tin cũ từ điện thoại phải đi qua `phoneHistory()` trong `server/zalo/zca-adapter.js`. Không gọi `api.syncMessages` vì lệnh đó tải cả chat riêng. Hàm này dùng tệp nội bộ của `zca-js`, nên đổi phiên bản thư viện thì phải chạy lại kiểm thử và thử với Zalo thật. Bộ giải mã là `server/zalo/zproto.js` của mình (bản trong zca-js 2.4.0 hỏng từ khi Zalo đổi tệp libzproto tháng 12/2026); mỗi lần kết nối Zalo, web tự thử bộ này và ghi kết quả vào nhật ký.
+- Hộp "Đồng bộ tin nhắn" chỉ hiện trên điện thoại đang đăng nhập đúng tài khoản Zalo mà web đang nối. Web không đọc được Zalo trên máy đang đăng nhập tài khoản nào, nên trang quản trị phải luôn nói rõ tên và 3 số cuối của Zalo đang nối (`zaloPanel` trong `public/admin.js`), không đưa cả số điện thoại ra. Đổi tài khoản thì giữ kết nối cũ tới khi tài khoản mới đăng nhập xong (`swap` trong `server/zalo/service.js`).
+- Không cho trợ lý AI công cụ ghi dữ liệu. Nó chỉ đề xuất, người dùng bấm nút mới lưu.
+- Không bịa số: chưa biết thời gian còn lại thì trả `null`, thiếu thông tin đơn thì để trống và báo thiếu.
+- Không xóa cứng đơn hàng. Dùng Lưu trữ.
+- Không sửa một bước migration đã có trong `server/db.js`. Thêm bước mới ở cuối.
+- `public/admin.html` không được có script hay `onclick` viết thẳng trong HTML (bị CSP chặn).
+- Không gộp vào `main` khi chủ dự án chưa đồng ý. `main` đang chạy trang GitHub Pages.
+
+- Số hotline nằm trong mục Cài đặt (hai ô), không viết vào code. Thông tin đơn (thẻ, chi tiết, khung chat, dữ liệu `/public/orders`) chỉ có tên cán bộ phụ trách, không có số. Số chỉ trả về từ `/public/contact` khi khách bấm Liên hệ; đơn không có cán bộ thì là hotline.
+- Đẩy lên nhánh `claude/he-thong-that` là đưa lên web thật: máy đang giữ web tự lấy commit đạt kiểm thử trong vài phút. Đưa lên bằng `node scripts/dong-bo.js len-web "mô tả"`, không `git push` tay. Việc dang dở thì để ở nhánh khác.
+- Kho GitHub này công khai. Không thêm dữ liệu khách, tệp Word, Excel, ảnh giấy tờ. `len-web` chặn số điện thoại, khóa và để lại tệp lạ; ca thử dùng số `0900000xxx`.
+- Trước thay đổi lớn hoặc khó quay lại, chạy `node scripts/dong-bo.js luu` để lưu bản web thật đang chạy tốt.
+- Không đưa `KHOI-TAO-MAY-CHU.txt` hay thư mục `data/` lên git.
+- Không bao giờ để hai máy cùng chạy web: hai dữ liệu tách đôi và Zalo bị nối hai nơi. `DA-CHUYEN-MAY-CHU.txt` và `CHO-MAY-MOI.json` trong `data/` là chốt chặn, đừng xóa khi máy kia còn chạy.
+- Không tạo `data/tu-cap-nhat.txt` trong thư mục đang được sửa trực tiếp: tự cập nhật dùng `git reset --hard`. Có sửa tay thì nó tự dừng, nhưng đừng dựa vào điều đó.
+- Nhật ký hiện ra ngoài phải qua `mask()` trong `server/machine.js`.
+- Kiểm tra bản sửa đã lên web chưa: `/api/health` trả `version` là 7 ký tự đầu của commit đang chạy, `zalo` là đang nối Zalo hay không.
+
+## Bản đồ
+| Phần | Nơi |
+|---|---|
+| Khởi động, ghép hệ thống | `server/index.js`, `server/system.js` |
+| API và quyền | `server/app.js`, `server/permissions.js` |
+| Đọc tin tuyển dụng, chống trùng | `server/parser.js`, `server/dedup.js` |
+| Quét, tiến độ, báo cáo | `server/scanner.js` |
+| Zalo | `server/zalo/` |
+| Trợ lý | `server/agent/`, chỉ dẫn trong `server/agent/chi-dan/` |
+| Mở link internet, tên miền | `scripts/mo-link.js`, `scripts/ket-noi-ten-mien.js`, chạy ngầm `scripts/chay-ngam.js` |
+| Máy chủ 24/7, tự cập nhật | `scripts/chuyen-may-chu.js`, `scripts/may-chu/`, ca thử `tests/thu-may-chu.sh` |
+| Chạy trên điện thoại Android | `server/move.js` (mã chuyển, gói dữ liệu), `scripts/dien-thoai/cai-dat.sh`, `scripts/nhan-chuyen.js`, `scripts/tu-cap-nhat.js`, chờ máy mới trong `scripts/mo-link.js`, ca thử `tests/thu-dien-thoai.sh` |
+| Đồng bộ với GitHub, đưa lên web, bản lưu | `scripts/dong-bo.js`, `DUA-LEN-WEB.bat` |
+| Tự đồng bộ chạy ngầm trên Windows, chép dữ liệu về máy tính | `scripts/tu-dong-bo.js`, phía web `server/offsite.js`, ca thử `tests/tu-dong-bo.test.js` |
+| Xem thử bản đang sửa, không nối Zalo | `scripts/chay-thu.js`, `CHAY-THU.bat` (cổng 3100, dữ liệu chép trong `data/chay-thu`) |
+| Tình trạng máy, nhật ký gửi đi | `server/machine.js` |
+| Trang công khai | `public/index.html`, `public/app.js` |
+| Giao diện điện thoại | cuối `public/styles.css` (từ 860px trở xuống), `phoneCard`, `openFilterSheet`, `setupPhone` trong `public/app.js` |
+| Khung trợ lý trên web khách | phần "Trợ lý" trong `public/app.js`; câu trả lời của công ty nhập ở Cài đặt → Kiến thức trợ lý (`agent_topics`), không viết vào code |
+| Trang quản trị | `public/admin.html`, `public/admin.js`, `public/admin.css` |
+| Bản GitHub Pages | `docs/` chép từ `public/`, trừ `docs/config.js` và `docs/euro.html` |
+
+## Trước khi báo xong
+1. `npm test` đạt toàn bộ. Sửa lỗi thì thêm ca kiểm thử tái hiện lỗi đó.
+2. Sửa `public/` thì chạy `npm run dong-bo-docs`.
+3. Sửa trợ lý thì chạy lại cả bộ đề `tests/bo-de-agent.js`, không chỉ ca vừa sửa.
+4. Mở trình duyệt thử ở khổ máy tính và khổ điện thoại 390px.

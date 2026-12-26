@@ -1,0 +1,34 @@
+/**
+ * Chạy nền cho app cài trên điện thoại. Chỉ làm hai việc:
+ * 1. Mất mạng hoặc máy chủ tắt thì hiện trang báo dễ hiểu thay cho trang lỗi.
+ * 2. Nhận tin được chia sẻ từ ứng dụng khác (Android) rồi chuyển cho trang quản trị.
+ * Không lưu trang, đơn hàng hay thông tin đăng nhập, nên app luôn là bản mới nhất.
+ */
+const SHARE = "tin-chia-se";
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+
+self.addEventListener("fetch", e => {
+  const r = e.request, u = new URL(r.url);
+  if (u.origin !== self.location.origin || r.mode !== "navigate" || u.pathname.includes("/api/")) return;
+  if (r.method === "POST" && u.pathname.endsWith("/admin.html")) e.respondWith(takeShare(r));
+  else if (r.method === "GET") e.respondWith(openPage(r));
+});
+
+async function openPage(r) {
+  try {
+    const res = await fetch(r);
+    // 502, 504 và 52x, 530: Cloudflare không tới được máy đang chạy web.
+    return res.status === 502 || res.status === 504 || (res.status >= 520 && res.status <= 530) ? notice("Máy chủ đang tắt", "Máy tính chạy web đang tắt hoặc mất mạng. Thử lại sau ít phút, hoặc báo người quản trị bật máy.") : res;
+  } catch { return notice("Chưa có mạng", "Kiểm tra Wi-Fi hoặc 4G rồi bấm Thử lại."); }
+}
+
+async function takeShare(r) {
+  try {
+    const f = await r.formData(), text = ["title", "text", "url"].map(k => String(f.get(k) || "").trim()).filter(Boolean).join("\n").slice(0, 20000);
+    if (text) await (await caches.open(SHARE)).put("./tin", new Response(text, { headers: { "Content-Type": "text/plain; charset=utf-8" } }));
+  } catch { /* không đọc được thì mở ô dán trống */ }
+  return Response.redirect("./admin.html#dan-tin", 303);
+}
+
+const notice = (title, text) => new Response(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;padding:24px;background:#072830;color:#fff;font:17px/1.55 system-ui,sans-serif}main{max-width:22em}h1{font-size:24px;margin:0 0 8px}p{margin:0 0 22px;color:#c3dde1}a{display:inline-block;padding:13px 26px;border-radius:13px;background:#b45309;color:#fff;font-weight:700;text-decoration:none}</style></head><body><main><h1>${title}</h1><p>${text}</p><a href="">Thử lại</a></main></body></html>`, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });

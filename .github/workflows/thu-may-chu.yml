@@ -1,0 +1,24 @@
+name: Thử máy chủ
+on:
+  push:
+    paths: [scripts/may-chu/**, tests/thu-may-chu.sh, scripts/chuyen-may-chu.js, scripts/mo-link.js, .github/workflows/thu-may-chu.yml]
+permissions:
+  contents: read
+jobs:
+  ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: bash tests/thu-may-chu.sh
+        env:
+          NHANH: ${{ github.ref_name }}
+          MA: ${{ github.sha }}
