@@ -19,8 +19,8 @@ async function openPage(r) {
   try {
     const res = await fetch(r);
     // 502, 504 và 52x, 530: Cloudflare không tới được máy đang chạy web.
-    return res.status === 502 || res.status === 504 || (res.status >= 520 && res.status <= 530) ? notice("Máy chủ đang tắt", "Máy tính chạy web đang tắt hoặc mất mạng. Thử lại sau ít phút, hoặc báo người quản trị bật máy.") : res;
-  } catch { return notice("Chưa có mạng", "Kiểm tra Wi-Fi hoặc 4G rồi bấm Thử lại."); }
+    return res.status === 502 || res.status === 504 || (res.status >= 520 && res.status <= 530) ? notice("Web đang tạm nghỉ", "Có thể web đang đổi sang bản mới, thường dưới một phút. Trang này tự thử lại. Chờ lâu chưa được thì báo người quản trị xem máy đang chạy web.") : res;
+  } catch { return notice("Chưa có mạng", "Kiểm tra Wi-Fi hoặc 4G. Có mạng lại thì trang này tự mở."); }
 }
 
 async function takeShare(r) {
@@ -31,4 +31,4 @@ async function takeShare(r) {
   return Response.redirect("./admin.html#dan-tin", 303);
 }
 
-const notice = (title, text) => new Response(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;padding:24px;background:#072830;color:#fff;font:17px/1.55 system-ui,sans-serif}main{max-width:22em}h1{font-size:24px;margin:0 0 8px}p{margin:0 0 22px;color:#c3dde1}a{display:inline-block;padding:13px 26px;border-radius:13px;background:#b45309;color:#fff;font-weight:700;text-decoration:none}</style></head><body><main><h1>${title}</h1><p>${text}</p><a href="">Thử lại</a></main></body></html>`, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+const notice = (title, text) => new Response(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;padding:24px;background:#072830;color:#fff;font:17px/1.55 system-ui,sans-serif}main{max-width:22em}h1{font-size:24px;margin:0 0 8px}p{margin:0 0 22px;color:#c3dde1}a{display:inline-block;padding:13px 26px;border-radius:13px;background:#b45309;color:#fff;font-weight:700;text-decoration:none}</style></head><body><main><h1>${title}</h1><p>${text}</p><a href="">Thử lại</a></main><script>addEventListener("online",()=>location.reload());setTimeout(()=>location.reload(),15000)</script></body></html>`, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });

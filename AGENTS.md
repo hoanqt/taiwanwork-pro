@@ -20,6 +20,7 @@ Chủ dự án yêu cầu ngày 26/12/2026: ra lệnh ở đâu cũng được (
 - Không để trình duyệt quyết định quyền. Mọi đường dẫn API khai báo quyền trong `route()` ở `server/app.js`, danh sách quyền ở `server/permissions.js`.
 - Tệp `.js`, `.css` trong HTML phải viết dạng `./ten-tep.js` để máy chủ tự gắn dấu phiên bản, nếu không khách sẽ thấy giao diện cũ nhiều giờ.
 - App điện thoại: `public/app.webmanifest` (người lao động), `public/quan-ly.webmanifest` (cán bộ), `public/install.js`, `public/sw.js`. `sw.js` không được lưu trang, đơn hàng hay token; chỉ báo mất mạng và nhận tin chia sẻ.
+- App đã cài tự nhận bản mới (`install.js`): so dấu `data-web` trong trang với `/api/public/app`. Mở lại sau 5 phút nghỉ thì tự tải, đang làm dở (`TWApp.busy`, ô đã gõ) thì chỉ hiện thanh mời. Thêm màn hình hay biểu mẫu mới mà tải lại sẽ mất việc của người dùng thì phải khai vào `TWApp.busy`.
 - Mã đơn chỉ dành cho người đã đăng nhập. Dữ liệu trả cho khách phải qua `guestView()`; câu trả lời của trợ lý qua `_out()` tự thay mã bằng tên đơn. Đừng in mã ở trang công khai nếu `o.code` trống.
 - Tên công ty, giấy phép, địa chỉ... nằm trong Cài đặt → Thông tin công ty (`companyInfo()` ở `server/settings.js`). Ô trống thì khách không thấy; không tự điền thay chủ dự án.
 - Không để khách hiểu mọi đơn đều do công ty trực tiếp tuyển. "Đơn vị tuyển" lấy theo lựa chọn của nhóm Zalo (`zalo_groups.supplier`), đơn chọn riêng thì theo đơn (`orders.supplier`); chưa ai chọn thì hiện "Đang cập nhật".

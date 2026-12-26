@@ -653,6 +653,38 @@ test("App điện thoại: tệp cài đúng chuẩn, nhận tin chia sẻ, gi�
   await w.stop();
 });
 
+test("App đã cài tự nhận bản mới: máy chủ ghi dấu bản vào trang, mở lại sau lúc nghỉ thì tự tải, đang làm dở thì chỉ mời", async () => {
+  const w = await boot(), site = w.base.replace(/\/api$/, ""), html = async p => (await fetch(site + p)).text();
+  const { web } = (await w.call("GET", "/public/app")).data; assert.match(web, /^[0-9a-f]{10}$/);
+  for (const p of ["/", "/index.html", "/admin.html"]) assert.ok((await html(p)).includes(`<html lang="vi" data-web="${web}">`), p);
+  await w.stop();
+
+  const vm = require("vm"), code = require("fs").readFileSync(require("path").join(__dirname, "..", "public", "install.js"), "utf8"), MIN = 60e3;
+  const open = ({ mine = "cu", kept = {} } = {}) => {
+    const on = {}, a = { now: 1e12, web: mine, busy: false, fields: [], loads: 0, fresh: 0, bar: null, kept, asks: 0 }, listen = (e, f) => { (on[e] = on[e] || []).push(f); };
+    const document = { hidden: false, documentElement: { dataset: mine ? { web: mine } : {} }, addEventListener: listen, querySelectorAll: () => a.fields, querySelector: q => (q === ".new-ver" ? a.bar : null), createElement: () => { const kids = {}; return { setAttribute() {}, querySelector: q => (kids[q] = kids[q] || {}), remove() { a.bar = null; } }; }, body: { append: b => { a.bar = b; } } };
+    const box = { navigator: { userAgent: "iPhone" }, matchMedia: () => ({ matches: true }), document, location: { hostname: "x", reload: () => { a.loads++; } }, addEventListener: listen, sessionStorage: { getItem: k => a.kept[k] ?? null, setItem: (k, v) => { a.kept[k] = v; } }, Date: { now: () => a.now }, isSecureContext: false,
+      setInterval: f => { a.tick = f; }, fetch: async () => { a.asks++; if (!a.web) throw new Error("mất mạng"); return { ok: true, json: async () => ({ web: a.web }) }; } };
+    box.window = box; vm.runInNewContext(code, box); box.TWApp.busy = () => a.busy; box.TWApp.refresh = () => { a.fresh++; };
+    const settle = () => new Promise(r => setImmediate(r));
+    a.away = async ms => { document.hidden = true; a.now += ms; if (a.tick) await a.tick(); document.hidden = false; for (const f of on.visibilitychange || []) f(); await settle(); };
+    a.stay = async ms => { for (let t = 0; t < ms; t += 30e3) { a.now += 30e3; await a.tick(); await settle(); } }; a.on = on; return a;
+  };
+  let a = open(); await a.away(6 * MIN); assert.deepEqual([a.loads, a.fresh], [0, 1], "chưa có bản mới thì chỉ lấy lại số liệu");
+  a.web = "moi"; await a.away(2 * 24 * 60 * MIN); assert.equal(a.loads, 1, "nghỉ lâu rồi mở lại thì tự tải bản mới");
+  const again = open({ mine: "cu", kept: a.kept }); again.web = "moi"; await again.away(6 * MIN); assert.deepEqual([again.loads, again.bar], [0, null], "đã tải mà vẫn khác thì không tải đi tải lại");
+
+  a = open(); a.web = "moi"; await a.away(2 * MIN); assert.equal(a.asks, 0, "rời app một lát thì để yên"); await a.stay(11 * MIN); assert.equal(a.loads, 0, "đang dùng thì không tự tải lại"); assert.ok(a.bar, "chỉ hiện thanh mời");
+  a.bar.querySelector(".nv-x").onclick(); await a.stay(11 * MIN); assert.equal(a.bar, null, "bấm để sau thì không hỏi lại cho bản đó"); a.web = "moi2"; await a.stay(11 * MIN); assert.ok(a.bar); a.bar.querySelector(".nv-go").onclick(); assert.equal(a.loads, 1);
+  const box = x => ({ type: "text", tagName: "INPUT", getClientRects: () => [1], value: "", defaultValue: "", ...x });
+  for (const [busy, fields] of [[true, []], [false, [box({ value: "Nguyễn Văn Thử" })]], [false, [box({ type: "checkbox", checked: true, defaultChecked: false })]], [false, [box({ tagName: "SELECT", type: "select-one", selectedIndex: 2, options: [{}, {}, {}] })]]]) {
+    a = open(); a.busy = busy; a.fields = fields; a.web = "moi"; await a.away(60 * MIN); assert.equal(a.loads, 0, "đang làm dở thì không được mất chữ đã gõ"); assert.ok(a.bar);
+  }
+  a = open(); a.fields = [box({ value: "Đài Bắc", defaultValue: "Đài Bắc" }), box({ tagName: "SELECT", type: "select-one", selectedIndex: 1, options: [{}, { defaultSelected: true }] }), box({ value: "ẩn", getClientRects: () => [] })]; a.web = "moi"; await a.away(6 * MIN); assert.equal(a.loads, 1, "ô để nguyên hoặc đang ẩn thì không tính là làm dở");
+  a = open(); a.web = ""; await a.away(6 * MIN); assert.deepEqual([a.loads, a.bar], [0, null], "máy chủ đang đổi bản thì chờ"); a.web = "moi"; await a.stay(2 * MIN); assert.ok(a.bar, "một phút sau hỏi lại");
+  assert.equal(open({ mine: "" }).tick, undefined, "trang không có dấu thì không chạy phần này");
+});
+
 test("Kiến thức trợ lý: công ty nhập câu trả lời thì trợ lý dùng ngay, xóa đi thì lại chuyển cán bộ", async () => {
   const w = await boot(); const tk = w.tokens.super_admin, ask = async (message, persona = "lao_dong") => (await w.call("POST", "/agent", { body: { message, persona } })).data;
   assert.equal((await ask("Chi phí đi Đài Loan bao nhiêu?")).handoff.reason, "can_thong_tin");

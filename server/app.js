@@ -88,6 +88,8 @@ function createApp(s) {
   // ===== Trang công khai =====
   // Để kiểm tra từ xa không cần đăng nhập: bản nào đang chạy, Zalo có đang nối không. Không thêm thông tin tài khoản hay dữ liệu vào đây.
   route("GET", "/health", "public", () => ({ ok: true, version: config.version, zalo: zalo.connected }));
+  // Dấu của giao diện đang chạy. App đã cài so với dấu ghi sẵn trong trang (data-web) để biết khi nào cần tải lại, xem public/install.js.
+  route("GET", "/public/app", "public", () => ({ web: webStamp() }));
   route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled, save_questions: c.save_questions, company: companyInfo(c), lead_form: leads.formInfo() }; });
   // Mã đơn chỉ dành cho admin và cán bộ đã đăng nhập. Người lao động, cộng tác viên xem web thì không nhận được mã, kể cả trong dữ liệu.
   const isStaff = req => !!req.user && !req.user.must_change_password;
@@ -278,8 +280,14 @@ function createApp(s) {
    * Gắn dấu phiên bản theo nội dung vào địa chỉ tệp: tệp đổi thì địa chỉ đổi, trình duyệt phải tải bản mới.
    */
   const stamp = f => { try { return crypto.createHash("sha1").update(fs.readFileSync(path.join(pub, f))).digest("hex").slice(0, 10); } catch { return ""; } };
+  let web = { at: 0, v: "" };
+  function webStamp() {
+    if (Date.now() - web.at > 60e3) { const h = crypto.createHash("sha1"); for (const f of fs.readdirSync(pub).filter(f => /\.(html|js|css)$/.test(f) && f !== "sw.js").sort()) h.update(f).update(fs.readFileSync(path.join(pub, f))); web = { at: Date.now(), v: h.digest("hex").slice(0, 10) }; }
+    return web.v;
+  }
+  const pageFile = f => fs.readFileSync(path.join(pub, f), "utf8").replace('<html lang="vi">', () => `<html lang="vi" data-web="${webStamp()}">`);
   app.get(["/", "/index.html", "/admin.html"], (req, res) => {
-    const admin = req.path === "/admin.html", html = fs.readFileSync(path.join(pub, admin ? "admin.html" : "index.html"), "utf8");
+    const admin = req.path === "/admin.html", html = pageFile(admin ? "admin.html" : "index.html");
     if (!admin) opened(req);
     res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(!admin) }).type("html").send(html.replace(/((?:src|href)="\.\/)([\w-]+\.(?:js|css))"/g, (all, head, f) => { const v = stamp(f); return v ? `${head}${f}?v=${v}"` : all; }));
   });
@@ -287,7 +295,7 @@ function createApp(s) {
   app.get("/don/:id", (req, res) => {
     const o = /^\d{1,9}$/.test(req.params.id) ? orders.publicById(req.params.id) : null; if (!o) return res.redirect(302, "/");
     opened(req);
-    const html = orderPage(fs.readFileSync(path.join(pub, "index.html"), "utf8"), orders.guestView(o), { origin: `${req.secure ? "https" : req.protocol}://${req.get("host")}`, company: companyInfo(settings.all()) });
+    const html = orderPage(pageFile("index.html"), orders.guestView(o), { origin: `${req.secure ? "https" : req.protocol}://${req.get("host")}`, company: companyInfo(settings.all()) });
     res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(true) }).type("html").send(html.replace(/((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g, (_all, head, f) => `${head}/${f}?v=${stamp(f)}"`).replace(/((?:src|href)=")\.\//g, "$1/"));
   });
   // Tin chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở ô dán tin, máy chủ không đọc nội dung.

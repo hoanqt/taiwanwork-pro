@@ -110,7 +110,7 @@
   /** Mở đúng trang theo địa chỉ. #dan-tin là lối tắt của app: mở ô dán tin, điền sẵn tin vừa được chia sẻ từ app khác nếu có. */
   async function openHash() {
     const h = location.hash.slice(1), paste = h === "dan-tin" && may("orders.create");
-    await go(PAGES.some(p => p[0] === h && may(p[2])) ? h : "overview");
+    await go(h === "me" || PAGES.some(p => p[0] === h && may(p[2])) ? h : "overview");
     if (paste) pasteOrder(await takeShared());
   }
   async function takeShared() {
@@ -127,6 +127,9 @@
     const m = $("#main"); m.onclick = m.onchange = m.oninput = m.onsubmit = null; m.innerHTML = '<p class="muted">Đang tải...</p>';
     try { await VIEW[p](m, arg, () => my === seq); } catch (err) { if (my === seq && me) { m.innerHTML = `<div class="warn bad"><span>${esc(err.message)}</span><button class="btn btn-outline btn-sm" id="retry">Thử lại</button></div>`; $("#retry").onclick = () => go(p, arg); } }
   }
+  // App mở lại sau lúc nghỉ lâu: lấy lại số liệu của trang đang xem. Đang quét hay nối Zalo thì trang tự theo dõi, không tải lại.
+  TWApp.busy = () => !me || $("#dlg").open || ["scan", "zalo", "assistant"].includes(page);
+  TWApp.refresh = () => { if ($("#main") && ["overview", "leads", "insight", "orders", "sources", "groups"].includes(page)) go(page); };
   const badge = (id, n) => { const e = $(`[data-count="${id}"]`); if (e) { e.textContent = n; e.classList.toggle("hidden", !n); } };
   const act = (m, map) => { m.onclick = async e => { const b = e.target.closest("[data-act]"); if (!b || b.disabled) return; const fn = map[b.dataset.act]; if (!fn) return; b.disabled = true; try { await fn(b.dataset, b); } catch (err) { toast(err.message); } finally { b.disabled = false; } }; };
   const S = { running: "Đang quét", done: "Hoàn tất", cancelled: "Đã hủy", error: "Lỗi", interrupted: "Bị ngắt", partial: "Thiếu một phần", skipped: "Bỏ qua", waiting: "Chờ", fetching: "Đang tải tin", fetched: "Đã tải tin", processing: "Đang đọc đơn", published: "Đang đăng", pending: "Chờ duyệt", closed: "Hết hạn", archived: "Lưu trữ", active: "Đang dùng", paused: "Tạm dừng", locked: "Đã khóa" };
@@ -572,9 +575,10 @@
     },
 
     async me(m) {
-      act(m, installActs);
-      m.innerHTML = `<div class="head"><h1>Tài khoản của tôi</h1></div>${installPanel(true)}<form class="panel" id="pf"><h2>Thông tin</h2><p class="muted">${esc(me.phone)} • ${esc(me.role_name)}</p><div class="form">${field("name", "Họ và tên", "text", `value="${esc(me.name)}"`)}${field("title", "Chức danh", "text", `value="${esc(me.title)}"`)}${field("working_hours", "Giờ hỗ trợ", "text", `value="${esc(me.working_hours)}"`)}${field("facebook_url", "Link Facebook", "url", `value="${esc(me.facebook_url)}"`)}</div><div class="err" hidden></div><p><button class="btn btn-brand">Lưu</button></p></form><form class="panel" id="pw"><h2>Đổi mật khẩu</h2><div class="form">${field("current", "Mật khẩu hiện tại", "password", 'autocomplete="current-password"')}${field("next", "Mật khẩu mới (từ 10 ký tự, có chữ và số)", "password", 'autocomplete="new-password"')}</div><div class="err" hidden></div><p><button class="btn btn-brand">Đổi mật khẩu</button></p></form>`;
+      act(m, { ...installActs, newest: () => location.reload() });
+      m.innerHTML = `<div class="head"><h1>Tài khoản của tôi</h1></div>${installPanel(true)}${TWApp.latest ? '<div class="panel app-ver"><div class="grow"><strong>Bản app đang dùng</strong><div class="muted" id="appv">Đang kiểm tra...</div></div><button class="btn btn-outline" data-act="newest">Tải lại bản mới</button></div>' : ""}<form class="panel" id="pf"><h2>Thông tin</h2><p class="muted">${esc(me.phone)} • ${esc(me.role_name)}</p><div class="form">${field("name", "Họ và tên", "text", `value="${esc(me.name)}"`)}${field("title", "Chức danh", "text", `value="${esc(me.title)}"`)}${field("working_hours", "Giờ hỗ trợ", "text", `value="${esc(me.working_hours)}"`)}${field("facebook_url", "Link Facebook", "url", `value="${esc(me.facebook_url)}"`)}</div><div class="err" hidden></div><p><button class="btn btn-brand">Lưu</button></p></form><form class="panel" id="pw"><h2>Đổi mật khẩu</h2><div class="form">${field("current", "Mật khẩu hiện tại", "password", 'autocomplete="current-password"')}${field("next", "Mật khẩu mới (từ 10 ký tự, có chữ và số)", "password", 'autocomplete="new-password"')}</div><div class="err" hidden></div><p><button class="btn btn-brand">Đổi mật khẩu</button></p></form>`;
       const bind = (id, fn) => { $(id).onsubmit = async e => { e.preventDefault(); const x = $(".err", e.target); x.hidden = true; try { await fn(e.target); } catch (err) { x.textContent = err.message; x.hidden = false; } }; };
+      if (TWApp.latest) TWApp.latest().then(ok => { const e = $("#appv"); if (e) e.textContent = ok === null ? "Chưa hỏi được máy chủ. Thử lại sau." : ok ? "Đang là bản mới nhất. App tự nhận bản mới khi mở lại." : "Đã có bản mới hơn. Bấm Tải lại bản mới."; });
       bind("#pf", async f => { me = (await api("PATCH", "/auth/me", { name: val(f, "name"), title: val(f, "title"), working_hours: val(f, "working_hours"), facebook_url: val(f, "facebook_url") })).user; toast("Đã lưu."); });
       bind("#pw", async f => { await api("POST", "/auth/password", { current: f.elements.current.value, next: f.elements.next.value }); f.reset(); toast("Đã đổi mật khẩu. Các thiết bị khác đã bị thoát."); });
     }

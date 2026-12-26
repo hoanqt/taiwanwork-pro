@@ -188,3 +188,4 @@ table.log td:last-child { min-width: 260px; overflow-wrap: anywhere; }
 .plain li:first-child { border-top: 0; }
 .plain b { font-variant-numeric: tabular-nums; }
 @media (max-width: 1000px) { .cols3 { grid-template-columns: minmax(0, 1fr); } }
+.app-ver { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
