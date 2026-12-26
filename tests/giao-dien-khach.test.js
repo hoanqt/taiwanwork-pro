@@ -55,7 +55,7 @@ test("Trang xem thử /moi.html: có dấu phiên bản, không cho máy tìm ki
     for (const f of ["chu-latin.woff2", "chu-viet.woff2"]) assert.equal((await fetch(`${site}/${f}`)).status, 200);
     const visits = () => sys.db.get("SELECT COALESCE(SUM(n),0) n FROM daily_counts WHERE name='visit'").n; assert.equal(visits(), 0, "xem thử không tính vào số liệu ngày");
     await (await fetch(site, { headers: { "user-agent": "Mozilla/5.0 (Linux; Android 11)" } })).text(); assert.equal(visits(), 1, "trang chính vẫn đếm");
-  } finally { server.closeAllConnections(); await new Promise(r => server.close(r)); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { server.close(); server.closeAllConnections(); await sys.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
   for (const f of ["moi.html", "khach.js"]) assert.doesNotMatch(read(f).replace(/<symbol[\s\S]*?<\/symbol>/g, ""), /(?<![\d.])0[35789]\d{8}(?!\d)/, f);
   assert.doesNotMatch(read("khach.js"), /name="consent"[^>]*checked/, "ô đồng ý không được tích sẵn");
 });
