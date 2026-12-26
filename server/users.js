@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 const { AppError } = require("./errors");
 const { isUniqueError } = require("./db");
-const { ROLES, permissionsOf } = require("./permissions");
+const { ROLES, MARKETS, permissionsOf, seesAll, inMarket, marketsOf } = require("./permissions");
 const { REGIONS } = require("./constants");
 const { hashPassword, verifyPassword, assertStrongPassword, newToken, hashToken, RateLimiter } = require("./security");
 
@@ -38,6 +38,9 @@ function cleanUrl(raw) {
 }
 
 const cleanRegions = v => (Array.isArray(v) ? v.filter(r => REGIONS[r]) : []);
+/** Nhật ký về một tài khoản thuộc bên của tài khoản đó. */
+const sideOf = market => (market === "chau_au" ? "chau_au" : "dai_loan");
+const roleName = u => (u.role === "manager" && u.market === "all" ? "Quản lý web" : ROLES[u.role]);
 const initials = name => name.split(/\s+/).slice(-2).map(w => w[0]).join("").toUpperCase();
 
 class UserService {
@@ -51,7 +54,7 @@ class UserService {
   // ---------- Hiển thị ----------
   staffView(u) {
     return {
-      id: u.id, phone: u.phone, name: u.name, role: u.role, role_name: ROLES[u.role], status: u.status,
+      id: u.id, phone: u.phone, name: u.name, role: u.role, role_name: roleName(u), market: seesAll(u) ? "all" : u.market, status: u.status,
       must_change_password: !!u.must_change_password, title: u.title, facebook_url: u.facebook_url,
       regions: JSON.parse(u.regions_json), bio: u.bio, working_hours: u.working_hours,
       show_public: !!u.show_public, takes_leads: !!u.takes_leads, last_login_at: u.last_login_at, created_at: u.created_at
@@ -64,16 +67,25 @@ class UserService {
       avatar_color: COLORS[parseInt(crypto.createHash("md5").update(u.id).digest("hex").slice(0, 4), 16) % COLORS.length]
     };
   }
-  meView(u) { return { ...this.staffView(u), permissions: permissionsOf(u.role) }; }
+  meView(u) { return { ...this.staffView(u), permissions: permissionsOf(u.role), markets: marketsOf(u) }; }
 
   byId(id) { return this.db.get("SELECT * FROM users WHERE id=?", id); }
   list() { return this.db.all("SELECT * FROM users ORDER BY status, name").map(u => this.staffView(u)); }
-  listPublic() {
-    return this.db.all("SELECT * FROM users WHERE status='active' AND show_public=1 ORDER BY name").map(u => this.publicView(u));
+  /** Tài khoản làm được việc của một trong các bên này. */
+  listFor(markets) { return this.db.all("SELECT * FROM users ORDER BY status, name").filter(u => markets.some(m => inMarket(u, m))).map(u => this.staffView(u)); }
+  listPublic(market = "dai_loan") {
+    return this.db.all("SELECT * FROM users WHERE status='active' AND show_public=1 ORDER BY name").filter(u => inMarket(u, market)).map(u => this.publicView(u));
   }
   /** Người phụ trách đơn, kể cả khi không nằm trong danh sách cán bộ trên web. Không kèm số điện thoại: khách bấm Liên hệ mới lấy số qua /public/contact. */
-  officersForOrders() {
-    return new Map(this.db.all("SELECT * FROM users WHERE status='active'").map(u => [u.id, this.publicView(u)]));
+  officersForOrders(market = "dai_loan") {
+    return new Map(this.db.all("SELECT * FROM users WHERE status='active'").filter(u => inMarket(u, market)).map(u => [u.id, this.publicView(u)]));
+  }
+  /** Người được giao đơn, nhóm hay khách của bên nào thì phải làm ở bên đó. */
+  assertOfficer(id, market) {
+    const u = id ? this.byId(id) : null; if (!id) return null;
+    if (!u || u.status !== "active") throw new AppError(400, "Cán bộ phụ trách không tồn tại hoặc đang bị khóa.");
+    if (!inMarket(u, market)) throw new AppError(400, `Cán bộ này không làm bên ${MARKETS[market]}.`);
+    return u;
   }
   hasAnyAdmin() { return !!this.db.get("SELECT 1 AS x FROM users WHERE role='super_admin' LIMIT 1"); }
 
@@ -156,14 +168,24 @@ class UserService {
   }
 
   // ---------- Quản lý tài khoản ----------
+  /** "all" là Quản lý web: thấy cả hai bên. Chủ dự án quyết ngày 26/12/2026: ngoài Super Admin chỉ một người được quyền này. */
+  _checkMarket(market, role, exceptId = "") {
+    if (market !== "all" && !MARKETS[market]) throw new AppError(400, "Hãy chọn bên làm việc: Đài Loan hoặc Châu Âu.");
+    if (market !== "all" || role === "super_admin") return market;
+    if (role !== "manager") throw new AppError(400, "Chỉ tài khoản vai trò Quản lý mới được xem cả hai bên.");
+    const other = this.db.get("SELECT name FROM users WHERE market='all' AND role='manager' AND status='active' AND id<>?", exceptId);
+    if (other) throw new AppError(409, `${other.name} đang là Quản lý web. Chỉ một người được xem cả hai bên, hãy đổi bên của người đó trước.`, "WEB_MANAGER_TAKEN");
+    return market;
+  }
   async create(actor, data, { firstAdmin = false, passwordHash = null, mustChange = true } = {}) {
     const phone = requirePhone(data.phone);
     const name = requireName(data.name);
     if (!ROLES[data.role]) throw new AppError(400, "Vai trò không hợp lệ.");
+    const market = this._checkMarket(data.market === undefined ? "dai_loan" : data.market, data.role);
     if (!passwordHash) { assertStrongPassword(data.password, phone); passwordHash = await hashPassword(data.password); }
     const now = new Date().toISOString();
     const row = {
-      id: "u_" + crypto.randomBytes(8).toString("hex"), phone, name, role: data.role, status: "active",
+      id: "u_" + crypto.randomBytes(8).toString("hex"), phone, name, role: data.role, market, status: "active",
       password_hash: passwordHash, must_change_password: mustChange && !firstAdmin ? 1 : 0,
       title: String(data.title || "").trim().slice(0, 100), facebook_url: cleanUrl(data.facebook_url),
       regions_json: JSON.stringify(cleanRegions(data.regions)), bio: String(data.bio || "").trim().slice(0, 500),
@@ -174,7 +196,7 @@ class UserService {
       this.db.tx(() => {
         if (firstAdmin && this.hasAnyAdmin()) throw new AppError(409, "Hệ thống đã được thiết lập trước đó.");
         this.db.insert("users", row);
-        this.audit.write(actor || { id: row.id, name }, firstAdmin ? "Thiết lập Super Admin đầu tiên" : "Tạo tài khoản", `${name} (${phone})`, null, { role: row.role });
+        this.audit.write(actor || { id: row.id, name }, firstAdmin ? "Thiết lập Super Admin đầu tiên" : "Tạo tài khoản", `${name} (${phone})`, null, { role: row.role, market }, sideOf(market));
       });
     } catch (err) {
       if (isUniqueError(err)) throw new AppError(409, "Số điện thoại này đã có tài khoản.");
@@ -209,6 +231,9 @@ class UserService {
         if (id === actor.id) throw new AppError(403, "Bạn không thể tự khóa tài khoản của mình.");
         next.status = patch.status;
       }
+      if (patch.market !== undefined && patch.market !== cur.market) next.market = patch.market;
+      const role = next.role || cur.role;
+      if (next.market || next.role || next.status === "active") { const m = next.market || cur.market; this._checkMarket(m, role, id); }
       if (!Object.keys(next).length) return this.staffView(cur);
       try {
         this.db.update("users", { ...next, updated_at: new Date().toISOString() }, "id=?", id);
@@ -219,8 +244,8 @@ class UserService {
       if (this._activeAdmins() < 1) throw new AppError(409, "Phải còn ít nhất một Super Admin đang hoạt động.", "LAST_ADMIN");
       if (next.status === "locked") this.db.run("DELETE FROM sessions WHERE user_id=?", id);
       const before = {}; for (const k of Object.keys(next)) before[k] = cur[k];
-      const action = next.status === "locked" ? "Khóa tài khoản" : next.status === "active" ? "Mở khóa tài khoản" : next.role ? "Đổi vai trò" : "Sửa tài khoản";
-      this.audit.write(actor, action, `${cur.name} (${cur.phone})`, before, next);
+      const action = next.status === "locked" ? "Khóa tài khoản" : next.status === "active" ? "Mở khóa tài khoản" : next.role ? "Đổi vai trò" : next.market ? "Đổi bên làm việc" : "Sửa tài khoản";
+      this.audit.write(actor, action, `${cur.name} (${cur.phone})`, before, next, sideOf(next.market || cur.market));
       return this.staffView(this.byId(id));
     });
   }
@@ -241,7 +266,7 @@ class UserService {
     this.db.tx(() => {
       this.db.update("users", { password_hash: hash, must_change_password: 1, updated_at: new Date().toISOString() }, "id=?", id);
       this.db.run("DELETE FROM sessions WHERE user_id=?", id);
-      this.audit.write(actor, "Đặt lại mật khẩu", `${u.name} (${u.phone})`);
+      this.audit.write(actor, "Đặt lại mật khẩu", `${u.name} (${u.phone})`, null, null, sideOf(u.market));
     });
     this.loginAnywhere.reset(u.phone);
   }
@@ -267,11 +292,11 @@ class UserService {
   }
   pendingApplications() { return this.db.get("SELECT COUNT(*) AS n FROM applications WHERE status='pending'").n; }
 
-  async approveApplication(actor, id, role) {
+  async approveApplication(actor, id, role, market) {
     const a = this.db.get("SELECT * FROM applications WHERE id=?", id);
     if (!a) throw new AppError(404, "Không tìm thấy hồ sơ đăng ký.");
     if (a.status !== "pending") throw new AppError(409, "Hồ sơ này đã được xử lý.");
-    const created = await this.create(actor, { phone: a.phone, name: a.name, role, regions: JSON.parse(a.regions_json) }, { passwordHash: a.password_hash, mustChange: false });
+    const created = await this.create(actor, { phone: a.phone, name: a.name, role, market, regions: JSON.parse(a.regions_json) }, { passwordHash: a.password_hash, mustChange: false });
     this.db.update("applications", { status: "approved", reviewed_by: actor.name, reviewed_at: new Date().toISOString() }, "id=?", id);
     return created;
   }

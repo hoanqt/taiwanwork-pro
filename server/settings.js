@@ -30,6 +30,10 @@ const DEFAULTS = {
   /** Chủ dự án quyết ngày 26/12/2026: đơn đăng quá số ngày này tự chuyển sang Hết hạn. 0 là không tự chuyển. */
   expire_days: 15,
   ntd_to_vnd: 800,
+  /** Tab Châu Âu trên trang khách. Tắt thì khách không thấy tab, cán bộ vẫn nhập đơn được. */
+  eu_enabled: false,
+  /** Tỷ giá để ghi thêm tiền Việt cạnh lương euro. 0 là chưa nhập, web chỉ ghi euro. */
+  eur_to_vnd: 0,
   /** Nút Tư Vấn Miễn Phí. Chủ dự án duyệt nội dung xin đồng ý (server/leads.js) và quyết ngày 26/12/2026: 1 tháng không liên hệ thì xóa hẳn thông tin khách. */
   lead_form_enabled: true,
   lead_call_minutes: 120,
@@ -63,6 +67,8 @@ const VALIDATORS = {
   default_salary_ntd: v => (Number(v) === 0 ? 0 : int(v, 10000, 150000, "Lương mặc định")),
   expire_days: v => int(v, 0, 90, "Số ngày đơn hết hạn"),
   ntd_to_vnd: v => int(v, 500, 1500, "Tỷ giá Đài tệ"),
+  eu_enabled: v => v === true,
+  eur_to_vnd: v => (Number(v) === 0 ? 0 : int(v, 15000, 60000, "Tỷ giá euro")),
   lead_form_enabled: v => v === true,
   lead_call_minutes: v => int(v, 15, 780, "Thời gian phải gọi lại"),
   lead_keep_months: v => int(v, 1, 60, "Số tháng giữ thông tin khách"),

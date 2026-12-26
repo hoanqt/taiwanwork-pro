@@ -11,8 +11,8 @@ function summaryLine(o) {
 }
 
 /** Trang khách có sẵn tên đơn trong phần đầu, để Zalo, Facebook hiện đúng đơn khi gửi đường dẫn. o phải là bản dành cho khách. */
-function orderPage(html, o, { origin, company = {} }) {
-  const title = `${o.title}${company.short || company.name ? ` | ${company.short || company.name}` : ""}`, line = summaryLine(o), url = `${origin}/don/${o.id}`;
+function orderPage(html, o, { origin, company = {}, path = "/don/", line = summaryLine(o) }) {
+  const title = `${o.title}${company.short || company.name ? ` | ${company.short || company.name}` : ""}`, url = `${origin}${path}${o.id}`;
   const tags = [["og:type", "website"], ["og:title", o.title], ["og:description", line], ["og:url", url], ["og:image", `${origin}/app-512.png`], ["og:locale", "vi_VN"]].map(([k, v]) => `<meta property="${k}" content="${esc(v)}" />`).join("\n  ");
   return html.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>\n  ${tags}\n  <link rel="canonical" href="${esc(url)}" />`).replace(/<meta name="description" content="[^"]*" \/>/, () => `<meta name="description" content="${esc(line)}" />`);
 }

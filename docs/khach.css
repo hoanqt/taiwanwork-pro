@@ -59,6 +59,13 @@ a { color: var(--bien); }
 .tien-doi { flex: none; display: flex; padding: 3px; border-radius: 10px; background: var(--bien-sau); }
 .tien-doi button { min-height: 38px; padding: 0 9px; border: 0; border-radius: 8px; background: none; color: var(--bien-chu); font-size: 14px; white-space: nowrap; } .tien-doi [aria-pressed="true"] { background: #fff; color: var(--bien); font-weight: 600; }
 
+/* ---------- Hai bên Đài Loan, Châu Âu: hai tab ở trên cùng, tab đang mở liền màu với đầu trang (server/app.js, withTabs) ---------- */
+.hai-ben { display: flex; gap: 4px; padding: calc(7px + env(safe-area-inset-top, 0px)) max(10px, calc((100% - 1212px) / 2)) 0; background: var(--bien-sau); }
+.hai-ben a { flex: 1; display: grid; place-items: center; min-height: 46px; border-radius: 14px 14px 0 0; color: var(--bien-chu); font-size: 17px; font-weight: 500; text-decoration: none; } .hai-ben a:hover { color: #fff; }
+.hai-ben [aria-current] { background: var(--bien); color: #fff; font-weight: 700; }
+.hai-ben + .dau { padding-top: 0; }
+@view-transition { navigation: auto; }
+
 /* ---------- Tìm ---------- */
 .tim-bar { position: sticky; top: 0; z-index: 30; display: flex; gap: 8px; margin: 0 -14px; padding: 4px 14px 10px; background: var(--bien); }
 .tim-o { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 4px 0 13px; border-radius: 13px; background: #fff; color: var(--mo); }
@@ -88,6 +95,11 @@ a { color: var(--bien); }
 .dat path { fill: var(--mau); stroke: var(--bien); stroke-width: 1.300; stroke-linejoin: round; transition: opacity 260ms ease; cursor: pointer; } .dat .vang { opacity: .5; } .dat .mo { opacity: .16; }
 .ten text { fill: #fff; stroke: var(--bien-sau); paint-order: stroke; stroke-linejoin: round; font-weight: 600; text-anchor: middle; pointer-events: none; }
 .dang-tim .tim-trai { display: none; }
+/* Bên Châu Âu: bản đồ bề ngang, nằm trên danh sách nước; tựa đề nằm trên phần biển phía tây bắc. */
+[data-ben="chau_au"] .bien, [data-ben="chau_au"] .phong.bien { grid-template-columns: minmax(0, 1fr); padding-top: 4px; } [data-ben="chau_au"] .bien-chu { display: contents; }
+[data-ben="chau_au"] .map, [data-ben="chau_au"] .phong .map { grid-area: 1 / 1; position: static; width: 100%; height: 288px; overflow: hidden; } [data-ben="chau_au"] #bien-dau { grid-area: 1 / 1; z-index: 1; justify-self: start; align-self: start; max-width: 46%; padding-top: 6px; } [data-ben="chau_au"] #mien { margin-top: 6px; }
+[data-ben="chau_au"] .bien h1 { text-shadow: 0 0 6px var(--bien), 0 0 6px var(--bien); }
+.dat .nen { fill: #1a525f; stroke: none; cursor: default; } [data-ben="chau_au"] .dat path { stroke-width: .8; } [data-ben="chau_au"] #map .vang { opacity: 1; fill: #2c6a78; } [data-ben="chau_au"] #map .mo { opacity: 1; fill: #235b68; }
 
 .loc-nhanh { position: relative; margin: -18px -14px 0; padding: 18px 14px 0; border-radius: 20px 20px 0 0; background: var(--nen); display: flex; flex-direction: column; gap: 10px; }
 #toi-dong, #toi-the-dong { display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; }
@@ -219,7 +231,7 @@ a { color: var(--bien); }
   .dau-nav { display: flex; gap: 4px; } .dau-nav button { min-height: 42px; padding: 0 15px; border: 0; border-radius: 11px; background: none; color: var(--bien-chu); font-size: 16.5px; font-weight: 500; } .dau-nav .chon { background: #1c5966; color: #fff; } .dau-nav button:hover { color: #fff; } .dau-nav .dem { background: #fff; color: var(--bien); }
   .tim:not(.hidden) { display: grid; grid-template-columns: 392px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 0 26px; padding-top: 22px; padding-bottom: 60px; align-items: start; }
   .tim-trai { grid-row: 1 / 4; position: sticky; top: 88px; max-height: calc(100vh - 104px); overflow-y: auto; scrollbar-width: thin; border-radius: 22px; background: #fff; border: 1px solid var(--vien); }
-  .dang-tim .tim-trai { display: block; } .bien { margin: 0; padding: 18px 20px 38px; grid-template-columns: minmax(0, 1fr) 150px; } .map { width: 168px; right: 14px; }
+  .dang-tim .tim-trai { display: block; } .bien { margin: 0; padding: 18px 20px 38px; grid-template-columns: minmax(0, 1fr) 150px; } .map { width: 168px; right: 14px; } [data-ben="chau_au"] .bien { padding: 12px 18px 38px; }
   .loc-nhanh { margin: -18px 0 0; padding: 18px 18px 20px; background: #fff; } .nghe { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; padding: 0; overflow: visible; }
   .tim-bar { grid-column: 2; position: static; margin: 0; padding: 0; background: none; } .tim-o { border: 1.5px solid #b6c7cb; height: 52px; } .nut-loc { width: 52px; height: 52px; } .goi-y { grid-column: 2; margin: 8px 0 0; padding: 12px 14px; border-radius: 14px; } .tim-phai { grid-column: 2; } .lens { margin: 0; padding: 0; gap: 26px; }
   .ds { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; align-items: stretch; } .don-chan { margin-top: auto; } .them { grid-column: 1 / -1; justify-self: center; width: auto; } .don:hover { border-color: #8fb0b7; } .don h3 button:hover { text-decoration: underline; text-underline-offset: 3px; }

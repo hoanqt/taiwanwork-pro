@@ -19,8 +19,7 @@ class GroupService {
 
   _officer(id) {
     if (!id) return null;
-    const u = this.users.byId(id);
-    if (!u || u.status !== "active") throw new AppError(400, "Cán bộ phụ trách không tồn tại hoặc đang bị khóa.");
+    this.users.assertOfficer(id, "dai_loan");
     return id;
   }
 

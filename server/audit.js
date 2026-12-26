@@ -8,7 +8,8 @@ function scrub(value) {
 class AuditLog {
   constructor(db) { this.db = db; }
 
-  write(actor, action, target = "", before = null, after = null) {
+  /** market: việc thuộc bên nào, để quản lý bên này không đọc được nhật ký bên kia. Không nói rõ thì theo bên của người làm. */
+  write(actor, action, target = "", before = null, after = null, market = "") {
     this.db.insert("audit_logs", {
       at: new Date().toISOString(),
       user_id: actor?.id || null,
@@ -17,14 +18,15 @@ class AuditLog {
       target: String(target || ""),
       before_json: scrub(before),
       after_json: scrub(after),
-      ip: actor?.ip || ""
+      ip: actor?.ip || "",
+      market: market || (actor?.market === "chau_au" ? "chau_au" : "dai_loan")
     });
   }
 
-  list({ q = "", page = 1, size = 50 } = {}) {
+  list({ q = "", page = 1, size = 50, markets = ["dai_loan"] } = {}) {
     const like = `%${String(q).trim()}%`;
-    const where = "(? = '%%' OR user_name LIKE ? OR action LIKE ? OR target LIKE ?)";
-    const args = [like, like, like, like];
+    const where = "(? = '%%' OR user_name LIKE ? OR action LIKE ? OR target LIKE ?) AND market IN (SELECT value FROM json_each(?))";
+    const args = [like, like, like, like, JSON.stringify(markets)];
     const total = this.db.get(`SELECT COUNT(*) AS n FROM audit_logs WHERE ${where}`, ...args).n;
     const rows = this.db.all(
       `SELECT * FROM audit_logs WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, ...args, size, (page - 1) * size

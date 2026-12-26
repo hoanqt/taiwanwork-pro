@@ -157,9 +157,7 @@ class OrderService {
   }
 
   _checkOfficer(o) {
-    if (!o.officer_id) return;
-    const u = this.users.byId(o.officer_id);
-    if (!u || u.status !== "active") throw new AppError(400, "Cán bộ phụ trách không tồn tại hoặc đang bị khóa.");
+    this.users.assertOfficer(o.officer_id, "dai_loan");
   }
   _assertReady(o) {
     const miss = this.missingFields(o);

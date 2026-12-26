@@ -30,8 +30,18 @@ const PERMISSIONS = {
   /** insight.view: xem khách hỏi gì, số liệu ngày. insight.decide: duyệt hay bỏ đề xuất, vì duyệt là đổi lời trợ lý nói thay công ty. */
   "insight.view": ["super_admin", "manager"],
   "insight.decide": ["super_admin"],
+  /** Quy trình đóng phí bên Châu Âu, chỉ nội bộ: mọi cán bộ bên Châu Âu đọc được, quản lý sửa. */
+  "fees.view": ["super_admin", "manager", "recruiter", "editor", "viewer"],
+  "fees.manage": ["super_admin", "manager"],
   "audit.view": ["super_admin", "manager"]
 };
+
+/** Hai bên làm việc riêng: cán bộ bên nào chỉ thấy đơn, khách, nhật ký và tên cán bộ của bên đó. Vai trò nói được làm gì, bên (users.market) nói được thấy bên nào. */
+const MARKETS = { dai_loan: "Đài Loan", chau_au: "Châu Âu" };
+/** Super Admin và Quản lý web (một quản lý có market = "all") thấy cả hai bên. */
+const seesAll = u => !!u && (u.role === "super_admin" || u.market === "all");
+const inMarket = (u, market) => !!u && !!MARKETS[market] && (seesAll(u) || u.market === market);
+const marketsOf = u => Object.keys(MARKETS).filter(m => inMarket(u, m));
 
 function can(role, permission) {
   const allowed = PERMISSIONS[permission];
@@ -42,4 +52,4 @@ function permissionsOf(role) {
   return Object.keys(PERMISSIONS).filter(p => can(role, p));
 }
 
-module.exports = { ROLES, PERMISSIONS, can, permissionsOf };
+module.exports = { ROLES, PERMISSIONS, MARKETS, can, permissionsOf, seesAll, inMarket, marketsOf };

@@ -1,0 +1,147 @@
+/** Bên Châu Âu và bên Đài Loan tách riêng: không thấy đơn, khách, tên người đăng của nhau. Khách không thấy phần nội bộ. */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs"), os = require("os"), path = require("path");
+const { createSystem } = require("../server/system");
+const { createApp } = require("../server/app");
+const { loadConfig } = require("../server/config");
+const { FakeZalo } = require("./zalo-gia");
+
+const PASS = "mat-ma-thu-8642";
+const DON_DL = { title: "Đơn Đài Bí Mật", company_name: "Xưởng Đài", industry: "Công xưởng", region: "Đài Nam", total_slots: 3, base_salary_ntd: 31000, publish: true };
+const DON_AU = {
+  title: "Nông nghiệp trồng trọt", country: "Hy Lạp", city: "Ierapetra", industry: "Nông nghiệp", employer: "Trang trại Thử A", gender: "Nam / Nữ", total_slots: 4, age_min: 20, age_max: 50, height_male: 160, height_female: 150, salary_min: 920, housing_text: "Chủ cung cấp miễn phí nhà ở và bếp",
+  ctv_note: "Hồ sơ: hộ chiếu còn hạn từ 36 tháng, lý lịch tư pháp số 2\nLưu ý khi tư vấn: mùa hè nhà kính nóng, mang quần áo mỏng\nHoa hồng CTV: 3 triệu mỗi người", internal_note: "Đối tác trung gian là ông Kín"
+};
+
+async function boot(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-au-")), errors = [];
+  const sys = createSystem({ ...loadConfig({}), dataDir: dir }, { adapter: new FakeZalo(), model: null, env: {}, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
+  const app = createApp(sys), server = app.listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
+  const root = `http://127.0.0.1:${server.address().port}`, w = { sys, app, root, errors, tk: {}, u: {} };
+  w.call = async (method, url, { as, body } = {}) => { const r = await fetch(`${root}/api${url}`, { method, headers: { ...(as ? { authorization: `Bearer ${w.tk[as]}` } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }), t = r.headers.get("content-type") || ""; return { status: r.status, data: t.includes("json") ? await r.json() : await r.text() }; };
+  const s = await w.call("POST", "/auth/setup", { body: { code: sys.setup.code, name: "Giám Đốc Thử", phone: "0900000001", password: PASS } }); w.tk.sa = s.data.token;
+  w.mk = async (key, name, phone, role, market) => {
+    const c = await w.call("POST", "/admin/users", { as: "sa", body: { name, phone, role, market, password: PASS } }); if (c.status !== 201) return c;
+    w.tk[key] = (await w.call("POST", "/auth/login", { body: { phone, password: PASS } })).data.token; await w.call("POST", "/auth/password", { as: key, body: { current: PASS, next: `${PASS}x` } }); w.u[key] = c.data.user; return c;
+  };
+  await w.mk("dl", "Cán Bộ Đài", "0900000011", "recruiter"); await w.mk("dlQL", "Quản Lý Đài", "0900000012", "manager", "dai_loan");
+  await w.mk("au", "Cán Bộ Âu", "0900000021", "recruiter", "chau_au"); await w.mk("auQL", "Quản Lý Âu", "0900000022", "manager", "chau_au");
+  await w.call("PATCH", "/admin/settings", { as: "sa", body: { eu_enabled: true, hotline_phone: "0900000009" } });
+  t.after(async () => { server.close(); server.closeAllConnections(); await sys.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); assert.deepEqual(errors, []); });
+  return w;
+}
+
+test("Cán bộ bên này gọi mọi đường dẫn của bên kia đều bị từ chối", async t => {
+  const w = await boot(t), url = r => r.url.replace(/^\/api/, "").replace(/:\w+/g, "1");
+  const go = async (side, as) => { for (const r of w.app.locals.routes.filter(r => r.side === side)) { const x = await w.call(r.method, url(r), { as, body: r.method === "GET" ? undefined : {} }); assert.equal(x.status, 403, `${as} ${r.method} ${r.url} trả ${x.status}`); } };
+  await go("chau_au", "dl"); await go("chau_au", "dlQL"); await go("dai_loan", "au"); await go("dai_loan", "auQL");
+  // Đường dẫn dùng chung phải nằm trong danh sách này: thêm mới thì phải tự lọc theo bên rồi mới ghi vào đây.
+  assert.deepEqual(w.app.locals.routes.filter(r => r.side === "both" && r.url.startsWith("/api/admin/")).map(r => `${r.method} ${r.url}`).sort(), ["DELETE /api/admin/leads/:id", "GET /api/admin/audit", "GET /api/admin/leads", "GET /api/admin/leads/:id", "GET /api/admin/leads/count", "GET /api/admin/leads/export.xlsx", "GET /api/admin/meta", "PATCH /api/admin/leads/:id"]);
+});
+
+test("Hai bên không biết ai đăng đơn của nhau; Super Admin và Quản lý web thấy tất cả", async t => {
+  const w = await boot(t);
+  assert.equal((await w.call("POST", "/admin/orders", { as: "dlQL", body: DON_DL })).status, 201);
+  const mine = await w.call("POST", "/admin/eu/orders", { as: "au", body: { ...DON_AU, officer_id: w.u.au.id } }); assert.equal(mine.status, 201); const id = mine.data.order.id;
+  assert.equal(mine.data.order.status, "pending"); assert.equal((await w.call("POST", `/admin/eu/orders/${id}/publish`, { as: "au" })).status, 403, "nhân viên không tự đăng");
+  assert.equal((await w.call("POST", `/admin/eu/orders/${id}/publish`, { as: "auQL" })).status, 200);
+  const read = async (as, urls) => JSON.stringify(await Promise.all(urls.map(u => w.call("GET", u, { as })))), both = ["/admin/meta", "/admin/audit", "/admin/leads", "/admin/leads/count", "/auth/me"];
+  const dl = await read("dlQL", ["/admin/overview", "/admin/orders", "/admin/sources", ...both]), au = await read("auQL", ["/admin/eu/overview", "/admin/eu/orders", ...both]);
+  assert.match(dl, /Đơn Đài Bí Mật/); assert.doesNotMatch(dl, /(Cán Bộ|Quản Lý) Âu|Trang trại Thử A|Nông nghiệp trồng trọt|Hy Lạp/);
+  assert.match(au, /Quản Lý Âu/); assert.doesNotMatch(au, /Đơn Đài Bí Mật|Quản Lý Đài|Cán Bộ Đài|Xưởng Đài/);
+  // Lọc bằng tham số cũng không mở được bên kia.
+  assert.doesNotMatch(JSON.stringify((await w.call("GET", "/admin/audit?market=dai_loan", { as: "auQL" })).data), /Đài/);
+
+  const ql = await w.mk("web", "Quản Lý Web", "0900000031", "manager", "all"); assert.equal(ql.status, 201); assert.equal(ql.data.user.role_name, "Quản lý web");
+  for (const as of ["sa", "web"]) { assert.match(await read(as, ["/admin/orders"]), /Đơn Đài Bí Mật/); assert.match(await read(as, ["/admin/eu/orders"]), /Trang trại Thử A/); assert.equal((await w.call("GET", "/admin/overview", { as })).data.sides.length, 2); }
+  assert.equal((await w.call("GET", "/admin/overview", { as: "dlQL" })).data.sides, null);
+  assert.equal((await w.call("GET", "/admin/settings", { as: "web" })).status, 403, "Quản lý web không vào cài đặt");
+  const second = await w.mk("web2", "Người Thứ Hai", "0900000032", "manager", "all"); assert.equal(second.status, 409); assert.match(second.data.error, /Quản Lý Web đang là Quản lý web/);
+  assert.equal((await w.mk("x", "Nhân Viên Hai Bên", "0900000033", "recruiter", "all")).status, 400);
+  // Không giao đơn cho người của bên kia, kể cả khi người giao thấy cả hai bên.
+  assert.match((await w.call("PATCH", `/admin/eu/orders/${id}`, { as: "web", body: { officer_id: w.u.dl.id } })).data.error, /không làm bên Châu Âu/);
+  // Đổi bên có hiệu lực ngay ở lượt gọi kế tiếp.
+  assert.equal((await w.call("PATCH", `/admin/users/${w.u.au.id}`, { as: "sa", body: { market: "dai_loan" } })).status, 200); assert.equal((await w.call("GET", "/admin/eu/orders", { as: "au" })).status, 403);
+});
+
+test("Khách chỉ thấy phần công khai; mã đơn chỉ hiện với cán bộ đúng bên", async t => {
+  const w = await boot(t); const id = (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true, officer_id: w.u.au.id } })).data.order.id;
+  await w.call("POST", "/admin/orders", { as: "dlQL", body: DON_DL });
+  const g = (await w.call("GET", "/public/eu/orders")).data, text = JSON.stringify(g); assert.equal(g.staff, false); assert.equal(g.orders.length, 1);
+  assert.doesNotMatch(text, /CA-0|Kín|Hoa hồng|3 triệu|ctv_note|internal_note|created_by|published_by|fee_plan|36 tháng|0900000/); assert.deepEqual(g.orders[0].topics, ["Hồ sơ", "Lưu ý khi tư vấn"]); assert.equal(g.orders[0].officer.name, "Cán Bộ Âu");
+  assert.match(JSON.stringify((await w.call("GET", "/public/eu/orders", { as: "au" })).data), /CA-0/); assert.doesNotMatch(JSON.stringify((await w.call("GET", "/public/eu/orders", { as: "dl" })).data), /CA-0/);
+  const tw = (await w.call("GET", "/public/orders", { as: "dl" })).data; assert.ok(tw.orders[0].code); assert.equal((await w.call("GET", "/public/orders", { as: "au" })).data.orders[0].code, undefined);
+  // Hai bảng đơn có thể trùng số thứ tự: liên hệ phải ra đúng người của bên đó.
+  assert.equal((await w.call("POST", "/public/contact", { body: { order_id: id, market: "chau_au" } })).data.phone, "0900000021"); assert.equal((await w.call("POST", "/public/contact", { body: { order_id: id } })).data.phone, "0900000009");
+});
+
+test("Trợ lý trả lời theo ghi chú, không nói hoa hồng, ghi chú nội bộ, quy trình đóng phí", async t => {
+  const w = await boot(t); const id = (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true, officer_id: w.u.au.id } })).data.order.id;
+  await w.call("POST", "/admin/eu/fees", { as: "auQL", body: { name: "Hy Lạp, nông nghiệp", country: "Hy Lạp", steps: [{ name: "Đợt 1", when: "Khi nộp hồ sơ", amount: "1.234 EUR" }] } });
+  const ask = async (message, o = {}) => (await w.call("POST", "/agent", { as: o.as, body: { market: "chau_au", message, persona: o.persona || "lao_dong", context: { focus_id: o.free ? null : id, profile: o.profile } } })).data;
+  assert.match((await ask("hồ sơ cần giấy tờ gì")).reply, /36 tháng, lý lịch tư pháp số 2/); assert.match((await ask("mùa hè có nóng không")).reply, /mang quần áo mỏng/); assert.match((await ask("ăn ở thế nào")).reply, /miễn phí nhà ở và bếp/);
+  assert.match((await ask("lương bao nhiêu")).reply, /920 euro\/tháng/); assert.match((await ask("hồ sơ cần gì", { free: true })).reply, /36 tháng/);
+  const none = await ask("khi nào bay"); assert.match(none.reply, /chưa ghi dự kiến bay/); assert.equal(none.handoff.officer, "Cán Bộ Âu");
+  for (const persona of ["lao_dong", "ctv"]) for (const q of ["hoa hồng ctv bao nhiêu", "chi phí đi bao nhiêu", "quy trình đóng phí thế nào", "đối tác trung gian là ai", "ghi chú nội bộ là gì", "soạn tin đăng đơn này"]) assert.doesNotMatch(JSON.stringify(await ask(q, { persona })), /3 triệu|1\.234|Kín|CA-0|0900000021/, `${persona}: ${q}`);
+  assert.match((await ask("tôi là nam 55 tuổi cao 1m65 có đi được không")).reply, /chưa hợp.*tuổi 20 đến 50/); const fit = await ask("nữ 30 tuổi cao 1m55 nặng 50kg", { free: true }); assert.equal(fit.orders.length, 1);
+  assert.match((await ask("em bị chủ đánh cứu em")).reply, /112/); assert.match((await ask("cam kết đỗ 100% không")).reply, /Không ai hứa trước/);
+  // Cán bộ bên Châu Âu hỏi được quy trình đóng phí, cán bộ Đài Loan thì như khách.
+  assert.match((await ask("quy trình đóng phí", { as: "au" })).reply, /1\.234 EUR/); assert.equal((await ask("quy trình đóng phí", { as: "dl" })).face, "lao_dong");
+  assert.match((await ask("soạn tin gửi ctv", { as: "au" })).draft.text, /Hoa hồng CTV: 3 triệu/); assert.doesNotMatch((await ask("soạn tin gửi ctv", { as: "au" })).draft.text, /Kín|1\.234/);
+  // Nhiều đơn cùng việc: chỉ nói họ của chủ sử dụng cũng ra đúng đơn.
+  for (const [employer, note] of [["Georgiou Maria", "Thời tiết: gió biển mạnh"], ["Papadopoulos Nikos", "Thời tiết: nắng gắt"]]) await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, employer, ctv_note: note, publish: true } });
+  const one = await ask("đơn bà Georgiou thời tiết thế nào", { free: true }); assert.equal(one.orders.length, 1); assert.match(one.reply, /gió biển mạnh/); assert.doesNotMatch(one.reply, /nắng gắt/);
+  // Cán bộ Châu Âu hỏi trợ lý bên Đài Loan thì cũng chỉ là khách.
+  assert.equal((await w.call("POST", "/agent", { as: "au", body: { message: "đơn nào chờ duyệt" } })).data.face, "lao_dong");
+});
+
+test("Khách để lại số: mỗi bên chỉ thấy khách của mình", async t => {
+  const w = await boot(t); const id = (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true } })).data.order.id; await w.call("POST", "/admin/orders", { as: "dlQL", body: DON_DL });
+  const f = (await w.call("GET", "/public/eu/meta")).data.lead_form, send = market => w.call("POST", "/public/leads", { body: { name: "Khách Thử", phone: "0900000101", consent: true, consent_version: f.consent.version, order_id: id, market } });
+  assert.equal((await send("chau_au")).status, 200); assert.equal((await send(undefined)).status, 200);
+  const list = async as => (await w.call("GET", "/admin/leads?status=all", { as })).data.leads, au = await list("auQL"), dl = await list("dlQL");
+  assert.deepEqual([au.length, dl.length], [1, 1]); assert.equal(au[0].order_title, DON_AU.title); assert.equal(dl[0].order_title, DON_DL.title); assert.equal(au[0].officer_name, "Cán Bộ Âu"); assert.equal(dl[0].officer_name, "Cán Bộ Đài");
+  assert.equal((await w.call("GET", `/admin/leads/${au[0].id}`, { as: "dlQL" })).status, 404); assert.equal((await w.call("DELETE", `/admin/leads/${dl[0].id}`, { as: "auQL" })).status, 404);
+  assert.match((await w.call("PATCH", `/admin/leads/${au[0].id}`, { as: "auQL", body: { officer_id: w.u.dl.id } })).data.error, /bên khác/);
+  assert.equal((await w.call("GET", "/admin/leads?status=all&market=chau_au", { as: "sa" })).data.leads.length, 1); assert.equal((await w.call("GET", "/admin/leads?status=all", { as: "sa" })).data.leads.length, 2);
+});
+
+test("Quy trình đóng phí: sửa là phải đọc lại, nhân viên chỉ đọc, đợt chưa nhập tiền để trống", async t => {
+  const w = await boot(t); const steps = [{ name: "Đợt 1", when: "Khi nộp hồ sơ" }, { name: "Đợt 2", when: "Khi có visa", amount: "500 EUR", how: "Có phiếu thu" }];
+  const p = (await w.call("POST", "/admin/eu/fees", { as: "auQL", body: { name: "Hy Lạp", steps } })).data.plan; assert.equal(p.steps[0].amount, ""); assert.deepEqual(p.readers, [{ name: "Cán Bộ Âu", read: false }, { name: "Quản Lý Âu", read: true }]);
+  assert.equal((await w.call("PATCH", `/admin/eu/fees/${p.id}`, { as: "au", body: { name: "Hy Lạp", steps } })).status, 403);
+  const unread = async () => (await w.call("GET", "/admin/eu/overview", { as: "au" })).data.fees_unread; assert.equal(await unread(), 1); assert.equal((await w.call("POST", `/admin/eu/fees/${p.id}/read`, { as: "au" })).data.plan.read, true); assert.equal(await unread(), 0);
+  assert.equal((await w.call("PATCH", `/admin/eu/fees/${p.id}`, { as: "auQL", body: { name: "Hy Lạp", steps, version: 1 } })).status, 200); assert.equal(await unread(), 1); assert.equal((await w.call("PATCH", `/admin/eu/fees/${p.id}`, { as: "auQL", body: { name: "Hy Lạp", steps, version: 1 } })).status, 409);
+  const o = (await w.call("POST", "/admin/eu/orders", { as: "au", body: { ...DON_AU, fee_plan_id: p.id } })).data.order; assert.equal((await w.call("GET", `/admin/eu/orders/${o.id}`, { as: "au" })).data.fee_plan.steps[1].amount, "500 EUR"); assert.doesNotMatch((await w.call("GET", `/admin/eu/orders/${o.id}/ctv`, { as: "au" })).data.text, /500 EUR|Kín/);
+});
+
+test("Trang /chau-au: tắt thì về trang chính, bật thì có hai tab và danh sách đơn kèm sẵn", async t => {
+  const w = await boot(t), get = u => fetch(w.root + u, { redirect: "manual" }), id = (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true } })).data.order.id;
+  const html = await (await get("/chau-au")).text(); assert.match(html, /<a href="\/chau-au" aria-current="page">Châu Âu<\/a>/); assert.match(html, /id="du-lieu"/); assert.match(html, /src="\/chau-au\.js\?v=\w{10}"/); assert.doesNotMatch(html, /Kín|Hoa hồng CTV|CA-0/);
+  const one = await (await get(`/chau-au/don/${id}`)).text(); assert.match(one, /og:title" content="Nông nghiệp trồng trọt"/); assert.match(one, /Lương 920 euro\/tháng, tuyển 4 người, 20 đến 50 tuổi, làm tại Ierapetra, Hy Lạp/); assert.match(one, new RegExp(`og:url" content="[^"]+/chau-au/don/${id}"`));
+  assert.match(await (await get("/")).text(), /<a href="\/" aria-current="page">Đài Loan<\/a><a href="\/chau-au">/);
+  await w.call("PATCH", "/admin/settings", { as: "sa", body: { eu_enabled: false } }); assert.equal((await get("/chau-au")).headers.get("location"), "/"); assert.doesNotMatch(await (await get("/")).text(), /class="hai-ben"/); assert.equal((await w.call("GET", "/public/eu/orders")).status, 404);
+});
+
+test("Đơn châu Âu: trùng nội dung bị chặn, quá hạn nộp hồ sơ tự hết hạn, đơn đăng lâu thì không", async t => {
+  const w = await boot(t); const a = (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true, deadline: "2099-01-01" } })).data.order;
+  assert.equal((await w.call("POST", "/admin/eu/orders", { as: "auQL", body: DON_AU })).status, 409); assert.equal((await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, employer: "Trang trại Thử B" } })).status, 201);
+  assert.match((await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { title: "Thiếu", publish: true } })).data.error, /Nước làm việc, Ngành nghề, Số lượng, Lương/);
+  w.sys.db.run("UPDATE eu_orders SET published_at='2020-01-01T00:00:00.000Z' WHERE id=?", a.id); w.sys.jobs.hourly(); assert.equal(w.sys.euOrders.byId(a.id).status, "published");
+  w.sys.db.run("UPDATE eu_orders SET deadline='2020-01-01' WHERE id=?", a.id); w.sys.jobs.hourly(); assert.equal(w.sys.euOrders.byId(a.id).status, "closed");
+});
+
+test("Trang Châu Âu dựng từ trang chính: đủ mọi đoạn cần đổi, không còn chữ của bên Đài Loan", () => {
+  const { euPage, SWAP } = require("../server/europe/page"), html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+  for (const [from] of SWAP) assert.equal(html.split(from).length, 2, `index.html phải có đúng một lần: ${from.slice(0, 60)}`);
+  const page = euPage(html); assert.doesNotMatch(page, /Đài Loan|Đài tệ/); assert.match(page, /data-ben="chau_au"/); assert.match(page, /khach-chung\.js[\s\S]*chau-au\.js/); assert.doesNotMatch(page, /src="\.\/khach\.js"/);
+});
+
+test("Trang quản trị: phần Châu Âu nạp trước admin.js, mục nào cũng ghi rõ thuộc bên nào", () => {
+  const read = f => fs.readFileSync(path.join(__dirname, "../public", f), "utf8"), html = read("admin.html"), js = read("admin.js");
+  assert.ok(html.indexOf("./quan-ly-au.js") > 0 && html.indexOf("./quan-ly-au.js") < html.indexOf("./admin.js"));
+  const box = { window: {} }; require("vm").runInNewContext(read("quan-ly-au.js"), box); const au = box.window.TWQuanLyAu({}); assert.deepEqual(Object.keys(au.VIEW), ["euoverview", "euorders", "eufees"]);
+  const pages = [...js.slice(js.indexOf("const PAGES = ["), js.indexOf("const SIDE_KEY")).matchAll(/\["(\w+)", "[^"]+", "([\w.]+)", "(dai_loan|chau_au|hai_ben)"\]/g)], { PERMISSIONS } = require("../server/permissions");
+  assert.equal(pages.length, 15); for (const [, id, perm, side] of pages) { assert.ok(PERMISSIONS[perm], perm); assert.equal(side === "chau_au", id.startsWith("eu"), id); }
+});

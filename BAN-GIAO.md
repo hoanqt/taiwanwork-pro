@@ -78,6 +78,14 @@ Tốc độ, đo trên máy giả lập điện thoại yếu và mạng 4G thư
 Muốn về giao diện trước: `node scripts/dong-bo.js quay-ve ban-luu-2026-12-26-7`.
 Đã xem được trên Android của chủ dự án (bản xem thử). Chưa thử trên iPhone; phần nói bằng micro chưa thử trên máy thật.
 
+## Bên Châu Âu (bản thử, CHƯA lên web thật)
+Chủ dự án yêu cầu 26/12/2026: tab riêng cho đơn châu Âu trên cùng trang, phía cán bộ tách hai bên, làm bản chạy riêng để xem trước. Code nằm ở nhánh thử, chưa ghép vào `claude/he-thong-that`; chờ chủ dự án đồng ý.
+- Khách: hai tab Đài Loan, Châu Âu; bản đồ châu Âu, lọc theo nước, trang đơn `/chau-au/don/SỐ`, trợ lý trả lời theo ghi chú của đơn.
+- Cán bộ: đơn, khách, nhật ký của hai bên tách riêng; mục Đơn hàng có ghi chú gửi cộng tác viên và nút soạn tin; mục Quy trình đóng phí phải bấm Tôi đã đọc.
+- Khi lên web thật: tab mặc định **tắt** (Cài đặt → Tab Châu Âu). Mọi tài khoản đang có đều thuộc bên Đài Loan, Super Admin chọn lại bên cho cán bộ châu Âu và chọn một Quản lý web.
+- Quay về bản cũ sau khi đã có cán bộ châu Âu: bản cũ không biết hai bên nên các tài khoản đó sẽ thấy đơn Đài Loan. Khóa các tài khoản đó trước khi quay về.
+- Chưa có: đọc tin Zalo cho đơn châu Âu, thống kê câu hỏi bên châu Âu trong mục Khách hỏi gì, thông báo đẩy về điện thoại khi có quy trình phí mới. Tên cán bộ phụ trách vẫn hiện trên trang khách như bên Đài Loan, nên người bên kia mở trang khách vẫn đọc được tên đó.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **TaiwanWork** (khách, cài từ trang chủ) và **TW Quản lý** (cán bộ, cài từ `/admin.html`). Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
 Từ 26/12/2026 app tự nhận bản mới khi mở lại. App đang mở từ trước ngày đó phải đóng hẳn rồi mở lại một lần. Cán bộ xem được bản đang dùng ở Tài khoản của tôi. Tên và biểu tượng app trên iPhone chỉ đổi khi cài lại. Chưa thử phần tự nhận bản mới trên iPhone, Android thật.

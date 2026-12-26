@@ -14,6 +14,9 @@ const { MoveService } = require("./move");
 const { OffsiteCopy } = require("./offsite");
 const { LeadService } = require("./leads");
 const { InsightService } = require("./insight");
+const { EuOrderService } = require("./europe/orders");
+const { EuFeeService } = require("./europe/fees");
+const { EuAgent } = require("./europe/agent");
 const { Agent } = require("./agent");
 const { modelFromEnv } = require("./agent/llm");
 const { loadSecretKey } = require("./security");
@@ -49,7 +52,8 @@ function createSystem(config, { adapter, model, log = console.error, info = log 
   const users = new UserService({ db, audit });
   const orders = new OrderService({ db, audit, settings, users });
   const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
-  const leads = new LeadService({ db, audit, settings, orders, users, secretKey, backup });
+  const euOrders = new EuOrderService({ db, audit, settings, users }), euFees = new EuFeeService({ db, audit, users }), euAgent = new EuAgent({ orders: euOrders, fees: euFees, settings });
+  const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup });
   const groups = new GroupService({ db, audit, orders, users });
   if (!adapter) { const { ZcaAdapter } = require("./zalo/zca-adapter"); adapter = new ZcaAdapter(); }
   const zalo = new ZaloService({ db, settings, audit, groups, adapter, secretKey, onLog: log, onInfo: info, ...zaloOptions });
@@ -60,18 +64,18 @@ function createSystem(config, { adapter, model, log = console.error, info = log 
   if (model === undefined) model = modelFromEnv(env);
   const insight = new InsightService({ db, audit, settings, dir: path.join(config.dataDir, "cau-hoi"), secretKey });
   const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, record: q => insight.record(q), log: e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); } });
-  agent.enabled = settings.get("agent_enabled");
+  agent.enabled = euAgent.enabled = settings.get("agent_enabled");
   const move = new MoveService({ config, audit, env }), offsite = new OffsiteCopy({ config, secretKey, audit });
   const setup = new SetupCode(config.dataDir, !users.hasAnyAdmin());
 
   let timers = [], lastAuto = Date.now();
   const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
   const jobs = {
-    hourly: () => { safe("đóng đơn hết hạn", () => orders.closeExpired()); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
+    hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
     minute: () => safe("tự quét", () => { const m = settings.get("auto_scan_minutes"); if (!m || Date.now() - lastAuto < m * 60e3 || scanner.live || !zalo.connected || !groups.active().length) return; lastAuto = Date.now(); scanner.start(null, { window: "new", trigger: "auto" }); })
   };
   return {
-    config, db, audit, settings, users, orders, leads, groups, zalo, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
+    config, db, audit, settings, users, orders, euOrders, euFees, euAgent, leads, groups, zalo, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); },
     async stop() { timers.forEach(clearInterval); if (scanner.live) { scanner.live.cancel = true; await scanner.promise; } zalo.shutdown(); db.close(); }
   };

@@ -6,7 +6,7 @@
  */
 const crypto = require("crypto");
 const { AppError } = require("./errors");
-const { can } = require("./permissions");
+const { MARKETS, can, inMarket, marketsOf } = require("./permissions");
 const { encrypt, decrypt } = require("./security");
 const { companyInfo, hotlines } = require("./settings");
 const { wipeLead } = require("./backup");
@@ -76,7 +76,9 @@ function dueAt(slot, now, minutes) {
 }
 
 class LeadService {
-  constructor({ db, audit, settings, orders, users, secretKey, backup = null, now = Date.now }) { Object.assign(this, { db, audit, settings, orders, users, key: secretKey, backup, now }); }
+  constructor({ db, audit, settings, orders, euOrders = null, users, secretKey, backup = null, now = Date.now }) { Object.assign(this, { db, audit, settings, orders, euOrders, users, key: secretKey, backup, now }); }
+  /** Đơn của hai bên nằm ở hai bảng, số thứ tự có thể trùng nhau, nên luôn tra theo bên. */
+  _order(market, id) { return id ? (market === "chau_au" ? this.euOrders : this.orders).byId(id) : null; }
 
   _iso(t = this.now()) { return new Date(t).toISOString(); }
   _open(text) { if (!text) return ""; try { return decrypt(this.key, text); } catch { return "(không mở được, sai khóa)"; } }
@@ -89,8 +91,8 @@ class LeadService {
   }
 
   /** Cán bộ phụ trách đơn nhận trước. Không có thì chia lần lượt cho người đang bật "Nhận khách". Không có ai thì để quản lý chia. */
-  _choose(order) {
-    const fit = u => u && u.status === "active" && can(u.role, "leads.own");
+  _choose(order, market) {
+    const fit = u => u && u.status === "active" && can(u.role, "leads.own") && inMarket(u, market);
     const own = order && order.officer_id ? this.users.byId(order.officer_id) : null;
     const u = fit(own) ? own : this.db.all("SELECT * FROM users WHERE status='active' AND takes_leads=1 ORDER BY last_lead_at IS NOT NULL, last_lead_at, created_at, id").find(fit);
     if (!u) return null;
@@ -106,48 +108,54 @@ class LeadService {
   }
   create(data) {
     const { c, name, phone } = this.check(data), slot = SLOTS[data.call_slot] ? data.call_slot : "asap", source = SOURCES[data.source] ? data.source : "page";
-    const order = data.order_id ? this.orders.byId(data.order_id) : null, seen = order && ["published", "closed"].includes(order.status) ? order : null;
+    const market = MARKETS[data.market] ? data.market : "dai_loan", order = this._order(market, data.order_id), seen = order && ["published", "closed"].includes(order.status) ? order : null;
     const t = this.now(), now = this._iso(t), due = this._iso(dueAt(slot, t, c.lead_call_minutes)), key = this._phoneKey(phone), text = consentTexts(c);
     const consent = { want_news: data.want_news === true ? 1 : 0, consent_version: CONSENT_VERSION, consent_text: [text.main, data.want_news === true && text.news, text.note].filter(Boolean).join(" "), consent_at: now, keep_months: c.lead_keep_months };
     return this.db.tx(() => {
       // Cùng một số còn đang chăm sóc thì ghi thêm vào khách cũ, để hai cán bộ không cùng gọi một người. Trả lời ra ngoài thì như nhau, không để lộ số này đã có.
-      const old = this.db.get("SELECT * FROM leads WHERE phone_key=? AND status NOT IN ('stopped','passed') ORDER BY id DESC LIMIT 1", key);
+      const old = this.db.get("SELECT * FROM leads WHERE phone_key=? AND market=? AND status NOT IN ('stopped','passed') ORDER BY id DESC LIMIT 1", key, market);
       const about = seen ? `Quan tâm đơn ${seen.code}: ${seen.title}. ` : "", ask = `${about}Muốn được gọi: ${SLOTS[slot][0].toLowerCase()}.`;
       if (old) {
         this.db.update("leads", { ...consent, want_news: old.want_news || consent.want_news, name_enc: encrypt(this.key, name), call_slot: slot, due_at: due, ...(seen ? { order_id: seen.id, order_title: seen.title } : {}), last_contact_at: now, updated_at: now, version: old.version + 1 }, "id=?", old.id);
         this._event(old.id, null, "again", ask); return { id: old.id, due_at: due };
       }
-      const officer = this._choose(seen);
-      const id = this.db.insert("leads", { status: "new", name_enc: encrypt(this.key, name), phone_enc: encrypt(this.key, phone), phone_key: key, phone_tail: phone.slice(-3), call_slot: slot, order_id: seen ? seen.id : null, order_title: seen ? seen.title : "", source, who: data.who === "ctv" ? "ctv" : "lao_dong", ...consent, officer_id: officer, due_at: due, first_due_at: due, last_contact_at: now, created_at: now, updated_at: now });
+      const officer = this._choose(seen, market);
+      const id = this.db.insert("leads", { market, status: "new", name_enc: encrypt(this.key, name), phone_enc: encrypt(this.key, phone), phone_key: key, phone_tail: phone.slice(-3), call_slot: slot, order_id: seen ? seen.id : null, order_title: seen ? seen.title : "", source, who: data.who === "ctv" ? "ctv" : "lao_dong", ...consent, officer_id: officer, due_at: due, first_due_at: due, last_contact_at: now, created_at: now, updated_at: now });
       this._event(id, null, "created", ask); return { id, due_at: due };
     });
   }
 
   // ---------- Trang quản trị ----------
-  _scope(actor) { return can(actor.role, "leads.all") ? ["1=1", []] : ["l.officer_id=?", [actor.id]]; }
+  /** Chỉ khách của bên mình. Người thấy cả hai bên thì xem từng bên một (only). */
+  _scope(actor, only = "") {
+    const sides = marketsOf(actor).filter(m => !only || m === only), where = ["l.market IN (SELECT value FROM json_each(?))", [JSON.stringify(sides)]];
+    return can(actor.role, "leads.all") ? where : [`${where[0]} AND l.officer_id=?`, [...where[1], actor.id]];
+  }
   _late(l) { return ["new", "appointment"].includes(l.status) && !!l.due_at && l.due_at < this._iso(); }
   /** Số đầy đủ chỉ trả cho cán bộ của khách. Quản lý bấm mở từng khách mới thấy số, và lần mở được ghi nhật ký. */
   _view(l, actor, names, { full = false } = {}) {
     const mine = l.officer_id === actor.id, show = full || mine, u = names.get(l.officer_id);
     return {
-      id: l.id, version: l.version, status: l.status, status_name: STATUS[l.status], name: l.erased_at ? "(đã xóa thông tin)" : this._open(l.name_enc), phone: l.erased_at ? "" : show ? this._open(l.phone_enc) : `...${l.phone_tail}`, phone_full: show && !l.erased_at,
-      call_slot: (SLOTS[l.call_slot] || SLOTS.asap)[0], order_id: l.order_id, order_title: l.order_title, source_name: SOURCES[l.source] || "", who: l.who, want_news: !!l.want_news, officer_id: l.officer_id, officer_name: u ? u.name : "", officer_off: !!l.officer_id && (!u || u.status !== "active"),
+      id: l.id, market: l.market, version: l.version, status: l.status, status_name: STATUS[l.status], name: l.erased_at ? "(đã xóa thông tin)" : this._open(l.name_enc), phone: l.erased_at ? "" : show ? this._open(l.phone_enc) : `...${l.phone_tail}`, phone_full: show && !l.erased_at,
+      call_slot: (SLOTS[l.call_slot] || SLOTS.asap)[0], order_id: l.order_id, order_title: l.order_title, source_name: SOURCES[l.source] || "", who: l.who, want_news: !!l.want_news, officer_id: l.officer_id, officer_name: u ? u.name : "", officer_off: !!l.officer_id && !this._works(u, l),
       due_at: l.due_at, late: this._late(l), first_call_at: l.first_call_at, created_at: l.created_at, updated_at: l.updated_at, erased: !!l.erased_at, delete_at: l.erased_at ? null : this._iso(this._deleteAt(l)), expiring: this._expiring(l)
     };
   }
   /** Lúc thông tin bị xóa: hết hạn giữ kể từ lần liên hệ cuối, hoặc từ ngày đã hẹn gọi nếu hẹn muộn hơn. Cài đặt tăng số tháng thì khách cũ vẫn theo số tháng họ đã đồng ý. */
   _deleteAt(l) { const from = [l.last_contact_at || l.created_at, l.status === "appointment" ? l.due_at || "" : ""].sort().pop(); return addMonths(Date.parse(from), Math.min(l.keep_months, this.settings.get("lead_keep_months"))); }
   _expiring(l) { return !l.erased_at && l.status !== "stopped" && this._deleteAt(l) - this.now() < WARN_DAYS * DAY; }
-  _names() { return new Map(this.db.all("SELECT id, name, status FROM users").map(u => [u.id, u])); }
+  _names() { return new Map(this.db.all("SELECT id, name, status, role, market FROM users").map(u => [u.id, u])); }
+  /** Cán bộ còn chăm sóc được khách này: đang hoạt động và vẫn làm ở bên của khách. */
+  _works(u, l) { return !!u && u.status === "active" && inMarket(u, l.market); }
   _get(actor, id) {
     const [w, a] = this._scope(actor), l = this.db.get(`SELECT l.* FROM leads l WHERE l.id=? AND ${w}`, Number(id) || 0, ...a);
     if (!l) throw new AppError(404, "Không tìm thấy khách này trong danh sách của bạn."); return l;
   }
 
-  list(actor, { status = "todo", officer = "", q = "", page = 1, size = 20 } = {}) {
-    const [w, a] = this._scope(actor), names = this._names(), now = this._iso();
+  list(actor, { status = "todo", officer = "", q = "", page = 1, size = 20, market = "" } = {}) {
+    const [w, a] = this._scope(actor, market), names = this._names(), now = this._iso();
     let rows = this.db.all(`SELECT l.* FROM leads l WHERE ${w} ORDER BY l.id DESC`, ...a);
-    const off = l => { const u = names.get(l.officer_id); return !u || u.status !== "active"; };
+    const off = l => !this._works(names.get(l.officer_id), l);
     const counts = { todo: 0, late: 0, unassigned: 0, expiring: 0, all: rows.length }; for (const k of Object.keys(STATUS)) counts[k] = 0;
     const todo = l => ["new", "appointment"].includes(l.status), alive = l => !["stopped", "passed"].includes(l.status);
     for (const l of rows) { counts[l.status]++; if (todo(l)) counts.todo++; if (this._late(l)) counts.late++; if (this._expiring(l)) counts.expiring++; if (alive(l) && off(l)) counts.unassigned++; }
@@ -157,11 +165,11 @@ class LeadService {
     if (text) rows = rows.filter(l => (digits.length >= 3 && !l.erased_at && this._open(l.phone_enc).endsWith(digits)) || (!l.erased_at && this._open(l.name_enc).toLowerCase().includes(text)) || l.order_title.toLowerCase().includes(text) || String(l.id) === text.replace(/^#/, ""));
     // Việc cần gọi: ai tới hạn trước đứng trước.
     if (["todo", "late", "new", "appointment"].includes(status)) rows.sort((x, y) => String(x.due_at || "9").localeCompare(String(y.due_at || "9")));
-    return { total: rows.length, page, size, counts, now, statuses: STATUS, can_all: can(actor.role, "leads.all"), form_open: formOpen(this.settings.all()), leads: rows.slice((page - 1) * size, page * size).map(l => this._view(l, actor, names)), ...(can(actor.role, "leads.all") ? { report: this.report() } : {}) };
+    return { total: rows.length, page, size, counts, now, statuses: STATUS, can_all: can(actor.role, "leads.all"), form_open: formOpen(this.settings.all()), leads: rows.slice((page - 1) * size, page * size).map(l => this._view(l, actor, names)), ...(can(actor.role, "leads.all") ? { report: this.report(30, market ? [market].filter(m => inMarket(actor, m)) : marketsOf(actor)) } : {}) };
   }
 
   get(actor, id) {
-    const l = this._get(actor, id); if (l.officer_id !== actor.id && !l.erased_at) this.audit.write(actor, "Mở thông tin khách", `Khách #${l.id}`);
+    const l = this._get(actor, id); if (l.officer_id !== actor.id && !l.erased_at) this.audit.write(actor, "Mở thông tin khách", `Khách #${l.id}`, null, null, l.market);
     return { ...this._view(l, actor, this._names(), { full: true }), consent_text: l.consent_text, consent_at: l.consent_at, events: this.db.all("SELECT * FROM lead_events WHERE lead_id=? ORDER BY id DESC", l.id).map(e => ({ at: e.at, user_name: e.user_name, kind: e.kind, text: this._open(e.text_enc) })) };
   }
 
@@ -183,14 +191,14 @@ class LeadService {
       if (patch.officer_id !== undefined && (patch.officer_id || null) !== l.officer_id) {
         if (!can(actor.role, "leads.all")) throw new AppError(403, "Chỉ quản lý được chuyển khách cho người khác.", "FORBIDDEN");
         const u = patch.officer_id ? this.users.byId(patch.officer_id) : null;
-        if (patch.officer_id && (!u || u.status !== "active" || !can(u.role, "leads.own"))) throw new AppError(400, "Người này đang bị khóa hoặc không có quyền chăm sóc khách.");
+        if (patch.officer_id && (!this._works(u, l) || !can(u.role, "leads.own"))) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách.");
         next.officer_id = u ? u.id : null; log.push(u ? `Chuyển cho ${u.name}` : "Bỏ người phụ trách");
       }
       if (patch.want_news !== undefined && !!patch.want_news !== !!l.want_news) { if (patch.want_news) throw new AppError(400, "Chỉ khách mới tự đăng ký nhận đơn mới được."); next.want_news = 0; log.push("Khách không nhận tin đơn mới nữa"); }
       if (!log.length && !note && next.due_at === undefined) return this.get(actor, id);
       this.db.update("leads", { ...next, last_contact_at: patch.no_answer || next.status || note ? now : l.last_contact_at, updated_at: now, version: l.version + 1 }, "id=?", l.id);
       this._event(l.id, actor, patch.no_answer ? "no_answer" : next.status ? "status" : next.officer_id !== undefined ? "assign" : "note", [log.join(". "), note].filter(Boolean).join(". "));
-      this.audit.write(actor, "Cập nhật khách", `Khách #${l.id}`, { status: l.status }, { status: next.status || l.status, ...(next.officer_id !== undefined ? { officer_id: next.officer_id } : {}) });
+      this.audit.write(actor, "Cập nhật khách", `Khách #${l.id}`, { status: l.status }, { status: next.status || l.status, ...(next.officer_id !== undefined ? { officer_id: next.officer_id } : {}) }, l.market);
       // Chuyển khách cho người khác xong thì cán bộ cũ không còn xem được nữa.
       return this._view(this.db.get("SELECT * FROM leads WHERE id=?", l.id), actor, this._names());
     });
@@ -201,7 +209,7 @@ class LeadService {
   forgetCopies() { return this.backup ? this.backup.forget(this.db.all("SELECT id, created_at FROM leads WHERE erased_at IS NOT NULL")) : 0; }
   /** Khách yêu cầu xóa: xóa hẳn tên, số và ghi chú, chỉ giữ dòng trống để đếm. Không khôi phục được. */
   erase(actor, id) {
-    this.db.tx(() => { const l = this._get(actor, id); if (!l.erased_at) { this._wipe(l.id); this.audit.write(actor, "Xóa thông tin khách theo yêu cầu", `Khách #${l.id}`); } });
+    this.db.tx(() => { const l = this._get(actor, id); if (!l.erased_at) { this._wipe(l.id); this.audit.write(actor, "Xóa thông tin khách theo yêu cầu", `Khách #${l.id}`, null, null, l.market); } });
     this.forgetCopies(); return { ok: true };
   }
   /** Hết thời hạn đã nói với khách thì tự xóa. */
@@ -212,20 +220,20 @@ class LeadService {
   }
 
   /** Số liệu 30 ngày: bao nhiêu khách, gọi đúng hẹn mấy phần, tới bước nào. */
-  report(days = 30) {
-    const since = this._iso(this.now() - days * DAY), rows = this.db.all("SELECT * FROM leads WHERE created_at>=?", since), names = this._names(), now = this._iso();
+  report(days = 30, markets = Object.keys(MARKETS)) {
+    const since = this._iso(this.now() - days * DAY), rows = this.db.all("SELECT * FROM leads WHERE created_at>=? AND market IN (SELECT value FROM json_each(?))", since, JSON.stringify(markets)), names = this._names(), now = this._iso();
     const sum = list => { const due = list.filter(l => l.first_call_at || l.first_due_at < now), ok = due.filter(l => l.first_call_at && l.first_call_at <= l.first_due_at); return { total: list.length, on_time: due.length ? Math.round(ok.length / due.length * 100) : null, applied: list.filter(l => ["applied", "passed"].includes(l.status)).length, passed: list.filter(l => l.status === "passed").length }; };
     const by = new Map(); for (const l of rows) { const k = l.officer_id || ""; by.set(k, [...(by.get(k) || []), l]); }
     return { days, ...sum(rows), officers: [...by].map(([id, list]) => ({ name: id ? names.get(id)?.name || "Tài khoản đã xóa" : "Chưa chia", ...sum(list) })).sort((a, b) => b.total - a.total) };
   }
-  summary(actor) {
+  summary(actor, market = "") {
     if (!can(actor.role, "leads.own")) return null;
-    const { counts } = this.list(actor, { size: 1 }); return { todo: counts.todo, late: counts.late, expiring: counts.expiring, unassigned: can(actor.role, "leads.all") ? counts.unassigned : 0 };
+    const { counts } = this.list(actor, { size: 1, market }); return { todo: counts.todo, late: counts.late, expiring: counts.expiring, unassigned: can(actor.role, "leads.all") ? counts.unassigned : 0 };
   }
 
-  exportRows(actor) {
-    const names = this._names(), rows = this.db.all("SELECT * FROM leads WHERE erased_at IS NULL ORDER BY id DESC");
-    this.audit.write(actor, "Xuất danh sách khách ra Excel", `${rows.length} khách`);
+  exportRows(actor, market = "") {
+    const [w, a] = this._scope(actor, market), names = this._names(), rows = this.db.all(`SELECT l.* FROM leads l WHERE l.erased_at IS NULL AND ${w} ORDER BY l.id DESC`, ...a);
+    this.audit.write(actor, "Xuất danh sách khách ra Excel", `${rows.length} khách`, null, null, market || "dai_loan");
     return rows.map(l => { const v = this._view(l, actor, names, { full: true }); return [l.id, l.created_at, v.name, v.phone, v.status_name, v.officer_name || "Chưa chia", v.order_title, v.call_slot, l.due_at, l.first_call_at, v.source_name, v.want_news ? "Có" : "Không", l.consent_at]; });
   }
 }

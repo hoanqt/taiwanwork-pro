@@ -327,6 +327,92 @@ const MIGRATIONS = [
     decided_at TEXT,
     decided_by TEXT NOT NULL DEFAULT ''
   );
+  `,
+
+  // 9: tách hai bên Đài Loan và Châu Âu. Tài khoản, khách, nhật ký đang có đều thuộc bên Đài Loan. Đơn châu Âu nằm ở bảng riêng, không chung với orders.
+  `
+  ALTER TABLE users ADD COLUMN market TEXT NOT NULL DEFAULT 'dai_loan' CHECK (market IN ('dai_loan','chau_au','all'));
+  ALTER TABLE leads ADD COLUMN market TEXT NOT NULL DEFAULT 'dai_loan';
+  ALTER TABLE audit_logs ADD COLUMN market TEXT NOT NULL DEFAULT 'dai_loan';
+
+  -- Quy trình đóng phí, chỉ nội bộ bên Châu Âu. steps_json: các đợt [{name, when, amount, how, refund}]. version tăng mỗi lần sửa để biết ai chưa đọc bản mới.
+  CREATE TABLE eu_fee_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    country TEXT,
+    notice TEXT NOT NULL DEFAULT '',
+    steps_json TEXT NOT NULL DEFAULT '[]',
+    archived INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 1,
+    updated_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE eu_fee_reads (
+    plan_id INTEGER NOT NULL REFERENCES eu_fee_plans(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (plan_id, user_id)
+  );
+
+  -- ctv_note: nội dung gửi cộng tác viên, trợ lý dùng để trả lời. internal_note: chỉ nội bộ, trợ lý và khách không thấy.
+  CREATE TABLE eu_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL CHECK (status IN ('published','pending','closed','archived')),
+    urgent INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL,
+    country TEXT,
+    city TEXT NOT NULL DEFAULT '',
+    industry TEXT,
+    employer TEXT NOT NULL DEFAULT '',
+    gender TEXT,
+    total_slots INTEGER,
+    age_min INTEGER,
+    age_max INTEGER,
+    height_male INTEGER,
+    height_female INTEGER,
+    weight_male INTEGER,
+    weight_female INTEGER,
+    experience_required INTEGER,
+    couple_friendly INTEGER,
+    salary_min INTEGER,
+    salary_max INTEGER,
+    currency TEXT NOT NULL DEFAULT 'EUR',
+    salary_note TEXT NOT NULL DEFAULT '',
+    hours_text TEXT NOT NULL DEFAULT '',
+    overtime_text TEXT NOT NULL DEFAULT '',
+    housing_text TEXT NOT NULL DEFAULT '',
+    meal_text TEXT NOT NULL DEFAULT '',
+    flight_text TEXT NOT NULL DEFAULT '',
+    contract_text TEXT NOT NULL DEFAULT '',
+    language_text TEXT NOT NULL DEFAULT '',
+    interview_type TEXT NOT NULL DEFAULT '',
+    depart_text TEXT NOT NULL DEFAULT '',
+    docs_text TEXT NOT NULL DEFAULT '',
+    fee_text TEXT NOT NULL DEFAULT '',
+    approval_no TEXT NOT NULL DEFAULT '',
+    interview_date TEXT,
+    deadline TEXT,
+    requirements TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    supplier TEXT NOT NULL DEFAULT '' CHECK (supplier IN ('','company','other')),
+    ctv_note TEXT NOT NULL DEFAULT '',
+    internal_note TEXT NOT NULL DEFAULT '',
+    fee_plan_id INTEGER REFERENCES eu_fee_plans(id) ON DELETE SET NULL,
+    officer_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    content_key TEXT NOT NULL,
+    closed_reason TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT '',
+    published_by TEXT NOT NULL DEFAULT '',
+    published_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE UNIQUE INDEX idx_eu_order_content ON eu_orders(content_key) WHERE status <> 'archived';
+  CREATE INDEX idx_eu_order_status ON eu_orders(status, updated_at);
   `
 ];
 

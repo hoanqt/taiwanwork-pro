@@ -189,3 +189,39 @@ table.log td:last-child { min-width: 260px; overflow-wrap: anywhere; }
 .plain b { font-variant-numeric: tabular-nums; }
 @media (max-width: 1000px) { .cols3 { grid-template-columns: minmax(0, 1fr); } }
 .app-ver { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+/* ---------- Hai bên Đài Loan, Châu Âu ---------- */
+.side-list { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.side-brand small { display: block; font-size: 13px; font-weight: 600; color: #a9c4cb; margin-top: 2px; }
+.side-two { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; margin: 0 0 12px; border-radius: 11px; background: rgba(0, 0, 0, .26); }
+.side .side-two button { justify-content: center; padding: 9px 6px; border-radius: 9px; }
+.side .side-two button[aria-pressed="true"] { background: #fff; color: var(--brand-dark); }
+.s-ben-dai_loan { background: #dbeafe; color: #1e40af; } .s-ben-chau_au { background: #ede9fe; color: #5b21b6; } .s-ben-all { background: #fef3c7; color: #92400e; }
+.plainset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.plainset .srcbox + .srcbox, .dlg-b > .srcbox + .srcbox, #steps .srcbox + .srcbox { margin-top: 14px; }
+.boxsub { margin: 0 0 10px; }
+.ctvbox { border: 2px solid var(--brand); background: #f3f9fa; }
+.ctvbox .textarea { min-height: 170px; line-height: 1.55; }
+.hints { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-add { border: 1px solid var(--border-strong); background: #fff; border-radius: 999px; padding: 7px 12px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.chip-add:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+fieldset[disabled] .hints { display: none; }
+.note1 { margin: 8px 0 0; padding: 8px 12px; border-radius: 9px; background: #f3f9fa; font-size: 13.5px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.note1.none { background: #fffbeb; color: #92400e; }
+.fee .none, .feein .none { color: #92400e; font-weight: 600; }
+.notice { margin: 0 0 12px; padding: 12px 14px; border-radius: 10px; background: #fffbeb; line-height: 1.55; white-space: pre-line; }
+.fee-plan.unread { border: 2px solid var(--accent); }
+.fee-plan .head { margin-bottom: 12px; align-items: flex-start; }
+.fee-plan .head h2 { margin-bottom: 2px; }
+.readers { margin: 12px 0; }
+.feein { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; }
+.feein summary { cursor: pointer; }
+.feein .notice { margin-top: 10px; }
+@media (max-width: 860px) {
+  .side { flex-direction: column; align-items: stretch; overflow: visible; padding: 8px 0 6px; gap: 6px; }
+  .side-two { margin: 0 8px; }
+  .side-list { flex-direction: row; overflow-x: auto; padding: 0 8px; align-items: center; scrollbar-width: none; }
+  .side-list button { flex: none; }
+  .chip-add { min-height: 40px; }
+  table.fee.stack tr { grid-template-columns: 1fr 1fr; }
+}

@@ -5,11 +5,11 @@ const { createSystem } = require("../server/system"), { createApp } = require(".
 const { FakeZalo } = require("./zalo-gia");
 const PUB = path.join(__dirname, "..", "public"), read = f => fs.readFileSync(path.join(PUB, f), "utf8");
 
-/** Chạy phần đầu của khach.js (đọc đơn, so điều kiện, tìm, lọc), không cần trình duyệt. */
+/** Chạy phần đầu của khach-chung.js và khach.js (đọc đơn, so điều kiện, tìm, lọc), không cần trình duyệt. */
 function load(orders, me = {}) {
-  const code = read("khach.js"), cut = code.indexOf("// ===== Bản đồ chọn nơi làm"); assert.ok(cut > 0);
-  const kept = { tw_toi: JSON.stringify(me) }, box = { matchMedia: () => ({ matches: true }), location: { hostname: "x", protocol: "https:" }, document: { getElementById: () => null, querySelectorAll: () => [] }, localStorage: { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } } };
-  box.window = box; vm.runInNewContext(`${code.slice(0, cut)}\nglobalThis.T = { S, tidy, cap, jobName, placeText, checks, fits, fitLine, whichOrder, overtimeShort, pick, sorted, start(r, i, o) { REGIONS = r; INDUSTRIES = i; ORDERS = o; }, me(m) { ME = m; } };`, box);
+  const head = (f, mark) => { const t = read(f), cut = t.indexOf(mark); assert.ok(cut > 0, f); return t.slice(0, cut); }, code = `${head("khach-chung.js", "// ===== Bản đồ =====")}\n${head("khach.js", "// ===== Bản đồ chọn nơi làm")}`;
+  const kept = { tw_toi: JSON.stringify(me) }, box = { matchMedia: () => ({ matches: true }), location: { hostname: "x", protocol: "https:" }, document: { documentElement: { dataset: {} }, getElementById: () => null, querySelectorAll: () => [] }, localStorage: { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } } };
+  box.window = box; vm.runInNewContext(`${code}\nglobalThis.T = { S, tidy, cap, jobName, placeText, checks, fits, fitLine, whichOrder, overtimeShort, pick, sorted, start(r, i, o) { REGIONS = r; INDUSTRIES = i; ORDERS = o; }, me(m) { ME = m; } };`, box);
   box.T.start(REGIONS, INDUSTRIES, orders); return box.T;
 }
 const don = x => ({ id: 1, status: "open", title: "Đơn thử", region: "Đài Trung", county: "Chương Hóa", industry: "Công xưởng", published_at: "2026-12-26T00:00:00Z", ...x });
@@ -61,11 +61,11 @@ test("Trang chính là giao diện mới, có dấu phiên bản, tính lượt 
   try {
     const r = await fetch(`${site}/`, { headers: { "user-agent": "Mozilla/5.0 (Linux; Android 11)" } }), t = await r.text();
     assert.equal(r.status, 200); assert.match(r.headers.get("content-security-policy"), /default-src 'self'/); assert.match(t, /<html lang="vi" data-web="[0-9a-f]{10}">/); assert.doesNotMatch(t, /noindex/);
-    for (const f of ["khach.css", "khach.js", "ban-do.js", "install.js"]) { const m = new RegExp(`"\\./${f.replace(".", "\\.")}\\?v=([0-9a-f]{10})"`).exec(t); assert.ok(m, f); assert.equal((await fetch(`${site}/${f}?v=${m[1]}`)).status, 200); }
+    for (const f of ["khach.css", "khach-chung.js", "khach.js", "ban-do.js", "install.js"]) { const m = new RegExp(`"\\./${f.replace(".", "\\.")}\\?v=([0-9a-f]{10})"`).exec(t); assert.ok(m, f); assert.equal((await fetch(`${site}/${f}?v=${m[1]}`)).status, 200); }
     for (const f of ["chu-latin.woff2", "chu-viet.woff2"]) assert.equal((await fetch(`${site}/${f}`)).status, 200);
     const visits = () => sys.db.get("SELECT COALESCE(SUM(n),0) n FROM daily_counts WHERE name='visit'").n; assert.equal(visits(), 1);
     const old = await fetch(`${site}/moi.html`, { redirect: "manual", headers: { "user-agent": "Mozilla/5.0 (Linux; Android 11)" } }); assert.deepEqual([old.status, old.headers.get("location")], [302, "/"]); assert.equal(visits(), 1, "chuyển trang không đếm thành hai lượt");
   } finally { server.close(); server.closeAllConnections(); await sys.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
-  for (const f of ["index.html", "khach.js"]) assert.doesNotMatch(read(f).replace(/<symbol[\s\S]*?<\/symbol>/g, ""), /(?<![\d.])0[35789]\d{8}(?!\d)/, f);
-  assert.doesNotMatch(read("khach.js"), /name="consent"[^>]*checked/, "ô đồng ý không được tích sẵn");
+  for (const f of ["index.html", "khach.js", "khach-chung.js", "chau-au.js"]) assert.doesNotMatch(read(f).replace(/<symbol[\s\S]*?<\/symbol>/g, ""), /(?<![\d.])0[35789]\d{8}(?!\d)/, f);
+  assert.doesNotMatch(read("khach-chung.js"), /name="consent"[^>]*checked/, "ô đồng ý không được tích sẵn");
 });
