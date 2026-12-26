@@ -111,4 +111,4 @@ Toàn bộ dữ liệu nằm trong thư mục `data/` (Docker: ổ `tw-data`). H
 
 ## Cho người sửa code
 
-Đọc `AGENTS.md`. Chạy kiểm thử: `npm test`. Sửa giao diện xong: `npm run dong-bo-docs`.
+Đọc `AGENTS.md` (quy tắc) và `BAN-GIAO.md` (hiện trạng, việc còn dở). Chạy kiểm thử: `npm test`. Sửa giao diện xong: `npm run dong-bo-docs`.

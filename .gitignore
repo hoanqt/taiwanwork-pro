@@ -7,3 +7,6 @@ data/
 cong-cu/
 LINK-NHAN-VIEN.txt
 KHOI-TAO-MAY-CHU.txt
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
