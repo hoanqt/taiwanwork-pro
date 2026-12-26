@@ -1374,6 +1374,7 @@ footer .company-info { padding-bottom: 14px; margin-bottom: 14px; border-bottom:
 .officers-empty p { margin: 0; flex: 1 1 260px; line-height: 1.55; }
 
 .order-factory { font-size: 13px; color: var(--text-muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orders-grid > * { min-width: 0; } /* một dòng dài không ngắt được không được kéo rộng cả danh sách trên điện thoại */
 .wage-note { margin: 10px 0 0; padding: 7px 10px; border-left: 3px solid #d97706; border-radius: 0 8px 8px 0; background: #fffbeb; color: #7c4a03; font-size: 13px; line-height: 1.45; }
 .modal-body .wage-note { margin-top: 0; }
 .detail-rows dd::first-letter { text-transform: uppercase; }
@@ -1587,7 +1588,7 @@ button { font-family: inherit; }
   .sheet-body .pill-scroll-mobile { flex-wrap: wrap; overflow: visible; padding: 0; }
   .sheet-body .step-sub-mobile, .sheet-body #btn-adv-toggle { display: none; }
   .sheet-body #adv-filter-body, .sheet-body #adv-filter-body.hidden { display: flex !important; flex-direction: column-reverse; gap: 14px; border: 0; padding: 0; margin: 0; background: none; }
-  .sheet-body .segmented { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .sheet-body .segmented { display: grid; grid-template-columns: 1fr 1fr 1fr; width: 100%; }
   .sheet-body .step-num { display: none; }
   .sheet-body > .easy-steps-grid { order: 1; }
   .sheet-body > .filter-divider:has(#adv-filter-body) { order: 2; }

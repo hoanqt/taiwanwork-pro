@@ -23,6 +23,9 @@ function minWage(now) {
   return { current, next };
 }
 
+/** Lương cơ bản để nói với người khác. Mức tạm ghi thì phải nói rõ là tạm ghi. */
+const payText = (o, unit = "") => (o.base_salary_ntd ? `${nt(o.base_salary_ntd)}${unit}${o.salary_assumed ? " (tạm ghi, tin chưa nêu lương)" : ""}` : "");
+
 /** Cảnh báo khi lương ghi trong đơn thấp hơn mức tối thiểu đang hoặc sắp áp dụng. */
 function wageWarning(order, now, { short = false } = {}) {
   if (!order.base_salary_ntd || WAGE_EXEMPT.includes(order.industry)) return "";
@@ -38,6 +41,7 @@ function wageWarning(order, now, { short = false } = {}) {
 
 /** Câu ngắn hiện ngay trên đơn cho người lao động. */
 function wageNote(order, now) {
+  if (order.salary_assumed) return `Tin tuyển dụng chưa ghi lương cơ bản, web tạm ghi ${nt(order.base_salary_ntd)}. Anh/chị hỏi cán bộ mức lương thật của đơn này.`;
   if (!order.base_salary_ntd || WAGE_EXEMPT.includes(order.industry)) return "";
   const { current, next } = minWage(now);
   if (current && order.base_salary_ntd < current.ntd) return `Lương trong tin thấp hơn mức tối thiểu ${nt(current.ntd)} của Đài Loan. Hãy hỏi cán bộ trước khi nộp hồ sơ.`;
@@ -96,4 +100,4 @@ function getTopic(id, now, approved = {}) {
 const companyTopics = (approved = {}) => Object.entries(TOPICS).filter(([, t]) => t.status === "needs_approval").map(([id, t]) => ({ id, title: t.title, need: t.need, draft: t.draft || null, text: approved[id] || "" }));
 const missingTopics = (approved = {}) => companyTopics(approved).filter(t => !t.text);
 
-module.exports = { TOPICS, getTopic, missingTopics, companyTopics, minWage, wageWarning, wageNote, approvedTopics, nt, dmy, vnDate };
+module.exports = { TOPICS, getTopic, missingTopics, companyTopics, minWage, wageWarning, wageNote, payText, approvedTopics, nt, dmy, vnDate };

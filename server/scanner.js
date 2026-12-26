@@ -25,7 +25,7 @@ class ScanService {
   _handEdited(o) {
     const done = new Set();
     for (const r of this.db.all("SELECT after_json FROM audit_logs WHERE action='Sửa đơn' AND target LIKE ?", `%(#${o.id})`)) for (const k of Object.keys(JSON.parse(r.after_json || "{}"))) done.add(k);
-    for (const pair of [["region", "county"], ["title", "summary"], ["age_min", "age_max"], ["total_slots", "gender"], ["total_income_min_ntd", "total_income_max_ntd"], ["overtime_text", "overtime_hours"]]) if (pair.some(k => done.has(k))) pair.forEach(k => done.add(k));
+    for (const pair of [["region", "county"], ["title", "summary"], ["age_min", "age_max"], ["total_slots", "gender"], ["total_income_min_ntd", "total_income_max_ntd"], ["overtime_text", "overtime_hours"], ["base_salary_ntd", "salary_assumed"]]) if (pair.some(k => done.has(k))) pair.forEach(k => done.add(k));
     return done;
   }
 
@@ -39,12 +39,13 @@ class ScanService {
     for (const o of this.db.all("SELECT * FROM orders WHERE source='zalo' AND status IN ('published','pending') AND raw_text<>''")) {
       try {
         const hand = this._handEdited(o), apart = this._splitAgain(o, hand); if (apart) Object.assign(o, apart.now);
-        const row = cleanInput(parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() })), next = { ...(apart ? apart.now : {}) }, before = {};
+        const row = this.orders.fill(cleanInput(parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() }))), next = { ...(apart ? apart.now : {}) }, before = {};
         for (const [k, v] of Object.entries(row)) { const val = typeof v === "boolean" ? Number(v) : v ?? null; if (k === "code" || !(k in o) || hand.has(k) || val === o[k]) continue; if (!apart && ["title", "region", "industry", "total_slots", "base_salary_ntd"].includes(k) && !val) continue; before[k] = o[k]; next[k] = val; }
         if (apart) {
           const missing = this.orders.missingFields({ ...o, ...next }); next.pending_reasons_json = JSON.stringify(["Tin gốc gộp nhiều đơn, web vừa tách riêng từng đơn. Hãy xem lại đơn này", ...(missing.length ? [`Thiếu: ${missing.join(", ")}`] : [])]);
           if (missing.length) next.status = "pending";
         }
+        if (!apart && o.status === "pending") this._recheckPending({ ...o, ...next }, o, next);
         const key = contentKey({ ...o, ...next });
         if (!Object.keys(next).length && key === o.content_key) continue;
         const save = extra => this.db.tx(() => {
@@ -59,12 +60,26 @@ class ScanService {
     }
     // Đơn đã lưu trữ: chỉ tính lại khóa trùng, để tin cũ đăng lại không tự lên web lần nữa.
     for (const o of this.db.all("SELECT * FROM orders WHERE source='zalo' AND status='archived' AND raw_text<>''")) {
-      try { const p = parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() }); this.db.update("orders", { content_key: contentKey({ ...cleanInput(p), code: p.code || "", raw_text: o.raw_text }) }, "id=?", o.id); }
+      try { const p = parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() }); this.db.update("orders", { content_key: contentKey({ ...this.orders.fill(cleanInput(p)), code: p.code || "", raw_text: o.raw_text }) }, "id=?", o.id); }
       catch (err) { this.onLog(`Tính lại khóa đơn ${o.code} lỗi:`, err.message); }
     }
     this.settings.setRaw("parser_version", String(PARSER_VERSION));
     if (n) this.onInfo(`Đã đọc lại ${n} đơn theo cách đọc mới`);
     return n;
+  }
+
+  /**
+   * Đơn đang chờ duyệt mà lý do ghi "Thiếu: ..." nay đọc ra đủ thì bỏ lý do đó. Đơn chỉ vướng vì thiếu thông tin, tin chưa quá số ngày hết hạn
+   * và công ty đang bật tự động đăng thì đăng luôn, giống hệt lúc quét. Vướng lý do khác thì vẫn chờ người duyệt.
+   */
+  _recheckPending(now, o, next) {
+    const reasons = JSON.parse(o.pending_reasons_json || "[]"); if (!reasons.some(r => r.startsWith("Thiếu: "))) return;
+    const missing = this.orders.missingFields(now), rest = reasons.filter(r => !r.startsWith("Thiếu: "));
+    const left = [...(missing.length ? [`Thiếu: ${missing.join(", ")}`] : []), ...rest], fresh = this.now() - (o.msg_ts || 0) < (this.settings.get("expire_days") || 15) * 86400e3, today = vnToday(this.now());
+    const late = (now.deadline && now.deadline < today) || (now.interview_date && now.interview_date < today);
+    if (!left.length && fresh && !late && this.settings.get("auto_publish") && !wageWarning(now, this.now()) && !this.orders.findSimilar(now, o.id)) Object.assign(next, { status: "published", published_by: "Tự động đăng", published_at: new Date(this.now()).toISOString() });
+    else if (!left.length) left.push("Đủ thông tin, chờ người duyệt");
+    const json = JSON.stringify(left); if (json !== o.pending_reasons_json) next.pending_reasons_json = json;
   }
 
   /** Tin gộp nhiều đơn mà trước đây bị đọc thành một: đơn này nhận phần đầu, các phần sau chờ lần quét tới. Chỉ làm khi chưa ai sửa đơn và tin gốc còn lưu. */
@@ -208,7 +223,7 @@ class ScanService {
 
   _decide(scanId, g, m, i, text, autoPublish) {
     const p = parseOrder(text, { refTs: m.ts });
-    const row = cleanInput(p); row.code = p.code || ""; row.urgent = p.urgent ? 1 : 0;
+    const row = this.orders.fill(cleanInput(p)); row.code = p.code || ""; row.urgent = p.urgent ? 1 : 0;
     const title = row.title, ref = o => `${o.code} (#${o.id})`;
     const again = this.orders.findByMessage(g.id, m.msg_id, i);
     if (again) return { result: "duplicate", title, duplicate_of: again.id, reason: `Tin này đã được xử lý ở lần quét trước, là đơn ${ref(again)}${again.status === "archived" ? ", đang lưu trữ" : ""}` };
@@ -216,7 +231,8 @@ class ScanService {
     if (row.deadline && row.deadline < vnToday(this.now())) return { result: "expired", title, reason: `Hạn nộp hồ sơ ${row.deadline.split("-").reverse().join("/")} đã qua` };
     const key = contentKey({ ...row, raw_text: text });
     const same = this.orders.findExact(key) || this.orders.findArchivedByHand(key);
-    if (same) return { result: "duplicate", title, duplicate_of: same.id, reason: `Trùng nội dung với đơn ${ref(same)}${same.status === "archived" ? ", đang lưu trữ" : ""}${same.group_id && same.group_id !== g.id ? ` từ nhóm ${same.group_name}` : ""}` };
+    if (same) { const back = this.orders.repost(same, m.ts, autoPublish); return { result: "duplicate", title, duplicate_of: same.id, reason: `Trùng nội dung với đơn ${ref(same)}${same.status === "archived" ? ", đang lưu trữ" : ""}${same.group_id && same.group_id !== g.id ? ` từ nhóm ${same.group_name}` : ""}${back ? `. ${back}` : ""}` }; }
+    if (this.orders.isOld(new Date(m.ts).toISOString())) return { result: "expired", title, reason: `Tin đăng đã quá ${this.settings.get("expire_days")} ngày` };
 
     const reasons = [];
     const missing = this.orders.missingFields(row);

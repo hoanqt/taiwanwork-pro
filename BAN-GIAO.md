@@ -48,6 +48,7 @@ git status
 
 ## Những điều chủ dự án đã quyết
 - Đăng ký dịch vụ với tư cách cá nhân, không dùng công ty.
+- 26/12/2026: tin không ghi lương cơ bản thì để 30.900 Đài tệ; trồng cây, chăm cây, thu hoạch vào Nông nghiệp; nuôi gà, nuôi lợn, chăn nuôi vào Chăn nuôi; có nhóm "Xây dựng, lắp đặt" và "Cơ khí, thợ hàn" trong bộ lọc; không rõ thì vào "Đơn hàng khác". Đơn đăng quá 15 ngày tự sang Hết hạn. Hai con số 30.900 và 15 đổi được ở Cài đặt.
 - Hotline chỉ một số, nằm trong Cài đặt. Thông tin đơn chỉ hiện tên cán bộ phụ trách, bấm Liên hệ mới ra số.
 - Mã đơn chỉ admin và cán bộ đã đăng nhập thấy.
 - Chỉ quét nhóm Zalo đã thêm. "Nguồn lấy đơn - cán bộ" tự điền tên Zalo của người đăng.
@@ -60,7 +61,7 @@ Máy chủ và phân quyền, trang quản trị, quét nhóm Zalo có tiến đ
 
 ## Nâng cấp theo giai đoạn (bắt đầu 26/12/2026)
 Chủ dự án đã duyệt làm giai đoạn 1, 2, 3 liền nhau.
-1. **An toàn và lòng tin (đã viết):** tên đơn theo mẫu "Việc – Nơi", ô thiếu ghi "Đang cập nhật", nhắc lương thấp hơn mức tối thiểu ngay trên đơn, ẩn mã phí nội bộ, tách tin gộp thành từng đơn, tên công ty và giấy phép ở đầu và chân trang, dòng "Đơn vị tuyển" trong từng đơn. Số điện thoại cán bộ trong trang quản trị chỉ quản lý thấy đủ.
+1. **An toàn và lòng tin (đã lên web 26/12/2026, bản 3b9744b):** tên đơn theo mẫu "Việc – Nơi", ô thiếu ghi "Đang cập nhật", nhắc lương thấp hơn mức tối thiểu ngay trên đơn, ẩn mã phí nội bộ, tách tin gộp thành từng đơn, tên công ty và giấy phép ở đầu và chân trang, dòng "Đơn vị tuyển" trong từng đơn. Số điện thoại cán bộ trong trang quản trị chỉ quản lý thấy đủ.
    Chờ chủ dự án: chọn từng nhóm Zalo là của công ty hay đơn vị khác (Quản trị → Nhóm Zalo); địa chỉ, người đại diện, giờ làm việc; bảng chi phí. Số giấy phép ghi đúng theo chủ dự án cung cấp.
 2. **Thu khách (đang làm):** nút Nhận tư vấn, sổ khách hàng, chia khách. Chủ dự án phải xem câu xin đồng ý lưu dữ liệu trước khi phần này lên web thật.
 3. **Lưu câu hỏi, AI đề xuất:** làm sau giai đoạn 2.

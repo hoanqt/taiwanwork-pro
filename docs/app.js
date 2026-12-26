@@ -80,14 +80,16 @@ const peopleText = o => `${o.gender || "Nam/nữ: đang cập nhật"}${known(o.
 /** Khách phải biết đơn do công ty đang đứng tên web tuyển hay của đơn vị khác. Chưa ai xác nhận thì nói chưa xác nhận. */
 const supplierText = o => (o.supplier === "company" ? `${COMPANY.short || COMPANY.name || "Công ty"} trực tiếp tuyển` : o.supplier === "other" ? "Đơn vị khác tuyển, anh/chị hỏi cán bộ tên và giấy phép của đơn vị đó" : "Đang cập nhật, anh/chị hỏi cán bộ trước khi nộp hồ sơ");
 const factoryLine = o => (o.company_name ? `<div class="order-factory">Nhà máy: ${esc(o.company_name)}</div>` : "");
+const paySub = (o, text) => (o.salary_assumed ? "Tạm ghi, hỏi cán bộ" : text);
 const wageLine = o => (o.wage_note ? `<p class="wage-note">${esc(o.wage_note)}</p>` : "");
 /** Các ô khách hay hỏi mà tin tuyển dụng chưa ghi. */
 const updating = o => [[o.fee_text, "chi phí"], [o.housing_text, "ăn ở"], [o.overtime_text, "tăng ca"]].filter(([v]) => !v).map(([, k]) => k);
 const vnDate = d => (d ? d.split("-").reverse().join("/") : "");
 
-function statusBadge(st) {
+/** Đơn đã đóng: "Hết hạn" (tự chuyển) hoặc "Đã tuyển xong" (cán bộ bấm). */
+function statusBadge({ status: st, closed_as }) {
   if (st === "urgent") return `<span class="badge b-urgent">⚡ Tuyển gấp</span>`;
-  if (st === "closed") return `<span class="badge b-closed">Đã tuyển xong</span>`;
+  if (st === "closed") return `<span class="badge b-closed">${esc(closed_as || "Hết hạn")}</span>`;
   return `<span class="badge b-open">● Đang tuyển</span>`;
 }
 
@@ -295,7 +297,7 @@ function getSpotlightScore(o) {
 }
 
 function compactIncome(o) {
-  if (!known(o.total_income_min_ntd)) return known(o.base_salary_ntd) ? `CB ${moneyPrimary(o.base_salary_ntd)}` : "Hỏi lương";
+  if (!known(o.total_income_min_ntd)) return known(o.base_salary_ntd) ? `${o.salary_assumed ? "Tạm ghi" : "CB"} ${moneyPrimary(o.base_salary_ntd)}` : "Hỏi lương";
   return incomeText(o);
 }
 
@@ -377,13 +379,15 @@ const INDUSTRY_ICONS = {
   "Công xưởng": "🏭",
   "Điện tử": "💻",
   "CNC": "⚙️",
-  "Xây dựng": "🏗️",
+  "Cơ khí, thợ hàn": "🔧",
+  "Xây dựng, lắp đặt": "🏗️",
   "Dệt may": "🧵",
   "Nông nghiệp": "🌾",
   "Chăn nuôi": "🐄",
   "Nấu ăn": "🍳",
   "Hộ lý": "🩺",
-  "Giúp việc gia đình": "🏠"
+  "Giúp việc gia đình": "🏠",
+  "Đơn hàng khác": "📦"
 };
 
 let ADV_OPEN = false;
@@ -647,7 +651,7 @@ function badges(o) {
 }
 function salaryStrip(o) {
   return `<div class="salary-strip">
-    <div class="salary-col"><div class="salary-k">Lương cơ bản</div><div class="salary-v tabular">${esc(moneyPrimary(o.base_salary_ntd))}</div><div class="salary-sub tabular">${esc(moneySecondary(o.base_salary_ntd))}</div></div>
+    <div class="salary-col"><div class="salary-k">Lương cơ bản</div><div class="salary-v tabular">${esc(moneyPrimary(o.base_salary_ntd))}</div><div class="salary-sub tabular">${esc(paySub(o, moneySecondary(o.base_salary_ntd)))}</div></div>
     <div class="salary-col"><div class="salary-k">Tổng thu nhập ghi trong tin</div><div class="salary-v tabular" style="color:var(--emerald);">${esc(incomeText(o))}</div><div class="salary-sub tabular">${esc(incomeSub(o))}</div></div>
   </div>`;
 }
@@ -666,14 +670,14 @@ function phoneCard(o) {
   const income = known(o.total_income_min_ntd);
   return `
     <article class="card order-card m-card${closed ? " is-closed" : ""}" data-id="${o.id}" onclick="openDetail(${o.id})">
-      <div class="m-top">${codeChip(o)}<span class="m-place">📍 ${esc([o.county, o.region].filter(Boolean).join(", ") || "Đài Loan")}</span>${o.status === "open" ? "" : statusBadge(o.status)}</div>
+      <div class="m-top">${codeChip(o)}<span class="m-place">📍 ${esc([o.county, o.region].filter(Boolean).join(", ") || "Đài Loan")}</span>${o.status === "open" ? "" : statusBadge(o)}</div>
       <h3 class="order-title">${esc(o.title)}</h3>
       ${factoryLine(o)}
       <div class="m-pay">
-        <div><span>Lương cơ bản</span><b class="tabular">${esc(moneyPrimary(o.base_salary_ntd))}</b><small class="tabular">${known(o.base_salary_ntd) ? esc(CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd)) : "Hỏi cán bộ"}</small></div>
+        <div><span>Lương cơ bản</span><b class="tabular">${esc(moneyPrimary(o.base_salary_ntd))}</b><small class="tabular">${known(o.base_salary_ntd) ? esc(paySub(o, CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd))) : "Hỏi cán bộ"}</small></div>
         <div><span>Tổng thu nhập</span><b class="tabular${income ? " m-green" : ""}">${esc(incomeText(o))}</b><small class="tabular">${income ? esc(incomeText(o, CURRENCY_MODE === "ntd" ? "vnd" : "ntd")) : "Con số đang cập nhật"}</small></div>
       </div>
-      ${wageLine(o)}
+      ${o.salary_assumed ? "" : wageLine(o)}
       <div class="m-facts">${esc(facts.join(" · "))}${updating(o).length ? `<small>Đang cập nhật: ${updating(o).join(", ")}</small>` : ""}</div>
       <div class="tag-row">${badges(o)}</div>
       <div class="m-act" onclick="event.stopPropagation()">
@@ -686,6 +690,7 @@ function phoneCard(o) {
 function showMore() { SHOWN += PAGE_SIZE; renderOrders(ALL_ORDERS_CACHE); }
 
 function renderOrders(list) {
+  if (FILTERS.status === "all") list = list.filter(o => o.status !== "closed"); // đơn hết hạn chỉ hiện khi chọn "Hết hạn"
   $("orders-count-label").textContent = list.length ? (PHONE.matches ? `${list.length} đơn hàng` : `Tìm thấy ${list.length} đơn hàng Đài Loan`) : "Chưa có đơn phù hợp";
   $("f-sort").classList.toggle("hidden", !list.length && PHONE.matches);
   $("sheet-apply").textContent = list.length ? `Xem ${list.length} đơn` : "Chưa có đơn khớp";
@@ -701,13 +706,13 @@ function renderOrders(list) {
       <div>
         <div class="order-head">
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;"><span class="order-loc">📍 ${esc(placeText(o))}</span>${codeChip(o)}</div>
-          ${statusBadge(o.status)}
+          ${statusBadge(o)}
         </div>
         <h3 class="order-title" onclick="openDetail(${o.id})">${esc(o.title)}</h3>
         ${factoryLine(o)}
         <div class="tag-row">${badges(o)}</div>
         <div style="margin-top:12px;">${salaryStrip(o)}</div>
-        ${wageLine(o)}
+        ${o.salary_assumed ? "" : wageLine(o)}
         <div style="margin-top:10px;">${specs(o)}</div>
         <div class="meta-lines" style="margin-top:10px;">
           <div>⏱ <strong>Tăng ca:</strong> ${esc(o.overtime_text || UNKNOWN)}</div>
@@ -731,7 +736,7 @@ function openDetail(id) {
   const o = findOrder(id);
   if (!o) return;
   $("detail-head").innerHTML = `<div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px;"><span class="order-loc">📍 ${esc(placeText(o))}</span>${codeChip(o)}${statusBadge(o.status)}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px;"><span class="order-loc">📍 ${esc(placeText(o))}</span>${codeChip(o)}${statusBadge(o)}</div>
       <h3 style="margin:0;font-size:18px;line-height:1.35;">${esc(o.title)}</h3>
     </div><button class="close-x" onclick="closeModal('detail-modal')" aria-label="Đóng">×</button>`;
   // [tên ô, nội dung, có phải ô quan trọng không]: ô quan trọng còn trống thì vẫn hiện, ghi rõ đang cập nhật.
@@ -754,7 +759,7 @@ function copyCTV(id) {
   const o = findOrder(id);
   if (!o) return;
   const line = (k, v) => (v ? `${k}: ${v}` : null);
-  copyText([o.code ? `${o.code} – ${o.title}` : o.title, line("Nơi làm việc", placeText(o)), line("Tuyển", peopleText(o)), known(o.age_min) || known(o.age_max) ? line("Tuổi", rangeText(o.age_min, o.age_max, "tuổi")) : null, known(o.base_salary_ntd) ? line("Lương cơ bản", `${fmtNtd(o.base_salary_ntd)}/tháng, chưa gồm tăng ca`) : null,
+  copyText([o.code ? `${o.code} – ${o.title}` : o.title, line("Nơi làm việc", placeText(o)), line("Tuyển", peopleText(o)), known(o.age_min) || known(o.age_max) ? line("Tuổi", rangeText(o.age_min, o.age_max, "tuổi")) : null, known(o.base_salary_ntd) ? line("Lương cơ bản", `${fmtNtd(o.base_salary_ntd)}/tháng${o.salary_assumed ? " (tạm ghi, hỏi lại cán bộ)" : ", chưa gồm tăng ca"}`) : null,
     line("Tăng ca", o.overtime_text), line("Ăn ở", o.housing_text), line("Chi phí", o.fee_text), line("Hình thức tuyển", o.interview_type), line("Hạn nộp hồ sơ", vnDate(o.deadline)), o.supplier ? line("Đơn vị tuyển", o.supplier === "company" ? supplierText(o) : "đơn vị khác") : null].filter(Boolean).join("\n"), `Đã sao chép tin đơn${o.code ? ` ${o.code}` : ""}`);
 }
 
@@ -824,7 +829,7 @@ function aboutCard(id) {
   CHAT_ABOUT = id; CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: id };
   const asks = [CHAT_PERSONA === "ctv" ? ["Soạn tin đăng đơn này", "post"] : ["Tôi có đủ điều kiện không?", "fit"], ["Ăn ở", "food"], ["Chi phí", "fee"], ["Tăng ca", "ot"]];
   bubble("assistant", `Anh/chị đang xem đơn này, muốn hỏi gì ạ?
-    <div class="chat-order"><div class="co-top">${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div>${known(o.base_salary_ntd) ? `<div class="co-pay tabular">${esc(moneyPrimary(o.base_salary_ntd))} <span>lương cơ bản</span></div>` : ""}</div>
+    <div class="chat-order"><div class="co-top">${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div>${known(o.base_salary_ntd) ? `<div class="co-pay tabular">${esc(moneyPrimary(o.base_salary_ntd))} <span>${o.salary_assumed ? "tạm ghi" : "lương cơ bản"}</span></div>` : ""}</div>
     <div class="about-asks">${asks.map(([t, k]) => `<button type="button" onclick="askOrder(${id},'${k}')">${esc(t)}</button>`).join("")}</div>`).classList.add("msg-wide");
   suggestions([[CHAT_PERSONA === "ctv" ? "Tìm cho ứng viên khác" : "Tìm đơn hợp với tôi", chatForm], ["Câu hỏi khác", () => setPersona(CHAT_PERSONA)]]);
   return true;
@@ -889,7 +894,7 @@ const textHtml = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").re
 
 /** Thẻ đơn trong khung chat. Lý do phù hợp lấy từ câu trả lời của trợ lý nên không lặp lại hai lần. */
 function chatOrder(o, why) {
-  return `<div class="chat-order"><div class="co-top">${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div><div class="co-pay tabular">${known(o.base_salary_ntd) ? `${esc(moneyPrimary(o.base_salary_ntd))} <span>${esc(CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd))}</span>` : "Lương: hỏi cán bộ"}</div>${why ? `<div class="co-why">${esc(why)}</div>` : ""}
+  return `<div class="chat-order"><div class="co-top">${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div><div class="co-pay tabular">${known(o.base_salary_ntd) ? `${esc(moneyPrimary(o.base_salary_ntd))} <span>${esc(paySub(o, CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd)))}</span>` : "Lương: hỏi cán bộ"}</div>${why ? `<div class="co-why">${esc(why)}</div>` : ""}
     <div class="co-act"><button type="button" class="btn btn-outline" onclick="openDetail(${o.id})">Chi tiết</button><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>`;
 }
 function handoffHtml(h) {

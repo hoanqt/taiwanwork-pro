@@ -4,7 +4,7 @@
  */
 const { fold, extractCriteria, mergeProfile, describe } = require("./nlu");
 const { splitOrders } = require("../parser");
-const { getTopic, wageWarning, nt, dmy } = require("./knowledge");
+const { getTopic, wageWarning, payText, nt, dmy } = require("./knowledge");
 const { salaryLine } = require("./match");
 
 const list = a => (a.length <= 1 ? a.join("") : `${a.slice(0, -1).join(", ")} và ${a[a.length - 1]}`);
@@ -29,10 +29,10 @@ const FIELD_RULES = [
   [/(an o|cho o|ky tuc|bao an|tien an)/, o => o.housing_text && `Ăn ở: ${o.housing_text}`, "chế độ ăn ở"],
   [/(phi|chi phi|bao nhieu tien)/, o => o.fee_text && `Chi phí ghi trong đơn: ${o.fee_text}`, "chi phí"],
   [/(tang ca|lam them)/, o => o.overtime_text && `Tăng ca: ${o.overtime_text}`, "tăng ca"],
-  [/(luong|thu nhap)/, o => o.base_salary_ntd && `Lương cơ bản ${nt(o.base_salary_ntd)}/tháng${o.total_income_min_ntd ? `, tổng thu nhập ghi trong đơn ${nt(o.total_income_min_ntd)} – ${nt(o.total_income_max_ntd)}` : ""}`, "lương cơ bản"],
+  [/(luong|thu nhap)/, o => o.base_salary_ntd && `Lương cơ bản ${payText(o, "/tháng")}${o.total_income_min_ntd ? `, tổng thu nhập ghi trong đơn ${nt(o.total_income_min_ntd)} – ${nt(o.total_income_max_ntd)}` : ""}`, "lương cơ bản"],
   [/(may nguoi|bao nhieu nguoi|so luong|bao nhieu suat|nhan may)/, o => o.total_slots && `Số lượng tuyển: ${o.total_slots} người${o.gender ? ` (${o.gender.toLowerCase()})` : ""}`, "số lượng"],
   [/(tuoi)/, o => (o.age_min || o.age_max) && `Độ tuổi: ${o.age_min || "?"}–${o.age_max || "?"}`, "độ tuổi"],
-  [/(han nop|han cuoi|khi nao het han|con nhan khong|con tuyen khong|con han|toi khi nao)/, o => (o.status === "closed" ? "Đơn này đã ngừng tuyển" : `Đơn đang tuyển, ${o.deadline ? `hạn nộp hồ sơ ${dmy(o.deadline)}` : "tin chưa ghi hạn nộp hồ sơ"}`), "hạn nộp hồ sơ"],
+  [/(han nop|han cuoi|khi nao het han|con nhan khong|con tuyen khong|con han|toi khi nao)/, o => (o.status === "closed" ? (o.closed_as === "Hết hạn" ? "Đơn này đã hết hạn" : "Đơn này đã ngừng tuyển") : `Đơn đang tuyển, ${o.deadline ? `hạn nộp hồ sơ ${dmy(o.deadline)}` : "tin chưa ghi hạn nộp hồ sơ"}`), "hạn nộp hồ sơ"],
   [/(phong van|thi tuyen|hinh thuc)/, o => (o.interview_type || o.interview_date) && `Hình thức tuyển: ${[o.interview_type, o.interview_date && dmy(o.interview_date)].filter(Boolean).join(", ")}`, "hình thức tuyển"],
   [/(xam)/, o => (o.accepts_tattoo === null ? null : o.accepts_tattoo ? "Đơn có nhận hình xăm" : "Đơn không nhận hình xăm"), "việc nhận hình xăm"],
   [/(o dau|cho nao|dia diem|khu vuc nao)/, o => (o.location_detail || o.county || o.region) && `Nơi làm việc: ${o.location_detail || o.county || o.region}`, "nơi làm việc"],
@@ -249,8 +249,8 @@ function compare(ctx, tools) {
   if (os.length < 2) return "Các đơn vừa rồi không còn đủ để so sánh. Anh/chị tìm lại giúp tôi nhé.";
   ctx.orders = os; ctx.calls.push("xem_don");
   const v = (x, f = y => y) => (x ? f(x) : "chưa ghi");
-  const rows = os.map(o => `${o.code}: ${v(o.county || o.region)}, lương cơ bản ${v(o.base_salary_ntd, nt)}, tăng ca ${v(o.overtime_text)}, ăn ở ${v(o.housing_text)}, chi phí ${v(o.fee_text)}.`);
-  const paid = os.filter(o => o.base_salary_ntd).sort((a, b) => b.base_salary_ntd - a.base_salary_ntd);
+  const rows = os.map(o => `${o.code}: ${v(o.county || o.region)}, lương cơ bản ${payText(o) || "chưa ghi"}, tăng ca ${v(o.overtime_text)}, ăn ở ${v(o.housing_text)}, chi phí ${v(o.fee_text)}.`);
+  const paid = os.filter(o => o.base_salary_ntd && !o.salary_assumed).sort((a, b) => b.base_salary_ntd - a.base_salary_ntd);
   const top = paid.length >= 2 && paid[0].base_salary_ntd > paid[1].base_salary_ntd ? `Lương cơ bản cao nhất là ${paid[0].code}. ` : "";
   return [...rows, `${top}Anh/chị nên so cả chi phí và tiền ăn ở bị trừ, không chỉ nhìn lương.`].join("\n");
 }

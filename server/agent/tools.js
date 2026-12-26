@@ -7,7 +7,7 @@ const { AppError } = require("../errors");
 const { can } = require("../permissions");
 const { REGIONS, INDUSTRIES } = require("../constants");
 const { splitOrders, normalizeVi } = require("../parser");
-const { TOPICS, getTopic, approvedTopics, wageWarning, nt, dmy, vnDate } = require("./knowledge");
+const { TOPICS, getTopic, approvedTopics, wageWarning, payText, nt, dmy, vnDate } = require("./knowledge");
 const { cleanProfile, describe } = require("./nlu");
 const { explainMatch, searchWithRelax } = require("./match");
 
@@ -25,7 +25,7 @@ const PROFILE_SCHEMA = {
 const show = v => (v === null || v === undefined || v === "" ? "tin đơn chưa ghi" : v);
 function brief(o, now) {
   return {
-    ma_don: o.code, ten: o.title, noi_lam: o.county || o.region || "tin đơn chưa ghi", nganh: show(o.industry), luong_co_ban: o.base_salary_ntd ? nt(o.base_salary_ntd) : "tin đơn chưa ghi",
+    ma_don: o.code, ten: o.title, noi_lam: o.county || o.region || "tin đơn chưa ghi", nganh: show(o.industry), luong_co_ban: payText(o) || "tin đơn chưa ghi",
     tong_thu_nhap: o.total_income_min_ntd ? `${nt(o.total_income_min_ntd)} – ${nt(o.total_income_max_ntd)}` : "tin đơn chưa ghi", gioi_tinh: show(o.gender), so_luong: show(o.total_slots),
     tuoi: o.age_min || o.age_max ? `${o.age_min || "?"}–${o.age_max || "?"}` : "tin đơn chưa ghi", han_nop: o.deadline ? dmy(o.deadline) : "tin đơn chưa ghi", canh_bao_luong: wageWarning(o, now) || undefined
   };
@@ -40,14 +40,14 @@ function composePost(o, channel, now) {
   add("Nơi làm việc", place); add("Ngành", o.industry);
   add("Số lượng", o.total_slots ? `${o.total_slots}${o.gender ? ` ${o.gender.toLowerCase()}` : ""}` : o.gender);
   add("Tuổi", o.age_min && o.age_max ? `${o.age_min}–${o.age_max}` : o.age_max ? `đến ${o.age_max}` : o.age_min ? `từ ${o.age_min}` : "");
-  add("Lương cơ bản", o.base_salary_ntd ? `${nt(o.base_salary_ntd)}/tháng (chưa gồm tăng ca)` : "");
+  add("Lương cơ bản", !o.base_salary_ntd ? "" : o.salary_assumed ? `${nt(o.base_salary_ntd)}/tháng (tạm ghi, hỏi lại cán bộ)` : `${nt(o.base_salary_ntd)}/tháng (chưa gồm tăng ca)`);
   add("Tổng thu nhập ghi trong đơn", o.total_income_min_ntd ? `${nt(o.total_income_min_ntd)} – ${nt(o.total_income_max_ntd)}, tùy tăng ca thực tế` : "");
   add("Tăng ca", o.overtime_text); add("Ăn ở", o.housing_text); add("Chi phí", o.fee_text);
   add("Điều kiện", [o.accepts_tattoo === true && "nhận hình xăm", o.accepts_returnee === true && "nhận người đi về", o.couple_friendly === true && "nhận cặp vợ chồng", o.experience_required === false && "không cần kinh nghiệm"].filter(Boolean).join(", "));
   add("Hình thức tuyển", o.interview_type); add("Hạn nộp hồ sơ", o.deadline ? dmy(o.deadline) : ""); add("Số phiếu chấp thuận", o.approval_no);
   L.push("Liên hệ: [điền tên và số điện thoại của bạn]");
   if (channel === "facebook") L.push("#xuatkhaulaodong #dailoan");
-  const missing = [!o.fee_text && "chi phí", !o.approval_no && "số phiếu chấp thuận", !o.base_salary_ntd && "lương cơ bản", !o.deadline && "hạn nộp hồ sơ"].filter(Boolean);
+  const missing = [!o.fee_text && "chi phí", !o.approval_no && "số phiếu chấp thuận", (!o.base_salary_ntd || o.salary_assumed) && "lương cơ bản", !o.deadline && "hạn nộp hồ sơ"].filter(Boolean);
   return { text: L.join("\n"), missing, wage: wageWarning(o, now) };
 }
 

@@ -206,6 +206,8 @@ function createApp(s) {
   route("PATCH", "/admin/settings", "settings.manage", req => {
     const before = settings.all(), after = settings.update(req.body || {}), changed = Object.keys(req.body || {}).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
     if (changed.length) audit.write(req.user, "Đổi cài đặt", changed.join(", "), Object.fromEntries(changed.map(k => [k, before[k]])), Object.fromEntries(changed.map(k => [k, after[k]])));
+    if (changed.includes("default_salary_ntd")) orders.refreshAssumed(after.default_salary_ntd);
+    if (changed.includes("expire_days")) orders.closeExpired();
     agent.enabled = after.agent_enabled;
     return { settings: after };
   });

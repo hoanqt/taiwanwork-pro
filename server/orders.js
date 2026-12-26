@@ -1,11 +1,11 @@
 const { AppError } = require("./errors");
 const { isUniqueError } = require("./db");
-const { REGIONS, INDUSTRIES, GENDERS, SUPPLIERS, regionOfCounty } = require("./constants");
+const { REGIONS, INDUSTRIES, OTHER_INDUSTRY, GENDERS, SUPPLIERS, regionOfCounty } = require("./constants");
 const { can } = require("./permissions");
 const { normalizeVi, stripContacts, parseOrder, isTradeFee, dropTradeFee } = require("./parser");
 const { contentKey, similarity } = require("./dedup");
 const { REQUIRED_CHOICES } = require("./settings");
-const { wageNote } = require("./agent/knowledge");
+const { wageNote, wageWarning } = require("./agent/knowledge");
 
 const TEXT = { title: 140, company_name: 160, location_detail: 200, overtime_text: 200, housing_text: 200, fee_text: 200, contract_text: 100, interview_type: 120, approval_no: 60, requirements: 800, summary: 1500 };
 const INTS = {
@@ -17,7 +17,7 @@ const CODE_IN_TEXT = /(^|[^\p{L}\p{N}])(?:MS|Mã(?:\s*số|\s*đơn)?)\s*[-:.]?\
 /** Chỉ nội bộ thấy nên giữ nguyên số điện thoại, khác với các ô hiện trên web (bị gỡ số lạ). Không thêm vào publicView. */
 const INTERNAL = { source_name: 160, source_officer: 120 };
 const TRI = ["accepts_tattoo", "accepts_short", "couple_friendly", "accepts_returnee", "experience_required"];
-const FIELDS = [...Object.keys(TEXT), ...Object.keys(INTERNAL), ...Object.keys(INTS), ...TRI, "code", "region", "county", "industry", "gender", "deadline", "interview_date", "officer_id", "supplier", "urgent", "fast_visa"];
+const FIELDS = [...Object.keys(TEXT), ...Object.keys(INTERNAL), ...Object.keys(INTS), ...TRI, "code", "region", "county", "industry", "gender", "deadline", "interview_date", "officer_id", "supplier", "urgent", "fast_visa", "salary_assumed"];
 
 const vnToday = (now = Date.now()) => new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
 
@@ -33,7 +33,7 @@ function cleanInput(data, { partial = false } = {}) {
     out[k] = n;
   }
   for (const k of TRI) if (has(k)) out[k] = data[k] === true || data[k] === 1 ? 1 : data[k] === false || data[k] === 0 ? 0 : null;
-  for (const k of ["urgent", "fast_visa"]) if (has(k)) out[k] = data[k] === true || data[k] === 1 ? 1 : 0;
+  for (const k of ["urgent", "fast_visa", "salary_assumed"]) if (has(k)) out[k] = data[k] === true || data[k] === 1 ? 1 : 0;
   const oneOf = (k, listOk, label) => { if (has(k)) { if (data[k] && !listOk.includes(data[k])) throw new AppError(400, `${label} không hợp lệ.`); out[k] = data[k] || null; } };
   oneOf("industry", INDUSTRIES, "Ngành nghề"); oneOf("gender", GENDERS, "Giới tính");
   oneOf("region", Object.keys(REGIONS), "Khu vực"); oneOf("county", Object.values(REGIONS).flat(), "Huyện / thành phố");
@@ -57,6 +57,34 @@ class OrderService {
   }
 
   byId(id) { return this.db.get("SELECT * FROM orders WHERE id=?", Number(id) || 0); }
+
+  /** Tin không ghi lương cơ bản thì lấy mức mặc định trong Cài đặt và đánh dấu là tạm ghi; không rõ ngành thì vào "Đơn hàng khác". */
+  fill(o) {
+    const wage = this.settings.get("default_salary_ntd"), out = { ...o, industry: o.industry || OTHER_INDUSTRY, salary_assumed: o.salary_assumed && o.base_salary_ntd === wage ? 1 : 0 };
+    if (!out.base_salary_ntd && wage) { out.base_salary_ntd = wage; out.salary_assumed = 1; }
+    return out;
+  }
+  /** Đổi mức mặc định thì các đơn đang tạm ghi đổi theo. */
+  refreshAssumed(wage) { return wage ? this.db.run("UPDATE orders SET base_salary_ntd=?, updated_at=? WHERE salary_assumed=1 AND base_salary_ntd<>? AND status<>'archived'", wage, new Date(this.now()).toISOString(), wage).changes : 0; }
+
+  /** Mốc hết hạn vì đăng quá lâu; chuỗi rỗng là đang tắt. */
+  _oldBefore() { const d = this.settings.get("expire_days"); return d ? new Date(this.now() - d * 86400e3).toISOString() : ""; }
+  postedAt(o) { return o.posted_at || o.published_at || o.created_at || ""; }
+  isOld(at) { return !!at && at < this._oldBefore(); }
+
+  /**
+   * Nhóm đăng lại đúng tin của một đơn đã có: tính lại số ngày từ tin mới, để đơn còn tuyển không bị hết hạn oan.
+   * Đơn đã tự hết hạn vì đăng lâu thì mở lại. Đơn do người đóng thì giữ nguyên. Trả về câu ghi vào báo cáo quét.
+   */
+  repost(o, ts, publish) {
+    const at = new Date(ts).toISOString(); if (o.status === "archived" || at <= this.postedAt(o)) return "";
+    const now = new Date(this.now()).toISOString();
+    if (o.status !== "closed" || o.closed_reason !== "old" || this.isOld(at)) { this.db.update("orders", { posted_at: at }, "id=?", o.id); return ""; }
+    const wage = wageWarning(o, this.now()), live = publish && !wage && !this.missingFields(o).length && !(o.deadline && o.deadline < vnToday(this.now()));
+    this.db.update("orders", { posted_at: at, closed_reason: "", status: live ? "published" : "pending", version: o.version + 1, updated_at: now, pending_reasons_json: JSON.stringify(live ? [] : [wage || "Đơn đã hết hạn, nhóm vừa đăng lại. Chờ người duyệt"]), ...(live ? { published_by: "Tự động đăng", published_at: now } : {}) }, "id=?", o.id);
+    this.audit.write(null, "Mở lại đơn hết hạn", `${o.code} (#${o.id})`, { status: "closed" }, { status: live ? "published" : "pending" });
+    return live ? "Nhóm đăng lại nên đơn được mở lại" : "Nhóm đăng lại, đơn chuyển sang Chờ duyệt";
+  }
 
   missingFields(o, required = this.settings.get("required_fields")) {
     return required.filter(k => o[k] === null || o[k] === undefined || o[k] === "").map(k => REQUIRED_CHOICES[k]);
@@ -88,9 +116,10 @@ class OrderService {
 
   insert(row) {
     const now = new Date(this.now()).toISOString();
-    const o = { ...row };
+    const o = this.fill(row);
     if (!o.code) { o.code = this._nextCode(); o.code_auto = 1; }
     o.content_key = o.content_key || contentKey(o);
+    if (!o.posted_at) o.posted_at = o.source === "zalo" && o.msg_ts ? new Date(o.msg_ts).toISOString() : now;
     const id = this.db.insert("orders", { ...o, created_at: now, updated_at: now, published_at: o.status === "published" ? now : null });
     return this.byId(id);
   }
@@ -98,7 +127,7 @@ class OrderService {
   // ---------- Đọc tin dán tay ----------
   preview(text) {
     const o = parseOrder(text, { refTs: this.now() });
-    const row = { ...cleanInput(o), code: o.code || "" };
+    const row = this.fill({ ...cleanInput(o), code: o.code || "" });
     const sim = this.findSimilar(row);
     const same = this.findExact(contentKey({ ...row, raw_text: text }));
     return {
@@ -108,7 +137,7 @@ class OrderService {
   }
 
   createManual(actor, data) {
-    const o = cleanInput(data);
+    const o = this.fill(cleanInput(data));
     this._checkOfficer(o);
     const publish = data.publish === true;
     if (publish && !can(actor.role, "orders.publish")) throw new AppError(403, "Vai trò của bạn không được đăng đơn. Hãy lưu ở mục Chờ duyệt.");
@@ -154,6 +183,11 @@ class OrderService {
       if (!next.code || next.code === cur.code) delete next.code; else next.code_auto = 0;
     }
     this._checkOfficer(next);
+    // Người sửa gõ mức lương khác thì đó là lương thật; để trống thì lại lấy mức tạm ghi.
+    if (next.base_salary_ntd !== undefined && next.base_salary_ntd !== cur.base_salary_ntd) next.salary_assumed = 0;
+    const filled = this.fill({ ...cur, ...next });
+    for (const k of ["industry", "base_salary_ntd"]) if (filled[k] !== (next[k] === undefined ? cur[k] : next[k])) next[k] = filled[k];
+    if (filled.salary_assumed !== cur.salary_assumed) next.salary_assumed = filled.salary_assumed; else delete next.salary_assumed;
     const merged = { ...cur, ...next };
     if (cur.status === "published") this._assertReady(merged);
     next.content_key = contentKey(merged);
@@ -178,10 +212,10 @@ class OrderService {
       if (action === "publish") {
         if (!["pending", "closed"].includes(o.status)) throw bad();
         this._assertReady(o);
-        next = { status: "published", published_by: actor.name, published_at: now, pending_reasons_json: "[]" }; label = "Đăng đơn";
+        next = { status: "published", published_by: actor.name, published_at: now, posted_at: now, closed_reason: "", pending_reasons_json: "[]" }; label = "Đăng đơn";
       } else if (action === "close") {
         if (o.status !== "published") throw bad();
-        next = { status: "closed" }; label = "Đánh dấu đã tuyển xong";
+        next = { status: "closed", closed_reason: "" }; label = "Đánh dấu đã tuyển xong";
       } else if (action === "archive") {
         if (o.status === "archived") throw bad();
         next = { status: "archived", status_before_archive: o.status, archived_reason: "Người quản lý lưu trữ" }; label = "Lưu trữ đơn";
@@ -206,9 +240,15 @@ class OrderService {
     ).changes;
   }
 
+  /** Chạy mỗi giờ: đơn quá hạn nộp hồ sơ, và đơn đăng quá số ngày trong Cài đặt, tự chuyển sang Hết hạn. Không xóa gì; bấm Đăng lại là lên web tiếp. */
   closeExpired() {
-    return Number(this.db.run("UPDATE orders SET status='closed', version=version+1, updated_at=? WHERE status='published' AND deadline IS NOT NULL AND deadline < ?",
-      new Date(this.now()).toISOString(), vnToday(this.now())).changes);
+    const now = new Date(this.now()).toISOString(), old = this._oldBefore();
+    const close = (why, where, ...args) => Number(this.db.run(`UPDATE orders SET status='closed', closed_reason=?, version=version+1, updated_at=? WHERE status='published' AND ${where}`, why, now, ...args).changes);
+    return this.db.tx(() => {
+      const late = close("deadline", "deadline IS NOT NULL AND deadline < ?", vnToday(this.now())), aged = old ? close("old", "COALESCE(posted_at, published_at, created_at) < ?", old) : 0;
+      if (late + aged) this.audit.write(null, "Tự chuyển đơn sang Hết hạn", [aged && `${aged} đơn đăng quá ${this.settings.get("expire_days")} ngày`, late && `${late} đơn quá hạn nộp hồ sơ`].filter(Boolean).join(", "));
+      return late + aged;
+    });
   }
 
   counts() {
@@ -253,17 +293,17 @@ class OrderService {
 
   publicView(o, officers, suppliers = this._suppliers()) {
     const text = normalizeVi(`${o.fee_text} ${o.housing_text}`);
-    const expired = o.deadline && o.deadline < vnToday(this.now());
+    const expired = (o.deadline && o.deadline < vnToday(this.now())) || this.isOld(this.postedAt(o)), closed = o.status === "closed" || expired;
     return {
       id: o.id, code: o.code, title: o.title, company_name: o.company_name, region: o.region, county: o.county, location_detail: o.location_detail,
-      industry: o.industry, status: o.status === "closed" || expired ? "closed" : o.urgent ? "urgent" : "open", gender: o.gender, total_slots: o.total_slots,
+      industry: o.industry, status: closed ? "closed" : o.urgent ? "urgent" : "open", closed_as: !closed ? "" : o.status === "closed" && !o.closed_reason ? "Đã tuyển xong" : "Hết hạn", gender: o.gender, total_slots: o.total_slots,
       age_min: o.age_min, age_max: o.age_max, height_male: o.height_male, height_female: o.height_female, weight_male: o.weight_male, weight_female: o.weight_female,
       accepts_tattoo: tri(o.accepts_tattoo), accepts_short: tri(o.accepts_short), couple_friendly: tri(o.couple_friendly), accepts_returnee: tri(o.accepts_returnee), experience_required: tri(o.experience_required),
       base_salary_ntd: o.base_salary_ntd, total_income_min_ntd: o.total_income_min_ntd, total_income_max_ntd: o.total_income_max_ntd, overtime_hours: o.overtime_hours,
       overtime_text: o.overtime_text, housing_text: o.housing_text, fee_text: isTradeFee(o.fee_text) ? "" : o.fee_text, contract_text: o.contract_text, interview_type: o.interview_type, interview_date: o.interview_date,
       deadline: o.deadline, approval_no: o.approval_no, is_low_fee: /phi (?:sieu |cuc )?thap|phi re|no phi|tra gop|ho tro (?:vay|phi)/.test(text), is_fast_flight: !!o.fast_visa,
       requirements: dropTradeFee(o.requirements), summary: dropTradeFee(o.summary), officer: officers.get(o.officer_id) || null, published_at: o.published_at,
-      supplier: o.supplier || suppliers.get(o.group_id) || "", wage_note: wageNote(o, this.now())
+      supplier: o.supplier || suppliers.get(o.group_id) || "", salary_assumed: !!o.salary_assumed, wage_note: wageNote(o, this.now())
     };
   }
 
@@ -295,7 +335,8 @@ class OrderService {
     if (q) list = list.filter(x => { const o = withCode ? x : { ...this.guestView(x), code: "" }; return normalizeVi(`${o.code} ${o.company_name} ${o.title} ${o.region} ${o.county} ${o.location_detail} ${o.industry} ${o.summary} ${o.housing_text}`).includes(q); });
     const rank = { urgent: 0, open: 1, closed: 2 };
     const by = { total_desc: "total_income_max_ntd", base_desc: "base_salary_ntd", ot_desc: "overtime_hours" }[f.sort];
-    list.sort((a, b) => (by ? (b[by] || 0) - (a[by] || 0) : rank[a.status] - rank[b.status]) || String(b.published_at).localeCompare(String(a.published_at)));
+    const shut = o => Number(o.status === "closed"); // sắp theo lương hay tăng ca thì đơn hết hạn vẫn nằm cuối
+    list.sort((a, b) => (by ? shut(a) - shut(b) || (b[by] || 0) - (a[by] || 0) : rank[a.status] - rank[b.status]) || String(b.published_at).localeCompare(String(a.published_at)));
     return list;
   }
 

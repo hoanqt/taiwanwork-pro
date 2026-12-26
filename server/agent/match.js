@@ -1,4 +1,4 @@
-const { nt } = require("./knowledge");
+const { payText } = require("./knowledge");
 const { describe } = require("./nlu");
 const { normalizeVi } = require("../parser");
 
@@ -56,6 +56,6 @@ function searchWithRelax(query, profile) {
   return { results: [], dropped: [] };
 }
 
-const salaryLine = o => (o.base_salary_ntd ? `lương cơ bản ${nt(o.base_salary_ntd)}` : "lương: tin chưa ghi");
+const salaryLine = o => (o.base_salary_ntd ? `lương cơ bản ${payText(o)}` : "lương: tin chưa ghi");
 
 module.exports = { explainMatch, searchWithRelax, salaryLine };

@@ -221,6 +221,17 @@ const MIGRATIONS = [
   `
   ALTER TABLE zalo_groups ADD COLUMN supplier TEXT NOT NULL DEFAULT '' CHECK (supplier IN ('','company','other'));
   ALTER TABLE orders ADD COLUMN supplier TEXT NOT NULL DEFAULT '' CHECK (supplier IN ('','company','other'));
+  `,
+  // 5: nhóm "Xây dựng" đổi tên thành "Xây dựng, lắp đặt". Tin không ghi lương cơ bản thì đơn lấy mức mặc định trong Cài đặt. Đánh dấu để khách và cán bộ biết đó là mức tạm ghi.
+  `
+  ALTER TABLE orders ADD COLUMN salary_assumed INTEGER NOT NULL DEFAULT 0;
+  UPDATE orders SET industry = 'Xây dựng, lắp đặt' WHERE industry = 'Xây dựng';
+  -- posted_at: ngày tính "đơn đăng quá N ngày thì hết hạn", là lúc tin được đăng gần nhất trong nhóm Zalo; đơn do người bấm đăng thì từ lúc bấm. closed_reason: '' người đóng, 'deadline' quá hạn nộp, 'old' đăng quá lâu.
+  ALTER TABLE orders ADD COLUMN posted_at TEXT;
+  ALTER TABLE orders ADD COLUMN closed_reason TEXT NOT NULL DEFAULT '';
+  UPDATE orders SET closed_reason = 'deadline' WHERE status = 'closed' AND deadline < date(updated_at, '+7 hours');
+  UPDATE orders SET posted_at = CASE WHEN source = 'zalo' AND msg_ts IS NOT NULL AND COALESCE(published_by, 'Tự động đăng') = 'Tự động đăng' THEN strftime('%Y-%m-%dT%H:%M:%fZ', msg_ts / 1000.0, 'unixepoch') ELSE COALESCE(published_at, created_at) END;
+  UPDATE orders SET posted_at = MAX(posted_at, (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(i.msg_ts) / 1000.0, 'unixepoch') FROM scan_items i WHERE i.duplicate_of = orders.id AND i.msg_ts IS NOT NULL)) WHERE id IN (SELECT duplicate_of FROM scan_items WHERE duplicate_of IS NOT NULL AND msg_ts IS NOT NULL);
   `
 ];
 

@@ -6,9 +6,11 @@ const REGIONS = {
 };
 
 const INDUSTRIES = [
-  "Công xưởng", "Điện tử", "CNC", "Xây dựng", "Dệt may",
-  "Nông nghiệp", "Chăn nuôi", "Nấu ăn", "Hộ lý", "Giúp việc gia đình"
+  "Công xưởng", "Điện tử", "CNC", "Cơ khí, thợ hàn", "Xây dựng, lắp đặt", "Dệt may",
+  "Nông nghiệp", "Chăn nuôi", "Nấu ăn", "Hộ lý", "Giúp việc gia đình", "Đơn hàng khác"
 ];
+/** Nhóm cho đơn không rõ thuộc ngành nào ở trên. */
+const OTHER_INDUSTRY = "Đơn hàng khác";
 
 const GENDERS = ["Nam", "Nữ", "Nam / Nữ"];
 
@@ -19,4 +21,4 @@ function regionOfCounty(county) {
   return Object.keys(REGIONS).find(r => REGIONS[r].includes(county)) || null;
 }
 
-module.exports = { REGIONS, INDUSTRIES, GENDERS, SUPPLIERS, regionOfCounty };
+module.exports = { REGIONS, INDUSTRIES, OTHER_INDUSTRY, GENDERS, SUPPLIERS, regionOfCounty };

@@ -27,19 +27,33 @@ const COUNTY_KEYS = [
 
 const INDUSTRY_KEYS = [
   ["Giúp việc gia đình", ["giup viec", "khan ho cong", "cham ong", "cham ba", "cham cu", "cham nguoi gia", "viec nha"]],
-  ["Hộ lý", ["ho ly", "duong lao", "vien duong", "cham soc nguoi gia", "cham soc nguoi cao tuoi"]],
+  ["Hộ lý", ["ho ly", "duong lao", "vien duong", "cham soc nguoi gia", "cham soc nguoi cao tuoi", "cham soc nguoi benh", "cham soc benh nhan", "cham nguoi benh"]],
   ["CNC", ["cnc", "may phay", "may tien", "tien phay"]],
-  ["Xây dựng", ["xay dung", "cop pha", "cot pha", "buoc sat", "be tong", "cong trinh", "gian giao", "tho xay"]],
+  ["Cơ khí, thợ hàn", ["tho han", "han dien", "han xi", "han que", "han tig", "han mig", "han co2", "han argon", "han kim loai", "han khung", "han ket cau", "ket cau thep", "co khi che tao", "tho co khi", "tho nguoi"]],
+  ["Xây dựng, lắp đặt", ["xay dung", "xay trat", "cop pha", "cot pha", "coppha", "buoc sat", "be tong", "cong trinh", "cong truong", "gian giao", "tho xay", "op lat", "dien nuoc", "dien lanh", "ong nuoc", "lap dat", "phu cau", "xe cau", "thang may", "noi that cong trinh"]],
+  ["Cơ khí, thợ hàn", ["co khi", "gia cong kim loai"]],
   ["Dệt may", ["det may", "det vai", "det nhuom", "may mac", "may cong nghiep", "cuon vai", "nhuom vai", "xuong det", "xuong may", "keo soi", "soi vai"]],
-  ["Chăn nuôi", ["chan nuoi", "bo sua", "vat sua", "trai lon", "trai ga", "gia cam", "chuong trai"]],
-  ["Nông nghiệp", ["nong nghiep", "trong rau", "nha kinh", "hoa lan", "thu hoach", "nong trai", "trai cay", "cay trong"]],
+  ["Chăn nuôi", ["chan nuoi", "bo sua", "vat sua", "trai lon", "trai heo", "trai ga", "trai bo", "trai vit", "nuoi ga", "nuoi lon", "nuoi heo", "nuoi bo", "nuoi vit", "nuoi ngong", "nuoi de", "nuoi ca", "nuoi tom", "gia cam", "gia suc", "chuong trai"]],
+  ["Nông nghiệp", ["nong nghiep", "trong rau", "trong cay", "trong nam", "trong che", "cham soc cay", "cham cay", "lam vuon", "nha kinh", "hoa lan", "thu hoach", "hai qua", "hai che", "nong trai", "trai cay", "hoa qua", "cay trong", "cay canh", "cay an qua"]],
   ["Nấu ăn", ["nau an", "dau bep", "phu bep", "nha hang", "suat an", "bep an"]],
-  ["Điện tử", ["dien tu", "phong sach", "bo mach", "ban dan", "quang hoc", "ban mach", "pcb"]],
-  ["Công xưởng", ["oc vit", "thao tac may", "dung may", "cong xuong", "nha may", "dong goi", "thuc pham", "nhua", "kim loai", "dot dap", "co khi", "tho han", "han xi", "linh kien", "go noi that", "lap rap"]]
+  ["Điện tử", ["dien tu", "phong sach", "bo mach", "ban dan", "quang hoc", "ban mach", "pcb", "dien thoai di dong", "may tinh xach tay", "card do hoa"]],
+  ["Công xưởng", ["oc vit", "thao tac may", "dung may", "cong xuong", "nha may", "dong goi", "thuc pham", "nhua", "kim loai", "dot dap", "ngu kim", "linh kien", "go noi that", "lap rap", "san xuat", "sx", "gia cong", "che bien", "che tao", "van hanh may", "giat la", "kho bai", "kho hang", "in an", "bao bi"]]
 ];
 
 function normalizeVi(s) {
   return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+}
+/**
+ * Việc chăn nuôi và trồng trọt được xét trước các ngành nhà máy, vì tin hay viết kèm "nhà máy", "công trình".
+ * Tin có dấu thì so chữ có dấu, để "trong nhà xưởng", "2 người" không bị đọc thành "trồng", "hái".
+ */
+const ANIMAL = "(?:gà|lợn|heo|bò|trâu|vịt|ngỗng|ngan|dê|cừu|thỏ|chim|cút|cá|tôm|cua|hàu|sò|nghêu|ngao|ếch|ong|hươu|gia súc|gia cầm|thủy sản|thuỷ sản|hải sản)";
+const LIVESTOCK = new RegExp(`chăn nuôi|(?:nuôi|chăm|chăm sóc|cho)\\s+(?:các\\s+(?:loại\\s+)?|đàn\\s+)?${ANIMAL}(?!\\p{L})|(?:trại|chuồng|trang trại)\\s+(?:nuôi\\s+)?${ANIMAL}(?!\\p{L})|bò sữa|vắt sữa|chuồng trại|(?:nhặt|thu gom|thu lượm|lượm)\\s+trứng`, "u");
+const CROP = /nông nghiệp|nông trại|nông trang|(?<!\p{L})(?:trồng|gieo|ươm|ghép|cấy)\s+(?:và\s+)?(?:chăm\s+sóc\s+)?(?:các\s+(?:loại\s+)?)?(?:cây|rau|hoa|nấm|chè|trà|lúa|ngô|khoai|cà chua|dưa|dâu|lan|giống|trọt)(?!\p{L})|trồng trọt|(?<!\p{L})chăm(?:\s+sóc)?\s+(?:các\s+(?:loại\s+)?)?(?:cây|vườn|rau|hoa)(?!\p{L})|(?<!\p{L})(?:thu hoạch|thu hái|hái|bẻ)\s+(?:các\s+(?:loại\s+)?)?(?:hoa|quả|trái|rau|nấm|chè|trà|cây|nông sản|lúa|dưa|cà)(?!\p{L})|(?<!\p{L})(?:làm vườn|vườn ươm|vườn cây|vườn rau|nhà kính trồng|cắt tỉa cành|tỉa cành|cây ăn quả|cây cảnh|(?:làm|nhổ|cắt|phát|dọn)\s+cỏ|phun thuốc)(?!\p{L})/u;
+function farmJob(text) {
+  const t = String(text || "").normalize("NFC").toLowerCase(); if (!t) return null;
+  if (t === normalizeVi(t)) { const f = INDUSTRY_KEYS.filter(([n]) => n === "Chăn nuôi" || n === "Nông nghiệp").find(([, keys]) => keys.some(k => hasWord(t, k))); return f ? f[0] : null; } // tin gõ không dấu
+  return LIVESTOCK.test(t) ? "Chăn nuôi" : CROP.test(t) ? "Nông nghiệp" : null;
 }
 const hasWord = (norm, key) => (/[a-z]/.test(key) ? new RegExp(`(^|[^a-z0-9])${key.replace(/\./g, "\\.")}([^a-z0-9]|$)`).test(norm) : norm.includes(key));
 
@@ -192,7 +206,7 @@ function parseGenderSlots(slotLine, norm) {
 }
 
 /** Tên việc khi tin chỉ cho biết ngành. */
-const INDUSTRY_JOB = { "Công xưởng": "Công nhân nhà máy", "Điện tử": "Công nhân điện tử", "CNC": "Đứng máy CNC", "Xây dựng": "Công nhân xây dựng", "Dệt may": "Công nhân dệt may", "Nông nghiệp": "Làm nông nghiệp", "Chăn nuôi": "Làm chăn nuôi", "Nấu ăn": "Làm bếp", "Hộ lý": "Hộ lý chăm sóc người bệnh", "Giúp việc gia đình": "Giúp việc gia đình" };
+const INDUSTRY_JOB = { "Công xưởng": "Công nhân nhà máy", "Điện tử": "Công nhân điện tử", "CNC": "Đứng máy CNC", "Xây dựng, lắp đặt": "Công nhân xây dựng, lắp đặt", "Cơ khí, thợ hàn": "Làm cơ khí, hàn", "Dệt may": "Công nhân dệt may", "Nông nghiệp": "Làm nông nghiệp", "Chăn nuôi": "Làm chăn nuôi", "Nấu ăn": "Làm bếp", "Hộ lý": "Hộ lý chăm sóc người bệnh", "Giúp việc gia đình": "Giúp việc gia đình" };
 const JOB_WORD = /(?<![a-z])(?:thao tac|van hanh|dung may|dieu khien may|lap rap|lap dat|dong goi|san xuat|gia cong|che bien|che tao|han xi|han dien|cham soc|giup viec|phu cau|phu bep|nau an|boc xep|phan loai|kiem hang|bao tri|sua chua|son|det|may mac|trong (?:rau|cay|nam|hoa)|thu hoach|chan nuoi|xay trat|cop pha|giat la|don dep|van chuyen|lam ket cau)(?![a-z])/;
 /** Câu đầu tiên có nói việc phải làm, bỏ các câu quảng cáo và điều kiện. */
 function jobSentence(lines) {
@@ -283,11 +297,15 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   if (!region) region = Object.keys(REGIONS).find(r => hasWord(norm, normalizeVi(r))) || null;
 
   // --- Ngành nghề: ưu tiên dòng công việc, sau đó cả tin ---
-  let industry = null;
-  for (const t of [normalizeVi(trade), normalizeVi(work), noParens]) {
-    const hit = t && INDUSTRY_KEYS.find(([, keys]) => keys.some(k => hasWord(t, k)));
-    if (hit) { industry = hit[0]; break; }
-  }
+  const byWord = t => {
+    const hit = (t && INDUSTRY_KEYS.find(([, keys]) => keys.some(k => hasWord(t, k))) || [])[0] || null, pair = ["Cơ khí, thợ hàn", "Xây dựng, lắp đặt"];
+    if (!pair.includes(hit)) return hit;
+    // "Sản xuất thiết bị cơ khí, lắp đặt dây chuyền" có cả hai: việc nói trước là việc chính.
+    const first = n => Math.min(...INDUSTRY_KEYS.filter(x => x[0] === n).flatMap(x => x[1]).filter(k => hasWord(t, k)).map(k => t.search(new RegExp(`(?<![a-z0-9])${k}(?![a-z0-9])`))), 1e9);
+    return first(pair[1]) < first(pair[0]) ? pair[1] : pair[0];
+  };
+  const care = [trade, work].map(t => byWord(normalizeVi(t))).find(i => i === "Giúp việc gia đình" || i === "Hộ lý"); // chăm người là việc chính dù có phụ trồng rau, nuôi gà
+  const industry = care || farmJob(`${trade}\n${work}\n${product}`) || byWord(normalizeVi(trade)) || byWord(normalizeVi(work)) || farmJob(pub) || byWord(noParens);
 
   const couple = /(cap vo chong|cap vc|vo chong|nhan vc)/.test(norm) ? !/(khong nhan|khong lay|ko nhan|ko lay) (cap )?(vo chong|vc)/.test(norm) : null;
   let { slots, gender, mixed } = parseGenderSlots(slotLine, norm);
@@ -430,6 +448,6 @@ function splitNumbered(lines) {
 }
 
 /** Tăng số này khi sửa cách đọc tin: lúc khởi động, đơn quét từ Zalo mà chưa ai sửa tay sẽ được đọc lại. */
-const PARSER_VERSION = 3;
+const PARSER_VERSION = 4;
 
 module.exports = { PARSER_VERSION, parseOrder, splitOrders, stripContacts, stripStickers, isTradeFee, dropTradeFee, jobName, normalizeVi, COUNTY_KEYS, INDUSTRY_KEYS, hasWord, orderSignals };

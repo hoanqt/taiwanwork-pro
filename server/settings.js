@@ -25,6 +25,10 @@ const DEFAULTS = {
   first_scan_days: 3,
   near_duplicate_percent: 85,
   required_fields: ["industry", "region", "total_slots", "base_salary_ntd"],
+  /** Chủ dự án quyết ngày 26/12/2026: tin không ghi lương cơ bản thì lấy mức này. 0 là không tự điền. */
+  default_salary_ntd: 30900,
+  /** Chủ dự án quyết ngày 26/12/2026: đơn đăng quá số ngày này tự chuyển sang Hết hạn. 0 là không tự chuyển. */
+  expire_days: 15,
   ntd_to_vnd: 800,
   agent_enabled: true,
   agent_topics: {}
@@ -49,6 +53,8 @@ const VALIDATORS = {
     if (!Array.isArray(v) || !v.length || v.some(k => !REQUIRED_CHOICES[k])) throw new AppError(400, "Danh sách trường bắt buộc không hợp lệ.");
     return [...new Set(v)];
   },
+  default_salary_ntd: v => (Number(v) === 0 ? 0 : int(v, 10000, 150000, "Lương mặc định")),
+  expire_days: v => int(v, 0, 90, "Số ngày đơn hết hạn"),
   ntd_to_vnd: v => int(v, 500, 1500, "Tỷ giá Đài tệ"),
   agent_enabled: v => v === true,
   /** Câu trả lời công ty đã duyệt cho trợ lý. Để trống một mục là trợ lý lại chuyển câu đó cho cán bộ. */
