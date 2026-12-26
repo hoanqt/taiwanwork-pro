@@ -18,6 +18,7 @@ const { EuOrderService } = require("./europe/orders");
 const { EuFeeService } = require("./europe/fees");
 const { EuAgent } = require("./europe/agent");
 const { EuIntake } = require("./europe/intake");
+const { OrderIntake } = require("./order-intake");
 const { FileReader } = require("./europe/reader");
 const { Agent } = require("./agent");
 const { modelFromEnv } = require("./agent/llm");
@@ -63,7 +64,9 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   groups.zalo = euGroups.zalo = zalo;
   const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, onLog: log, onInfo: info });
   scanner.rereadOrders();
-  const euIntake = new EuIntake({ db, audit, settings, users, orders: euOrders, groups: euGroups, zalo, reader: new FileReader({ ocr, log }), dir: path.join(config.dataDir, "tep-chau-au"), log });
+  // Hai bên dùng chung một bộ đọc tệp: máy giữ web là điện thoại, đọc hai ảnh cùng lúc thì hết bộ nhớ.
+  const reader = new FileReader({ ocr, log }), intake = new OrderIntake({ db, audit, settings, users, orders, reader, dir: path.join(config.dataDir, "tep-dai-loan"), log });
+  const euIntake = new EuIntake({ db, audit, settings, users, orders: euOrders, groups: euGroups, zalo, reader, dir: path.join(config.dataDir, "tep-chau-au"), log });
   zalo.onPhoneDone = (actor, job, side) => { try { if (side === "chau_au") euIntake.scan(actor); else scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Bắt đầu quét để đọc các tin này.`; } };
   if (model === undefined) model = modelFromEnv(env);
   const insight = new InsightService({ db, audit, settings, dir: path.join(config.dataDir, "cau-hoi"), secretKey });
@@ -75,7 +78,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   let timers = [], lastAuto = Date.now(), lastAutoEu = Date.now();
   const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
   const jobs = {
-    hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp châu Âu", () => euIntake.purge()); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
+    hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
     minute: () => {
       const due = last => { const m = settings.get("auto_scan_minutes"); return !!m && Date.now() - last >= m * 60e3 && zalo.connected; };
       safe("tự quét", () => { if (!due(lastAuto) || scanner.live || !groups.active().length) return; lastAuto = Date.now(); scanner.start(null, { window: "new", trigger: "auto" }); });
@@ -84,9 +87,9 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
     }
   };
   return {
-    config, db, audit, settings, users, orders, euOrders, euFees, euAgent, euGroups, euIntake, leads, groups, zalo, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
-    startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); euIntake.resume(); },
-    async stop() { timers.forEach(clearInterval); if (scanner.live) { scanner.live.cancel = true; await scanner.promise; } await euIntake.stop(); zalo.shutdown(); db.close(); }
+    config, db, audit, settings, users, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
+    startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); intake.resume(); euIntake.resume(); },
+    async stop() { timers.forEach(clearInterval); if (scanner.live) { scanner.live.cancel = true; await scanner.promise; } await intake.stop(); await euIntake.stop(); zalo.shutdown(); db.close(); }
   };
 }
 

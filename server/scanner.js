@@ -238,14 +238,7 @@ class ScanService {
     if (same) { const back = this.orders.repost(same, m.ts, autoPublish); return { result: "duplicate", title, duplicate_of: same.id, reason: `Trùng nội dung với đơn ${ref(same)}${same.status === "archived" ? ", đang lưu trữ" : ""}${same.group_id && same.group_id !== g.id ? ` từ nhóm ${same.group_name}` : ""}${back ? `. ${back}` : ""}` }; }
     if (this.orders.isOld(new Date(m.ts).toISOString())) return { result: "expired", title, reason: `Tin đăng đã quá ${this.settings.get("expire_days")} ngày` };
 
-    const reasons = [];
-    const missing = this.orders.missingFields(row);
-    if (missing.length) reasons.push(`Thiếu: ${missing.join(", ")}`);
-    const sim = this.orders.findSimilar(row);
-    if (sim) reasons.push(sim.sameCode ? `Cùng mã với đơn ${ref(sim.order)} nhưng nội dung khác` : `Giống ${sim.score}% đơn ${ref(sim.order)}`);
-    if (p.other_market) reasons.push("Có thể không phải đơn Đài Loan");
-    const wage = wageWarning(row, this.now()); if (wage) reasons.push(wage);
-    if (row.interview_date && row.interview_date < vnToday(this.now())) reasons.push("Ngày phỏng vấn đã qua");
+    const { reasons, sim } = this.orders.doubts(row, p);
     if (!reasons.length && !autoPublish) reasons.push("Đủ thông tin, chờ người duyệt");
     const publish = !reasons.length;
     const officer = g.officer_id && this.db.get("SELECT 1 AS x FROM users WHERE id=? AND status='active'", g.officer_id) ? g.officer_id : null;

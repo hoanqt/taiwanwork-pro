@@ -173,6 +173,12 @@ async function keep({ root = ROOT, version = liveVersion } = {}) {
 }
 
 const steps = text => (/const MIGRATIONS = \[([\s\S]*?)\n\];/.exec(text) || ["", ""])[1];
+/** Bản cũ mở được dữ liệu mới khi các bước nâng cấp nó biết còn nguyên, và server/db.js bản mới nói bản có từng ấy bước vẫn chạy được (SAFE_FROM). */
+function opens(oldDb, newDb) {
+  const [a, b] = [oldDb, newDb].map(t => steps(t).trimEnd()); if (a === b) return true;
+  const count = (a.match(/^ {2}`,?$/gm) || []).length / 2, safe = Number((/const SAFE_FROM = (\d+);/.exec(newDb) || [])[1]);
+  return !!a && b.startsWith(a) && safe > 0 && count >= safe;
+}
 /** Quay về bằng một bản sửa mới có nội dung y như bản lưu, nên lịch sử còn đủ và vẫn đi qua kiểm thử. Dữ liệu trên web không bị đụng tới. */
 async function back({ root = ROOT, branch = BRANCH, name = "", say = console.log, test = defaultTest(root, say), live = waitLive } = {}) {
   const g = open(root, branch), next = fetchNew(g, branch), all = saved(g);
@@ -182,8 +188,8 @@ async function back({ root = ROOT, branch = BRANCH, name = "", say = console.log
   if (!usable(g, old.sha)) throw new Stop(`${old.name} có trước phần tự đồng bộ nên không tự quay về được, vì sẽ làm mất phần này.`);
   if (dirty(g).length || g.count(`${next}..HEAD`)) throw new Stop("Máy này còn phần sửa chưa đưa lên, chưa quay về để không làm mất.");
   if (g.count(`HEAD..${next}`)) g.git("merge", "-q", "--ff-only", next);
-  const db = ref => steps(g.raw(["show", `${ref}:server/db.js`]).stdout || "");
-  if (db("HEAD") !== db(old.sha)) throw new Stop("Từ bản lưu đó đến nay cách cất dữ liệu đã đổi, bản cũ không mở được dữ liệu mới. Cần sửa lỗi trên bản hiện tại thay vì quay về.");
+  const db = ref => g.raw(["show", `${ref}:server/db.js`]).stdout || "";
+  if (!opens(db(old.sha), db("HEAD"))) throw new Stop("Từ bản lưu đó đến nay cách cất dữ liệu đã đổi, bản cũ không mở được dữ liệu mới. Cần sửa lỗi trên bản hiện tại thay vì quay về.");
   g.git("read-tree", "-m", "-u", "HEAD", `${old.sha}^{tree}`);
   if (g.ok("diff", "--cached", "--quiet")) return `Web đang giống hệt ${old.name}, không cần quay về.`;
   commit(g, root, `Quay về ${old.name}`);
@@ -237,6 +243,6 @@ async function main([cmd = "", ...rest]) {
   if (cmd === "quay-ve") return withLock(ROOT, () => back({ name: rest[0] }));
   throw new Stop('Lệnh có: lay | len-web "mô tả" | luu | ds | quay-ve TÊN | kiem');
 }
-module.exports = { pull, deploy, keep, list, back, park, check, withLock, waitLive, repo, open, NEW_OK, Stop, ROOT, BRANCH, WEB };
+module.exports = { pull, deploy, keep, list, back, opens, park, check, withLock, waitLive, repo, open, NEW_OK, Stop, ROOT, BRANCH, WEB };
 // Lệnh "lay" chạy tự động khi mở Claude Code, nên có vướng gì cũng chỉ báo, không coi là lỗi.
 if (require.main === module) main(process.argv.slice(2)).then(t => console.log(t), e => { console.log(e instanceof Stop ? e.message : `Lỗi: ${e.message}`); if (process.argv[2] !== "lay") process.exitCode = 1; });

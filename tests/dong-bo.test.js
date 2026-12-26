@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs"), os = require("os"), path = require("path");
 const { spawn } = require("child_process");
-const { pull, deploy, keep, list, back, park, check, withLock, waitLive, NEW_OK } = require("../scripts/dong-bo");
+const { pull, deploy, keep, list, back, opens, park, check, withLock, waitLive, NEW_OK } = require("../scripts/dong-bo");
 const { start } = require("../scripts/chay-thu");
 const { MOVED } = require("../server/move");
 const { Database } = require("../server/db");
@@ -58,6 +58,9 @@ test("Bản lưu: lưu đúng bản đang chạy, quay về đúng nội dung, k
   assert.match(await back({ ...w.o, name }), /XONG/); assert.equal(git(w.far, "diff", `claude/${name}`, "n"), "", "giống hệt bản lưu"); assert.ok(!fs.existsSync(path.join(w.pc, "server/hong.js"))); assert.equal(git(w.far, "merge-base", top, "n"), top, "lịch sử còn đủ");
   assert.match(await back({ ...w.o, name: `claude/${name}` }), /không cần quay về/, "gõ tên có hay không có claude/ đều được");
   w.fromPhone("server/db.js", "const MIGRATIONS = [\n  `A`,\n  `B`\n];\n"); await assert.rejects(back({ ...w.o, name }), /cách cất dữ liệu đã đổi/); w.end();
+  // Bản mới chỉ thêm bước ở cuối và nói bản cũ vẫn chạy được (SAFE_FROM) thì quay về được.
+  const db = (list, safe) => `const MIGRATIONS = [\n${list.map(x => `  \`\n  ${x}\n  \``).join(",\n")}\n];\nconst SAFE_FROM = ${safe};\n`;
+  assert.ok(opens(db(["A", "B"], 2), db(["A", "B", "C"], 2))); assert.ok(!opens(db(["A"], 1), db(["A", "B", "C"], 2)), "bản cũ quá"); assert.ok(!opens(db(["A", "X"], 2), db(["A", "B", "C"], 2)), "bước cũ bị sửa"); assert.ok(!opens("", db(["A"], 1)));
 });
 
 test("Chờ web thật: đúng bản thì xong, GitHub báo hỏng thì nói ngay", async () => {

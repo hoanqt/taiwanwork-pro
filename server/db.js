@@ -489,6 +489,44 @@ const MIGRATIONS = [
     started_at TEXT NOT NULL,
     finished_at TEXT
   );
+  `,
+  // 11. Phí nội bộ tách khỏi phí khách thấy; nguồn đơn bên Châu Âu; bên Đài Loan nạp đơn từ tệp như bên Châu Âu.
+  `
+  ALTER TABLE orders ADD COLUMN fee_internal TEXT NOT NULL DEFAULT '';
+  ALTER TABLE orders ADD COLUMN intake TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_orders ADD COLUMN fee_internal TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_orders ADD COLUMN source_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_orders ADD COLUMN source_officer TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_files ADD COLUMN meta_json TEXT NOT NULL DEFAULT '';
+  CREATE TABLE tw_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL,
+    sha TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'upload' CHECK (source IN ('upload','zalo')),
+    group_id TEXT NOT NULL DEFAULT '',
+    sender_name TEXT NOT NULL DEFAULT '',
+    posted_at TEXT,
+    status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','reading','done','none','error')),
+    note TEXT NOT NULL DEFAULT '',
+    ocr INTEGER NOT NULL DEFAULT 0,
+    on_disk INTEGER NOT NULL DEFAULT 1,
+    meta_json TEXT NOT NULL DEFAULT '',
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_tw_files_sha ON tw_files(sha);
+  CREATE TABLE tw_order_files (
+    file_id INTEGER NOT NULL REFERENCES tw_files(id) ON DELETE CASCADE,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    result TEXT NOT NULL CHECK (result IN ('pending','duplicate')),
+    PRIMARY KEY (file_id, order_id)
+  );
+  CREATE INDEX idx_tw_order_files_order ON tw_order_files(order_id);
   `
 ];
 

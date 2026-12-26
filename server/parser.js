@@ -79,6 +79,8 @@ const isTradeFee = s => /\+\s*(?:pp|\d{0,4}\s*coc)(?![a-z])|\bcoc\s*\+|\bpp\b/.t
 
 const TRADE_IN_TEXT = /(?<![a-z0-9.,])(?:phi\s*[:\-]?\s*)?\d{2,3}\s*\+\s*(?:pp(?![a-z])|\d{1,4}\s*coc(?![a-z]))/;
 /** Mô tả nhập tay hoặc đọc theo cách cũ có thể còn lẫn mã phí nội bộ: bỏ đúng câu đó khi đưa ra cho khách. */
+/** Mã phí của đối tác nằm lẫn trong tin, chỉ để vào ô phí nội bộ: lấy từ chỗ ghi mã tới hết ý đó. */
+const tradeFeeIn = lines => { for (const l of lines) { const n = normalizeVi(l), m = TRADE_IN_TEXT.exec(n); if (m) return (n.length === l.length ? l.slice(m.index) : m[0]).split(/[,;•]/)[0].trim(); } return ""; };
 const dropTradeFee = s => (TRADE_IN_TEXT.test(normalizeVi(s)) ? String(s).split(/\s*[•;\n]\s*|\.\s+/).filter(p => p && !TRADE_IN_TEXT.test(normalizeVi(p))).join(". ") : String(s || ""));
 
 const stripDecor = s => String(s || "").replace(/^[^\p{L}\p{N}(]+/u, "").replace(/[^\p{L}\p{N})%\]]+$/u, "").replace(/\s+/g, " ").trim();
@@ -284,7 +286,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   const slotLine = labeled(lines, "số\\s*lượng(?:\\s*tuyển)?|sl|cần\\s*tuyển|tuyển(?:\\s*dụng)?|chỉ\\s*tiêu");
   const otLine = labeled(lines, "tăng\\s*ca|tca|làm\\s*thêm");
   const housing = labeled(lines, "(?:phí|tiền|chế\\s*độ|phí\\s*trừ)?\\s*ăn\\s*ở|(?:chỗ|nơi)\\s*ở|ký\\s*túc\\s*xá|ktx|ăn\\s*uống") || housingInText(lines);
-  const feeLine = labeled(lines, "phí\\s*xuất\\s*cảnh|tổng\\s*(?:chi\\s*)?phí|chi\\s*phí|phí\\s*đi|phí"), fee = isTradeFee(feeLine) ? "" : feeLine;
+  const feeLine = labeled(lines, "phí\\s*xuất\\s*cảnh|tổng\\s*(?:chi\\s*)?phí|chi\\s*phí|phí\\s*đi|phí"), fee = isTradeFee(feeLine) ? "" : feeLine, feeInternal = fee === feeLine ? tradeFeeIn(lines) : feeLine;
   const interview = labeled(lines, "hình\\s*thức\\s*tuyển(?:\\s*dụng|\\s*chọn)?|hình\\s*thức(?:\\s*phỏng\\s*vấn)?|phỏng\\s*vấn");
   const require = labeled(lines, "yêu\\s*cầu(?:\\s*khác)?");
   const contract = labeled(lines, "(?:thời\\s*hạn\\s*)?(?:hợp\\s*đồng|hđ)|thời\\s*hạn") || (pub.match(/(?<!\p{L})(?:hợp đồng|hđ)\s*:?\s*(\d{1,2}\s*năm(?:\s*\d{1,2}\s*tháng)?(?:\s*\d{1,2}\s*ngày)?)/iu) || [])[1] || "";
@@ -402,7 +404,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
     accepts_tattoo, accepts_short, couple_friendly: couple, accepts_returnee, experience_required,
     base_salary_ntd: base, total_income_min_ntd: tMin, total_income_max_ntd: tMax,
     overtime_hours: overtime_hours !== null && overtime_hours <= 200 ? overtime_hours : null,
-    overtime_text: cut(overtime_text, 200), housing_text: cut(housing, 200), fee_text: cut(fee, 200), contract_text: cut(contract, 100),
+    overtime_text: cut(overtime_text, 200), housing_text: cut(housing, 200), fee_text: cut(fee, 200), fee_internal: cut(feeInternal, 300), contract_text: cut(contract, 100),
     interview_type: cut(interview, 120), interview_date, deadline, approval_no: approval ? approval[0].replace(/\s+/g, "") : "",
     fast_visa, urgent, requirements: cut(require, 300), summary: cut(`${mixed ? `Tuyển ${slotLine}. ` : ""}${work}`, 500),
     closed_notice, other_market: detectOtherMarket(norm, region)
@@ -451,6 +453,6 @@ function splitNumbered(lines) {
 }
 
 /** Tăng số này khi sửa cách đọc tin: lúc khởi động, đơn quét từ Zalo mà chưa ai sửa tay sẽ được đọc lại. */
-const PARSER_VERSION = 5;
+const PARSER_VERSION = 6;
 
 module.exports = { PARSER_VERSION, parseOrder, splitOrders, stripContacts, stripStickers, isTradeFee, dropTradeFee, jobName, normalizeVi, COUNTY_KEYS, INDUSTRY_KEYS, hasWord, orderSignals };

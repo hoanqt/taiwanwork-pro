@@ -1,41 +1,29 @@
 /**
- * Nạp đơn châu Âu từ tệp (ảnh, PDF, Word, Excel), từ tin dán vào và từ nhóm Zalo của bên Châu Âu.
- * Mọi đường đều đi qua read(): lấy chữ, tách từng đơn, xếp vào ô, tạo đơn Chờ duyệt. Người duyệt xem lại rồi mới đăng.
- * Tệp không phải thông báo tuyển dụng thì xóa ngay, không giữ chữ: trong nhóm hay có ảnh hộ chiếu, căn cước của người lao động.
+ * Nạp đơn châu Âu từ tệp (ảnh, PDF, Word, Excel), từ tin dán vào và từ nhóm Zalo của bên Châu Âu. Phần nhận tệp dùng chung ở server/file-intake.js.
+ * Mọi đường đều đi qua read(): tách từng đơn, xếp vào ô, tạo đơn Chờ duyệt. Người duyệt xem lại rồi mới đăng.
+ * Ảnh trong nhóm hay có hộ chiếu, căn cước của người lao động: không phải thông báo tuyển dụng thì xóa ngay, không giữ chữ.
  */
-const fs = require("fs");
-const path = require("path");
-const crypto = require("crypto");
 const { AppError } = require("../errors");
-const { can } = require("../permissions");
 const { SIDE } = require("./orders");
-const { kindOf, MAX_BYTES } = require("./reader");
+const { FileIntake, NOT_JOB, PAPER, nothing, MAX_BYTES, KEEP_DAYS, DAY } = require("../file-intake");
 const { splitEu, parseEu, otherMarket, personalPaper } = require("./parser");
 
-const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", bmp: "image/bmp", pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", doc: "application/msword", txt: "text/plain; charset=utf-8" };
 const WINDOWS = { new: "Từ lần quét trước", "24h": "24 giờ qua", "7d": "7 ngày qua", "30d": "30 ngày qua" }, DAYS = { "24h": 1, "7d": 7, "30d": 30 };
-const DAY = 86400e3, MAX_ORDERS = 40, MAX_WAITING = 40, MAX_SCAN_FILES = 80, MAX_TRIES = 3, KEEP_DAYS = 60, ALBUM_MS = 90e3;
-const NOT_JOB = "Không thấy đơn hàng nào trong nội dung này.", NOT_EU = "Đây là đơn Đài Loan nên không nạp vào bên Châu Âu.", PAPER = "Đây là giấy tờ cá nhân, không phải thông báo tuyển dụng. Web đã xóa, không giữ lại.";
+const MAX_ORDERS = 40, MAX_SCAN_FILES = 80, MAX_TRIES = 3, ALBUM_MS = 90e3;
+const NOT_EU = "Đây là đơn Đài Loan nên không nạp vào bên Châu Âu.";
 const empty = () => ({ messages: 0, texts: 0, files: 0, orders: 0, duplicate: 0, ignored: 0, error: 0 });
 
-class EuIntake {
-  constructor({ db, audit, settings, users, orders, groups, zalo, reader, dir, now = Date.now, log = () => {} }) {
-    Object.assign(this, { db, audit, settings, users, orders, groups, zalo, reader, dir, now, log }); this.queue = []; this.working = null; this.live = null; this.promise = null; this.closed = false;
-    // Web tắt giữa chừng: tệp đang đọc dở được đọc lại, lần quét dở thì đánh dấu.
-    const at = this._iso(); db.run("UPDATE eu_scans SET status='interrupted', finished_at=?, message='Web khởi động lại khi đang quét. Tin chưa đọc sẽ được đọc ở lần quét sau.' WHERE status='running'", at); db.run("UPDATE eu_files SET status='waiting' WHERE status='reading'");
+class EuIntake extends FileIntake {
+  constructor({ groups, zalo, ...deps }) {
+    super({ ...deps, side: SIDE }); Object.assign(this, { groups, zalo }); this.live = null; this.promise = null;
+    this.db.run("UPDATE eu_scans SET status='interrupted', finished_at=?, message='Web khởi động lại khi đang quét. Tin chưa đọc sẽ được đọc ở lần quét sau.' WHERE status='running'", this._iso());
   }
-  /** Gọi khi web đã chạy: đọc nốt các tệp đang chờ. */
-  resume() { for (const f of this.db.all("SELECT id FROM eu_files WHERE status='waiting' AND source='upload' ORDER BY id")) this.queue.push([f.id]); this._work(); }
-  _iso(t = this.now()) { return new Date(t).toISOString(); }
-  _path(f) { return path.join(this.dir, `${f.id}.${f.kind}`); }
-  _file(id) { const f = this.db.get("SELECT * FROM eu_files WHERE id=?", Number(id) || 0); if (!f) throw new AppError(404, "Không tìm thấy tệp."); return f; }
-  _set(id, row) { this.db.update("eu_files", { ...row, updated_at: this._iso() }, "id=?", id); }
+  _groupName(f) { const g = f.group_id ? this.groups.byId(f.group_id) : null; return g ? g.name : ""; }
 
-  // ---------- Từ chữ tới đơn ----------
-  /** from: xem EuOrderService.createRead. Trả về { status: "done" | "none", note, items }. */
+  /** from: xem EuOrderService.createRead. */
   read(actor, text, from, { ocr = false } = {}) {
-    const none = note => ({ status: "none", note, items: [] }), raw = String(text || "").slice(0, 200000); if (personalPaper(raw)) return none(PAPER);
-    const { orders, common } = splitEu(raw); if (!orders.length) return none(NOT_JOB); if (otherMarket(raw)) return none(NOT_EU);
+    const stop = note => ({ ...nothing(note), final: true }), raw = String(text || "").slice(0, 200000); if (personalPaper(raw)) return stop(PAPER);
+    const { orders, common } = splitEu(raw); if (!orders.length) return nothing(NOT_JOB); if (otherMarket(raw)) return stop(NOT_EU);
     const items = [], together = [], refTs = from.posted_at ? Date.parse(from.posted_at) : this.now();
     for (const part of orders.slice(0, MAX_ORDERS)) {
       const parsed = parseEu(part, { refTs, common, ocr });
@@ -44,90 +32,8 @@ class EuIntake {
     }
     return { status: "done", note: orders.length > MAX_ORDERS ? `Có ${orders.length} đơn, mới tạo ${MAX_ORDERS} đơn đầu. Hãy tách tệp ra để nạp phần còn lại.` : "", items };
   }
-  _officer(actor) { return actor && can(actor.role, "leads.own") && this.users.officersForOrders(SIDE).has(actor.id) ? actor.id : null; }
-
-  paste(actor, text) {
-    if (typeof text !== "string" || text.trim().length < 20) throw new AppError(400, "Hãy dán nội dung tin tuyển dụng."); if (text.length > 100000) throw new AppError(400, "Nội dung quá dài. Hãy chia ra vài lần.");
-    const r = this.read(actor, text, { source: "paste", officer_id: this._officer(actor) }); if (r.status === "none") throw new AppError(422, r.note === PAPER ? "Đây là giấy tờ cá nhân, không phải thông báo tuyển dụng." : r.note, "NO_ORDER"); return this._view(r);
-  }
-  _view(r) { return { note: r.note || "", items: r.items.map(i => ({ ...i, order: this._brief(i.order_id) })) }; }
-  _brief(id) { const o = this.orders.byId(id); return o ? this.orders.staffView(o) : null; }
-
-  // ---------- Tệp ----------
-  _store(buf, row) {
-    const kind = kindOf(buf, row.name), at = this._iso(); fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const id = this.db.insert("eu_files", { ...row, name: row.name || `Ảnh.${kind}`, kind, mime: MIME[kind], size: buf.length, sha: crypto.createHash("sha256").update(buf).digest("hex"), created_at: at, updated_at: at }), f = this._file(id);
-    try { fs.writeFileSync(this._path(f), buf, { mode: 0o600 }); } catch (err) { this.db.run("DELETE FROM eu_files WHERE id=?", id); this.log("Lưu tệp lỗi:", err.message); throw new AppError(507, "Máy giữ web không lưu được tệp, có thể đã đầy bộ nhớ."); } return f;
-  }
-  _drop(f) { fs.rmSync(this._path(f), { force: true }); this._set(f.id, { on_disk: 0 }); }
-
-  /** Nhận tệp rồi trả lời ngay, việc đọc chạy nền: đọc một ảnh mất vài giây tới vài chục giây. hold: chờ các trang còn lại của cùng một thông báo. */
-  upload(actor, buf, name, { hold = false } = {}) {
-    if (!Buffer.isBuffer(buf) || !buf.length) throw new AppError(400, "Tệp trống."); if (buf.length > MAX_BYTES) throw new AppError(413, `Tệp quá lớn, tối đa ${MAX_BYTES / 1e6} MB.`);
-    if (this.db.get("SELECT COUNT(*) AS n FROM eu_files WHERE status='waiting' AND source='upload'").n >= MAX_WAITING) throw new AppError(429, "Đang có nhiều tệp chờ đọc. Chờ đọc bớt rồi gửi tiếp.");
-    const clean = String(name || "").replace(/[\u0000-\u001f\\/:*?"<>|]+/g, " ").trim().slice(-160), sha = crypto.createHash("sha256").update(buf).digest("hex");
-    const old = this.db.get("SELECT f.* FROM eu_files f WHERE sha=? AND status IN ('waiting','reading','done') ORDER BY id DESC LIMIT 1", sha);
-    if (old && (old.status !== "done" || this.db.get("SELECT 1 AS x FROM eu_order_files l JOIN eu_orders o ON o.id=l.order_id WHERE l.file_id=? AND o.status<>'archived'", old.id))) return { file: this.fileView(old), again: true };
-    const f = this._store(buf, { name: clean, source: "upload", user_id: actor.id, created_by: actor.name }); if (!hold) this.start([f.id]); return { file: this.fileView(this._file(f.id)), again: false };
-  }
-  /** Đọc các tệp này như các trang của một thông báo. */
-  start(ids) {
-    const list = [...new Set((Array.isArray(ids) ? ids : []).map(Number))].slice(0, 20).map(id => this._file(id)).filter(f => f.source === "upload" && ["waiting", "error", "none"].includes(f.status) && f.on_disk && !this.queue.flat().includes(f.id));
-    if (!list.length) throw new AppError(409, "Tệp này đã đọc rồi hoặc không còn trên máy."); for (const f of list) this._set(f.id, { status: "waiting", note: "" });
-    this.queue.push(list.map(f => f.id)); this._work(); return { files: list.map(f => this.fileView(this._file(f.id))) };
-  }
-  _work() {
-    if (this.working || this.closed || !this.queue.length) return; const ids = this.queue.shift();
-    this.working = this._readUpload(ids).catch(err => { this.log("Đọc tệp lỗi:", err.message); if (!this.closed) for (const id of ids) this._set(id, { status: "error", note: "Lỗi hệ thống khi đọc tệp này. Bấm Đọc lại." }); }).finally(() => { this.working = null; this._work(); });
-  }
-  async _readUpload(ids) {
-    const files = ids.map(id => this._file(id)), first = files[0], who = this.users.byId(first.user_id), actor = who && { id: who.id, name: who.name, role: who.role, market: SIDE };
-    await this._files(actor, files, { source: "file", officer_id: this._officer(actor), by: first.created_by }, "");
-  }
-  /** Đọc một hay nhiều tệp là các trang của cùng một thông báo, rồi tạo đơn. caption: chữ đi kèm ảnh trong tin Zalo, dùng khi ảnh không có đơn. */
-  async _files(actor, files, from, caption) {
-    const texts = []; let ocr = false, notes = [], failed = "";
-    for (const f of files) {
-      this._set(f.id, { status: "reading" });
-      try { const r = await this.reader.read(fs.readFileSync(this._path(f)), f.name); if (this.closed) return null; if (r.text) texts.push(r.text); if (r.ocr) ocr = true; if (r.note) notes.push(r.note); this._set(f.id, { ocr: r.ocr ? 1 : 0 }); }
-      catch (err) { if (this.closed) return null; if (!(err instanceof AppError)) this.log(`Đọc tệp #${f.id} lỗi:`, err.message); failed = err.code === "ENOENT" ? "Tệp không còn trên máy giữ web." : err instanceof AppError ? err.message : "Không đọc được tệp này."; this._set(f.id, { status: "error", note: failed }); }
-    }
-    const good = files.filter(f => this._file(f.id).status === "reading"), text = texts.join("\f"); let r = { status: "none", note: "", items: [] };
-    this.db.tx(() => {
-      if (text) r = this.read(actor, text, from, { ocr });
-      if (r.status === "none" && r.note !== PAPER && r.note !== NOT_EU && caption) { const c = this.read(actor, caption, from); if (c.status === "done") r = c; }
-      if (r.status === "none" && r.note !== PAPER && r.note !== NOT_EU && notes.length) r.note = notes[0];
-      for (const f of good) { this._set(f.id, { status: r.status, note: [r.note, r.status === "done" ? notes[0] : ""].filter(Boolean).join(" ") }); this.db.run("DELETE FROM eu_order_files WHERE file_id=?", f.id); for (const i of r.items) this.db.run("INSERT OR IGNORE INTO eu_order_files (file_id,order_id,result) VALUES (?,?,?)", f.id, i.order_id, i.result); }
-    });
-    // Tệp tải lên mà không ra đơn thì giữ lại để người nạp xem và đọc lại, trừ giấy tờ cá nhân. Tệp trong nhóm Zalo thì xóa ngay.
-    if (r.status === "none") for (const f of good) if (r.note === PAPER || f.source === "zalo") this._drop(f);
-    if (failed && !good.length) return { status: "error", note: failed, items: [] }; return r;
-  }
-
-  fileView(f) {
-    const group = f.group_id ? this.groups.byId(f.group_id) : null;
-    return { id: f.id, name: f.name, kind: f.kind, size: f.size, source: f.source, group_name: group ? group.name : "", sender_name: f.sender_name, status: f.status, note: f.note, ocr: !!f.ocr, on_disk: !!f.on_disk, created_by: f.created_by, created_at: f.created_at, posted_at: f.posted_at,
-      items: this.db.all("SELECT order_id, result FROM eu_order_files WHERE file_id=? ORDER BY order_id", f.id).map(l => ({ ...l, order: this._brief(l.order_id) })).filter(l => l.order) };
-  }
-  files({ page = 1, size = 20, ids = "" } = {}) {
-    const pick = String(ids).split(",").map(Number).filter(Boolean).slice(0, 60);
-    if (pick.length) return { files: pick.map(id => this.db.get("SELECT * FROM eu_files WHERE id=?", id)).filter(Boolean).map(f => this.fileView(f)), waiting: this._waiting(), pending: this.orders.counts().pending };
-    const where = "status<>'none' OR on_disk=1 OR source='upload'", total = this.db.get(`SELECT COUNT(*) AS n FROM eu_files WHERE ${where}`).n;
-    return { total, page, size, waiting: this._waiting(), pending: this.orders.counts().pending, files: this.db.all(`SELECT * FROM eu_files WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, size, (page - 1) * size).map(f => this.fileView(f)) };
-  }
-  _waiting() { return this.db.get("SELECT COUNT(*) AS n FROM eu_files WHERE status IN ('waiting','reading') AND source='upload'").n; }
-  filesOf(orderId) { return this.db.all("SELECT f.* FROM eu_files f JOIN eu_order_files l ON l.file_id=f.id WHERE l.order_id=? ORDER BY f.id", orderId).map(f => ({ id: f.id, name: f.name, kind: f.kind, size: f.size, on_disk: !!f.on_disk })); }
-  content(id) { const f = this._file(id); try { return { file: f, data: fs.readFileSync(this._path(f)) }; } catch { throw new AppError(404, "Tệp gốc không còn trên máy giữ web."); } }
-  remove(actor, id) {
-    const f = this._file(id); if (["waiting", "reading"].includes(f.status) && this.queue.flat().concat(this.working ? [f.id] : []).includes(f.id)) throw new AppError(409, "Tệp đang được đọc. Chờ đọc xong rồi xóa.");
-    fs.rmSync(this._path(f), { force: true }); this.db.run("DELETE FROM eu_files WHERE id=?", f.id); this.audit.write(actor, "Xóa tệp đơn hàng", f.name, null, null, SIDE); return { ok: true };
-  }
-  /** Tệp quá hạn giữ mà không còn đơn nào dùng, và tệp mồ côi trên đĩa. */
   purge() {
-    const old = this._iso(this.now() - KEEP_DAYS * DAY), week = this._iso(this.now() - 7 * DAY); let n = 0;
-    for (const f of this.db.all("SELECT * FROM eu_files f WHERE status NOT IN ('waiting','reading') AND (created_at<? OR (created_at<? AND status IN ('none','error'))) AND NOT EXISTS (SELECT 1 FROM eu_order_files l JOIN eu_orders o ON o.id=l.order_id WHERE l.file_id=f.id AND o.status<>'archived')", old, week)) { fs.rmSync(this._path(f), { force: true }); this.db.run("DELETE FROM eu_files WHERE id=?", f.id); n++; }
-    for (const name of fs.existsSync(this.dir) ? fs.readdirSync(this.dir) : []) if (!this.db.get("SELECT 1 AS x FROM eu_files WHERE id=?", parseInt(name, 10) || 0)) fs.rmSync(path.join(this.dir, name), { force: true });
-    this.db.run("DELETE FROM eu_messages WHERE processed_at IS NOT NULL AND ts < ?", this.now() - KEEP_DAYS * DAY); this.db.run("DELETE FROM eu_scans WHERE status<>'running' AND started_at < ?", this._iso(this.now() - 180 * DAY)); return n;
+    const n = super.purge(); this.db.run("DELETE FROM eu_messages WHERE processed_at IS NOT NULL AND ts < ?", this.now() - KEEP_DAYS * DAY); this.db.run("DELETE FROM eu_scans WHERE status<>'running' AND started_at < ?", this._iso(this.now() - 180 * DAY)); return n;
   }
 
   // ---------- Quét nhóm Zalo ----------
@@ -178,7 +84,7 @@ class EuIntake {
       c.files += links.length; const files = [], fail = [];
       for (const x of links) {
         try { if (x.file_size > MAX_BYTES) throw Object.assign(new Error("Tệp quá lớn"), { code: "TOO_BIG" }); files.push(this._store(await this.zalo.download(x.file_url, MAX_BYTES), { name: x.file_name, source: "zalo", group_id: g.id, sender_name: x.sender_name, posted_at: this._iso(x.ts), created_by: "Quét Zalo" })); }
-        catch (err) { if (this.closed) return; if (!err.status) this.log(`Tải tệp trong nhóm ${g.name} lỗi:`, err.message); fail.push(err.code === "TOO_BIG" ? `Tệp lớn hơn ${MAX_BYTES / 1e6} MB nên không tải.` : err.status ? err.message : "Không tải được tệp từ Zalo. Mở Zalo tải tệp về rồi kéo thả vào trang Nạp đơn."); x.lost = err.code !== "TOO_BIG" && !err.status; }
+        catch (err) { if (this.closed) return; if (!err.status) this.log(`Tải tệp trong nhóm ${g.name} lỗi:`, err.message); fail.push(err.code === "TOO_BIG" ? `Tệp lớn hơn ${MAX_BYTES / 1e6} MB nên không tải.` : err.status ? err.message : "Không tải được tệp từ Zalo. Mở Zalo tải tệp về rồi kéo thả vào trang Lấy đơn, phần Ảnh, tệp."); x.lost = err.code !== "TOO_BIG" && !err.status; }
       }
       if (this.closed) return;
       if (files.length) r = await this._files(actor, files, from, text); else { r = text ? this.read(actor, text, from) : { status: "none", note: "", items: [] }; if (r.status === "none") r = { status: "error", note: fail[0], items: [] }; }
@@ -198,7 +104,7 @@ class EuIntake {
   }
   scans({ size = 10 } = {}) { return this.db.all("SELECT id FROM eu_scans ORDER BY id DESC LIMIT ?", size).map(s => { const { items, ...v } = this.scanView(s.id); return v; }); }
 
-  async stop() { this.closed = true; this.queue = []; if (this.live) this.live.cancel = true; await this.reader.stop(); await Promise.allSettled([this.working, this.promise].filter(Boolean)); }
+  async stop() { if (this.live) this.live.cancel = true; await super.stop(); await Promise.allSettled([this.promise].filter(Boolean)); }
 }
 
 /** Mấy ảnh liền nhau của cùng một người trong 90 giây là một thông báo nhiều trang. Tin chữ xen giữa thì ngắt ra. */

@@ -303,7 +303,8 @@ function parseEu(raw, { refTs = Date.now(), common = "", ocr = false } = {}) {
       experience_required: /(?:khong|ko) (?:can|yeu cau|thi) (?:co )?(?:tay nghe|kinh nghiem)/.test(flat(own.list.map(textOf).join("\n"))) ? false : p.experience_required, couple_friendly: p.couple_friendly, salary_min: pay.salary_min, salary_max: pay.salary_max, currency: pay.currency, salary_note: open(pay.salary_note),
       hours_text: cut(facts.hours, 200), overtime_text: cut(facts.overtime, 200), housing_text: cut(facts.housing, 300), meal_text: cut(facts.meal, 200), flight_text: cut(facts.flight, 200), contract_text: cut(facts.contract, 160), language_text: cut(facts.language, 160), interview_type: cut(facts.interview, 160), depart_text: cut(facts.depart, 160),
       docs_text: cut(docs.map(open).filter(Boolean).join("; "), 1500), approval_no: codes ? codes[0].replace(/\s+/g, "").replace(/QLLDNN/i, "QLLĐNN").replace(/DKHD$/i, "ĐKHĐ") : cut(one("approval"), 80), interview_date: later, deadline: p.deadline, requirements: cut(up(req), 1200), summary: cut(up(open(job || (trade && trade !== title ? trade : ""))), 2000),
-      urgent: p.urgent || /tuyen gap|can gap|don gap|bay (?:ngay|nhanh)/.test(normalizeVi(whole)), ctv_note: cut(extra.join("\n"), 3000), internal_note: fees.length ? cut(`Phí, hoa hồng ghi trong tin (chưa đưa ra cho khách):\n${fees.join("\n")}`, 3000) : ""
+      urgent: p.urgent || /tuyen gap|can gap|don gap|bay (?:ngay|nhanh)/.test(normalizeVi(whole)), ctv_note: cut(extra.join("\n"), 3000), // Phí, hoa hồng trong tin chưa đưa ra cho khách. Dài quá ô phí nội bộ thì bản đầy đủ nằm ở ghi chú nội bộ.
+      fee_internal: cut(fees.join("; ").replace(/\s*\n\s*/g, "; "), 300), internal_note: fees.join("; ").length > 300 ? cut(`Phí, hoa hồng ghi trong tin (chưa đưa ra cho khách):\n${fees.join("\n")}`, 3000) : ""
     },
     docs, warnings: warn, leftover
   };
