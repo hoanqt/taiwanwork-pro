@@ -74,6 +74,7 @@ Chủ dự án đã duyệt làm giai đoạn 1, 2, 3 liền nhau.
 
 ## Giao diện mới cho người lao động (26/12/2026, chờ duyệt)
 Chủ dự án muốn app dễ tìm, đẹp để người lao động cài vào là dùng tiếp. Bản mới nằm ở `/moi.html`, chạy bằng đơn thật, trang chính chưa đổi. Có: tìm bằng bản đồ Đài Loan, nhập tuổi và chiều cao một lần rồi xem đơn hợp với mình, lưu đơn, đơn vừa xem, đơn tương tự, đơn mới từ lần trước, thanh dưới ba mục Tìm việc, Của tôi, Công ty.
+Góp ý của chủ dự án sau khi xem trên điện thoại (17:45 ngày 26/12/2026): thanh trợ lý không nói rõ đang hỏi đơn nào. Đã sửa ở `/moi.html`: thanh rộng gần hết màn hình, ghi việc, nơi làm, lương; thẻ đơn đang hỏi có viền cùng màu miền; khung nói và khung trò chuyện cũng ghi tên đơn (`whichOrder`, `drawChatOrder` trong `khach.js`). Chủ dự án dặn xem thử trước, chưa áp dụng cho trang chính.
 Khi được duyệt: đổi `moi.html` thành `index.html` (bỏ dòng `noindex`, bỏ `/moi.html` trong `server/app.js`), xóa `public/app.js`, sửa các ca thử đang đọc `app.js`. Phần "Top 10" của trang cũ được thay bằng nhóm Tuyển gấp, Mới đăng. Chưa thử trên iPhone, Android thật.
 
 ## App cài trên điện thoại

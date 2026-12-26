@@ -67,7 +67,8 @@ const tidy = s => String(s || "").replace(/[\u{1F1E6}-\u{1F1FF}]{2}|[♦★☆�
 /** Tên đơn trên web là "Việc – Nơi". Nơi đã hiện riêng theo màu miền nên ở đây chỉ lấy phần việc. */
 function jobName(o) {
   const t = tidy(o.title), m = /^(.*\S)\s*[–—-]\s*([^–—]+)$/.exec(t), p = m && plain(m[2]).replace(/^tp\.?\s*/, "").trim();
-  return cap(m && [o.county, o.region, "Đài Loan"].some(x => x && plain(x).replace(/^tp\.?\s*/, "") === p) ? m[1].replace(/[….\s]+$/, "") : t);
+  const name = m && [o.county, o.region, "Đài Loan"].some(x => x && plain(x).replace(/^tp\.?\s*/, "") === p) ? m[1] : t;
+  return cap((/…$/.test(name) ? name.replace(/^(.{12,}?[^.\s])\.\s[^.]*…$/, "$1") : name).replace(/[….\s]+$/, "")); // tin dài bị cắt giữa câu thì bỏ câu dở
 }
 const shortName = o => { const t = String(o.title || "").replace(/\s*[（(][^）)]*[）)]/g, "").trim(); return t.length > 60 ? `${t.slice(0, 60).replace(/\s+\S*$/, "")}...` : t; };
 const rangeText = (a, b, unit) => (known(a) && known(b) ? `${a}–${b} ${unit}` : known(b) ? `đến ${b} ${unit}` : known(a) ? `từ ${a} ${unit}` : "");
@@ -79,6 +80,9 @@ const updating = o => [[o.fee_text, "chi phí"], [o.housing_text, "ăn ở"], [o
 const overtimeShort = o => cap(tidy(o.overtime_text).replace(/^(?:có\s+)?(?:tăng ca|làm thêm)\s*[:,-]?\s*(?=\S)/i, "")) || "";
 /** Khách phải biết đơn do công ty đang đứng tên web tuyển hay của đơn vị khác. Chưa ai xác nhận thì nói chưa xác nhận. */
 const supplierText = o => (o.supplier === "company" ? `${COMPANY.short || COMPANY.name || "Công ty"} trực tiếp tuyển` : o.supplier === "other" ? "Đơn vị khác tuyển, anh/chị hỏi cán bộ tên và giấy phép của đơn vị đó" : "Đang cập nhật, anh/chị hỏi cán bộ trước khi nộp hồ sơ");
+/** Nhận ra một đơn trong ba dòng: việc gì, ở đâu, lương bao nhiêu. Dùng ở thanh trợ lý, khung nói và khung trò chuyện, để khách luôn biết đang hỏi về đơn nào. */
+const payShort = o => (known(o.total_income_min_ntd) ? incomeText(o) : known(o.base_salary_ntd) ? `${moneyPrimary(o.base_salary_ntd)}${o.salary_assumed ? " tạm ghi" : ""}` : "lương đang cập nhật");
+const whichOrder = (o, lead) => `<small>${esc(lead)}${o.code ? ` ${esc(o.code)}` : ""}</small><b>${esc(jobName(o))}</b><em><span>${esc((o.county || mienName(o.region)).replace("TP. ", ""))}</span><i>${esc(payShort(o))}</i></em>`;
 const isNew = o => SINCE > 0 && Date.parse(o.published_at) > SINCE;
 const findOrder = id => ORDERS.concat(CHAT_ORDERS).find(o => o.id === Number(id));
 
@@ -490,7 +494,7 @@ const CHAT_MENU = {
 
 async function setPersona(p, about = null) {
   const round = ++CHAT_ROUND;
-  CHAT_PERSONA = p; CHAT_CONTEXT = {}; CHAT_HISTORY = []; CHAT_BUSY = false; CHAT_ABOUT = null;
+  CHAT_PERSONA = p; CHAT_CONTEXT = {}; CHAT_HISTORY = []; CHAT_BUSY = false; CHAT_ABOUT = null; drawChatOrder();
   for (const x of ["lao_dong", "ctv"]) { $(`persona-${x}`).classList.toggle("active", x === p); $(`persona-${x}`).setAttribute("aria-pressed", x === p); }
   $("chat-messages").innerHTML = ""; suggestions([]);
   try {
@@ -503,13 +507,18 @@ async function setPersona(p, about = null) {
     $("chat-messages").appendChild(m); $("chat-messages").scrollTop = 0;
   } catch (err) { if (round === CHAT_ROUND) bubble("assistant", esc(err.message)); }
 }
+/** Dòng dưới đầu khung trò chuyện: trợ lý đang hiểu là hỏi về đơn nào. Bấm dấu X để hỏi chung. */
+function drawChatOrder() {
+  const o = CHAT_CONTEXT.focus_id && findOrder(CHAT_CONTEXT.focus_id), el = $("chat-don"); el.className = `hoi-don ${o ? mienCls(o.region) : "hidden"}`;
+  el.innerHTML = o ? `<button type="button" class="hd-xem" onclick="openDetail(${o.id})">${whichOrder(o, "Đang hỏi về đơn")}</button><button type="button" class="hd-bo" onclick="dropChatOrder()" aria-label="Thôi hỏi về đơn này, chuyển sang hỏi chung">${icon("i-x", 18)}</button>` : "";
+}
+function dropChatOrder() { CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: null }; CHAT_ABOUT = null; drawChatOrder(); }
 /** Khách bấm trợ lý khi đang xem một đơn: nhắc lại đúng đơn đó và cho chạm vào câu hay hỏi. */
 function aboutCard(id) {
   const o = findOrder(id); if (!o) return false;
-  CHAT_ABOUT = id; CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: id };
+  CHAT_ABOUT = id; CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: id }; drawChatOrder();
   const asks = [CHAT_PERSONA === "ctv" ? ["Soạn tin đăng đơn này", "post"] : ["Tôi có đủ điều kiện không?", "fit"], ["Ăn ở", "food"], ["Chi phí", "fee"], ["Tăng ca", "ot"]];
-  bubble("assistant", `Anh/chị đang xem đơn này, muốn hỏi gì ạ?
-    <div class="chat-order"><div class="co-top">${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div>${known(o.base_salary_ntd) ? `<div class="co-pay tabular">${esc(moneyPrimary(o.base_salary_ntd))} <span>${o.salary_assumed ? "tạm ghi" : "lương cơ bản"}</span></div>` : ""}</div>
+  bubble("assistant", `Anh/chị muốn hỏi gì về đơn <strong>${esc(jobName(o))}</strong> ạ?
     <div class="about-asks">${asks.map(([t, k]) => `<button type="button" onclick="askOrder(${id},'${k}')">${esc(t)}</button>`).join("")}</div>`).classList.add("msg-wide");
   suggestions([[CHAT_PERSONA === "ctv" ? "Tìm cho ứng viên khác" : "Tìm đơn hợp với tôi", chatForm], ["Câu hỏi khác", () => setPersona(CHAT_PERSONA)]]);
   return true;
@@ -517,7 +526,7 @@ function aboutCard(id) {
 /** Hỏi ngay từ trang đơn: vào thẳng câu hỏi, không qua lời chào. */
 async function askFromDetail(id, kind) {
   show("chat-drawer"); if (!CHAT_READY) await setPersona(CHAT_PERSONA, id);
-  CHAT_ABOUT = id; CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: id }; askOrder(id, kind);
+  CHAT_ABOUT = id; CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: id }; drawChatOrder(); askOrder(id, kind);
 }
 function chatMenu(n) {
   const [, , act] = CHAT_MENU[CHAT_PERSONA][n];
@@ -602,6 +611,7 @@ async function sendChat(text, shown = text) {
     if (round !== CHAT_ROUND) return;
     CHAT_CONTEXT = r.context; CHAT_HISTORY.push({ role: "user", text }, { role: "assistant", text: r.reply });
     for (const o of r.orders) if (!findOrder(o.id)) CHAT_ORDERS.push(o);
+    drawChatOrder();
     const why = {}, lines = r.reply.split("\n").filter(l => { const m = /^(\d)\. (.+?) \(.*?\): (.*)$/.exec(l), o = m && r.orders[m[1] - 1]; if (!o || o.ref !== m[2]) return true; why[o.id] = m[3].replace(/;?\s*lương cơ bản [\d.]+ NT\$ \((.+?)\)/, ". Lưu ý: $1").replace(/;?\s*lương cơ bản [\d.]+ NT\$/, "").replace(/^đang tuyển(?=\.|$)/, "").replace(/^[.;\s]+/, ""); return false; });
     let html = textHtml(lines.join("\n"));
     if (r.draft) { CHAT_DRAFTS.push(r.draft.text); html += `<pre class="chat-draft">${esc(r.draft.text)}</pre><button type="button" class="btn btn-brand chat-copy" onclick="copyText(CHAT_DRAFTS[${CHAT_DRAFTS.length - 1}],'Đã sao chép, anh/chị dán vào Zalo')">Sao chép tin</button>`; }
@@ -641,7 +651,8 @@ function voiceFail(v, code) { if (VOICE !== v) return; v.failed = true; clearTim
 function listen(about) {
   const rec = new SpeechRec(), v = VOICE = { rec, about, text: "", failed: false }, o = about && findOrder(about);
   rec.lang = "vi-VN"; rec.interimResults = true; rec.maxAlternatives = 1;
-  voiceState("wait", o ? (o.code ? `Đang nghe về đơn ${o.code}` : "Đang nghe về đơn này") : "Tôi đang nghe", `<p class="vs-help">Anh/chị nói bình thường, ví dụ</p>${(o ? ["Đơn này ăn ở thế nào?", "Tôi 35 tuổi có đi được không?"] : ["Nam 28 tuổi, cao 1 mét 65, muốn đi Đài Trung", "Có đơn nào cho vợ chồng không?"]).map(t => `<p class="vs-eg">${esc(t)}</p>`).join("")}`);
+  $("vs-don").className = `hoi-don ${o ? mienCls(o.region) : "hidden"}`; $("vs-don").innerHTML = o ? `<p>${whichOrder(o, "Hỏi về đơn")}</p>` : "";
+  voiceState("wait", "Tôi đang nghe", `<p class="vs-help">Anh/chị nói bình thường, ví dụ</p>${(o ? ["Đơn này ăn ở thế nào?", "Tôi 35 tuổi có đi được không?"] : ["Nam 28 tuổi, cao 1 mét 65, muốn đi Đài Trung", "Có đơn nào cho vợ chồng không?"]).map(t => `<p class="vs-eg">${esc(t)}</p>`).join("")}`);
   rec.onresult = e => { if (VOICE !== v) return; v.text = Array.from(e.results, r => r[0].transcript).join(" ").replace(/\s+/g, " ").trim(); if (v.text) voiceState("hear", $("vs-state").textContent, `<p class="vs-said">${esc(v.text)}</p>`); };
   rec.onstart = () => clearTimeout(v.timer);
   rec.onerror = e => { if (e.error !== "aborted") voiceFail(v, e.error); };
@@ -659,7 +670,7 @@ function voiceToTyping() { const about = VOICE && VOICE.about; closeVoice(); ope
 async function sendVoice({ text, about }) {
   closeVoice(); show("chat-drawer");
   if (!CHAT_READY) await setPersona(CHAT_PERSONA);
-  if (about) { CHAT_ABOUT = about; CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: about }; }
+  if (about) { CHAT_ABOUT = about; CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: about }; drawChatOrder(); }
   sendChat(text);
 }
 
@@ -667,10 +678,10 @@ async function sendVoice({ text, about }) {
 let AGENT_ON = false, DOCK_ORDER = null;
 function drawDock() {
   const o = DOCK_ORDER && findOrder(DOCK_ORDER), dock = $("dock");
-  $("dock-title").textContent = o ? (o.code ? `Hỏi đơn ${o.code}` : "Hỏi về đơn này") : "Hỏi trợ lý";
+  $("dock-chu").innerHTML = o ? whichOrder(o, "Hỏi trợ lý về đơn") : "<b>Hỏi trợ lý</b>";
   if (!SpeechRec) $("dock-mic").classList.add("hidden");
-  dock.classList.toggle("on-order", !!o);
-  document.querySelectorAll("#orders-grid .order-card").forEach(c => c.classList.toggle("is-watched", !!o && !PHONE.matches && Number(c.dataset.id) === o.id));
+  dock.className = `dock${AGENT_ON ? "" : " hidden"}${o ? ` on-order ${mienCls(o.region)}` : ""}`;
+  document.querySelectorAll("#orders-grid .order-card").forEach(c => c.classList.toggle("is-watched", !!o && Number(c.dataset.id) === o.id));
 }
 function setDockOrder(id) {
   if (id === DOCK_ORDER) return;

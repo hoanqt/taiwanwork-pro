@@ -9,7 +9,7 @@ const PUB = path.join(__dirname, "..", "public"), read = f => fs.readFileSync(pa
 function load(orders, me = {}) {
   const code = read("khach.js"), cut = code.indexOf("// ===== Bản đồ chọn nơi làm"); assert.ok(cut > 0);
   const kept = { tw_toi: JSON.stringify(me) }, box = { matchMedia: () => ({ matches: true }), location: { hostname: "x", protocol: "https:" }, document: { getElementById: () => null, querySelectorAll: () => [] }, localStorage: { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } } };
-  box.window = box; vm.runInNewContext(`${code.slice(0, cut)}\nglobalThis.T = { S, tidy, cap, jobName, placeText, checks, fits, fitLine, pick, sorted, start(r, i, o) { REGIONS = r; INDUSTRIES = i; ORDERS = o; }, me(m) { ME = m; } };`, box);
+  box.window = box; vm.runInNewContext(`${code.slice(0, cut)}\nglobalThis.T = { S, tidy, cap, jobName, placeText, checks, fits, fitLine, whichOrder, pick, sorted, start(r, i, o) { REGIONS = r; INDUSTRIES = i; ORDERS = o; }, me(m) { ME = m; } };`, box);
   box.T.start(REGIONS, INDUSTRIES, orders); return box.T;
 }
 const don = x => ({ id: 1, status: "open", title: "Đơn thử", region: "Đài Trung", county: "Chương Hóa", industry: "Công xưởng", published_at: "2026-12-26T00:00:00Z", ...x });
@@ -38,6 +38,15 @@ test("Dọn chữ trong tin Zalo cho dễ đọc, không đổi nội dung", () 
   const T = load([]);
   assert.equal(T.tidy("Trồng, chăm sóc, -phân loại ,đóng gói!!"), "Trồng, chăm sóc, phân loại, đóng gói!"); assert.equal(T.tidy("60- 80H/tháng"), "60–80H/tháng"); assert.equal(T.tidy("lương 30,900 và 2.500"), "lương 30,900 và 2.500"); assert.equal(T.cap("25–40 tuổi"), "25–40 tuổi"); assert.equal(T.cap("đóng gói"), "Đóng gói");
   assert.equal(T.jobName(don({ title: "Đóng gói – Chương Hóa" })), "Đóng gói"); assert.equal(T.jobName(don({ title: "Đóng gói – ca đêm" })), "Đóng gói – ca đêm");
+});
+
+test("Trợ lý nói rõ đang hỏi về đơn nào: việc, nơi làm, lương; lương tạm ghi vẫn ghi tạm, khách không thấy mã", () => {
+  const T = load([]), text = o => T.whichOrder(o, "Hỏi trợ lý về đơn").replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+  assert.equal(text(don({ title: "Đóng gói – TP. Đài Trung", county: "TP. Đài Trung", base_salary_ntd: 29500 })), "|Hỏi trợ lý về đơn|Đóng gói|Đài Trung|29.500 NT$|");
+  assert.equal(text(don({ title: "Đóng gói", county: "", base_salary_ntd: 30900, salary_assumed: true })), "|Hỏi trợ lý về đơn|Đóng gói|Miền Trung|30.900 NT$ tạm ghi|");
+  assert.match(text(don({ title: "Đóng gói", base_salary_ntd: null })), /lương đang cập nhật/); assert.match(text(don({ code: "MS 9001" })), /Hỏi trợ lý về đơn MS 9001/);
+  assert.doesNotMatch(T.whichOrder(don({ title: "<img src=x>" }), "x"), /<img/);
+  assert.equal(T.jobName(don({ title: "Làm bánh kẹo, thao tác máy móc. Vận… – Chương Hóa" })), "Làm bánh kẹo, thao tác máy móc", "tin bị cắt giữa câu thì bỏ câu dở"); assert.equal(T.jobName(don({ title: "Chăm sóc cây trồng khu trải nghiệm… – Chương Hóa" })), "Chăm sóc cây trồng khu trải nghiệm");
 });
 
 test("Bản đồ có đủ mọi huyện mà web dùng, đúng miền", () => {

@@ -142,12 +142,13 @@
 
   <!-- TRỢ LÝ NỔI: đi theo khi lướt, biết đơn nào đang ở giữa màn hình -->
   <div id="dock" class="dock hidden" role="region" aria-label="Trợ lý tìm đơn">
-    <button type="button" id="dock-main" class="dock-main" onclick="openChat(DOCK_ORDER)" aria-haspopup="dialog"><svg class="mat" width="40" height="40" aria-hidden="true"><use href="#mat-tro-ly"/></svg><b id="dock-title">Hỏi trợ lý</b></button>
+    <button type="button" id="dock-main" class="dock-main" onclick="openChat(DOCK_ORDER)" aria-haspopup="dialog"><svg class="mat" width="40" height="40" aria-hidden="true"><use href="#mat-tro-ly"/></svg><span id="dock-chu" class="dock-chu"><b>Hỏi trợ lý</b></span></button>
     <button type="button" id="dock-mic" class="dock-mic" onclick="openVoiceFinder(DOCK_ORDER)" aria-label="Nói để hỏi"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.500" width="6" height="12" rx="3"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500V22"/></svg></button>
   </div>
 
   <section id="voice-sheet" class="phu phu-day phu-noi hidden" role="dialog" aria-modal="true" aria-labelledby="vs-state"><div class="tam voice" id="vs-box" data-state="wait">
     <div class="vs-head"><svg width="38" height="38" aria-hidden="true"><use href="#mat-tro-ly"/></svg><strong id="vs-state" role="status">Tôi đang nghe</strong><button type="button" class="chat-hbtn" onclick="closeVoice()" aria-label="Đóng"><svg class="ic" width="21" height="21" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div id="vs-don" class="hoi-don hidden"></div>
     <div id="vs-text" class="vs-text"></div>
     <div id="vs-wave" class="vs-wave" aria-hidden="true"></div>
     <div class="vs-act"><button type="button" class="vs-type" onclick="voiceToTyping()">Gõ chữ</button><button type="button" id="vs-main" class="vs-main" onclick="voiceMain()">Nói xong</button></div>
@@ -160,6 +161,7 @@
       <button type="button" class="chat-hbtn" onclick="setPersona(CHAT_PERSONA)" aria-label="Bắt đầu lại cuộc trò chuyện" title="Bắt đầu lại"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.700"/><path d="M3 4v5h5"/></svg></button>
       <button type="button" class="chat-hbtn" onclick="closeChat()" aria-label="Đóng trợ lý"><svg class="ic" width="21" height="21" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
+    <div id="chat-don" class="hoi-don hidden"></div>
     <div class="chat-persona" role="group" aria-label="Anh/chị là ai">
       <button type="button" id="persona-lao_dong" class="active" onclick="setPersona('lao_dong', CHAT_ABOUT)">Người lao động</button>
       <button type="button" id="persona-ctv" onclick="setPersona('ctv', CHAT_ABOUT)">Cộng tác viên</button>
