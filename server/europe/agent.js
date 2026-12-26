@@ -9,7 +9,7 @@ const { hotlines, companyInfo } = require("../settings");
 const { hasWord, normalizeVi } = require("../parser");
 const { can } = require("../permissions");
 const { COUNTRY_KEYS, INDUSTRY_KEYS, INDUSTRIES } = require("./constants");
-const { payText, ageText, bodyText, placeText, dmy } = require("./orders");
+const { payText, ageText, bodyText, placeText, dmy, docItems } = require("./orders");
 
 const NAMES = { lao_dong: "Trợ lý tư vấn châu Âu", ctv: "Trợ lý cộng tác viên châu Âu", can_bo: "Trợ lý cán bộ châu Âu" };
 const GREET = {
@@ -27,7 +27,7 @@ const TOPICS = [
   ["gio_lam", "Giờ làm", /(gio lam|may (?:tieng|gio)|bao nhieu (?:tieng|gio)|ngay nghi|nghi (?:may|cuoi tuan|chu nhat|le)|may (?:ngay|buoi) (?:mot |1 )?tuan)/, o => o.hours_text],
   ["cho_o", "Ăn ở", /(an o|cho o|nha o|ky tuc|phong o|o dau|o may nguoi|\bbep\b|dien nuoc|wifi)/, o => [o.housing_text, o.meal_text].filter(Boolean).join(". ")],
   ["an_uong", "Ăn uống", /(an uong|tien an|bao an|tu nau|bua an)/, o => o.meal_text],
-  ["ho_so", "Hồ sơ", /(ho so|giay to|ho chieu|ly lich|can (?:chuan bi|nhung) gi|kham suc khoe|ly lich tu phap)/, o => o.docs_text],
+  ["ho_so", "Hồ sơ", /(ho so|giay to|(?:can|nop|chuan bi) (?:nhung |cac )?giay|ho chieu|ly lich|can (?:chuan bi|nhung) gi|kham suc khoe|ly lich tu phap)/, o => docItems(o).join("; ")],
   ["hop_dong", "Hợp đồng", /(hop dong|gia han|lam (?:duoc )?(?:may nien|bao lau)|may nien|may thang)/, o => o.contract_text],
   ["xuat_canh", "Dự kiến bay", /(bao gio (?:bay|di)|khi nao (?:bay|di|xuat canh)|bao lau (?:thi )?(?:bay|di|duoc di|xuat canh)|xuat canh|cho (?:visa|bay)|\bvisa\b|cho bao lau|thoi gian cho)/, o => o.depart_text],
   ["tieng", "Tiếng", /(ngoai ngu|tieng (?:anh|duc|hy lap|ba lan)|biet tieng|hoc tieng|ngon ngu|khong biet chu)/, o => o.language_text],

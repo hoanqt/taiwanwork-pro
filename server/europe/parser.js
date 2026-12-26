@@ -83,7 +83,7 @@ const GUESS = [
 /** Sửa các chỗ máy hay đọc sai khi lấy chữ từ ảnh. Chỉ sửa cụm chắc chắn, không động vào tên riêng và con số tiền. */
 const OCR_FIX = [
   [/(?<!\p{L})tuyến(?=\s*(?:dụng|chọn|gấp|\t|\n|$)|\s*[:.])/giu, m => (m[0] === "T" ? (m === "TUYẾN" ? "TUYỂN" : "Tuyển") : "tuyển")], [/((?:Hình thức|Số\s*lượng|dự|trúng|thi)\s*)tuy[ếêế]n/giu, "$1tuyển"], [/tu(?:ố|õ|ó)i(?!\p{L})/gu, "tuổi"], [/(?<!\p{L})kế từ/gu, "kể từ"], [/ti[êe]n án/gu, "tiền án"], [/hợp đ[ôo]ng/giu, m => `${m.slice(0, -4)}đồng`], [/đ[ãẩậ]y đủ/gu, "đầy đủ"], [/yêu c[âãàạ]u/gu, "yêu cầu"], [/Yêu c[âãàạ]u/gu, "Yêu cầu"],
-  [/tối thi(?:ếu|êu|\s(?=\s*\d))/gu, "tối thiểu "], [/có thế gia/gu, "có thể gia"], [/(?<!\p{L})Về máy bay/gu, "Vé máy bay"], [/(?<!\p{L})về máy bay/gu, "vé máy bay"], [/lượt di(?!\p{L})/gu, "lượt đi"], [/lượt v[ẽê](?!\p{L})/gu, "lượt về"], [/tr[ốôõ]ng trọt/gu, "trồng trọt"], [/(nặng[^\d\n]{0,12}\d{2})\s*[6g9q](?=\s|$|[.,])/giu, "$1kg"], [/(\d)\s*(?:EUR|euro)[,.](?=tháng)/giu, "$1 EUR/"], [/HY\s*L(?:Ạ?\s*P|Ạ)?(?=\s*(?:\n|$|\t))/gu, "HY LẠP"], [/ngầy/gu, "ngày"]
+  [/(?<!\p{L})[l1|](?=erapetra)/giu, "I"], [/(?<!\p{L})Jias duyệt/gu, "Xét duyệt"], [/tối thi(?:ếu|êu|\s(?=\s*\d))/gu, "tối thiểu "], [/có thế gia/gu, "có thể gia"], [/(?<!\p{L})Về máy bay/gu, "Vé máy bay"], [/(?<!\p{L})về máy bay/gu, "vé máy bay"], [/lượt di(?!\p{L})/gu, "lượt đi"], [/lượt v[ẽê](?!\p{L})/gu, "lượt về"], [/tr[ốôõ]ng trọt/gu, "trồng trọt"], [/(nặng[^\d\n]{0,12}\d{2})\s*[6g9q](?=\s|$|[.,])/giu, "$1kg"], [/(\d)\s*(?:EUR|euro)[,.](?=tháng)/giu, "$1 EUR/"], [/HY\s*L(?:Ạ?\s*P|Ạ)?(?=\s*(?:\n|$|\t))/gu, "HY LẠP"], [/ngầy/gu, "ngày"]
 ];
 const fixOcr = text => OCR_FIX.reduce((t, [re, to]) => t.replace(re, to), String(text || "").normalize("NFC")).replace(/^[ẼÊĒEFIĐØ=»«®©¢°]\s(?=\p{Lu}\p{Ll})/gmu, "- ").replace(/^TUYẾN(?=\s)/gmu, "TUYỂN");
 
@@ -184,7 +184,7 @@ function sections(text) {
   for (const raw of lines) {
     const line = raw.trim(), f = flat(line), bullet = /^\s*(?:[-–•+*✓✔►▪◦●·👉☑✅🔸🔹]|\d{1,2}\s*[.,)/])/u.test(line); if ((line.match(/[\p{L}\p{N}]/gu) || []).length < 3) { if (!line && !(cur && docs && !cur.items.length)) docs = false; continue; }
     if (!stripContacts(line) && !/^\W*\d/.test(line)) { cur = null; docs = false; continue; } // dòng liên hệ của người đăng
-    const l = labelOf(raw.replace(/^ +/, "")), wrapped = cur && cur.value && cur.last >= 45 && !bullet && /^\p{Ll}/u.test(line) && !/^[^:：]{2,40}[:：]/.test(line);
+    const l = labelOf(raw.replace(/^ +/, "")), wrapped = cur && cur.value && cur.last >= 45 && !bullet && /^\p{Ll}/u.test(line) && !/^[^:：\t]{2,40}[:：\t]/.test(line); // có dấu tab là hàng mới của bảng, dù ảnh đọc sót chữ đầu
     if (wrapped) { cur.value += ` ${tidy(line)}`; cur.last = line.length; continue; } // câu dài bị xuống dòng
     // Trong danh sách hồ sơ, "Giấy khám sức khỏe", "Bằng cấp" là một giấy tờ chứ không phải mục mới.
     if (docs && (bullet || DOC_WORD.test(f)) && !(l && l.strong && l.value && !DOC_WORD.test(f)) && !(l && ["deadline", "fee"].includes(l.key))) { cur.items.push(tidy(line.replace(/^\W*\d{1,2}\s*[.,)/]\s*/u, ""))); continue; }

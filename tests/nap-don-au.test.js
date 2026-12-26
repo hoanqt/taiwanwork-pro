@@ -6,7 +6,7 @@ const { createSystem } = require("../server/system");
 const { createApp } = require("../server/app");
 const { loadConfig } = require("../server/config");
 const { FileReader, kindOf } = require("../server/europe/reader");
-const { parseEu, splitEu, personalPaper, otherMarket } = require("../server/europe/parser");
+const { parseEu, splitEu, fixOcr, personalPaper, otherMarket } = require("../server/europe/parser");
 const { attachmentOf, download } = require("../server/zalo/files");
 const { mapMessage } = require("../server/zalo/zca-adapter");
 const { FakeZalo, msg } = require("./zalo-gia");
@@ -89,6 +89,9 @@ test("Đọc tin tuyển dụng châu Âu: nước, ngành, số lượng, độ
   assert.deepEqual([b.country, b.industry, b.total_slots, b.gender, b.age_min, b.age_max, b.salary_min, b.salary_max, b.currency, b.city], ["Ba Lan", "Chế biến thực phẩm", 15, "Nam", 22, 45, 5200, 6000, "PLN", "Poznan"]);
   // Một thông báo có hai dòng tiêu đề vẫn là một đơn.
   assert.equal(splitEu(`THÔNG BÁO TUYỂN DỤNG\nTuyển lao động đi Hy Lạp làm nông nghiệp\n${HY_LAP()}`).orders.length, 1);
+  // Bảng trong ảnh hay bị đọc sót chữ đầu và lẫn chữ I với l: hàng "Nội dung công việc" không được dính vào nơi làm việc.
+  const scan = parseEu("THÔNG BÁO TUYỂN DỤNG\nLao động đi làm việc tại Hy Lạp\nChủ sử dụng\tPapadopoulos Nikos\nĐịa điểm làm việc\tKhu trang trại vùng Tympaki, đảo Crete, Hy Lạp\ndung công việc\tTrồng, chăm sóc, thu hoạch nông sản\nSố lượng\t04 người (02 nam, 02 nữ)").order;
+  assert.deepEqual([scan.city, scan.summary, scan.total_slots], ["Khu trang trại vùng Tympaki, đảo Crete", "Trồng, chăm sóc, thu hoạch nông sản", 4]); assert.match(fixOcr("lerapetra, đảo Crete"), /^Ierapetra/);
   // Tin không ghi thì để trống, không đoán.
   const bare = parseEu("Tuyển gấp lao động đi Hungary\nLương 320.000 HUF/tháng\nBao ăn ở").order; assert.deepEqual([bare.country, bare.total_slots, bare.age_min, bare.docs_text], ["Hungary", null, null, ""]); assert.equal(bare.salary_min, 320000);
   assert.equal(splitEu("Chào cả nhà, mai họp lúc 9 giờ nhé, ai đi Ba Lan nhớ mang áo ấm").orders.length, 0);
@@ -141,6 +144,8 @@ test("Tệp không có đơn, giấy tờ cá nhân, nhiều trang và tin dán 
   const two = await w.wait(`${a.id},${b.id}`); assert.deepEqual(two.map(f => f.status), ["done", "done"]); assert.equal(two[0].items[0].order_id, two[1].items[0].order_id); assert.deepEqual(two[0].items[0].order.docs, DOCS); assert.equal((await w.orders()).length, 1);
   const p = await w.call("POST", "/admin/eu/intake/paste", { as: "au", body: { text: `${HY_LAP()}\n\n${BA_LAN}` } }); assert.equal(p.status, 201); assert.deepEqual(p.data.items.map(i => i.result), ["duplicate", "pending"]);
   assert.equal((await w.call("POST", "/admin/eu/intake/paste", { as: "au", body: { text: "Chào anh chị, mai mình họp nhé các bạn" } })).status, 422); assert.match((await w.call("POST", "/admin/eu/intake/paste", { as: "au", body: { text: "MS 7101 Đài Loan\nCông ty: Xưởng Thử\nĐịa điểm: Đào Viên\nSố lượng: 8 nam\nLương cơ bản: 30.900 đài tệ" } })).data.error, /đơn Đài Loan/);
+  // Cùng số phiếu, cùng chủ, nơi làm viết dài ngắn khác nhau vẫn là một đơn. Khác nơi thì là đơn khác.
+  const place = to => w.call("POST", "/admin/eu/intake/paste", { as: "au", body: { text: HY_LAP().replace(/Ierapetra[^\n]*/, to) } }).then(r => r.data.items[0].result); assert.equal(await place("lerapetra, đảo Crete, Hy Lạp, mã bưu chính 72200"), "duplicate"); assert.equal(await place("Tympaki, đảo Crete, Hy Lạp"), "pending");
   // Đơn đã lưu trữ thì tin đăng lại không hiện ra lần nữa.
   const bl = p.data.items[1].order_id; await w.call("POST", `/admin/eu/orders/${bl}/archive`, { as: "auQL" }); const re = await w.call("POST", "/admin/eu/intake/paste", { as: "au", body: { text: `${HY_LAP()}\n\n${BA_LAN}` } }); assert.deepEqual(re.data.items.map(i => [i.result, i.order_id]), [["duplicate", two[0].items[0].order_id], ["duplicate", bl]]);
   // Hết hạn giữ: tệp không có đơn xóa sau 7 ngày, tệp của đơn đang dùng thì giữ.

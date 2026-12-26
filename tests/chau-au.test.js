@@ -140,8 +140,8 @@ test("Trang Châu Âu dựng từ trang chính: đủ mọi đoạn cần đổi
 
 test("Trang quản trị: phần Châu Âu nạp trước admin.js, mục nào cũng ghi rõ thuộc bên nào", () => {
   const read = f => fs.readFileSync(path.join(__dirname, "../public", f), "utf8"), html = read("admin.html"), js = read("admin.js");
-  assert.ok(html.indexOf("./quan-ly-au.js") > 0 && html.indexOf("./quan-ly-au.js") < html.indexOf("./admin.js"));
-  const box = { window: {} }; require("vm").runInNewContext(read("quan-ly-au.js"), box); const au = box.window.TWQuanLyAu({}); assert.deepEqual(Object.keys(au.VIEW), ["euoverview", "euorders", "eufees"]);
+  const order = ["nap-don-au.js", "quan-ly-au.js", "admin.js"].map(f => html.indexOf(`src="./${f}"`)); assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
+  const box = { window: {} }; for (const f of ["nap-don-au.js", "quan-ly-au.js"]) require("vm").runInNewContext(read(f), box); const au = box.window.TWQuanLyAu({}); assert.deepEqual(Object.keys(au.VIEW), ["euoverview", "euintake", "euorders", "eufees"]);
   const pages = [...js.slice(js.indexOf("const PAGES = ["), js.indexOf("const SIDE_KEY")).matchAll(/\["(\w+)", "[^"]+", "([\w.]+)", "(dai_loan|chau_au|hai_ben)"\]/g)], { PERMISSIONS } = require("../server/permissions");
-  assert.equal(pages.length, 15); for (const [, id, perm, side] of pages) { assert.ok(PERMISSIONS[perm], perm); assert.equal(side === "chau_au", id.startsWith("eu"), id); }
+  assert.equal(pages.length, 17); for (const [, id, perm, side] of pages) { assert.ok(PERMISSIONS[perm], perm); assert.equal(side === "chau_au", id.startsWith("eu"), id); }
 });

@@ -77,6 +77,8 @@ function cleanInput(data, { partial = false } = {}) {
 const docItems = o => String(o.docs_text || "").split(/\s*[;\n]\s*/).map(x => x.replace(/^\s*(?:[-–•+*]|\d{1,2}\s*[.)])\s*/, "").trim()).filter(Boolean);
 const json = v => { try { return JSON.parse(v) || {}; } catch { return {}; } };
 const flatKey = s => normalizeVi(String(s || "")).replace(/[^a-z0-9]+/g, " ").trim();
+/** "Ierapetra, Crete" và "lerapetra, đảo Crete" là một nơi: người viết dài ngắn khác nhau, ảnh hay đọc lẫn chữ I, l và số 1. Bên nào không ghi thì coi như khớp. */
+const samePlace = (a, b) => { const [x, y] = [a, b].map(s => flatKey(String(s || "").split(",")[0]).replace(/[l1]/g, "i")); return !x || !y || x === y; };
 const SOURCES = { manual: "Nhập tay", paste: "Dán tin", file: "Tệp tải lên", zalo: "Nhóm Zalo" };
 
 /** Hai đơn trùng khi cùng việc, cùng chủ, cùng nơi và cùng số phiếu. Các chủ trang trại khác nhau là các đơn khác nhau. */
@@ -146,14 +148,14 @@ class EuOrderService {
    */
   _same(o, raw, together = []) {
     const key = contentKey(o), text = flatKey(raw), no = flatKey(o.approval_no), fit = (a, b) => !a || !b || flatKey(a) === flatKey(b); let old = null;
-    const twin = x => no && no === flatKey(x.approval_no) && !together.includes(x.id) && ["employer", "industry", "city", "salary_min", "total_slots"].every(k => fit(o[k], x[k]));
+    const twin = x => no && no === flatKey(x.approval_no) && !together.includes(x.id) && ["employer", "industry", "salary_min", "total_slots"].every(k => fit(o[k], x[k])) && samePlace(o.city, x.city);
     for (const x of this.db.all("SELECT * FROM eu_orders ORDER BY id DESC")) {
       const hit = (text.length > 40 && flatKey(x.raw_text) === text) || (x.status !== "archived" && (x.content_key === key || twin(x)));
       if (hit && x.status !== "archived") return x; if (hit && !old) old = x;
     }
     return old;
   }
-  _near(o, together = []) { const boss = flatKey(o.employer); return boss.length < 3 ? null : this.db.all("SELECT * FROM eu_orders WHERE status<>'archived' AND country IS ? ORDER BY id DESC", o.country || null).find(x => !together.includes(x.id) && flatKey(x.employer) === boss && (!o.city || !x.city || flatKey(x.city) === flatKey(o.city))) || null; }
+  _near(o, together = []) { const boss = flatKey(o.employer); return boss.length < 3 ? null : this.db.all("SELECT * FROM eu_orders WHERE status<>'archived' AND country IS ? ORDER BY id DESC", o.country || null).find(x => !together.includes(x.id) && flatKey(x.employer) === boss && samePlace(o.city, x.city)) || null; }
   /** Gỡ nhóm Zalo thì đơn lấy từ nhóm vào Lưu trữ. */
   archiveGroup(groupId) { return this.db.run("UPDATE eu_orders SET status='archived', closed_reason='', version=version+1, updated_at=? WHERE group_id=? AND source='zalo' AND status<>'archived'", this._iso(), String(groupId)).changes; }
 

@@ -90,7 +90,7 @@
 
   // ---------- Khung trang ----------
   // Mục cuối: trang thuộc bên nào. "hai_ben" là trang dùng chung, số liệu trong đó vẫn theo bên đang chọn.
-  const PAGES = [["overview", "Tổng quan", "orders.view", "dai_loan"], ["euoverview", "Tổng quan", "orders.view", "chau_au"], ["leads", "Khách hàng", "leads.own", "hai_ben"], ["insight", "Khách hỏi gì", "insight.view", "dai_loan"], ["scan", "Quét đơn", "scan.view", "dai_loan"], ["orders", "Đơn hàng", "orders.view", "dai_loan"], ["euorders", "Đơn hàng", "orders.view", "chau_au"], ["eufees", "Quy trình đóng phí", "fees.view", "chau_au"], ["sources", "Nguồn đơn", "orders.view", "dai_loan"], ["assistant", "Trợ lý AI", "orders.view", "hai_ben"], ["groups", "Nhóm Zalo", "scan.view", "dai_loan"], ["zalo", "Kết nối Zalo", "zalo.connect", "dai_loan"], ["users", "Tài khoản", "users.manage", "hai_ben"], ["settings", "Cài đặt", "settings.manage", "hai_ben"], ["audit", "Nhật ký", "audit.view", "hai_ben"]];
+  const PAGES = [["overview", "Tổng quan", "orders.view", "dai_loan"], ["euoverview", "Tổng quan", "orders.view", "chau_au"], ["euintake", "Nạp đơn", "orders.view", "chau_au"], ["leads", "Khách hàng", "leads.own", "hai_ben"], ["insight", "Khách hỏi gì", "insight.view", "dai_loan"], ["scan", "Quét đơn", "scan.view", "dai_loan"], ["orders", "Đơn hàng", "orders.view", "dai_loan"], ["euorders", "Đơn hàng", "orders.view", "chau_au"], ["eufees", "Quy trình đóng phí", "fees.view", "chau_au"], ["sources", "Nguồn đơn", "orders.view", "dai_loan"], ["assistant", "Trợ lý AI", "orders.view", "hai_ben"], ["groups", "Nhóm Zalo", "scan.view", "dai_loan"], ["eugroups", "Nhóm Zalo", "scan.view", "chau_au"], ["zalo", "Kết nối Zalo", "zalo.connect", "hai_ben"], ["users", "Tài khoản", "users.manage", "hai_ben"], ["settings", "Cài đặt", "settings.manage", "hai_ben"], ["audit", "Nhật ký", "audit.view", "hai_ben"]];
   const SIDE_KEY = "tw_ben", mySides = () => me.markets || ["dai_loan"], pageOf = id => PAGES.find(p => p[0] === id && may(p[2]) && (p[3] === "hai_ben" || mySides().includes(p[3])));
   const home = () => (side === "chau_au" ? "euoverview" : "overview"), officersHere = () => meta.officers.filter(u => !u.market || u.market === "all" || u.market === side);
   /** Đổi bên đang làm việc. Chỉ người thấy cả hai bên mới có nút này; máy chủ vẫn kiểm tra quyền ở từng yêu cầu. */
@@ -143,7 +143,7 @@
     try { await VIEW[p](m, arg, () => my === seq); } catch (err) { if (my === seq && me) { m.innerHTML = `<div class="warn bad"><span>${esc(err.message)}</span><button class="btn btn-outline btn-sm" id="retry">Thử lại</button></div>`; $("#retry").onclick = () => go(p, arg); } }
   }
   // App mở lại sau lúc nghỉ lâu: lấy lại số liệu của trang đang xem. Đang quét hay nối Zalo thì trang tự theo dõi, không tải lại.
-  TWApp.busy = () => !me || $("#dlg").open || ["scan", "zalo", "assistant"].includes(page);
+  TWApp.busy = () => !me || $("#dlg").open || ["scan", "zalo", "assistant"].includes(page) || AU.busy();
   TWApp.refresh = () => { if ($("#main") && ["overview", "euoverview", "euorders", "eufees", "leads", "insight", "orders", "sources", "groups"].includes(page)) go(page); };
   const badge = (id, n) => { const e = $(`[data-count="${id}"]`); if (e) { e.textContent = n; e.classList.toggle("hidden", !n); } };
   const act = (m, map) => { m.onclick = async e => { const b = e.target.closest("[data-act]"); if (!b || b.disabled) return; const fn = map[b.dataset.act]; if (!fn) return; b.disabled = true; try { await fn(b.dataset, b); } catch (err) { toast(err.message); } finally { b.disabled = false; } }; };
@@ -158,7 +158,7 @@
    * Đổi Zalo thì tài khoản cũ vẫn chạy tới khi tài khoản mới đăng nhập xong. full = có thêm nút ngắt kết nối. changed = gọi khi tài khoản hoặc tình trạng nối đã đổi.
    */
   function zaloPanel(el, ok, { full = false, note = "", changed = () => {} } = {}) {
-    let last = "", was = null, t = null; const BUSY = ["connecting", "waiting_qr", "scanned"], can = may("zalo.connect"), here = TWApp.phone();
+    let last = "", was = null, t = null; const BUSY = ["connecting", "waiting_qr", "scanned"], can = may("zalo.connect"), here = TWApp.phone(), eu = side === "chau_au";
     const steps = (l, first) => {
       if (l.state === "waiting_qr" && l.qr) {
         const img = `<img class="qr" src="${esc(l.qr)}" alt="Mã QR đăng nhập Zalo">`;
@@ -171,7 +171,7 @@
     const draw = z => {
       const on = z.state === "connected", l = z.swap || (on ? null : z), busy = l && BUSY.includes(l.state), miss = z.groups_missing || [];
       const sig = JSON.stringify([z.state, z.message, z.account, z.swap, z.qr, miss]); if (sig === last) return; last = sig;
-      const top = on ? `<p class="zl-now">${st("connected", "Đã nối")} Zalo ${zaloName(z.account)}</p>${miss.length ? `<div class="warn bad"><span>Zalo này không có trong ${miss.length} nhóm đang dùng: ${esc(miss.slice(0, 3).join(", "))}${miss.length > 3 ? "..." : ""}. Những nhóm đó sẽ không có tin.</span>${may("groups.manage") ? '<button class="btn btn-outline btn-sm" data-act="to" data-p="groups">Chọn nhóm của Zalo này</button>' : ""}</div>` : ""}${note}`
+      const top = on ? `<p class="zl-now">${st("connected", "Đã nối")} Zalo ${zaloName(z.account)}</p>${miss.length ? `<div class="warn bad"><span>Zalo này không có trong ${miss.length} nhóm đang dùng: ${esc(miss.slice(0, 3).join(", "))}${miss.length > 3 ? "..." : ""}. Những nhóm đó sẽ không có tin.</span>${may("groups.manage") ? '<button class="btn btn-outline btn-sm" data-act="to" data-p="${eu ? "eugroups" : "groups"}">Chọn nhóm của Zalo này</button>' : ""}</div>` : ""}${note}`
         : `<p class="zl-now">${st(z.state === "error" ? "error" : "pending", busy ? "Đang chờ đăng nhập" : "Chưa nối Zalo")} ${esc(z.message || "Nối Zalo để quét được đơn trong nhóm.")}</p>${z.account && !busy ? `<p class="muted">Lần trước nối Zalo ${zaloName(z.account)}.</p>` : ""}`;
       const login = !l ? "" : !can ? '<p class="muted">Nhờ Super Admin nối Zalo.</p>' : `${on ? `<div class="same"><p><strong>Đổi sang Zalo khác.</strong> ${esc(l.message)}</p></div>` : ""}${steps(l, !on)}`;
       const btn = [];
@@ -187,7 +187,7 @@
       el.innerHTML = `${top}${login}${btn.length ? `<div class="row" style="margin-top:12px;">${btn.join("")}</div>` : ""}`;
     };
     const tick = async () => {
-      clearTimeout(t); const z = await api("GET", "/admin/zalo").catch(() => null); if (!ok() || !el.isConnected) return; clearTimeout(t);
+      clearTimeout(t); const z = await api("GET", eu ? "/admin/eu/zalo" : "/admin/zalo").catch(() => null); if (!ok() || !el.isConnected) return; clearTimeout(t);
       if (z) { draw(z); const now = `${z.state === "connected"} ${z.state === "connected" ? z.account.uid : ""}`; if (was !== null && was !== now) { was = now; return changed(z); } was = now; }
       t = setTimeout(tick, z && (z.swap || z.state !== "connected") ? 2000 : 8000);
     };
@@ -498,7 +498,7 @@
 
     async assistant(m, _a, ok) {
       const eu = side === "chau_au", h = await api("GET", `/agent/hello?market=${side}`); if (!ok()) return; let ctx = {}, hist = [], drafts = [], copies = [], busy = false;
-      m.innerHTML = `<div class="head"><h1>${esc(h.name)}</h1></div>${eu ? '<p class="muted">Trợ lý trả lời theo thông tin và ghi chú của đơn châu Âu. Muốn trợ lý nói thêm điều gì thì viết vào Ghi chú của đơn.</p>' : ""}<div class="panel chat"><div class="log" aria-live="polite"><div class="ai">${esc(h.reply)}</div></div><div class="tabs" id="qk" style="margin:0 0 10px;">${h.quick_replies.map(t => `<button data-q>${esc(t)}</button>`).join("")}</div><form><textarea class="textarea" name="t" maxlength="8000" placeholder="Hỏi, hoặc dán tin tuyển dụng vào đây" aria-label="Tin nhắn"></textarea><button class="btn btn-brand">Gửi</button></form></div><p class="muted">Trợ lý chỉ đọc và soạn nháp. Đơn chỉ được lưu khi bạn bấm nút.</p>`;
+      m.innerHTML = `<div class="head"><h1>${esc(h.name)}</h1></div>${eu ? '<p class="muted">Trợ lý trả lời theo thông tin và ghi chú của đơn châu Âu. Muốn trợ lý nói thêm điều gì thì viết vào Ghi chú của đơn.</p>' : ""}<div class="panel chat"><div class="log" aria-live="polite"><div class="ai">${esc(h.reply)}</div></div><div class="tabs" id="qk" style="margin:0 0 10px;">${h.quick_replies.map(t => `<button data-q>${esc(t)}</button>`).join("")}</div><form><textarea class="textarea" name="t" maxlength="8000" placeholder="Hỏi, hoặc dán tin tuyển dụng vào đây" aria-label="Tin nhắn"></textarea><button class="btn btn-brand">Gửi</button></form></div><p class="muted">${eu ? "Đính kèm hoặc kéo thả ảnh, PDF, Word, Excel vào khung chat: trợ lý đọc thành đơn ở mục Chờ duyệt, người có quyền bấm Đăng thì mới lên web." : "Trợ lý chỉ đọc và soạn nháp. Đơn chỉ được lưu khi bạn bấm nút."}</p>`;
       const log = $(".log", m), add = (c, html) => { const d = document.createElement("div"); d.className = c; d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; };
       const send = async text => {
         if (!text || busy) return; busy = true; add("me", esc(text)); const w = add("ai", "Đang xử lý...");
@@ -510,25 +510,27 @@
       };
       const f = $("form", m), ta = f.elements.t; f.onsubmit = e => { e.preventDefault(); const v = ta.value.trim(); ta.value = ""; send(v); }; ta.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit(); } };
       $("#qk").onclick = e => { if (e.target.matches("[data-q]")) send(e.target.textContent); };
-      act(m, { save: async (d, b) => { const r = await api("POST", "/admin/orders", { ...drafts[d.i], publish: false }); b.parentElement.innerHTML = `<strong>Đã lưu đơn ${esc(r.order.code)} vào Chờ duyệt.</strong>`; }, edit: d => newOrder(drafts[d.i], () => {}), open: d => (eu ? AU.editOrder : editOrder)(d.id, () => {}), copy: async d => { await navigator.clipboard.writeText(copies[d.i]); toast("Đã sao chép."); } });
+      if (eu && may("orders.create")) AU.chat($(".chat", m), f, add);
+      act(m, { save: async (d, b) => { const r = await api("POST", "/admin/orders", { ...drafts[d.i], publish: false }); b.parentElement.innerHTML = `<strong>Đã lưu đơn ${esc(r.order.code)} vào Chờ duyệt.</strong>`; }, edit: d => newOrder(drafts[d.i], () => {}), publish: d => AU.publish(d.id), open: d => (eu ? AU.editOrder(d.id, () => AU.redraw(d.id)) : editOrder(d.id, () => {})), copy: async d => { await navigator.clipboard.writeText(copies[d.i]); toast("Đã sao chép."); } });
     },
 
+    /** Dùng chung cho hai bên: mỗi bên một danh sách nhóm riêng, đường dẫn riêng. */
     async groups(m, _a, ok) {
-      const r = await api("GET", "/admin/groups"); if (!ok()) return; const can = may("groups.manage"), SUP = [["", "Chưa chọn (khách thấy: Đang cập nhật)"], ["company", "Công ty trực tiếp tuyển"], ["other", "Đơn vị khác tuyển"]];
-      m.innerHTML = `<div class="head"><h1>Nhóm Zalo</h1>${can ? `<button class="btn btn-brand" data-act="add" ${r.zalo.state === "connected" ? "" : "disabled"}>Thêm nhóm</button>` : ""}</div><p class="muted">Hệ thống chỉ đọc các nhóm trong danh sách này. Mọi nhóm khác của tài khoản Zalo đều bị bỏ qua, không lưu tin.</p>${can && r.groups.some(g => g.supplier === "") ? '<div class="warn"><span>Hãy chọn ở từng nhóm: đơn do công ty trực tiếp tuyển hay của đơn vị khác. Khách sẽ thấy dòng này trong từng đơn.</span></div>' : ""}${r.zalo.state === "connected" ? "" : `<div class="warn bad"><span>${esc(r.zalo.message || "Chưa kết nối Zalo nên chưa thêm được nhóm.")}</span></div>`}
+      const eu = side === "chau_au", base = eu ? "/admin/eu/groups" : "/admin/groups", here = eu ? "eugroups" : "groups", r = await api("GET", base); if (!ok()) return; const can = may("groups.manage"), SUP = [["", "Chưa chọn (khách thấy: Đang cập nhật)"], ["company", "Công ty trực tiếp tuyển"], ["other", "Đơn vị khác tuyển"]];
+      m.innerHTML = `<div class="head"><h1>Nhóm Zalo${eu ? " bên Châu Âu" : ""}</h1>${can ? `<button class="btn btn-brand" data-act="add" ${r.zalo.state === "connected" ? "" : "disabled"}>Thêm nhóm</button>` : ""}</div><p class="muted">Hệ thống chỉ đọc các nhóm trong danh sách này. Mọi nhóm khác của tài khoản Zalo đều bị bỏ qua, không lưu tin.</p>${can && r.groups.some(g => g.supplier === "") ? '<div class="warn"><span>Hãy chọn ở từng nhóm: đơn do công ty trực tiếp tuyển hay của đơn vị khác. Khách sẽ thấy dòng này trong từng đơn.</span></div>' : ""}${r.zalo.state === "connected" ? "" : `<div class="warn bad"><span>${esc(r.zalo.message || "Chưa kết nối Zalo nên chưa thêm được nhóm.")}</span></div>`}
         <div class="panel">${r.groups.map(g => `<div class="item"><span></span><div><div class="row">${st(g.status)}<strong>${esc(g.name)}</strong></div><div class="muted">${g.member_count ? `${nf(g.member_count)} thành viên • ` : ""}${nf(g.order_count)} đơn, ${nf(g.published_count)} đang đăng • ${g.last_scan_at ? `quét ${when(g.last_scan_at)}` : "chưa quét"}${g.data_from ? ` • có dữ liệu từ ${when(g.data_from)}` : ""}<br>Phụ trách: ${esc(g.officer_name || "chưa gán, dùng hotline")} • Thêm bởi ${esc(g.added_by)} ngày ${when(g.added_at)}</div>${"supplier" in g ? `<label class="supplier"><span>Đơn trong nhóm này do ai tuyển?</span>${can ? `<select class="select" data-sup="${esc(g.id)}">${SUP.map(([k, l]) => opt(k, l, g.supplier)).join("")}</select>` : `<strong>${esc(SUP.find(x => x[0] === g.supplier)[1])}</strong>`}</label>` : ""}</div>${can ? `<div class="acts"><button class="btn btn-outline btn-sm" data-act="officer" data-id="${esc(g.id)}">Gán phụ trách</button><button class="btn btn-outline btn-sm" data-act="toggle" data-id="${esc(g.id)}" data-s="${g.status === "active" ? "paused" : "active"}">${g.status === "active" ? "Tạm dừng" : "Dùng lại"}</button><button class="btn btn-danger btn-sm" data-act="del" data-id="${esc(g.id)}">Gỡ nhóm</button></div>` : ""}</div>`).join("") || '<p class="muted" style="margin:0;">Chưa có nhóm nào. Bấm Thêm nhóm để chọn từ danh sách nhóm của tài khoản Zalo.</p>'}</div>`;
-      $$("[data-sup]", m).forEach(e => { e.onchange = async () => { try { await api("PATCH", `/admin/groups/${encodeURIComponent(e.dataset.sup)}`, { supplier: e.value }); toast("Đã lưu. Khách thấy ngay trong các đơn của nhóm."); } catch (err) { toast(err.message); } go("groups"); }; });
+      $$("[data-sup]", m).forEach(e => { e.onchange = async () => { try { await api("PATCH", `${base}/${encodeURIComponent(e.dataset.sup)}`, { supplier: e.value }); toast("Đã lưu. Khách thấy ngay trong các đơn của nhóm."); } catch (err) { toast(err.message); } go(here); }; });
       const byId = id => r.groups.find(g => g.id === id), off = cur => `<div class="f"><label for="of">Cán bộ phụ trách đơn của nhóm</label><select class="select" name="officer" id="of">${opt("", "Không gán, dùng hotline", cur)}${officersHere().map(u => opt(u.id, u.phone ? `${u.name} – ${u.phone}` : u.name, cur)).join("")}</select></div>`;
       act(m, {
         add: async () => {
-          const a = (await api("GET", "/admin/groups/available?refresh=1")).groups;
+          const a = (await api("GET", `${base}/available?refresh=1`)).groups;
           dialog({ title: "Chọn nhóm để quét", body: `<input class="input" id="gs" type="search" placeholder="Tìm tên nhóm..." aria-label="Tìm nhóm"><div style="max-height:320px;overflow:auto;">${a.map(g => `<label class="check" data-n="${esc(g.name.toLowerCase())}"><input type="checkbox" name="g" value="${esc(g.id)}" ${g.added ? "checked disabled" : ""}> <span>${esc(g.name)} <span class="muted">${g.added ? "đã thêm" : g.member_count ? `${nf(g.member_count)} thành viên` : ""}</span></span></label>`).join("") || "Tài khoản Zalo này chưa tham gia nhóm nào."}</div>${off("")}`, foot: '<button class="btn btn-brand">Thêm các nhóm đã chọn</button>',
-            onSubmit: async f => { const ids = $$('[name="g"]:checked:not(:disabled)', f).map(x => x.value); if (!ids.length) throw new Error("Hãy chọn ít nhất một nhóm."); const x = await api("POST", "/admin/groups", { ids, officer_id: val(f, "officer") || null }); toast(`Đã thêm ${x.added} nhóm.`); go("groups"); } });
+            onSubmit: async f => { const ids = $$('[name="g"]:checked:not(:disabled)', f).map(x => x.value); if (!ids.length) throw new Error("Hãy chọn ít nhất một nhóm."); const x = await api("POST", base, { ids, officer_id: val(f, "officer") || null }); toast(`Đã thêm ${x.added} nhóm.`); go(here); } });
           $("#gs").oninput = e => $$("[data-n]", $("#dlg")).forEach(l => l.classList.toggle("hidden", !l.dataset.n.includes(e.target.value.toLowerCase())));
         },
-        officer: d => { dialog({ title: byId(d.id).name, small: true, body: off(byId(d.id).officer_id), foot: '<button class="btn btn-brand">Lưu</button>', onSubmit: async f => { await api("PATCH", `/admin/groups/${encodeURIComponent(d.id)}`, { officer_id: val(f, "officer") || null }); go("groups"); } }); },
-        toggle: async d => { await api("PATCH", `/admin/groups/${encodeURIComponent(d.id)}`, { status: d.s }); go("groups"); },
-        del: d => { const g = byId(d.id); confirmBox(`Gỡ nhóm ${g.name}?`, "Hệ thống sẽ ngừng đọc nhóm này và xóa các tin đã lưu của nhóm.", "Gỡ nhóm", async f => { const x = await api("DELETE", `/admin/groups/${encodeURIComponent(d.id)}?archive=${val(f, "arc") ? 1 : 0}`); toast(`Đã gỡ nhóm, lưu trữ ${x.archived} đơn.`); go("groups"); }, `<label class="check"><input type="checkbox" name="arc" checked> <span>Gỡ ${nf(g.order_count)} đơn của nhóm khỏi web, chuyển vào Lưu trữ (khôi phục được)</span></label>`); }
+        officer: d => { dialog({ title: byId(d.id).name, small: true, body: off(byId(d.id).officer_id), foot: '<button class="btn btn-brand">Lưu</button>', onSubmit: async f => { await api("PATCH", `${base}/${encodeURIComponent(d.id)}`, { officer_id: val(f, "officer") || null }); go(here); } }); },
+        toggle: async d => { await api("PATCH", `${base}/${encodeURIComponent(d.id)}`, { status: d.s }); go(here); },
+        del: d => { const g = byId(d.id); confirmBox(`Gỡ nhóm ${g.name}?`, "Hệ thống sẽ ngừng đọc nhóm này và xóa các tin đã lưu của nhóm.", "Gỡ nhóm", async f => { const x = await api("DELETE", `${base}/${encodeURIComponent(d.id)}?archive=${val(f, "arc") ? 1 : 0}`); toast(`Đã gỡ nhóm, lưu trữ ${x.archived} đơn.`); go(here); }, `<label class="check"><input type="checkbox" name="arc" checked> <span>Gỡ ${nf(g.order_count)} đơn của nhóm khỏi web, chuyển vào Lưu trữ (khôi phục được)</span></label>`); }
       });
     },
 
@@ -604,8 +606,8 @@
     }
   };
 
-  const AU = window.TWQuanLyAu({ $, $$, esc, nf, when, day, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, setSide, installPanel, installActs, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page });
-  Object.assign(VIEW, AU.VIEW);
+  const AU = window.TWQuanLyAu({ $, $$, esc, nf, when, day, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, connectZalo: () => go("zalo"), setSide, installPanel, installActs, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page });
+  Object.assign(VIEW, AU.VIEW, { eugroups: VIEW.groups });
 
   (async () => {
     if (NO_SERVER) { $("#app").innerHTML = '<div class="auth"><div class="panel"><h1>Chưa nối với máy chủ</h1><p>Trang quản trị cần máy chủ thật để kiểm tra tài khoản. Khi máy chủ chạy, điền địa chỉ vào tệp <strong>docs/config.js</strong>.</p></div></div>'; return; }

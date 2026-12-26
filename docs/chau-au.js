@@ -104,6 +104,8 @@ function similar(o) {
   const score = x => (x.industry === o.industry ? 3 : 0) + (cityOf(x) && cityOf(x) === cityOf(o) ? 1 : 0) + (x.country === o.country ? 3 : 0) + (x.status === "urgent" ? 0.5 : 0);
   return ORDERS.filter(x => x.id !== o.id && x.status !== "closed" && (!hasMe() || fits(x)) && !DETAIL.includes(x.id)).map(x => [score(x), x]).filter(([s]) => s >= 3).sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, x]) => x);
 }
+/** Giấy tờ của đơn, mỗi thứ một dòng. */
+const docsOf = o => String(o.docs_text || "").split(/\s*[;\n]\s*/).map(tidy).filter(Boolean);
 function drawDetail() {
   const o = findOrder(last(DETAIL)); if (!o) return;
   const row = infoRow, say = v => v && cap(tidy(v)), [x, y] = BAN_DO[o.country] ? BAN_DO[o.country].c : [180, 180], left = Math.min(x - 92, 230), top = Math.min(Math.max(y - 76, 20), 206);
@@ -116,7 +118,8 @@ function drawDetail() {
       ${fitSection(o)}
       <section><h3>Công việc</h3><dl class="hang">${row("Việc làm", say(o.summary), 1)}${row("Yêu cầu", say(o.requirements))}${row("Số lượng", known(o.total_slots) ? `${o.total_slots} người` : "", 1)}${row("Giờ làm", say(o.hours_text), 1)}${row("Làm thêm", say(o.overtime_text))}${row("Hợp đồng", say(o.contract_text), 1)}${row("Ngoại ngữ", say(o.language_text))}</dl></section>
       <section><h3>Ăn ở, đi lại, chi phí</h3><dl class="hang">${row("Chỗ ở", say(o.housing_text), 1)}${row("Ăn uống", say(o.meal_text))}${row("Vé máy bay", say(o.flight_text), 1)}${row("Chi phí đi", say(o.fee_text), 1)}</dl></section>
-      <section><h3>Hồ sơ và thời gian</h3><dl class="hang">${row("Hồ sơ cần", say(o.docs_text))}${row("Cách tuyển", say(o.interview_type), 1)}${row("Phỏng vấn", vnDate(o.interview_date))}${row("Hạn nộp hồ sơ", vnDate(o.deadline), 1)}${row("Dự kiến bay", say(o.depart_text), 1)}</dl></section>
+      <section><h3>Giấy tờ hồ sơ yêu cầu</h3>${docsOf(o).length ? `<ol class="giay">${docsOf(o).map(d => `<li>${esc(cap(d))}</li>`).join("")}</ol>` : `<p class="cho">${UNKNOWN}</p>`}</section>
+      <section><h3>Cách tuyển và thời gian</h3><dl class="hang">${row("Cách tuyển", say(o.interview_type), 1)}${row("Phỏng vấn", vnDate(o.interview_date))}${row("Hạn nộp hồ sơ", vnDate(o.deadline), 1)}${row("Dự kiến bay", say(o.depart_text), 1)}</dl></section>
       <section><h3>Ai tuyển</h3><dl class="hang">${row("Đơn vị tuyển", supplierText(o))}${row("Chủ sử dụng", say(o.employer), 1)}${row("Nơi làm", placeText(o))}${row("Số phiếu chấp thuận", o.approval_no, 1)}${row(o.officer ? "Cán bộ phụ trách" : "Tư vấn", contactName(o))}</dl>
         <p class="nho-chu">Ô ghi "${UNKNOWN}" là tin tuyển dụng chưa nêu. Anh/chị hỏi cán bộ và xem hợp đồng trước khi quyết định.</p>
         <div class="bo-bot"><button type="button" class="btn btn-vien" onclick="copyCTV(${o.id})">${icon("i-chep", 18)}Copy tin</button></div></section>
@@ -128,7 +131,7 @@ function copyCTV(id) {
   const o = findOrder(id); if (!o) return;
   const line = (k, v) => (v ? `${k}: ${tidy(v)}` : null);
   copyText([o.code ? `${o.code} – ${o.title}` : o.title, line("Nơi làm việc", placeText(o)), line("Chủ sử dụng", o.employer), line("Tuyển", peopleText(o)), known(o.age_min) || known(o.age_max) ? line("Tuổi", rangeText(o.age_min, o.age_max, "tuổi")) : null, line("Chiều cao", minText(o.height_male, o.height_female, "cm")),
-    known(o.salary_min) ? line("Lương", `${payEur(o)}/tháng${o.salary_note ? `, ${o.salary_note}` : ""}`) : null, line("Giờ làm", o.hours_text), line("Chỗ ở", o.housing_text), line("Ăn uống", o.meal_text), line("Vé máy bay", o.flight_text), line("Chi phí", o.fee_text), line("Hợp đồng", o.contract_text), line("Cách tuyển", o.interview_type), line("Hạn nộp hồ sơ", vnDate(o.deadline)), line("Số phiếu chấp thuận", o.approval_no), `Xem đơn: ${orderUrl(o)}`].filter(Boolean).join("\n"), `Đã sao chép tin đơn${o.code ? ` ${o.code}` : ""}`);
+    known(o.salary_min) ? line("Lương", `${payEur(o)}/tháng${o.salary_note ? `, ${o.salary_note}` : ""}`) : null, line("Giờ làm", o.hours_text), line("Chỗ ở", o.housing_text), line("Ăn uống", o.meal_text), line("Vé máy bay", o.flight_text), line("Chi phí", o.fee_text), line("Hợp đồng", o.contract_text), line("Cách tuyển", o.interview_type), line("Hạn nộp hồ sơ", vnDate(o.deadline)), line("Số phiếu chấp thuận", o.approval_no), docsOf(o).length ? `Giấy tờ cần có:\n${docsOf(o).map((d, i) => `${i + 1}. ${d}`).join("\n")}` : null, `Xem đơn: ${orderUrl(o)}`].filter(Boolean).join("\n"), `Đã sao chép tin đơn${o.code ? ` ${o.code}` : ""}`);
 }
 
 // ===== Trợ lý =====
