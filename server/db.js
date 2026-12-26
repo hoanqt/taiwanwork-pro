@@ -287,8 +287,47 @@ const MIGRATIONS = [
     text_enc TEXT NOT NULL DEFAULT ''
   );
   CREATE INDEX idx_lead_events ON lead_events(lead_id, id);
-  `
+  `,
 
+  // 8: khách hỏi gì. Chỉ có chủ đề và kết quả, không có nội dung câu hỏi (để ở data/cau-hoi, xem server/insight.js), không có gì nối về người hỏi.
+  `
+  CREATE TABLE agent_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL,
+    face TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    order_id INTEGER,
+    industry TEXT NOT NULL DEFAULT '',
+    region TEXT NOT NULL DEFAULT '',
+    missing TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_agent_questions_day ON agent_questions(day);
+
+  CREATE TABLE daily_counts (
+    day TEXT NOT NULL,
+    name TEXT NOT NULL,
+    n INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, name)
+  );
+
+  CREATE TABLE suggestions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    topic TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    draft TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL DEFAULT 'web',
+    status TEXT NOT NULL DEFAULT 'new',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    decided_at TEXT,
+    decided_by TEXT NOT NULL DEFAULT ''
+  );
+  `
 ];
 
 /**

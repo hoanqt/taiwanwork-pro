@@ -35,6 +35,9 @@ const DEFAULTS = {
   lead_call_minutes: 120,
   lead_keep_months: 1,
   agent_enabled: true,
+  /** Lưu câu hỏi đã che thông tin riêng để thống kê, và cho Claude chạy theo lịch đọc báo cáo ẩn danh (server/insight.js). Tắt thì câu trong chính sách trên web tự đổi theo. */
+  save_questions: true,
+  claude_report: true,
   agent_topics: {}
 };
 
@@ -64,6 +67,8 @@ const VALIDATORS = {
   lead_call_minutes: v => int(v, 15, 780, "Thời gian phải gọi lại"),
   lead_keep_months: v => int(v, 1, 60, "Số tháng giữ thông tin khách"),
   agent_enabled: v => v === true,
+  save_questions: v => v === true,
+  claude_report: v => v === true,
   /** Câu trả lời công ty đã duyệt cho trợ lý. Để trống một mục là trợ lý lại chuyển câu đó cho cán bộ. */
   agent_topics: v => {
     if (!v || typeof v !== "object" || Array.isArray(v)) throw new AppError(400, "Nội dung trợ lý không hợp lệ.");

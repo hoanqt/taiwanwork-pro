@@ -6,7 +6,7 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
-    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 \"tests/*.test.js\"",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-force-exit --test-concurrency=1 \"tests/*.test.js\"",
     "dong-bo-docs": "node scripts/sync-docs.js",
     "quan-tri": "node --disable-warning=ExperimentalWarning scripts/quan-tri.js"
   },

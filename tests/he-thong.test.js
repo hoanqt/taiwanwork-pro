@@ -776,6 +776,66 @@ test("Khách đã xóa thì xóa luôn trong bản sao lưu ở điện thoại 
   const d = new DatabaseSync(mine); d.prepare("UPDATE leads SET erased_at=NULL, phone_enc=? WHERE id=?").run(a.phone_enc, a.id); d.close(); assert.equal(new BackupService({ db: null, dir: copies }).forget(BackupService.gone(path.join(w.dir, "taiwanwork.sqlite"))), 1); assert.equal(read(mine).rows[0].phone_enc, "");
 });
 
+test("Khách hỏi gì: che thông tin riêng trước khi lưu, nội dung không vào bản sao lưu, quá 30 ngày thì xóa, câu khẩn cấp chỉ đếm", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin, dir = path.join(w.dir, "cau-hoi"), t0 = Date.now(); let day = 0; w.sys.insight.now = () => t0 + day * 86400e3;
+  const ask = (message, persona = "lao_dong", token) => w.call("POST", "/agent", { token, body: { message, persona } });
+  await ask("Em tên là Nguyễn Văn An, số 0900000101, chi phí đi Đài Loan hết bao nhiêu tiền"); await ask("Chi phí đi Đài Loan bao nhiêu?", "ctv");
+  await ask("tìm đơn khán hộ công ở Đài Bắc"); await ask("chủ đánh đập em, cứu em với"); await ask("đơn này lấy từ nhóm zalo nào"); await ask("chào em"); await ask("tình hình hôm nay", "", tk);
+  const files = fs.readdirSync(dir); assert.equal(files.length, 1); assert.doesNotMatch(fs.readFileSync(path.join(dir, files[0]), "utf8"), /chi ph|0900000101/i, "tệp phải được mã hóa");
+  const r = (await w.call("GET", "/admin/insight?days=7", { token: tk })).data, text = JSON.stringify(r);
+  assert.equal(r.total.total, 5, "lời chào và câu của cán bộ không tính"); assert.equal(r.faces.find(f => f.id === "ctv").total, 1);
+  assert.deepEqual(r.topics.find(x => x.id === "chi_phi"), { id: "chi_phi", name: "Chi phí đi Đài Loan", total: 2, ctv: 1, unsolved: 2 }); assert.equal(r.total.unsolved, 3); assert.equal(r.wanted.length, 1); assert.ok(r.topics.some(x => x.id === "khan_cap"));
+  assert.match(text, /đã che tên/); assert.equal(r.samples.length, 3); assert.ok(r.samples.every(q => q.total === 1)); assert.doesNotMatch(text, /Văn An|0900000101|đánh đập/, "không lộ tên, số; câu khẩn cấp không lưu chữ");
+  const raw = JSON.stringify(w.sys.db.all("SELECT * FROM agent_questions")); assert.doesNotMatch(raw, /bao nhiêu|127\.0\.0\.1/, "cơ sở dữ liệu chỉ có con số");
+  day = 31; w.sys.insight.purge(); assert.equal(fs.readdirSync(dir).length, 0); assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM agent_questions").n, 5, "con số thống kê còn lại");
+  await ask("Chi phí đi Đài Loan bao nhiêu?"); assert.equal(fs.readdirSync(dir).length, 1);
+  assert.match(JSON.stringify((await w.call("GET", "/public/meta")).data), /"save_questions":true/);
+  await w.set({ save_questions: false }); assert.equal(fs.readdirSync(dir).length, 0, "tắt là xóa nội dung đang lưu"); await ask("Chi phí đi Đài Loan bao nhiêu?"); assert.equal(fs.readdirSync(dir).length, 0);
+  await w.stop();
+});
+
+test("Chính sách trên web nói đúng việc lưu câu hỏi: đang lưu thì nói, tắt thì thôi", async () => {
+  const w = await boot(); await w.set({ hotline_phone: "0900000009" }); const policy = async () => JSON.stringify((await w.call("GET", "/public/meta")).data.lead_form.policy);
+  assert.match(await policy(), /giữ nội dung câu hỏi 30 ngày/); assert.match(await policy(), /Claude/);
+  await w.set({ claude_report: false }); assert.doesNotMatch(await policy(), /Claude/); await w.set({ save_questions: false }); assert.doesNotMatch(await policy(), /nội dung câu hỏi/);
+  await w.stop();
+});
+
+test("Đề xuất: web tự rút ra từ câu hỏi, duyệt thì trợ lý trả lời được ngay, bỏ qua thì không hiện lại; quản lý chỉ xem", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin; await w.mk("manager", "0900000002"); await w.mk("recruiter", "0900000003");
+  const ask = message => w.call("POST", "/agent", { body: { message } }), get = async (token = tk) => (await w.call("GET", "/admin/insight", { token })).data, act = (id, body, token = tk) => w.call("PATCH", `/admin/suggestions/${id}`, { token, body });
+  for (let i = 0; i < 2; i++) await ask("Chi phí đi Đài Loan bao nhiêu?"); w.sys.insight.suggest(); assert.equal((await get()).suggestions.length, 0, "ít người hỏi thì chưa đề xuất");
+  await ask("Chi phí đi Đài Loan bao nhiêu?"); for (let i = 0; i < 3; i++) await ask("tìm đơn khán hộ công ở Đài Bắc"); w.sys.insight.suggest(); w.sys.insight.suggest();
+  const list = (await get()).suggestions; assert.equal(list.length, 2); const fee = list.find(s => s.kind === "answer"), want = list.find(s => s.kind === "data"); assert.match(fee.detail, /3 lượt hỏi/); assert.match(want.title, /Đài Bắc/);
+  assert.match(JSON.stringify((await w.call("GET", "/admin/overview", { token: tk })).data.warnings), /2 đề xuất/);
+  assert.equal((await w.call("GET", "/admin/insight", { token: w.tokens.recruiter })).status, 403); assert.equal((await get(w.tokens.manager)).can_decide, false); assert.equal((await act(fee.id, { action: "approve", text: "Câu trả lời thử nghiệm" }, w.tokens.manager)).status, 403);
+  assert.equal((await act(fee.id, { action: "approve", text: " " })).status, 400);
+  assert.equal((await act(fee.id, { action: "approve", text: "Công ty gửi bảng chi phí bằng giấy, có đóng dấu." })).data.suggestion.status, "done"); assert.match((await ask("Chi phí đi Đài Loan bao nhiêu?")).data.reply, /bảng chi phí bằng giấy/);
+  assert.equal((await act(fee.id, { action: "approve", text: "Bấm hai lần thì sao" })).status, 409);
+  assert.equal((await act(want.id, { action: "dismiss" })).data.suggestion.status, "dismissed"); w.sys.insight.suggest(); assert.deepEqual((await get()).suggestions.map(s => s.status).sort(), ["dismissed", "done"]);
+  assert.match(JSON.stringify((await w.call("GET", "/admin/audit", { token: tk })).data), /Đổi câu trả lời của trợ lý/);
+  await w.stop();
+});
+
+test("Claude đọc báo cáo ẩn danh bằng chữ ký: sai khóa, gửi lại, quá giờ đều bị chặn; chỉ thêm được đề xuất chờ duyệt", async () => {
+  const w = await boot(); const tk = w.tokens.super_admin, { signed } = require("../server/insight"), pair = require("crypto").generateKeyPairSync("ed25519"), other = require("crypto").generateKeyPairSync("ed25519");
+  const read = body => w.call("POST", "/public/claude/report", { body }), send = (d, key = pair.privateKey, purpose = "de-xuat") => w.call("POST", "/public/claude/suggestions", { body: signed(key, purpose, JSON.stringify(d)) });
+  assert.equal((await read(signed(pair.privateKey, "bao-cao"))).status, 403, "khóa lạ, không phải khóa ghi trong mã nguồn"); w.sys.insight.claudeKey = pair.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  await w.set({ hotline_phone: "0900000009" }); const c = (await w.call("GET", "/public/meta")).data.lead_form.consent;
+  assert.equal((await w.call("POST", "/public/leads", { body: { name: "Khách Thử", phone: "0900000101", consent: true, consent_version: c.version } })).status, 200);
+  for (let i = 0; i < 3; i++) await w.call("POST", "/agent", { body: { message: "Em là Trần Thị Bình 0900000102, chi phí đi Đài Loan bao nhiêu?" } });
+  const ok = signed(pair.privateKey, "bao-cao"), r = await read(ok); assert.equal(r.status, 200); assert.equal(r.data.report.total.lead, 1); assert.equal(r.data.suggestions.length, 1); assert.ok(r.data.answers_missing.some(t => t.topic === "chi_phi"));
+  assert.doesNotMatch(JSON.stringify(r.data), /Khách Thử|Thị Bình|09000001|0900000001|Giám Đốc/, "không có tên, số của ai");
+  assert.equal((await read(ok)).status, 403, "gửi lại y nguyên"); assert.equal((await read(signed(other.privateKey, "bao-cao"))).status, 403); assert.equal((await read(signed(pair.privateKey, "bao-cao", "", Date.now() - 6 * 60e3))).status, 403); assert.equal((await read({})).status, 403);
+  assert.equal((await send({}, pair.privateKey, "bao-cao")).status, 403, "chữ ký để đọc không dùng để gửi được"); assert.equal((await send({ items: [{ kind: "answer", topic: "khong_co", title: "Chủ đề lạ" }] })).status, 400);
+  const s = await send({ items: [{ kind: "answer", topic: "chi_phi", title: "Chi phí", detail: "Nháp theo câu hỏi của khách", draft: "Câu trả lời nháp của Claude.", source_url: "javascript:alert(1)" }, { kind: "web", title: "Thêm mục hỏi đáp", detail: "Nhiều khách hỏi cùng một câu" }] }); assert.equal(s.status, 200);
+  const get = async () => (await w.call("GET", "/admin/insight", { token: tk })).data.suggestions; let list = await get(); assert.equal(list.length, 2, "nháp ghép vào đề xuất đang có"); const fee = list.find(x => x.topic === "chi_phi"), web = list.find(x => x.kind === "web");
+  assert.equal(fee.draft, "Câu trả lời nháp của Claude."); assert.equal(fee.source_url, ""); assert.equal(w.sys.settings.get("agent_topics").chi_phi, undefined, "chưa duyệt thì trợ lý chưa được nói");
+  assert.deepEqual((await send({ done: [web.id] })).data.done, [], "chưa ai duyệt thì không tự báo xong được"); await w.call("PATCH", `/admin/suggestions/${web.id}`, { token: tk, body: { action: "approve" } }); assert.deepEqual((await send({ done: [web.id, fee.id] })).data.done, [web.id]);
+  await w.set({ claude_report: false }); assert.equal((await read(signed(pair.privateKey, "bao-cao"))).status, 403, "tắt trong Cài đặt là dừng ngay");
+  await w.stop();
+});
+
 test("Giờ phải gọi lại: để lại số lúc khuya thì tính từ 8 giờ sáng, chọn buổi nào thì hạn là hết buổi đó", () => {
   const { dueAt, requireLeadPhone } = require("../server/leads"), vn = t => Date.parse(`${t}:00+07:00`), is = (slot, now, due) => assert.equal(new Date(dueAt(slot, vn(now), 120)).toISOString(), new Date(vn(due)).toISOString(), `${slot} ${now}`);
   is("asap", "2026-12-26T09:00", "2026-12-26T11:00"); is("asap", "2026-12-26T23:30", "2026-12-27T10:00"); is("asap", "2026-12-26T02:00", "2026-12-26T10:00"); is("asap", "2026-12-26T20:00", "2026-12-27T09:00");
@@ -812,7 +872,7 @@ test("Nén dữ liệu gửi cho khách, trừ phần đăng nhập", async () =
 test("Nâng cấp dữ liệu cũ: đơn Zalo có sẵn nguồn là nhóm và người đăng, có bản sao trước khi nâng cấp", () => {
   const fs = require("fs"), path = require("path"), os = require("os"), { DatabaseSync } = require("node:sqlite"), { Database } = require("../server/db");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-nc-")), f = path.join(dir, "a.sqlite"); new Database(f).close();
-  const raw = new DatabaseSync(f); raw.exec("DROP TABLE lead_events; DROP TABLE leads; ALTER TABLE users DROP COLUMN takes_leads; ALTER TABLE users DROP COLUMN last_lead_at; ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; ALTER TABLE orders DROP COLUMN supplier; ALTER TABLE zalo_groups DROP COLUMN supplier; ALTER TABLE orders DROP COLUMN salary_assumed; ALTER TABLE orders DROP COLUMN posted_at; ALTER TABLE orders DROP COLUMN closed_reason; DROP INDEX idx_scan_items_order; DROP INDEX idx_scan_items_dup; ALTER TABLE orders DROP COLUMN imported_by; UPDATE orders SET industry='Xây dựng'; PRAGMA user_version=1");
+  const raw = new DatabaseSync(f); raw.exec("DROP TABLE agent_questions; DROP TABLE daily_counts; DROP TABLE suggestions; DROP TABLE lead_events; DROP TABLE leads; ALTER TABLE users DROP COLUMN takes_leads; ALTER TABLE users DROP COLUMN last_lead_at; ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; ALTER TABLE orders DROP COLUMN supplier; ALTER TABLE zalo_groups DROP COLUMN supplier; ALTER TABLE orders DROP COLUMN salary_assumed; ALTER TABLE orders DROP COLUMN posted_at; ALTER TABLE orders DROP COLUMN closed_reason; DROP INDEX idx_scan_items_order; DROP INDEX idx_scan_items_dup; ALTER TABLE orders DROP COLUMN imported_by; UPDATE orders SET industry='Xây dựng'; PRAGMA user_version=1");
   raw.exec("INSERT INTO orders (code,status,title,source,group_id,group_name,msg_id,item_index,sender_name,content_key,created_at,updated_at) VALUES ('MS 1','published','A','zalo','g','Nhóm A','m',0,'Người Đăng','k1','x','x'),('TW-1','pending','B','manual',NULL,'',NULL,NULL,'','k2','x','x')"); raw.close();
   const db = new Database(f); assert.deepEqual(db.all("SELECT code, source_name, source_officer FROM orders ORDER BY id").map(r => ({ ...r })), [{ code: "MS 1", source_name: "Nhóm A", source_officer: "Người Đăng" }, { code: "TW-1", source_name: "", source_officer: "" }]); db.close();
   assert.ok(fs.readdirSync(dir).some(x => x.includes("truoc-nang-cap-v1"))); fs.rmSync(dir, { recursive: true, force: true });

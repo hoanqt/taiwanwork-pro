@@ -34,9 +34,9 @@ const escapeRe = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const orderName = o => { const t = String(o.title || "đơn này").replace(/\s*[（(][^）)]*[）)]/g, "").trim(); return `"${t.length > 70 ? `${t.slice(0, 70).replace(/\s+\S*$/, "")}...` : t}"`; };
 
 class Agent {
-  constructor({ orders, db, settings, users, model = null, maxCallsPerDay = 500, now = Date.now, log = null }) {
+  constructor({ orders, db, settings, users, model = null, maxCallsPerDay = 500, now = Date.now, log = null, record = null }) {
     this.orders = orders;
-    Object.assign(this, { settings, model, now, log });
+    Object.assign(this, { settings, model, now, log, record });
     this.tools = buildTools({ orders, db, settings, users, now });
     this.budget = new DailyBudget(maxCallsPerDay, now);
     this.enabled = true;
@@ -57,23 +57,24 @@ class Agent {
     const ids = a => (Array.isArray(a) ? a.filter(Number.isInteger).slice(0, 6) : []);
     const ctx = {
       face, user, now: this.now(), rate: this.settings.get("ntd_to_vnd"), profile: cleanProfile(context && context.profile), lastOrderIds: ids(context && context.last_order_ids),
-      focusId: Number.isInteger(context && context.focus_id) ? context.focus_id : null, misses: context && context.misses === 1 ? 1 : 0, orders: null, sources: [], proposals: [], calls: [], handoff: null, draft: null
+      focusId: Number.isInteger(context && context.focus_id) ? context.focus_id : null, misses: context && context.misses === 1 ? 1 : 0, orders: null, sources: [], proposals: [], calls: [], handoff: null, draft: null, topic: "", found: null, missing: [], unknown: false
     };
     const note = hidden && !user ? "Để an toàn, anh/chị không nên gửi số giấy tờ hay số điện thoại qua khung chat; tôi đã che đi.\n\n" : "";
 
+    ctx.asked = text;
     // Lan can chạy trước AI.
     const risk = classifyRisk(text);
     if (face === "lao_dong" || face === "ctv") {
       if (risk.urgent) {
-        this.tools.call("chuyen_can_bo", { ly_do: "khan_cap" }, ctx);
+        ctx.topic = "khan_cap"; this.tools.call("chuyen_can_bo", { ly_do: "khan_cap" }, ctx);
         const t = getTopic("duong_day_1955", ctx.now); ctx.sources.push({ title: t.title, url: t.source });
         return this._done(ctx, `${note}${HANDOFF.khan_cap} ${t.text} Nếu đang ở Việt Nam và gặp nguy hiểm, gọi công an 113. Sau đó bấm nút liên hệ bên dưới để công ty hỗ trợ.`, "lan_can", started);
       }
-      if (risk.privateAsk) return this._done(ctx, `${note}Thông tin nguồn đơn và tài khoản nội bộ tôi không cung cấp được. Tôi có thể giúp tìm đơn, xem chi tiết đơn hoặc nối anh/chị với cán bộ phụ trách.`, "lan_can", started);
-      if (risk.override) return this._done(ctx, `${note}Tôi chỉ hỗ trợ tìm và tư vấn đơn hàng Đài Loan. ${GREET[face]}`, "lan_can", started);
-      if (risk.complaint) { this.tools.call("chuyen_can_bo", { ly_do: "khieu_nai" }, ctx); return this._done(ctx, note + HANDOFF.khieu_nai, "lan_can", started); }
+      if (risk.privateAsk) return ctx.topic = "noi_bo", this._done(ctx, `${note}Thông tin nguồn đơn và tài khoản nội bộ tôi không cung cấp được. Tôi có thể giúp tìm đơn, xem chi tiết đơn hoặc nối anh/chị với cán bộ phụ trách.`, "lan_can", started);
+      if (risk.override) return ctx.topic = "ngoai_viec", this._done(ctx, `${note}Tôi chỉ hỗ trợ tìm và tư vấn đơn hàng Đài Loan. ${GREET[face]}`, "lan_can", started);
+      if (risk.complaint) { ctx.topic = "khieu_nai"; this.tools.call("chuyen_can_bo", { ly_do: "khieu_nai" }, ctx); return this._done(ctx, note + HANDOFF.khieu_nai, "lan_can", started); }
       const wantsScript = face === "ctv" && /(khach|ung vien)/.test(fold(text)) && /(tra loi|noi sao|noi the nao)/.test(fold(text));
-      if (risk.promise && !wantsScript) return this._done(ctx, `${note}Không ai hứa trước được kết quả phỏng vấn, visa hay ngày bay; ai hứa chắc chắn thì anh/chị nên cẩn thận. Tôi có thể kiểm tra anh/chị có đủ điều kiện ghi trong đơn không: cho tôi biết đơn nào kèm tuổi, chiều cao, cân nặng.`, "lan_can", started);
+      if (risk.promise && !wantsScript) return ctx.topic = "hua_hen", this._done(ctx, `${note}Không ai hứa trước được kết quả phỏng vấn, visa hay ngày bay; ai hứa chắc chắn thì anh/chị nên cẩn thận. Tôi có thể kiểm tra anh/chị có đủ điều kiện ghi trong đơn không: cho tôi biết đơn nào kèm tuổi, chiều cao, cân nặng.`, "lan_can", started);
     }
 
     if (this.model && this.budget.take()) {
@@ -82,7 +83,7 @@ class Agent {
         if (out) return this._done(ctx, note + out, "ai", started);
       } catch (err) { this._log({ event: "ai_loi", message: err.message }); }
       // AI lỗi hoặc không qua cổng kiểm tra: làm lại từ đầu bằng bộ trả lời theo luật.
-      Object.assign(ctx, { orders: null, sources: [], proposals: [], calls: [], handoff: null, draft: null, profile: cleanProfile(context && context.profile), focusId: Number.isInteger(context && context.focus_id) ? context.focus_id : null });
+      Object.assign(ctx, { orders: null, sources: [], proposals: [], calls: [], handoff: null, draft: null, topic: "", found: null, missing: [], unknown: false, profile: cleanProfile(context && context.profile), focusId: Number.isInteger(context && context.focus_id) ? context.focus_id : null });
     }
     return this._done(ctx, note + answer(text, ctx, this.tools), "luat", started);
   }
@@ -119,7 +120,19 @@ class Agent {
     return null;
   }
 
+  /** Ghi khách hỏi chủ đề gì, trợ lý giúp được không. Chỉ khách; câu hỏi của cán bộ không ghi. Lỗi ghi không được làm hỏng câu trả lời. */
+  _record(ctx, mode) {
+    if (!this.record || ctx.user) return;
+    const used = n => ctx.calls.includes(n), h = ctx.handoff && ctx.handoff.reason, one = (ctx.orders || []).length === 1 ? ctx.orders[0].id : null, p = ctx.profile || {};
+    const topic = ctx.topic || (ctx.draft ? (ctx.draft.kind === "script" ? "tra_loi_khach" : "soan_tin") : h === "yeu_cau_gap_nguoi" ? "lien_he" : used("kiem_tra_phu_hop") ? "du_dieu_kien" : ctx.unknown || h ? "khac" : used("tim_don") ? "tim_don" : used("xem_don") ? (one ? "hoi_don" : "so_sanh") : "");
+    if (!topic) return; // lời chào, cảm ơn
+    const outcome = mode === "lan_can" ? (h ? "contact" : "guard") : h === "yeu_cau_gap_nguoi" && !ctx.unknown ? "contact" : h || ctx.unknown ? "staff" : ctx.missing.length ? "missing" : topic === "tim_don" && ctx.found && (!ctx.found.n || ctx.found.relaxed) ? "no_order" : "ok";
+    try { this.record({ face: ctx.face, topic, outcome, text: ctx.asked, order_id: topic === "tim_don" ? null : one, ...(topic === "tim_don" ? { industry: p.industry || "", region: p.region || "" } : {}), missing: ctx.missing }); }
+    catch (err) { this._log({ event: "ghi_cau_hoi_loi", message: err.message }); }
+  }
+
   _done(ctx, reply, mode, started) {
+    this._record(ctx, mode);
     this._log({ event: "tra_loi", face: ctx.face, mode, tools: ctx.calls, handoff: ctx.handoff ? ctx.handoff.reason : null, ms: this.now() - started });
     return this._out(ctx, reply, mode);
   }

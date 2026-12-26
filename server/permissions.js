@@ -27,6 +27,9 @@ const PERMISSIONS = {
   /** leads.own: thấy và chăm sóc khách của mình. leads.all: thấy mọi khách, chia khách, xóa theo yêu cầu, xuất Excel. */
   "leads.own": ["super_admin", "manager", "recruiter"],
   "leads.all": ["super_admin", "manager"],
+  /** insight.view: xem khách hỏi gì, số liệu ngày. insight.decide: duyệt hay bỏ đề xuất, vì duyệt là đổi lời trợ lý nói thay công ty. */
+  "insight.view": ["super_admin", "manager"],
+  "insight.decide": ["super_admin"],
   "audit.view": ["super_admin", "manager"]
 };
 

@@ -172,3 +172,19 @@ table.log td:last-child { min-width: 260px; overflow-wrap: anywhere; }
 .steps input:checked + span { background: var(--brand); border-color: var(--brand); color: #fff; }
 .steps input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 .f[hidden] { display: none; }
+
+/* ---------- Khách hỏi gì ---------- */
+.idea { border-top: 1px solid var(--border); padding: 14px 0; }
+.idea:first-of-type { border-top: 0; padding-top: 4px; }
+.idea h3 { margin: 8px 0 4px; font-size: 16px; }
+.idea p { margin: 0 0 8px; line-height: 1.55; overflow-wrap: anywhere; }
+.idea summary { cursor: pointer; font-weight: 600; font-size: 14px; min-height: 30px; }
+.idea label { display: block; margin: 0 0 6px; font-weight: 600; font-size: 14px; }
+.idea .textarea { margin-bottom: 10px; }
+.idea .btn { min-height: 42px; }
+.cols3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; }
+.plain { list-style: none; margin: 0; padding: 0; }
+.plain li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.45; }
+.plain li:first-child { border-top: 0; }
+.plain b { font-variant-numeric: tabular-nums; }
+@media (max-width: 1000px) { .cols3 { grid-template-columns: minmax(0, 1fr); } }

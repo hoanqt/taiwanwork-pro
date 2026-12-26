@@ -80,7 +80,7 @@ function buildTools({ orders, db, settings, users, now }) {
       schema: { type: "object", properties: { ...PROFILE_SCHEMA, sort: { type: "string", enum: ["base_desc", "total_desc", "ot_desc"], description: "Xếp theo lương cơ bản, tổng thu nhập hoặc tăng ca từ cao xuống. Bỏ trống thì ưu tiên đơn gấp" } }, additionalProperties: false },
       run(args, ctx) {
         const profile = cleanProfile(args);
-        const { results, dropped } = searchWithRelax(f => orders.queryPublic(f), profile);
+        const { results, dropped } = searchWithRelax(f => orders.queryPublic(f), profile); ctx.found = { n: results.length, relaxed: dropped.length > 0 };
         ctx.profile = { ...(ctx.profile.anyRegion ? { anyRegion: true } : {}), ...profile }; ctx.orders = results.slice(0, 6).map(r => r.order);
         return { so_don_phu_hop: results.length, da_bo_dieu_kien: dropped, don: results.slice(0, 5).map(r => ({ ...brief(r.order, now()), dat: r.match.ok, chua_ghi: r.match.unknown, luu_y_luong: wageWarning(r.order, now(), { short: true }) || undefined })) };
       }
@@ -105,7 +105,7 @@ function buildTools({ orders, db, settings, users, now }) {
     tra_kien_thuc: {
       faces: ALL, title: "Tra nội dung đã được duyệt theo chủ đề. Nếu trả về chua_duyet thì KHÔNG tự trả lời, hãy chuyển cán bộ.",
       schema: { type: "object", properties: { chu_de: { type: "string", enum: Object.keys(TOPICS) } }, required: ["chu_de"], additionalProperties: false },
-      run({ chu_de }, ctx) { const t = getTopic(chu_de, now(), approvedTopics(settings.all())); if (!t) throw new AppError(400, "Không có chủ đề này."); if (t.source) ctx.sources.push({ title: t.title, url: t.source }); return t.usable ? { chu_de: t.title, noi_dung: t.text } : { chu_de: t.title, chua_duyet: true }; }
+      run({ chu_de }, ctx) { ctx.topic = chu_de; const t = getTopic(chu_de, now(), approvedTopics(settings.all())); if (!t) throw new AppError(400, "Không có chủ đề này."); if (t.source) ctx.sources.push({ title: t.title, url: t.source }); return t.usable ? { chu_de: t.title, noi_dung: t.text } : { chu_de: t.title, chua_duyet: true }; }
     },
     chuyen_can_bo: {
       faces: ALL, title: "Nối với người thật. Dùng khi khiếu nại, hoàn tiền, khẩn cấp, thiếu thông tin đã duyệt, hoặc người dùng yêu cầu.",

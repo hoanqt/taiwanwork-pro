@@ -200,7 +200,7 @@ async function boot() {
   renderRegionPills(); renderIndustryPills();
   await Promise.all([loadOfficers(), loadOrders()]);
   const link = /^\/don\/(\d+)$/.exec(location.pathname); if (link) (findOrder(Number(link[1])) ? openDetail(Number(link[1])) : showToast("Đơn này không còn trên web. Mời anh/chị xem các đơn đang tuyển."));
-  AGENT_ON = m0.agent_enabled !== false; $("dock").classList.toggle("hidden", !AGENT_ON);
+  AGENT_ON = m0.agent_enabled !== false; $("chat-note").hidden = !m0.save_questions; $("dock").classList.toggle("hidden", !AGENT_ON);
   if (AGENT_ON) { drawDock(); if (!CHAT_READY) setPersona("lao_dong"); }
 }
 

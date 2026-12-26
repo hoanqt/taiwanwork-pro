@@ -131,7 +131,7 @@ function ensureDeps(root) {
   const x = spawnSync("npm", ["ci", "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: root, windowsHide: true, encoding: "utf8", timeout: 600000, shell: process.platform === "win32" });
   if (x.status !== 0) throw new Stop("Chưa cài được thư viện mới, có thể do mất mạng.", "mang"); fs.copyFileSync(want, mark);
 }
-const runTests = root => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--test", "--test-concurrency=1", "tests/*.test.js"], { cwd: root, windowsHide: true, encoding: "utf8", maxBuffer: 1 << 27, timeout: 900000 });
+const runTests = root => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--test", "--test-force-exit", "--test-concurrency=1", "tests/*.test.js"], { cwd: root, windowsHide: true, encoding: "utf8", maxBuffer: 1 << 27, timeout: 900000 });
 const defaultTest = (root, say) => async () => { ensureDeps(root); const r = runTests(root); if (r.status !== 0) say((r.stdout.match(/^\s*not ok .*$/gm) || [String(r.stderr || r.error).slice(-500)]).slice(0, 10).join("\n")); return r.status === 0; };
 
 async function deploy({ root = ROOT, branch = BRANCH, message = "", say = console.log, test = defaultTest(root, say), live = waitLive, version = liveVersion, release = () => {} } = {}) {

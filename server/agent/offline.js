@@ -114,7 +114,7 @@ function answer(message, ctx, tools) {
   }
 
   if (/(nhat ban|\b(?:o|di|don|sang) nhat\b(?! \w*dinh)|han quoc|chau au|hy lap|ba lan|hungary|duc\b|uc\b)/.test(s) && !/dai loan/.test(s) && /(di|don|xuat khau|lam viec)/.test(s)) {
-    call("chuyen_can_bo", { ly_do: "can_thong_tin" });
+    ctx.topic = "nuoc_khac"; call("chuyen_can_bo", { ly_do: "can_thong_tin" });
     return "Tôi chỉ có dữ liệu đơn Đài Loan. Với nước khác, anh/chị bấm nút liên hệ để hỏi cán bộ.";
   }
   if (/(gap can bo|gap nguoi|noi chuyen voi|cho (?:em|toi|xin).{0,12}(?:so|sdt|zalo)|lien he|goi (?:cho|lai)|tu van vien)/.test(s)) { call("chuyen_can_bo", { ly_do: "yeu_cau_gap_nguoi", ...(ref.order ? { ma_don: ref.order.code } : {}) }); return HANDOFF.yeu_cau_gap_nguoi; }
@@ -134,7 +134,7 @@ function answer(message, ctx, tools) {
   }
 
   if (/(di cung|di chung)\b/.test(s) && !crit.set.couple && !ctx.profile.couple) {
-    call("chuyen_can_bo", { ly_do: "can_thong_tin", ...(ref.order ? { ma_don: ref.order.code } : {}) });
+    ctx.topic = "di_cung"; call("chuyen_can_bo", { ly_do: "can_thong_tin", ...(ref.order ? { ma_don: ref.order.code } : {}) });
     return "Đi cùng nhau thì mỗi người vẫn phải đủ điều kiện riêng và đơn phải còn đủ suất. Nếu là vợ chồng, anh/chị nhắn \"vợ chồng tôi\" kèm tuổi hai người để tôi lọc đơn nhận cặp. Nếu là bạn bè hoặc người thân, bấm nút liên hệ để cán bộ xếp chung đơn.";
   }
 
@@ -154,6 +154,7 @@ function answer(message, ctx, tools) {
       const o = ref.order; ctx.focusId = o.id; ctx.orders = [o]; ctx.calls.push("xem_don");
       const got = [], miss = [];
       for (const [, get, name] of rules) { const v = get(o, { don_vi_tuyen: tools.supplier(o) }); if (v) got.push(v); else miss.push(name); }
+      ctx.missing = miss;
       const warn = /(luong|thu nhap)/.test(s) ? wageWarning(o, ctx.now) : "";
       return [got.length ? `Đơn ${o.code}:` : "", got.length ? got.join(". ") + "." : "", miss.length ? missingInfo(o, list(miss)) : "", warn ? `Lưu ý: ${warn} Anh/chị nên hỏi lại cán bộ.` : ""].filter(Boolean).join(" ");
     }
@@ -197,7 +198,7 @@ function answer(message, ctx, tools) {
   if (/^(xin )?(chao|hello|hi|alo)\b/.test(s) || s.length < 6) return GREET[face];
   if (/\b(cam on|thank|ok|oke|vang|da)\b/.test(s) && s.length < 30) return "Dạ, anh/chị cần tìm thêm đơn nào cứ nhắn tôi.";
   if (staff) return `Tôi chưa làm được yêu cầu này. ${GREET[face]}`;
-  ctx.misses++;
+  ctx.misses++; ctx.unknown = true;
   if (ctx.misses >= 2) { ctx.misses = 0; call("chuyen_can_bo", { ly_do: "can_thong_tin" }); return "Tôi chưa hiểu đúng ý anh/chị. " + HANDOFF.yeu_cau_gap_nguoi; }
   return `Tôi chưa rõ ý anh/chị. ${GREET[face]}`;
 }

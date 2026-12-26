@@ -13,6 +13,7 @@ const { BackupService } = require("./backup");
 const { MoveService } = require("./move");
 const { OffsiteCopy } = require("./offsite");
 const { LeadService } = require("./leads");
+const { InsightService } = require("./insight");
 const { Agent } = require("./agent");
 const { modelFromEnv } = require("./agent/llm");
 const { loadSecretKey } = require("./security");
@@ -57,7 +58,8 @@ function createSystem(config, { adapter, model, log = console.error, info = log 
   scanner.rereadOrders();
   zalo.onPhoneDone = (actor, job) => { try { scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Bắt đầu quét để đọc các tin này.`; } };
   if (model === undefined) model = modelFromEnv(env);
-  const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, log: e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); } });
+  const insight = new InsightService({ db, audit, settings, dir: path.join(config.dataDir, "cau-hoi"), secretKey });
+  const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, record: q => insight.record(q), log: e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); } });
   agent.enabled = settings.get("agent_enabled");
   const move = new MoveService({ config, audit, env }), offsite = new OffsiteCopy({ config, secretKey, audit });
   const setup = new SetupCode(config.dataDir, !users.hasAnyAdmin());
@@ -65,11 +67,11 @@ function createSystem(config, { adapter, model, log = console.error, info = log 
   let timers = [], lastAuto = Date.now();
   const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
   const jobs = {
-    hourly: () => { safe("đóng đơn hết hạn", () => orders.closeExpired()); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
+    hourly: () => { safe("đóng đơn hết hạn", () => orders.closeExpired()); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
     minute: () => safe("tự quét", () => { const m = settings.get("auto_scan_minutes"); if (!m || Date.now() - lastAuto < m * 60e3 || scanner.live || !zalo.connected || !groups.active().length) return; lastAuto = Date.now(); scanner.start(null, { window: "new", trigger: "auto" }); })
   };
   return {
-    config, db, audit, settings, users, orders, leads, groups, zalo, scanner, backup, agent, move, offsite, setup, log, jobs,
+    config, db, audit, settings, users, orders, leads, groups, zalo, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); },
     async stop() { timers.forEach(clearInterval); if (scanner.live) { scanner.live.cancel = true; await scanner.promise; } zalo.shutdown(); db.close(); }
   };

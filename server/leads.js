@@ -10,6 +10,7 @@ const { can } = require("./permissions");
 const { encrypt, decrypt } = require("./security");
 const { companyInfo, hotlines } = require("./settings");
 const { wipeLead } = require("./backup");
+const { KEEP_DAYS } = require("./insight");
 
 const STATUS = { new: "Mới", called: "Đã gọi", appointment: "Hẹn", applied: "Nộp hồ sơ", passed: "Trúng tuyển", stopped: "Dừng" };
 /** Giờ khách muốn được gọi: [tên, bắt đầu, kết thúc] theo phút trong ngày, giờ Việt Nam. */
@@ -36,6 +37,7 @@ function privacyPolicy(c) {
   return [
     ["Ai giữ thông tin", `${who}. Mọi yêu cầu về thông tin cá nhân, anh/chị gọi hoặc nhắn Zalo hotline trên web.`],
     ["Web lưu những gì", "Khi anh/chị bấm Nhận tư vấn và tích ô đồng ý: họ tên, số điện thoại, giờ muốn được gọi, đơn đang xem, thời điểm và nội dung đã đồng ý. Sau đó cán bộ ghi thêm kết quả các lần gọi. Web không hỏi số căn cước, hộ chiếu hay tài khoản ngân hàng. Đừng gửi các giấy tờ này qua khung trợ lý."],
+    ...(c.save_questions ? [["Câu hỏi với trợ lý", `Web giữ nội dung câu hỏi ${KEEP_DAYS} ngày để sửa cho trợ lý trả lời đúng hơn, rồi xóa, chỉ còn con số thống kê. Trước khi lưu, máy tự che số điện thoại, số giấy tờ và tên. Câu hỏi không gắn với tên hay số anh/chị để lại.${c.claude_report ? " Bản đã che được công cụ AI Claude đọc để tìm chỗ web cần sửa." : ""}`]] : []),
     ["Dùng để làm gì", "Để gọi điện hoặc nhắn Zalo tư vấn việc đi làm ở nước ngoài. Nếu anh/chị tích thêm ô nhận đơn mới, công ty báo khi có đơn phù hợp. Không dùng vào việc khác."],
     ["Ai xem được", "Cán bộ được giao tư vấn cho anh/chị và quản lý của công ty. Tên và số điện thoại được mã hóa khi lưu. Công ty không bán và không chuyển cho nơi khác khi anh/chị chưa đồng ý riêng. Nếu đơn do đơn vị khác tuyển, cán bộ phải hỏi anh/chị trước khi chuyển thông tin sang đơn vị đó."],
     ["Giữ bao lâu", `Công ty giữ ${months} tháng kể từ lần liên hệ cuối, rồi tự xóa hẳn. Có hẹn gọi lại thì tính từ ngày hẹn. Bản sao lưu để phòng hỏng máy cũng được xóa theo, ở lần sao lưu kế tiếp.`],
