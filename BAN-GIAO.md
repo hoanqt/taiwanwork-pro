@@ -20,6 +20,7 @@ Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là 
 - Chỉ code được đồng bộ. Đơn hàng, tài khoản, Zalo chỉ nằm trên điện thoại giữ web, không chép ngược về máy Windows và không lên GitHub.
 - Không chạy web ở thư mục trên máy Windows nữa, mở lên là bị chặn. Muốn xem thử bản đang sửa: bấm đúp `CHAY-THU.bat`.
 - Không vào thẳng được điện thoại từ xa. Việc cần gõ trong Termux thì phải nhờ chủ dự án.
+- 12:43 ngày 26/12/2026: đưa thử bản sửa đầu tiên từ máy Windows lên web thật bằng `len-web`.
 
 ## Bản lưu để quay về
 Bản lưu là nhánh `claude/ban-luu-NĂM-THÁNG-NGÀY` trên GitHub, giữ nguyên bản web thật đã chạy tốt. Chỉ có code, không có dữ liệu. Không sửa, không đẩy thêm vào các nhánh này. (Dùng nhánh chứ không dùng nhãn vì phiên Claude trên mây không đẩy được nhãn.)
