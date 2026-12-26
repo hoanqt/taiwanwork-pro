@@ -30,8 +30,8 @@ const DEFAULTS = {
   /** Chủ dự án quyết ngày 26/12/2026: đơn đăng quá số ngày này tự chuyển sang Hết hạn. 0 là không tự chuyển. */
   expire_days: 15,
   ntd_to_vnd: 800,
-  /** Tab Châu Âu trên trang khách. Tắt thì khách không thấy tab, cán bộ vẫn nhập đơn được. */
-  eu_enabled: false,
+  /** Bản web hai tab Đài Loan, Châu Âu ở link riêng /hai-ben. Tắt thì khách mở link đó sẽ về trang chính, cán bộ vẫn nhập đơn được. */
+  eu_enabled: true,
   /** Tỷ giá để ghi thêm tiền Việt cạnh lương euro. 0 là chưa nhập, web chỉ ghi euro. */
   eur_to_vnd: 0,
   /** Nút Tư Vấn Miễn Phí. Chủ dự án duyệt nội dung xin đồng ý (server/leads.js) và quyết ngày 26/12/2026: 1 tháng không liên hệ thì xóa hẳn thông tin khách. */

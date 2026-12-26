@@ -14,7 +14,7 @@ const { WINDOWS } = require("./scanner");
 const { scansToXlsx, leadsToXlsx } = require("./export");
 const { compress, compressedFiles } = require("./compress");
 const { orderPage } = require("./order-page");
-const { euPage } = require("./europe/page");
+const { euPage, HAI_BEN } = require("./europe/page");
 const { payText, ageText, placeText } = require("./europe/orders");
 const EU = require("./europe/constants");
 const { missingTopics, companyTopics } = require("./agent");
@@ -98,8 +98,8 @@ function createApp(s) {
   // Để kiểm tra từ xa không cần đăng nhập: bản nào đang chạy, Zalo có đang nối không. Không thêm thông tin tài khoản hay dữ liệu vào đây.
   route("GET", "/health", "public", () => ({ ok: true, version: config.version, zalo: zalo.connected }));
   // Dấu của giao diện đang chạy. App đã cài so với dấu ghi sẵn trong trang (data-web) để biết khi nào cần tải lại, xem public/install.js.
-  route("GET", "/public/app", "public", () => ({ web: webStamp() }));
-  const publicMeta = () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled, save_questions: c.save_questions, company: companyInfo(c), lead_form: leads.formInfo(), eu_enabled: c.eu_enabled }; };
+  route("GET", "/public/app", "public", req => ({ web: webStamp(req.query.ban === "hai-ben" ? two : one) }));
+  const publicMeta = () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled, save_questions: c.save_questions, company: companyInfo(c), lead_form: leads.formInfo() }; };
   route("GET", "/public/meta", "public", publicMeta);
   // Mã đơn chỉ dành cho admin và cán bộ đã đăng nhập. Người lao động, cộng tác viên xem web thì không nhận được mã, kể cả trong dữ liệu.
   // Mã chỉ hiện với cán bộ của đúng bên đó: cán bộ Châu Âu xem đơn Đài Loan thì như khách, và ngược lại.
@@ -126,7 +126,7 @@ function createApp(s) {
     if (!str(b.website)) { const { phone } = leads.check(b); limit("leadPhone", phone); limit("leadAll", "all"); leads.create(b); hit("lead"); }
     return { message: "Đã nhận thông tin. Cán bộ sẽ gọi lại theo giờ anh/chị chọn." };
   });
-  // ===== Tab Châu Âu =====
+  // ===== Bản web hai tab (thư mục public-hai-ben). eu_enabled tắt thì khách không vào được bản này, bản ở public/ không liên quan =====
   const euOn = () => settings.get("eu_enabled") === true;
   const euMeta = () => { const c = settings.all(); return { site_name: c.site_name, countries: EU.COUNTRIES, industries: EU.INDUSTRIES, eur_to_vnd: c.eur_to_vnd, hotlines: hotlines(c), agent_enabled: c.agent_enabled, company: companyInfo(c), lead_form: leads.formInfo() }; };
   const euList = staff => ({ staff, orders: euOrders.queryPublic({ staff }).slice(0, 600) });
@@ -226,12 +226,12 @@ function createApp(s) {
     const bare = all.filter(o => !o.ctv_note).length; if (bare) warnings.push({ text: `${bare} đơn đang đăng chưa có ghi chú gửi cộng tác viên, trợ lý chưa trả lời kỹ được.`, page: "euorders" });
     if (euGroups.active().length && !zalo.connected) warnings.push({ text: "Chưa kết nối Zalo nên nhóm châu Âu không có tin mới.", page: "euintake" });
     if (euGroups.unconfirmed()) warnings.push({ text: `${euGroups.unconfirmed()} nhóm Zalo châu Âu chưa chọn là nhóm của công ty hay của đơn vị khác.`, page: "eugroups" });
-    if (!euOn()) warnings.push({ text: "Tab Châu Âu đang tắt, khách chưa thấy đơn. Super Admin bật ở Cài đặt.", page: can(req.user.role, "settings.manage") ? "settings" : "euorders" });
+    if (!euOn()) warnings.push({ text: "Link web hai tab đang tắt, khách chưa thấy đơn châu Âu. Super Admin bật ở Cài đặt.", page: can(req.user.role, "settings.manage") ? "settings" : "euorders" });
     return { sides: bothSides(req.user), orders: euOrders.counts(), leads: guests, fees_unread: unread, warnings };
   });
   route("GET", "/admin/eu/orders", "orders.view", req => ({ ...euOrders.list({ status: str(req.query.status) || "all", q: str(req.query.q), country: str(req.query.country), page: page(req.query.page), size: page(req.query.size || 20, 100) }), counts: euOrders.counts() }));
   route("GET", "/admin/eu/orders/:id", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); const g = o.group_id ? euGroups.byId(o.group_id) : null; return { order: { ...euOrders.detail(o), group_name: g ? g.name : "", files: euIntake.filesOf(o.id) }, fee_plan: o.fee_plan_id && can(req.user.role, "fees.view") ? euFees.list(req.user).find(p => p.id === o.fee_plan_id) || null : null }; });
-  route("GET", "/admin/eu/orders/:id/ctv", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return { text: euOrders.ctvMessage(o, { link: o.status === "published" && euOn() ? `${req.secure ? "https" : req.protocol}://${req.get("host")}/chau-au/don/${o.id}` : "", sender: `${req.user.name}, ${req.user.phone}` }) }; });
+  route("GET", "/admin/eu/orders/:id/ctv", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return { text: euOrders.ctvMessage(o, { link: o.status === "published" && euOn() ? `${req.secure ? "https" : req.protocol}://${req.get("host")}${HAI_BEN}/chau-au/don/${o.id}` : "", sender: `${req.user.name}, ${req.user.phone}` }) }; });
   route("POST", "/admin/eu/orders", "orders.create", (req, res) => { res.status(201); return { order: euOrders.create(req.user, req.body || {}) }; });
   route("PATCH", "/admin/eu/orders/:id", "orders.edit_unpublished", req => ({ order: euOrders.update(req.user, req.params.id, req.body || {}) }));
   route("POST", "/admin/eu/orders/:id/publish", "orders.publish", req => ({ order: euOrders.setStatus(req.user, req.params.id, "publish") }));
@@ -344,65 +344,74 @@ function createApp(s) {
   api.use((_req, _res, next) => next(new AppError(404, "Không có chức năng này.", "NOT_FOUND")));
 
   // ===== Giao diện =====
-  const pub = path.join(config.root, "public"), KEEP_FILE = "public, max-age=31536000, immutable";
-  // Trang khách cho phép bộ đếm lượt xem của Cloudflare (Cloudflare tự chèn khi bật). Trang quản trị thì không.
-  const csp = open => `default-src 'self'; script-src 'self'${open ? " 'unsafe-inline' https://static.cloudflareinsights.com" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'${open ? " https://cloudflareinsights.com" : ""}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+  // Hai bản web, mỗi bản một thư mục và một đường link: public/ là bản đang chạy từ trước (chỉ Đài Loan, kèm trang quản trị),
+  // public-hai-ben/ là bản có hai tab Đài Loan, Châu Âu, mở ở HAI_BEN. Sửa bản này không đụng bản kia; đơn hàng dùng chung.
+  const [one, two] = [["public", ""], ["public-hai-ben", HAI_BEN]].map(([d, base]) => ({ dir: path.join(config.root, d), base, stamps: new Map(), at: 0, web: "" }));
+  const KEEP_FILE = "public, max-age=31536000, immutable";
   /**
    * Cloudflare cho trình duyệt giữ tệp .js, .css nhiều giờ dù máy chủ báo no-cache, nên khách thấy giao diện cũ sau khi cập nhật.
    * Gắn dấu phiên bản theo nội dung vào địa chỉ tệp: tệp đổi thì địa chỉ đổi, trình duyệt phải tải bản mới.
    */
-  const stamps = new Map();
-  const stamp = f => {
+  const stamp = (site, f) => {
     try {
-      const p = path.join(pub, f), { mtimeMs, size } = fs.statSync(p), at = `${mtimeMs} ${size}`; let k = stamps.get(f);
-      if (!k || k.at !== at) stamps.set(f, k = { at, v: crypto.createHash("sha1").update(fs.readFileSync(p)).digest("hex").slice(0, 10) });
+      const p = path.join(site.dir, f), { mtimeMs, size } = fs.statSync(p), at = `${mtimeMs} ${size}`; let k = site.stamps.get(f);
+      if (!k || k.at !== at) site.stamps.set(f, k = { at, v: crypto.createHash("sha1").update(fs.readFileSync(p)).digest("hex").slice(0, 10) });
       return k.v;
     } catch { return ""; }
   };
-  let web = { at: 0, v: "" };
-  function webStamp() {
-    if (Date.now() - web.at > 60e3) { const h = crypto.createHash("sha1"); for (const f of fs.readdirSync(pub).filter(f => /\.(html|js|css)$/.test(f) && f !== "sw.js").sort()) h.update(f).update(fs.readFileSync(path.join(pub, f))); web = { at: Date.now(), v: h.digest("hex").slice(0, 10) }; }
-    return web.v;
+  /** Dấu của cả một bản web. Mỗi bản một dấu, để sửa bản này thì app cài từ bản kia không phải tải lại. */
+  function webStamp(site) {
+    if (Date.now() - site.at > 60e3) { const h = crypto.createHash("sha1"); for (const f of fs.readdirSync(site.dir).filter(f => /\.(html|js|css)$/.test(f) && f !== "sw.js").sort()) h.update(f).update(fs.readFileSync(path.join(site.dir, f))); Object.assign(site, { at: Date.now(), web: h.digest("hex").slice(0, 10) }); }
+    return site.web;
   }
-  /** Hai tab Đài Loan và Châu Âu ở đầu trang khách. Máy chủ chèn sẵn nên trang không bị giật; tab Châu Âu tắt thì không có gì. */
-  const withTabs = (html, eu) => html.replace("<!-- hai-ben -->", () => (euOn() ? `<nav class="hai-ben" aria-label="Chọn nơi đi làm"><a href="/"${eu ? "" : ' aria-current="page"'}>Đài Loan</a><a href="/chau-au"${eu ? ' aria-current="page"' : ""}>Châu Âu</a></nav>` : ""));
-  const pageFile = f => fs.readFileSync(path.join(pub, f), "utf8").replace('<html lang="vi">', () => `<html lang="vi" data-web="${webStamp()}">`);
+  // Trang khách cho phép bộ đếm lượt xem của Cloudflare (Cloudflare tự chèn khi bật). Trang quản trị thì không.
+  const csp = open => `default-src 'self'; script-src 'self'${open ? " 'unsafe-inline' https://static.cloudflareinsights.com" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'${open ? " https://cloudflareinsights.com" : ""}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+  const siteOf = req => ({ origin: `${req.secure ? "https" : req.protocol}://${req.get("host")}`, company: companyInfo(settings.all()) });
+  const pageFile = (site, f) => fs.readFileSync(path.join(site.dir, f), "utf8").replace('<html lang="vi">', () => `<html lang="vi" data-web="${webStamp(site)}">`);
+  /** Đổi ./tệp thành địa chỉ đầy đủ của bản web đó, để trang nằm sâu như /don/12 vẫn tìm thấy tệp. */
+  const linked = (site, html) => html.replace(/((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g, (_all, head, f) => `${head}${site.base}/${f}?v=${stamp(site, f)}"`).replace(/((?:src|href)=")\.\//g, (_all, head) => `${head}${site.base}/`);
+  const sendPage = (res, html) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(true) }).type("html").send(html);
+  /** Hai tab ở đầu trang, máy chủ chèn sẵn nên trang không bị giật. */
+  const withTabs = (html, eu) => html.replace("<!-- hai-ben -->", () => `<nav class="hai-ben" aria-label="Chọn nơi đi làm"><a href="${HAI_BEN}"${eu ? "" : ' aria-current="page"'}>Đài Loan</a><a href="${HAI_BEN}/chau-au"${eu ? ' aria-current="page"' : ""}>Châu Âu</a></nav>`);
   /**
    * Trang khách mang sẵn danh sách đơn, máy khách đỡ một lượt hỏi máy chủ nên thấy đơn sớm hơn. Luôn là bản dành cho khách, không có mã đơn;
    * cán bộ đã đăng nhập thì khach.js tự lấy lại kèm mã. Dấu < viết thành \u003c để chữ trong tin không thể thành thẻ HTML.
    */
-  const withData = (html, eu = false) => withTabs(html, eu).replace("<!-- du-lieu -->", mark => {
+  const withData = (html, eu = false) => html.replace("<!-- du-lieu -->", mark => {
     try { return `<script type="application/json" id="du-lieu">${JSON.stringify({ at: Date.now(), ...(eu ? { meta: euMeta(), list: euList(false) } : { meta: publicMeta(), list: publicOrders({}, false) }) }).replace(/</g, "\\u003c")}</script>`; }
     catch (err) { s.log("[LỖI] Không gửi kèm được danh sách đơn, trang tự hỏi lại:", err); return mark; }
   });
+  const guestOrder = id => { const o = /^\d{1,9}$/.test(id) ? orders.publicById(id) : null; return o ? orders.guestView(o) : null; };
+
   app.get("/moi.html", (_req, res) => res.redirect(302, "/")); // trang xem thử trước ngày 26/12/2026, nay là trang chính
   app.get(["/", "/index.html", "/admin.html"], (req, res) => {
-    const admin = req.path === "/admin.html", html = pageFile(admin ? "admin.html" : "index.html");
+    const admin = req.path === "/admin.html", html = pageFile(one, admin ? "admin.html" : "index.html");
     if (!admin) opened(req);
-    res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(!admin) }).type("html").send(withData(html.replace(/((?:src|href)="\.\/)([\w-]+\.(?:js|css))"/g, (all, head, f) => { const v = stamp(f); return v ? `${head}${f}?v=${v}"` : all; })));
+    res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(!admin) }).type("html").send(withData(html.replace(/((?:src|href)="\.\/)([\w-]+\.(?:js|css))"/g, (all, head, f) => { const v = stamp(one, f); return v ? `${head}${f}?v=${v}"` : all; })));
   });
   // Đường dẫn riêng của từng đơn, để gửi Zalo, Facebook có sẵn tên đơn và lương. Đơn đã gỡ thì về trang chủ.
   app.get("/don/:id", (req, res) => {
-    const o = /^\d{1,9}$/.test(req.params.id) ? orders.publicById(req.params.id) : null; if (!o) return res.redirect(302, "/");
-    opened(req);
-    const html = orderPage(pageFile("index.html"), orders.guestView(o), { origin: `${req.secure ? "https" : req.protocol}://${req.get("host")}`, company: companyInfo(settings.all()) });
-    res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(true) }).type("html").send(withData(html.replace(/((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g, (_all, head, f) => `${head}/${f}?v=${stamp(f)}"`).replace(/((?:src|href)=")\.\//g, "$1/")));
+    const o = guestOrder(req.params.id); if (!o) return res.redirect(302, "/");
+    opened(req); sendPage(res, withData(linked(one, orderPage(pageFile(one, "index.html"), o, siteOf(req)))));
   });
-  // Tab Châu Âu và đường dẫn riêng của từng đơn châu Âu. Chưa bật thì về trang chính.
-  app.get(["/chau-au", "/chau-au.html", "/chau-au/don/:id"], (req, res) => {
-    if (!euOn()) return res.redirect(302, "/");
-    const id = req.params.id, o = id && /^\d{1,9}$/.test(id) ? euOrders.publicById(id) : null; if (id && !o) return res.redirect(302, "/chau-au");
-    opened(req); let html = euPage(pageFile("index.html"));
-    if (o) html = orderPage(html, o, { origin: `${req.secure ? "https" : req.protocol}://${req.get("host")}`, company: companyInfo(settings.all()), path: "/chau-au/don/", line: euLine(o) });
-    res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(true) }).type("html").send(withData(html, true).replace(/((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g, (_all, head, f) => `${head}/${f}?v=${stamp(f)}"`).replace(/((?:src|href)=")\.\//g, "$1/"));
+  // Bản hai tab và đường dẫn riêng của từng đơn trong bản đó. Đang tắt thì về trang chính.
+  app.use(HAI_BEN, (req, res, next) => (euOn() ? next() : res.redirect(302, "/")));
+  app.get([HAI_BEN, `${HAI_BEN}/index.html`, `${HAI_BEN}/don/:id`], (req, res) => {
+    const id = req.params.id, o = id ? guestOrder(id) : null; if (id && !o) return res.redirect(302, HAI_BEN);
+    opened(req); let html = pageFile(two, "index.html"); if (o) html = orderPage(html, o, { ...siteOf(req), path: `${HAI_BEN}/don/` });
+    sendPage(res, withData(withTabs(linked(two, html), false)));
+  });
+  app.get([`${HAI_BEN}/chau-au`, `${HAI_BEN}/chau-au/don/:id`], (req, res) => {
+    const id = req.params.id, o = id && /^\d{1,9}$/.test(id) ? euOrders.publicById(id) : null; if (id && !o) return res.redirect(302, `${HAI_BEN}/chau-au`);
+    opened(req); let html = euPage(pageFile(two, "index.html")); if (o) html = orderPage(html, o, { ...siteOf(req), path: `${HAI_BEN}/chau-au/don/`, line: euLine(o) });
+    sendPage(res, withData(withTabs(linked(two, html), true), true));
   });
   // Tin chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở ô dán tin, máy chủ không đọc nội dung.
   app.post("/admin.html", (_req, res) => res.redirect(303, "/admin.html#dan-tin"));
   // Địa chỉ có đúng dấu phiên bản thì nội dung không bao giờ đổi: máy khách giữ luôn, lần sau mở web không phải hỏi lại máy chủ. Dấu cũ hay không có dấu thì vẫn phải hỏi.
-  app.use((req, res, next) => { const m = /^\/([\w-]+\.(?:js|css))$/.exec(req.path); if (m && req.query.v && req.query.v === stamp(m[1])) res.locals.keep = KEEP_FILE; next(); });
-  app.use(compressedFiles(pub));
-  app.use(express.static(pub, { index: "index.html", setHeaders: (res, f) => { res.set("Cache-Control", f.endsWith(".woff2") ? KEEP_FILE : res.locals.keep || "no-cache"); // tệp chữ không đổi nội dung, đổi thì đặt tên khác
-    if (f.endsWith(".html")) res.set("Content-Security-Policy", csp(!f.endsWith("admin.html"))); } }));
+  for (const site of [two, one]) app.use(site.base || "/", (req, res, next) => { const m = /^\/([\w-]+\.(?:js|css))$/.exec(req.path); if (m && req.query.v && req.query.v === stamp(site, m[1])) res.locals.keep = KEEP_FILE; next(); }, compressedFiles(site.dir),
+    express.static(site.dir, { index: false, redirect: false, setHeaders: (res, f) => { res.set("Cache-Control", f.endsWith(".woff2") ? KEEP_FILE : res.locals.keep || "no-cache"); // tệp chữ không đổi nội dung, đổi thì đặt tên khác
+      if (f.endsWith(".html")) res.set("Content-Security-Policy", csp(!f.endsWith("admin.html"))); } }));
   app.get("/quan-tri", (_req, res) => res.redirect("/admin.html"));
   app.use((_req, res) => res.status(404).type("text/plain; charset=utf-8").send("Không tìm thấy trang."));
 

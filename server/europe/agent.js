@@ -9,6 +9,7 @@ const { hotlines, companyInfo } = require("../settings");
 const { hasWord, normalizeVi } = require("../parser");
 const { can } = require("../permissions");
 const { COUNTRY_KEYS, INDUSTRY_KEYS, INDUSTRIES } = require("./constants");
+const { HAI_BEN } = require("./page");
 const { payText, ageText, bodyText, placeText, dmy, docItems } = require("./orders");
 
 const NAMES = { lao_dong: "Trợ lý tư vấn châu Âu", ctv: "Trợ lý cộng tác viên châu Âu", can_bo: "Trợ lý cán bộ châu Âu" };
@@ -180,7 +181,7 @@ class EuAgent {
   _draft(o, open, ctx) {
     if (!o) { ctx.orders = open.slice(0, 4); return open.length ? "Anh/chị cần soạn tin cho đơn nào? Bấm vào đơn rồi nhắn lại \"soạn tin\"." : "Hiện chưa có đơn nào đang tuyển để soạn tin."; }
     if (o.status === "closed") { ctx.orders = [o]; return "Đơn này đã ngừng tuyển, không nên đăng nữa."; }
-    ctx.orders = [o]; const link = ctx.origin ? `${ctx.origin}/chau-au/don/${o.id}` : "", full = this.orders.byId(o.id);
+    ctx.orders = [o]; const link = ctx.origin ? `${ctx.origin}${HAI_BEN}/chau-au/don/${o.id}` : "", full = this.orders.byId(o.id);
     // Cán bộ gửi cộng tác viên thì kèm ghi chú; người ngoài nhờ soạn thì chỉ có thông tin đã công khai trong đơn.
     ctx.draft = { kind: "post", channel: "zalo", text: this.orders.ctvMessage(ctx.user ? full : { ...full, ctv_note: "" }, { link, sender: ctx.user ? ctx.user.name : "" }) };
     return `Tin cho đơn ${short(o)}, chỉ gồm thông tin có trong đơn. ${ctx.user ? "Anh/chị đọc lại trước khi gửi." : "Anh/chị thêm tên và số của mình rồi đăng."}`;

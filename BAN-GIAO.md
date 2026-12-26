@@ -78,14 +78,17 @@ Tốc độ, đo trên máy giả lập điện thoại yếu và mạng 4G thư
 Muốn về giao diện trước: `node scripts/dong-bo.js quay-ve ban-luu-2026-12-26-7`.
 Đã xem được trên Android của chủ dự án (bản xem thử). Chưa thử trên iPhone; phần nói bằng micro chưa thử trên máy thật.
 
-## Bên Châu Âu (bản thử, CHƯA lên web thật)
-Chủ dự án yêu cầu 26/12/2026: tab riêng cho đơn châu Âu trên cùng trang, phía cán bộ tách hai bên, làm bản chạy riêng để xem trước. Code nằm ở nhánh thử, chưa ghép vào `claude/he-thong-that`; chờ chủ dự án đồng ý.
-- Khách: hai tab Đài Loan, Châu Âu; bản đồ châu Âu, lọc theo nước, trang đơn `/chau-au/don/SỐ`, trợ lý trả lời theo ghi chú của đơn.
+## Bên Châu Âu và link web hai tab (đưa lên web thật tối 26/12/2026)
+Chủ dự án yêu cầu 26/12/2026: đơn châu Âu có tab riêng, phía cán bộ tách hai bên; tối cùng ngày yêu cầu chạy thật ở một link khác, "riêng 2 links 2 bản web lưu ở 2 thư mục khác nhau".
+- **Link chính** https://donhangxkld.dpdns.org, thư mục `public/`: chỉ đơn Đài Loan, tệp trang khách giống hệt bản 8715460.
+- **Link hai tab** https://donhangxkld.dpdns.org/hai-ben, thư mục `public-hai-ben/`: tab Đài Loan và tab Châu Âu. Bật tắt ở Cài đặt → Link web hai tab, đang bật.
+- Hai bản chung một kho đơn hàng, một trang quản trị, một lần nối Zalo, chung phần máy chủ. Claude chọn vậy vì tách dữ liệu thì phải nhập đơn hai nơi và một Zalo chỉ nối được một web; đã hỏi lại chủ dự án bằng thẻ chọn.
+- Khách: hai tab Đài Loan, Châu Âu; bản đồ châu Âu, lọc theo nước, trang đơn `/hai-ben/chau-au/don/SỐ`, trợ lý trả lời theo ghi chú của đơn.
 - Cán bộ: đơn, khách, nhật ký của hai bên tách riêng; mục Đơn hàng có ghi chú gửi cộng tác viên và nút soạn tin; mục Quy trình đóng phí phải bấm Tôi đã đọc.
 - Nạp đơn (yêu cầu tối 26/12/2026): mục **Nạp đơn** nhận ảnh, PDF, Word, Excel bằng cách kéo thả, chọn tệp, dán ảnh hoặc dán chữ; khung Trợ lý AI cũng đính kèm được. Nhóm Zalo riêng của bên Châu Âu: quét chữ và tải ảnh, tệp trong nhóm về đọc. Trợ lý tách từng đơn, xếp nước, ngành, số lượng, độ tuổi, lương, giấy tờ hồ sơ; đơn nào cũng chờ người duyệt. Đơn có mục **Giấy tờ hồ sơ yêu cầu**, hiện cho khách, cộng tác viên và trợ lý dùng để trả lời.
   Đã thử với tệp mẫu tự làm và Zalo giả. Chưa thử: ảnh, tệp trong nhóm Zalo thật; ảnh thông báo thật của công ty; thời gian đọc ảnh trên Mi 9T Pro; iPhone.
   Chưa đọc được: bảng nhiều cột, mỗi hàng một đơn, nằm trong ảnh hay PDF (dùng Excel hoặc Word), tệp `.xls` cũ (lưu lại thành `.xlsx`). Bên Đài Loan chưa dùng phần đọc tệp này.
-- Khi lên web thật: tab mặc định **tắt** (Cài đặt → Tab Châu Âu). Mọi tài khoản đang có đều thuộc bên Đài Loan, Super Admin chọn lại bên cho cán bộ châu Âu và chọn một Quản lý web.
+- Lúc mới lên chưa có đơn châu Âu nào. Mọi tài khoản đang có đều thuộc bên Đài Loan; Super Admin chọn bên cho cán bộ châu Âu và chọn một Quản lý web ở mục Tài khoản.
 - Quay về bản cũ sau khi đã có cán bộ châu Âu: bản cũ không biết hai bên nên các tài khoản đó sẽ thấy đơn Đài Loan. Khóa các tài khoản đó trước khi quay về.
 - Lần lên web đầu tiên điện thoại phải tải thêm thư viện đọc ảnh, PDF (khoảng 70 MB trên đĩa), nên chờ lâu hơn thường lệ. Đẩy nhánh thử trước để mục "Thử điện thoại Android" chạy.
 - Chưa có: thống kê câu hỏi bên châu Âu trong mục Khách hỏi gì, thông báo đẩy về điện thoại khi có quy trình phí mới. Tên cán bộ phụ trách vẫn hiện trên trang khách như bên Đài Loan, nên người bên kia mở trang khách vẫn đọc được tên đó.

@@ -1,7 +1,9 @@
 /**
- * Trang khách bên Châu Âu dùng lại public/index.html của bên Đài Loan, chỉ đổi những chữ dưới đây, bản đồ và tệp riêng của trang.
+ * Trang khách bên Châu Âu dùng lại public-hai-ben/index.html của bên Đài Loan, chỉ đổi những chữ dưới đây, bản đồ và tệp riêng của trang.
  * Nhờ vậy hai bên luôn cùng một giao diện. Sửa index.html mà mất một trong các đoạn này thì tests/chau-au.test.js báo ngay.
  */
+/** Đường link của bản web hai tab, tệp nằm trong thư mục public-hai-ben. */
+const HAI_BEN = "/hai-ben";
 const SWAP = [
   ['<html lang="vi"', '<html lang="vi" data-ben="chau_au"'],
   ["<title>TaiwanWork – Đơn hàng đi làm việc tại Đài Loan</title>", "<title>Đơn hàng đi làm việc tại châu Âu</title>"],
@@ -17,4 +19,4 @@ const SWAP = [
   ['src="./khach.js"', 'src="./chau-au.js"']
 ];
 const euPage = html => SWAP.reduce((h, [from, to]) => h.replace(from, () => to), html);
-module.exports = { euPage, SWAP };
+module.exports = { euPage, SWAP, HAI_BEN };

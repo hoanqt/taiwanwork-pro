@@ -626,7 +626,7 @@ test("Bản mới lỗi thì bản cũ gần đó vẫn mở được dữ liệ
 
 test("Trang web gắn dấu phiên bản vào tệp giao diện để khách thấy bản mới ngay", async () => {
   const w = await boot(); const get = async p => { const r = await fetch(w.base.replace(/\/api$/, "") + p); return { r, t: await r.text() }; };
-  for (const [page, files] of [["/", ["khach.css", "config.js", "ban-do.js", "khach-chung.js", "khach.js"]], ["/index.html", ["khach.js"]], ["/admin.html", ["styles.css", "admin.css", "admin.js"]]]) {
+  for (const [page, files] of [["/", ["khach.css", "config.js", "ban-do.js", "khach.js"]], ["/index.html", ["khach.js"]], ["/admin.html", ["styles.css", "admin.css", "admin.js"]]]) {
     const { r, t } = await get(page); assert.equal(r.status, 200); assert.match(r.headers.get("content-type"), /text\/html/); assert.match(r.headers.get("content-security-policy"), /default-src 'self'/); assert.equal(r.headers.get("cache-control"), "no-cache");
     for (const f of files) { const m = new RegExp(`"\\./${f.replace(".", "\\.")}\\?v=([0-9a-f]{10})"`).exec(t); assert.ok(m, `${page} thiếu dấu phiên bản của ${f}`); const { r } = await get(`/${f}?v=${m[1]}`); assert.equal(r.status, 200); assert.match(r.headers.get("cache-control"), /immutable/, "đúng dấu thì máy khách giữ luôn"); }
     for (const p of [`/${files[0]}`, `/${files[0]}?v=0123456789`]) assert.equal((await get(p)).r.headers.get("cache-control"), "no-cache", "không có dấu hoặc dấu cũ thì không được giữ");
@@ -971,5 +971,5 @@ test("Đọc tin zca-js: văn bản, ảnh có chú thích, tin riêng bị bỏ
 test("Mã nguồn và giao diện không còn mật khẩu mẫu, OTP demo, đơn mẫu", () => {
   const root = path.join(__dirname, ".."), bad = /Dailoan@123|Canbo@123|tw-agent-secret|demo_otp|fillDemo|ZALO_GROUP_HISTORY|buildCustomGroupRecent|DEMO_INCOMING|TWPRO_STATIC_API|zalo-gia/;
   const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-  for (const f of ["server", "public", "docs", "scripts"].map(x => path.join(root, x)).filter(fs.existsSync).flatMap(walk)) assert.doesNotMatch(fs.readFileSync(f, "utf8"), bad, f);
+  for (const f of ["server", "public", "public-hai-ben", "docs", "scripts"].map(x => path.join(root, x)).filter(fs.existsSync).flatMap(walk)) assert.doesNotMatch(fs.readFileSync(f, "utf8"), bad, f);
 });

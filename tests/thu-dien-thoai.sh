@@ -32,6 +32,8 @@ docker exec -u system -e BRANCH="$NHANH" -e CAP_NHAT_MOI_GIAY=15 -e BO_QUA_KIEM_
 ! kill -0 $CU 2>/dev/null; bao $? "máy cũ đã dừng"
 song; bao $? "web chạy trên Android"; dangnhap; bao $? "tài khoản cũ đăng nhập được"
 curl -fsS http://127.0.0.1:3000/api/public/orders | grep -q "Đơn mang từ máy tính sang"; bao $? "đơn cũ còn nguyên"
+curl -fsS http://127.0.0.1:3000/hai-ben | grep -q 'class="hai-ben"' && curl -fsS http://127.0.0.1:3000/hai-ben/chau-au | grep -q 'data-ben="chau_au"'; bao $? "bản web hai tab mở được"
+dt "cd $APP && node --disable-warning=ExperimentalWarning tests/thu-doc-tep.js"; bao $? "đọc được chữ trong PDF và trong ảnh trên Android"
 L=$(dt "cat $APP/LINK-NHAN-VIEN.txt" | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | head -1); V=1; for i in $(seq 1 20); do curl -fsS -m 10 "$L/api/health" 2>/dev/null | grep -q true && V=0 && break; sleep 5; done; bao $V "vào được từ internet"
 
 dt "cp -r $APP/.git $P/home/xa.git && git -C $P/home/xa.git config core.bare true && git -C $P/home/xa.git checkout -q $NHANH 2>/dev/null; cd $APP && git remote set-url origin $P/home/xa.git"; bao $? "dựng kho thử"

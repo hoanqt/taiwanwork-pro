@@ -7,8 +7,8 @@ const API_BASE = String((window.TW_CONFIG || {}).apiBase || "").replace(/\/+$/, 
 const NO_SERVER = !API_BASE && (location.hostname.endsWith("github.io") || location.protocol === "file:");
 /** Hai bên khác nhau ở đường hỏi máy chủ và chỗ nhớ trên máy khách. Máy chủ ghi data-ben vào thẻ html (server/app.js). */
 const EU = document.documentElement.dataset.ben === "chau_au";
-const BEN = EU ? { meta: "/api/public/eu/meta", orders: "/api/public/eu/orders", don: "/chau-au/don/", market: "chau_au", luu: "tw_luu_eu", xem: "tw_xem_eu", lan: "tw_lan_eu", noi: "châu Âu" }
-  : { meta: "/api/public/meta", orders: "/api/public/orders", don: "/don/", market: "dai_loan", luu: "tw_luu", xem: "tw_xem", lan: "tw_lan", noi: "Đài Loan" };
+const BEN = EU ? { meta: "/api/public/eu/meta", orders: "/api/public/eu/orders", don: "/hai-ben/chau-au/don/", market: "chau_au", luu: "tw_luu_eu", xem: "tw_xem_eu", lan: "tw_lan_eu", noi: "châu Âu" }
+  : { meta: "/api/public/meta", orders: "/api/public/orders", don: "/hai-ben/don/", market: "dai_loan", luu: "tw_luu", xem: "tw_xem", lan: "tw_lan", noi: "Đài Loan" };
 let HOTLINES = [], COMPANY = {}, INDUSTRIES = [], OFFICERS = [], ORDERS = [], LEAD_FORM = { enabled: false };
 
 const $ = id => document.getElementById(id);
@@ -260,7 +260,7 @@ function drawMine() {
   $("view-toi").innerHTML = `<h1>Của tôi</h1><div class="toi-the">${hasMe() ? "" : "<p>Nhập một lần, web nhớ để lần sau mở ra là thấy đơn hợp với anh/chị.</p>"}<div id="toi-the-dong"></div></div>
     <h2>Đơn đã lưu</h2>${list.length ? `<div class="ds-gon">${list.map(o => (o.title ? `<div class="luu-dong${o.status === "closed" ? " dong" : ""}">${miniRow(o)}${o.status === "closed" ? tag(o) : ""}${saveBtn(o)}</div>` : `<div class="luu-dong dong"><p><b>${esc(o.t)}</b><small>${esc(o.p)}. Đơn không còn trên web.</small></p><button type="button" class="tim-nut chon" aria-label="Bỏ lưu" onclick="toggleSave(${o.id})">${icon("f-tim2", 23)}</button></div>`)).join("")}</div>` : `<p class="trong-nho">Chưa lưu đơn nào. Bấm hình trái tim ở đơn ưng ý, đơn sẽ nằm ở đây để so và hỏi sau.</p><button type="button" class="btn btn-brand" onclick="switchView('tim')">Tìm việc</button>`}
     ${seen.length ? `<h2>Vừa xem</h2><div class="ds-gon">${seen.map(o => `<div class="luu-dong">${miniRow(o)}${saveBtn(o)}</div>`).join("")}</div>` : ""}
-    <section id="install-card" class="cai hidden"><img src="./app-192.png" width="52" height="52" alt=""><div><strong>Cài app ${esc(document.querySelector(".brand-name").textContent)}</strong><span>Mở nhanh từ màn hình điện thoại.</span></div><button type="button" class="btn btn-brand" onclick="installApp()">Cài app</button></section>
+    <section id="install-card" class="cai hidden"><img src="/hai-ben/app-192.png" width="52" height="52" alt=""><div><strong>Cài app ${esc(document.querySelector(".brand-name").textContent)}</strong><span>Mở nhanh từ màn hình điện thoại.</span></div><button type="button" class="btn btn-brand" onclick="installApp()">Cài app</button></section>
     <p class="nho-chu">Đơn đã lưu, đơn vừa xem và thông tin của anh/chị chỉ nằm trên máy này. ${SAVED.length || SEEN.length || hasMe() ? '<button type="button" class="link-btn" onclick="forget()">Xóa hết khỏi máy</button>' : ""}</p>`;
   drawMeLine(); $("toi-the-dong").innerHTML = $("toi-dong").innerHTML; showInstall();
 }

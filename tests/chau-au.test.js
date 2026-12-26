@@ -116,12 +116,14 @@ test("Quy trình đóng phí: sửa là phải đọc lại, nhân viên chỉ �
   const o = (await w.call("POST", "/admin/eu/orders", { as: "au", body: { ...DON_AU, fee_plan_id: p.id } })).data.order; assert.equal((await w.call("GET", `/admin/eu/orders/${o.id}`, { as: "au" })).data.fee_plan.steps[1].amount, "500 EUR"); assert.doesNotMatch((await w.call("GET", `/admin/eu/orders/${o.id}/ctv`, { as: "au" })).data.text, /500 EUR|Kín/);
 });
 
-test("Trang /chau-au: tắt thì về trang chính, bật thì có hai tab và danh sách đơn kèm sẵn", async t => {
+test("Link /hai-ben: đơn của hai bên có đường dẫn riêng trong bản hai tab, mỗi đơn mở đúng tab, không lộ phần nội bộ", async t => {
   const w = await boot(t), get = u => fetch(w.root + u, { redirect: "manual" }), id = (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true } })).data.order.id;
-  const html = await (await get("/chau-au")).text(); assert.match(html, /<a href="\/chau-au" aria-current="page">Châu Âu<\/a>/); assert.match(html, /id="du-lieu"/); assert.match(html, /src="\/chau-au\.js\?v=\w{10}"/); assert.doesNotMatch(html, /Kín|Hoa hồng CTV|CA-0/);
-  const one = await (await get(`/chau-au/don/${id}`)).text(); assert.match(one, /og:title" content="Nông nghiệp trồng trọt"/); assert.match(one, /Lương 920 euro\/tháng, tuyển 4 người, 20 đến 50 tuổi, làm tại Ierapetra, Hy Lạp/); assert.match(one, new RegExp(`og:url" content="[^"]+/chau-au/don/${id}"`));
-  assert.match(await (await get("/")).text(), /<a href="\/" aria-current="page">Đài Loan<\/a><a href="\/chau-au">/);
-  await w.call("PATCH", "/admin/settings", { as: "sa", body: { eu_enabled: false } }); assert.equal((await get("/chau-au")).headers.get("location"), "/"); assert.doesNotMatch(await (await get("/")).text(), /class="hai-ben"/); assert.equal((await w.call("GET", "/public/eu/orders")).status, 404);
+  const dl = (await w.call("POST", "/admin/orders", { as: "dlQL", body: DON_DL })).data.order.id;
+  const html = await (await get("/hai-ben/chau-au")).text(); assert.match(html, /id="du-lieu"/); assert.match(html, /src="\/hai-ben\/chau-au\.js\?v=\w{10}"/); assert.doesNotMatch(html, /Kín|Hoa hồng CTV|CA-0/);
+  const one = await (await get(`/hai-ben/chau-au/don/${id}`)).text(); assert.match(one, /og:title" content="Nông nghiệp trồng trọt"/); assert.match(one, /Lương 920 euro\/tháng, tuyển 4 người, 20 đến 50 tuổi, làm tại Ierapetra, Hy Lạp/); assert.match(one, new RegExp(`og:url" content="[^"]+/hai-ben/chau-au/don/${id}"`)); assert.match(one, /chau-au" aria-current="page"/);
+  const tw = await (await get(`/hai-ben/don/${dl}`)).text(); assert.match(tw, new RegExp(`og:url" content="[^"]+/hai-ben/don/${dl}"`)); assert.match(tw, /<a href="\/hai-ben" aria-current="page">/); assert.match(await (await get(`/don/${dl}`)).text(), new RegExp(`og:url" content="https?://[^/"]+/don/${dl}"`));
+  assert.equal((await get("/hai-ben/don/999")).headers.get("location"), "/hai-ben"); assert.equal((await get("/hai-ben/chau-au/don/999")).headers.get("location"), "/hai-ben/chau-au");
+  assert.match((await w.call("GET", `/admin/eu/orders/${id}/ctv`, { as: "auQL" })).data.text, new RegExp(`/hai-ben/chau-au/don/${id}`));
 });
 
 test("Đơn châu Âu: trùng nội dung bị chặn, quá hạn nộp hồ sơ tự hết hạn, đơn đăng lâu thì không", async t => {
@@ -132,8 +134,8 @@ test("Đơn châu Âu: trùng nội dung bị chặn, quá hạn nộp hồ sơ 
   w.sys.db.run("UPDATE eu_orders SET deadline='2020-01-01' WHERE id=?", a.id); w.sys.jobs.hourly(); assert.equal(w.sys.euOrders.byId(a.id).status, "closed");
 });
 
-test("Trang Châu Âu dựng từ trang chính: đủ mọi đoạn cần đổi, không còn chữ của bên Đài Loan", () => {
-  const { euPage, SWAP } = require("../server/europe/page"), html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+test("Trang Châu Âu dựng từ trang Đài Loan của bản hai tab: đủ mọi đoạn cần đổi, không còn chữ của bên Đài Loan", () => {
+  const { euPage, SWAP } = require("../server/europe/page"), html = fs.readFileSync(path.join(__dirname, "../public-hai-ben/index.html"), "utf8");
   for (const [from] of SWAP) assert.equal(html.split(from).length, 2, `index.html phải có đúng một lần: ${from.slice(0, 60)}`);
   const page = euPage(html); assert.doesNotMatch(page, /Đài Loan|Đài tệ/); assert.match(page, /data-ben="chau_au"/); assert.match(page, /khach-chung\.js[\s\S]*chau-au\.js/); assert.doesNotMatch(page, /src="\.\/khach\.js"/);
 });

@@ -45,8 +45,8 @@ test("Đồng bộ: số điện thoại, khóa và giấy tờ để nhầm ch�
   w.write(w.pc, "server/a.js", "thử 0900000123\n"); w.write(w.pc, "danh sách khách.xlsx", "x"); w.write(w.pc, "docs/hop-dong.docx", "x"); w.write(w.pc, "server/moi.js", "1"); w.write(w.pc, "data/x.sqlite", "x");
   git(w.pc, "add", "danh sách khách.xlsx", "server/moi.js"); assert.match(await deploy(w.o), /XONG/); assert.match(w.said.join("\n"), /Để lại trên máy.*khách\.xlsx/);
   const up = git(w.far, "-c", "core.quotepath=off", "ls-tree", "-r", "--name-only", "n"); assert.match(up, /server\/moi\.js/); assert.doesNotMatch(up, /xlsx|docx|sqlite/); assert.ok(fs.existsSync(path.join(w.pc, "danh sách khách.xlsx")));
-  for (const f of ["DUA-LEN-WEB.bat", ".claude/settings.json", "public/a.webmanifest", "scripts/may-chu/x.sh"]) assert.match(f, NEW_OK);
-  for (const f of [".env", "KHACH.csv", "public/khach.xlsx", "ghi-chu.txt"]) assert.doesNotMatch(f, NEW_OK); w.end();
+  for (const f of ["DUA-LEN-WEB.bat", ".claude/settings.json", "public/a.webmanifest", "public-hai-ben/chu-viet.woff2", "scripts/may-chu/x.sh"]) assert.match(f, NEW_OK);
+  for (const f of [".env", "KHACH.csv", "public/khach.xlsx", "public-hai-ben/khach.xlsx", "ghi-chu.txt"]) assert.doesNotMatch(f, NEW_OK); w.end();
 });
 
 test("Bản lưu: lưu đúng bản đang chạy, quay về đúng nội dung, không đụng khi cấu trúc dữ liệu đã đổi", async () => {
