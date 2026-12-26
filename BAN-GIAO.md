@@ -7,7 +7,7 @@ Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là 
 - Web chạy trên **điện thoại Android cũ của chủ dự án** (Xiaomi Mi 9T Pro, MIUI 12.5.2, ứng dụng Termux) từ 12:12 ngày 26/12/2026, ra internet qua Cloudflare Tunnel. Điện thoại mất điện, mất Wi-Fi hoặc MIUI tắt Termux là web tắt (Error 1033 hoặc 530). Cách bật lại: mở Termux trên điện thoại đó.
 - Máy Windows đã nghỉ: `data/DA-CHUYEN-MAY-CHU.txt` chặn không cho web chạy lại ở đó. Dữ liệu trên máy Windows là bản cũ từ lúc chuyển. **Không xóa tệp chặn khi điện thoại còn chạy web.**
 - Nhánh đang dùng: `claude/he-thong-that`. Nhánh `main` là bản cũ chạy GitHub Pages; chủ dự án chưa đồng ý gộp hay thay.
-- Dữ liệu nằm trên điện thoại, trong `~/taiwanwork` của Termux: `data/taiwanwork.sqlite`, sao lưu hằng ngày `data/sao-luu`, khóa `.env`, `data/secret.key`, `data/cloudflare/`. Bản sao lưu cũng nằm trên điện thoại, nên chủ dự án cần tải một bản về nơi khác mỗi tuần (Cài đặt → Sao lưu dữ liệu).
+- Dữ liệu nằm trên điện thoại, trong `~/taiwanwork` của Termux: `data/taiwanwork.sqlite`, sao lưu hằng ngày `data/sao-luu`, khóa `.env`, `data/secret.key`, `data/cloudflare/`. Máy Windows bật lên là tự chép thêm một bản về `data/sao-luu` của nó, mỗi ngày và sau mỗi lần web đổi bản, giữ 30 bản.
 
 ## Đưa bản sửa lên web thật
 **Đẩy lên nhánh `claude/he-thong-that` là lên web thật.** Điện thoại hỏi GitHub 2 phút một lần, chỉ lấy commit đạt cả hai mục kiểm thử (Ubuntu và Windows), sao lưu trước, bản mới không chạy được thì tự quay về bản cũ. Phiên trên mây làm được trọn vẹn, chủ dự án chỉ cần nhắn từ điện thoại.
@@ -17,15 +17,19 @@ Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là 
 4. `version` không đổi: bản đó chưa đạt kiểm thử, hoặc đã bị quay về. Nhờ chủ dự án vào Cài đặt → Máy đang chạy web → **Chép nhật ký gửi Claude**.
 
 - Sửa ở máy Windows (Claude Code, Antigravity) hay từ điện thoại (Claude) đều dùng đúng các bước trên. GitHub là nơi hai bên gặp nhau, web thật chỉ lấy từ GitHub. Hai bên cùng sửa một chỗ thì lệnh dừng lại, giữ nguyên cả hai và báo tên tệp.
-- Chỉ code được đồng bộ. Đơn hàng, tài khoản, Zalo chỉ nằm trên điện thoại giữ web, không chép ngược về máy Windows và không lên GitHub.
+- Chỉ code đi qua GitHub. Đơn hàng, tài khoản được chép về máy Windows làm bản dự phòng, không bao giờ lên GitHub và không chép ngược từ máy Windows lên web.
+- **Phần tự đồng bộ trên máy Windows** (`scripts/tu-dong-bo.js`) chạy ngầm, tự bật khi mở máy (tệp `TaiwanWork-dong-bo.bat` trong thư mục Startup) hoặc khi mở Claude Code: 3 phút lấy bản mới một lần, tệp sửa để yên 10 phút thì tự kiểm thử và đưa lên web. Nhật ký `data/nhat-ky-dong-bo.txt`. Xem: `node scripts/tu-dong-bo.js tinh-trang`; tắt: `tat`; bật lại: `bat`. Bản sửa bị kẹt được gửi sang nhánh `claude/cho-xu-ly-...`, cách xử lý ở `AGENTS.md`.
 - Không chạy web ở thư mục trên máy Windows nữa, mở lên là bị chặn. Muốn xem thử bản đang sửa: bấm đúp `CHAY-THU.bat`.
 - Không vào thẳng được điện thoại từ xa. Việc cần gõ trong Termux thì phải nhờ chủ dự án.
 - 12:43 ngày 26/12/2026: đưa thử bản sửa đầu tiên từ máy Windows lên web thật bằng `len-web`.
 
 ## Bản lưu để quay về
 Bản lưu là nhánh `claude/ban-luu-NĂM-THÁNG-NGÀY` trên GitHub, giữ nguyên bản web thật đã chạy tốt. Chỉ có code, không có dữ liệu. Không sửa, không đẩy thêm vào các nhánh này. (Dùng nhánh chứ không dùng nhãn vì phiên Claude trên mây không đẩy được nhãn.)
-- Lưu thêm: `node scripts/dong-bo.js luu`. Xem danh sách: `node scripts/dong-bo.js ds`.
-- Quay về: `node scripts/dong-bo.js quay-ve TÊN`. Lệnh tạo một bản sửa mới có nội dung như bản lưu nên không mất lịch sử, dữ liệu trên web giữ nguyên. Từ lúc lưu mà `MIGRATIONS` trong `server/db.js` đã đổi thì lệnh từ chối, vì bản cũ không mở được dữ liệu mới.
+- Mỗi ngày, trước lần đưa lên đầu tiên, `len-web` tự lưu bản đang chạy. Lưu thêm bằng tay: `node scripts/dong-bo.js luu`. Xem danh sách, kèm 15 bản gần nhất: `node scripts/dong-bo.js ds`.
+- Quay về: `node scripts/dong-bo.js quay-ve TÊN`, TÊN là tên bản lưu hoặc 7 ký tự của một bản gần đây. Bản có trước phần tự đồng bộ thì lệnh từ chối. Lệnh tạo một bản sửa mới có nội dung như bản lưu nên không mất lịch sử, dữ liệu trên web giữ nguyên. Từ lúc lưu mà `MIGRATIONS` trong `server/db.js` đã đổi thì lệnh từ chối, vì bản cũ không mở được dữ liệu mới.
+
+## Điện thoại giữ web bị hỏng hoặc mất
+Bản dữ liệu mới nhất nằm trong `data/sao-luu` trên máy Windows. Chắc chắn điện thoại không còn chạy web rồi mới làm: chạy `CUU-HO.bat`, chọn khôi phục bản mới nhất; xóa `data/DA-CHUYEN-MAY-CHU.txt`; bấm đúp `CHAY-NGAM.bat`. Tên miền, tài khoản giữ nguyên. Cách này chưa thử trên máy thật.
 
 ## Nối thư mục trên máy Windows với GitHub (đã làm)
 Thư mục đó được chép bằng tệp nén nên có thể chưa có `.git`. Kiểm tra bằng `git status`; nếu chưa có thì chạy lần lượt, cách này giữ nguyên mọi tệp đang có, kể cả `data/` và `.env`:

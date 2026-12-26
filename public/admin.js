@@ -220,7 +220,7 @@
     return o;
   }
   const machinePanel = s => `<div class="panel"><h2>Máy đang chạy web</h2><p style="margin:0 0 6px;"><strong>${esc(s.machine)}</strong>, chạy từ ${when(s.started_at)}${s.version ? `, bản <code>${esc(s.version)}</code>` : ""}.</p>
-    <p class="muted">${s.auto_update ? "Bản sửa trên GitHub tự lên web sau vài phút." : "Máy này chưa tự lấy bản sửa từ GitHub."}${s.free_disk_mb !== null ? ` Ổ đĩa còn ${nf(s.free_disk_mb)} MB.` : ""}</p>${s.updates.length ? `<p class="muted">${s.updates.map(esc).join("<br>")}</p>` : ""}
+    <p class="muted">${s.auto_update ? "Bản sửa trên GitHub tự lên web sau vài phút." : "Máy này chưa tự lấy bản sửa từ GitHub."} ${s.offsite_at ? `Dữ liệu được chép về máy tính lần gần nhất ${when(s.offsite_at)}.` : "Dữ liệu chưa được chép về máy tính lần nào."}${s.free_disk_mb !== null ? ` Ổ đĩa còn ${nf(s.free_disk_mb)} MB.` : ""}</p>${s.updates.length ? `<p class="muted">${s.updates.map(esc).join("<br>")}</p>` : ""}
     <div class="row"><button class="btn btn-outline" data-act="slog">Chép nhật ký gửi Claude</button>${s.can_move ? '<button class="btn btn-outline" data-act="move">Chuyển web sang điện thoại Android</button>' : ""}</div></div>`;
   function moveBox() {
     dialog({ title: "Chuyển web sang điện thoại Android", small: true, foot: '<button class="btn btn-brand">Tạo lệnh chuyển</button>',

@@ -1,6 +1,14 @@
 # Quy tắc cho trợ lý lập trình (Antigravity, Claude Code...)
 
 Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, nói rõ cái gì đã thử và cái gì chưa.
+Đọc thêm `BAN-GIAO.md` (hiện trạng, việc còn dở) trước khi làm.
+
+## Tự động, không bắt chủ dự án bấm gì
+Chủ dự án yêu cầu ngày 26/12/2026: ra lệnh ở đâu cũng được (Claude trên điện thoại, Claude Code, Antigravity trên máy tính), các bên tự khớp nhau, tự lên web, tự sao lưu.
+- Sửa xong và đạt kiểm thử thì **tự chạy `node scripts/dong-bo.js len-web "mô tả"`**, không hỏi lại, không bảo chủ dự án bấm tệp `.bat` hay gõ lệnh. Chờ chữ XONG rồi mới báo xong.
+- Vẫn phải hỏi trước khi: xóa dữ liệu, đổi quyền hay mật khẩu, làm phát sinh chi phí, đụng nhánh `main`, gửi gì ra ngoài.
+- Trên máy Windows có phần tự đồng bộ chạy ngầm (`scripts/tu-dong-bo.js`): tệp sửa rồi để yên 10 phút là nó tự kiểm thử và đưa lên web. Đang làm dở việc dài, hoặc phải chờ chủ dự án trả lời giữa chừng, thì tạo tệp `data/TAM-DUNG-DONG-BO.txt`, xong thì xóa.
+- Việc bị kẹt: chạy `node scripts/dong-bo.js kiem`. Có nhánh `claude/cho-xu-ly-...` là bản sửa từ máy tính chưa ghép được: xem nó sửa gì, ghép vào `claude/he-thong-that` sao cho giữ ý của cả hai bên (dùng `git merge` để máy tính nhận ra bản của mình đã được ghép), sửa cho đạt kiểm thử, rồi `len-web`. Hai bên trái ý nhau thì hỏi chủ dự án chọn.
 
 ## Trước khi sửa
 1. Chạy `node scripts/dong-bo.js lay` để lấy bản mới nhất, vì bản sửa có thể vừa làm ở máy khác hoặc từ điện thoại. Mở bằng Claude Code thì lệnh này tự chạy (`.claude/settings.json`); trợ lý khác phải tự chạy. Lệnh báo vướng thì đọc kỹ, không dùng `git reset --hard`, `git checkout .` hay `git clean` để gỡ.
@@ -48,6 +56,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 | Máy chủ 24/7, tự cập nhật | `scripts/chuyen-may-chu.js`, `scripts/may-chu/`, ca thử `tests/thu-may-chu.sh` |
 | Chạy trên điện thoại Android | `server/move.js` (mã chuyển, gói dữ liệu), `scripts/dien-thoai/cai-dat.sh`, `scripts/nhan-chuyen.js`, `scripts/tu-cap-nhat.js`, chờ máy mới trong `scripts/mo-link.js`, ca thử `tests/thu-dien-thoai.sh` |
 | Đồng bộ với GitHub, đưa lên web, bản lưu | `scripts/dong-bo.js`, `DUA-LEN-WEB.bat` |
+| Tự đồng bộ chạy ngầm trên Windows, chép dữ liệu về máy tính | `scripts/tu-dong-bo.js`, phía web `server/offsite.js`, ca thử `tests/tu-dong-bo.test.js` |
 | Xem thử bản đang sửa, không nối Zalo | `scripts/chay-thu.js`, `CHAY-THU.bat` (cổng 3100, dữ liệu chép trong `data/chay-thu`) |
 | Tình trạng máy, nhật ký gửi đi | `server/machine.js` |
 | Trang công khai | `public/index.html`, `public/app.js` |

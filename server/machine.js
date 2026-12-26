@@ -2,6 +2,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { lastCopy } = require("./offsite");
 
 const FLAG = "tu-cap-nhat.txt", RUN_LOG = "nhat-ky-chay-ngam.txt", UPDATE_LOG = "nhat-ky-cap-nhat.txt";
 const NAMES = { android: "Điện thoại Android", win32: "Máy tính Windows", linux: "Máy chủ Linux", darwin: "Máy Mac" };
@@ -21,7 +22,7 @@ const autoUpdate = dataDir => fs.existsSync(path.join(dataDir, FLAG)) || fs.exis
 
 function machineInfo(config) {
   let free = null; try { const s = fs.statfsSync(config.dataDir); free = Math.round(s.bavail * s.bsize / 1e6); } catch { /* hệ điều hành không cho xem */ }
-  return { machine: NAMES[process.platform] || process.platform, version: config.version, started_at: new Date(Date.now() - process.uptime() * 1000).toISOString(), free_disk_mb: free, free_ram_mb: Math.round(os.freemem() / 1e6), auto_update: autoUpdate(config.dataDir), updates: tail(path.join(config.dataDir, UPDATE_LOG), 3).reverse() };
+  return { machine: NAMES[process.platform] || process.platform, version: config.version, started_at: new Date(Date.now() - process.uptime() * 1000).toISOString(), free_disk_mb: free, free_ram_mb: Math.round(os.freemem() / 1e6), auto_update: autoUpdate(config.dataDir), updates: tail(path.join(config.dataDir, UPDATE_LOG), 3).reverse(), offsite_at: lastCopy(config.dataDir) };
 }
 function supportLog(config, zalo) {
   const i = machineInfo(config);

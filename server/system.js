@@ -11,6 +11,7 @@ const { ZaloService } = require("./zalo/service");
 const { ScanService } = require("./scanner");
 const { BackupService } = require("./backup");
 const { MoveService } = require("./move");
+const { OffsiteCopy } = require("./offsite");
 const { Agent } = require("./agent");
 const { modelFromEnv } = require("./agent/llm");
 const { loadSecretKey } = require("./security");
@@ -56,7 +57,7 @@ function createSystem(config, { adapter, model, log = console.error, info = log 
   if (model === undefined) model = modelFromEnv(env);
   const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, log: e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); } });
   agent.enabled = settings.get("agent_enabled");
-  const move = new MoveService({ config, audit, env });
+  const move = new MoveService({ config, audit, env }), offsite = new OffsiteCopy({ config, secretKey, audit });
   const setup = new SetupCode(config.dataDir, !users.hasAnyAdmin());
 
   let timers = [], lastAuto = Date.now();
@@ -66,7 +67,7 @@ function createSystem(config, { adapter, model, log = console.error, info = log 
     minute: () => safe("tự quét", () => { const m = settings.get("auto_scan_minutes"); if (!m || Date.now() - lastAuto < m * 60e3 || scanner.live || !zalo.connected || !groups.active().length) return; lastAuto = Date.now(); scanner.start(null, { window: "new", trigger: "auto" }); })
   };
   return {
-    config, db, audit, settings, users, orders, groups, zalo, scanner, backup, agent, move, setup, log, jobs,
+    config, db, audit, settings, users, orders, groups, zalo, scanner, backup, agent, move, offsite, setup, log, jobs,
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); },
     async stop() { timers.forEach(clearInterval); if (scanner.live) { scanner.live.cancel = true; await scanner.promise; } zalo.shutdown(); db.close(); }
   };

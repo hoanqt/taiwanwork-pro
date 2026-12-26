@@ -1,27 +1,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs"), os = require("os"), path = require("path");
-const { spawnSync, spawn } = require("child_process");
-const { pull, deploy, keep, list, back, waitLive, NEW_OK } = require("../scripts/dong-bo");
+const { spawn } = require("child_process");
+const { pull, deploy, keep, list, back, park, check, withLock, waitLive, NEW_OK } = require("../scripts/dong-bo");
 const { start } = require("../scripts/chay-thu");
 const { MOVED } = require("../server/move");
 const { Database } = require("../server/db");
 
-const git = (cwd, ...a) => { const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=n", ...a], { cwd, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
-/** Một kho GitHub giả, một máy tính và một phiên Claude trên điện thoại cùng nối vào đó. */
-function world() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tw-db-")), far = path.join(root, "xa.git"), pc = path.join(root, "may tinh"), phone = path.join(root, "dt");
-  git(root, "init", "-q", "--bare", far); git(root, "clone", "-q", far, phone); git(phone, "checkout", "-qb", "n");
-  const w = { root, far, pc, phone, said: [], live: "", tests: 0 };
-  w.write = (at, f, t) => { fs.mkdirSync(path.dirname(path.join(at, f)), { recursive: true }); fs.writeFileSync(path.join(at, f), t); };
-  w.read = (at, f) => fs.readFileSync(path.join(at, f), "utf8");
-  w.fromPhone = (f, t) => { git(phone, "pull", "-q", "--ff-only", "origin", "n"); w.write(phone, f, t); git(phone, "add", "."); git(phone, "commit", "-qm", "dt"); git(phone, "push", "-q", "origin", "n"); return git(phone, "rev-parse", "HEAD"); };
-  w.write(phone, "server/a.js", "1\n2\n3\n4\n5\n6\n7\n8\n9\n"); w.write(phone, "server/db.js", "const MIGRATIONS = [\n  `A`\n];\n"); w.write(phone, ".gitignore", "data/\n"); w.write(phone, ".gitattributes", "* text=auto eol=lf\n"); git(phone, "add", "."); git(phone, "commit", "-qm", "đầu"); git(phone, "push", "-q", "origin", "n");
-  git(root, "clone", "-q", "-b", "n", far, pc);
-  w.o = { root: pc, branch: "n", say: t => w.said.push(t), test: async () => { w.tests++; return true; }, live: async sha => { w.live = sha.slice(0, 7); return "da-len"; }, version: async () => w.live };
-  w.top = () => git(far, "rev-parse", "n"); w.end = () => fs.rmSync(root, { recursive: true, force: true });
-  return w;
-}
+const { git, world } = require("./kho-gia");
 
 test("Đồng bộ: máy tính lấy bản sửa từ điện thoại, không ghi đè phần đang sửa dở", () => {
   const w = world();
@@ -92,4 +78,32 @@ test("Máy đã nhường web: không mở lại web được, bản chạy th�
     await assert.rejects(async () => t.system.zalo.startQr({ id: null, name: "x" }), /không nối Zalo/);
   } finally { t.server.close(); t.server.closeAllConnections(); await t.system.stop(); }
   const old = new Database(path.join(dir, "taiwanwork.sqlite")); assert.ok(old.get("SELECT value FROM settings WHERE key='zalo_session'"), "dữ liệu gốc còn nguyên"); old.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("Bản lưu tự động: mỗi ngày một bản trước lần đưa lên đầu tiên, quay về được bản bất kỳ gần đây", async () => {
+  const w = world(), first = w.top(); w.live = first.slice(0, 7);
+  w.write(w.pc, "server/a.js", "hai"); await deploy(w.o); const saved = () => git(w.far, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/claude/").split("\n").filter(Boolean);
+  assert.equal(saved().length, 1); assert.ok(saved()[0].endsWith(first), "lưu bản đang chạy trước khi đổi"); const second = w.top();
+  w.write(w.pc, "server/a.js", "ba"); await deploy(w.o); assert.equal(saved().length, 1, "trong ngày không lưu thêm");
+  assert.match(await deploy({ ...w.o }), /Không có gì mới/); assert.match(list(w.o), new RegExp(second.slice(0, 7)));
+  assert.match(await back({ ...w.o, name: second.slice(0, 7) }), /XONG/); assert.equal(w.read(w.pc, "server/a.js"), "hai");
+  w.write(w.pc, "server/a.js", "bốn"); assert.match(await deploy({ ...w.o, version: async () => { throw new Error("không được hỏi vì hôm nay đã lưu"); } }), /XONG/);
+  git(w.phone, "pull", "-q", "origin", "n"); git(w.phone, "rm", "-q", "scripts/tu-dong-bo.js"); git(w.phone, "commit", "-qm", "bỏ"); git(w.phone, "push", "-q", "origin", "n"); const none = w.top(); pull(w.o); w.fromPhone("scripts/tu-dong-bo.js", ""); await assert.rejects(back({ ...w.o, name: none.slice(0, 7) }), /trước phần tự đồng bộ/); w.end();
+});
+
+test("Bản sửa bị kẹt: gửi sang nhánh riêng, Claude nơi khác ghép xong thì máy tính tự khớp lại", async () => {
+  const w = world(), late = { ...w.o, now: Date.now() + 3600e3 }; w.live = w.top().slice(0, 7); assert.match(await check(late), /KET_QUA: TOT$/);
+  w.fromPhone("server/a.js", "điện thoại\n"); w.write(w.pc, "server/a.js", "máy tính\n"); await assert.rejects(deploy(w.o), e => e.code === "xung-dot"); const top = w.top(), b = park(w.o); assert.match(b, /^claude\/cho-xu-ly-[0-9a-f]{7}$/); assert.equal(w.top(), top, "nhánh chính không bị đụng");
+  const t = await check(late); assert.match(t, new RegExp(b)); assert.match(t, /quá 20 phút chưa lên/); assert.match(t, /KET_QUA: KET$/);
+  git(w.phone, "fetch", "-q", "origin", b); git(w.phone, "merge", "-q", "-X", "theirs", "--no-edit", "FETCH_HEAD"); git(w.phone, "push", "-q", "origin", "n"); w.live = w.top().slice(0, 7);
+  assert.match(await check(late), /KET_QUA: TOT$/); assert.match(pull(w.o), /Đã lấy bản mới nhất/); assert.equal(git(w.pc, "rev-parse", "HEAD"), w.top()); assert.equal(park(w.o), "");
+  // Có số điện thoại thì không gửi đi đâu cả.
+  w.write(w.pc, "server/a.js", `${"09" + "12345678"}\n`); git(w.pc, "commit", "-qam", "lỡ"); assert.equal(park(w.o), ""); w.end();
+});
+
+test("Khóa thư mục: hai lệnh không chạy chồng nhau, khóa của chương trình đã chết thì bỏ qua", async () => {
+  const w = world(), log = [], job = n => withLock(w.pc, async () => { log.push(`vào ${n}`); await new Promise(r => setTimeout(r, 60)); log.push(`ra ${n}`); }, { every: 5 });
+  await Promise.all([job(1), job(2)]); assert.deepEqual(log.map(x => x.slice(0, 3).trim()), ["vào", "ra", "vào", "ra"]);
+  const f = path.join(w.pc, ".git", "tw-dong-bo.lock"); fs.writeFileSync(f, "999999999"); await job(3); assert.ok(!fs.existsSync(f));
+  fs.writeFileSync(f, String(process.pid)); await assert.rejects(withLock(w.pc, () => {}, { waitMs: 20, every: 5 }), /đang được đồng bộ/); w.end();
 });

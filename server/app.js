@@ -22,7 +22,7 @@ const str = v => (typeof v === "string" ? v : "");
  * Thiếu hoặc sai khai báo thì máy chủ không khởi động.
  */
 function createApp(s) {
-  const { config, users, orders, groups, zalo, scanner, settings, audit, backup, agent, move, setup } = s;
+  const { config, users, orders, groups, zalo, scanner, settings, audit, backup, agent, move, offsite, setup } = s;
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", "loopback, linklocal, uniquelocal");
@@ -219,6 +219,8 @@ function createApp(s) {
   // Máy mới không đăng nhập mà chứng minh bằng mã dùng một lần. Gói trả về đã mã hóa bằng chính mã đó.
   route("POST", "/public/move/package", "public", (req, res) => { limit("move", req.ip); res.type("application/octet-stream").send(move.package(str(req.body?.proof), req.ip)); });
   route("POST", "/public/move/done", "public", req => { limit("move", req.ip); return move.done(str(req.body?.proof), req.ip); });
+  // Máy tính của chủ dự án tự lấy bản sao mỗi ngày, chứng minh bằng khóa bí mật chứ không đăng nhập. Xem server/offsite.js.
+  route("POST", "/public/offsite", "public", (req, res) => { limit("move", req.ip); res.type("application/octet-stream").send(offsite.give(req.body, req.ip)); });
 
   api.use((_req, _res, next) => next(new AppError(404, "Không có chức năng này.", "NOT_FOUND")));
 

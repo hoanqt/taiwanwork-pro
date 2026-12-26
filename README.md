@@ -82,7 +82,7 @@ Từ đó code đẩy lên nhánh `claude/he-thong-that` và đạt kiểm thử
 - Web tắt: mở Termux trên điện thoại đó, web tự chạy lại sau nửa phút.
 - Mất điện hoặc mất Wi-Fi thì web tắt theo. Cắm sạc liên tục có thể làm phồng pin, để máy nơi thoáng và nhìn qua mỗi tháng.
 - Đưa web về máy tính: tạo mã chuyển như trên, rồi trên máy tính chạy `node scripts/nhan-chuyen.js https://TEN-MIEN MA-CHUYEN` (mã là cụm cuối của dòng lệnh). Dữ liệu cũ trên máy tính được đổi tên và giữ lại. Chiều này chưa thử trên Windows thật.
-- Nên tải một bản sao lưu về nơi khác mỗi tuần, vì điện thoại hỏng là mất dữ liệu từ lần sao lưu cuối.
+- Máy tính cũ tự chép dữ liệu về mỗi ngày nó được bật. Lâu không bật máy tính thì tải một bản sao lưu về nơi khác, vì điện thoại hỏng là mất dữ liệu từ lần chép cuối.
 
 ## Đưa lên máy chủ bằng Docker (cho người có kỹ thuật)
 
@@ -133,13 +133,16 @@ Toàn bộ dữ liệu nằm trong thư mục `data/` (Docker: ổ `tw-data`). H
 
 ## Sửa web từ máy tính hoặc điện thoại
 
-- **Từ điện thoại:** nhắn Claude trong dự án này. Claude sửa xong tự đưa lên web.
-- **Từ máy tính:** mở thư mục này bằng Claude Code hoặc Antigravity rồi nhắn như bình thường. Claude Code tự lấy bản mới nhất khi mở; trợ lý khác làm theo `AGENTS.md`.
-- **Xem thử trước khi đưa lên:** bấm đúp **CHAY-THU.bat**. Bản này dùng dữ liệu chép, không nối Zalo, chỉ máy đó xem được.
-- **Tự đưa bản sửa trên máy tính lên web:** bấm đúp **DUA-LEN-WEB.bat**, chờ chữ XONG.
-- **Quay về bản lưu:** nhắn Claude "quay về bản lưu" kèm ngày. Đơn hàng, tài khoản giữ nguyên.
+Chỉ cần ra lệnh, không phải bấm gì thêm:
 
-Hai nơi cùng sửa một chỗ thì không bên nào bị ghi đè: máy dừng lại và báo tên tệp.
+- **Từ điện thoại:** nhắn Claude trong dự án này. Sửa xong web tự lên bản mới, máy tính tự nhận bản đó.
+- **Từ máy tính:** nhắn Claude Code hoặc Antigravity trong thư mục này. Sửa xong trợ lý tự đưa lên web. Trợ lý quên thì 10 phút sau máy tính tự làm.
+- **Sao lưu:** mỗi ngày có sửa, bản web đang chạy tốt được lưu trước trên GitHub. Đơn hàng và tài khoản được chép về máy tính mỗi ngày máy tính có bật.
+- **Quay về bản cũ:** nhắn "quay về bản hôm qua". Đơn hàng, tài khoản giữ nguyên.
+
+Hai nơi cùng sửa một chỗ thì không bên nào bị ghi đè, bản từ máy tính được gửi riêng để Claude ghép lại. Bản sửa hỏng không lên được web vì phải qua kiểm thử trước.
+
+Muốn xem thử trước khi lên web: bấm đúp **CHAY-THU.bat** (dữ liệu chép, không nối Zalo, chỉ máy đó xem được). Tạm tắt phần tự động trên máy tính: `node scripts/tu-dong-bo.js tat`.
 
 ## Cho người sửa code
 
