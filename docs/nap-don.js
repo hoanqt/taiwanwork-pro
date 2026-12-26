@@ -151,7 +151,7 @@ window.TWNapDon = T => {
   };
 
   function zaloTab(el, m, X) {
-    const { ok, c } = X, Q = SCAN[c.side], can = may("scan.run"), old = may("groups.manage"), touch = matchMedia("(max-width: 860px)").matches; let timer = null, watching = null, phoneT = null, shown = "", ran = false, active = [], linked = false, who = "", zp = null; const later = ms => { clearTimeout(timer); if (ok()) timer = setTimeout(poll, ms); };
+    const { ok, c } = X, Q = SCAN[c.side], can = may("scan.run"), old = may("groups.manage"), touch = matchMedia("(max-width: 860px)").matches; let timer = null, watching = null, phoneT = null, shown = "", ran = false, active = [], linked = false, shared = false, who = "", zp = null; const later = ms => { clearTimeout(timer); if (ok()) timer = setTimeout(poll, ms); };
     el.innerHTML = `<div class="panel zl" id="zl"><p class="muted" style="margin:0;">Đang xem Zalo...</p></div><div id="live"></div><div id="startbox"></div><details class="panel" id="lsu"><summary>Lịch sử quét</summary><div id="hist"></div></details>`;
     const box = () => {
       const days = [1, 2, 3, 7, 14];
@@ -177,7 +177,7 @@ window.TWNapDon = T => {
     }
     // Tiến trình lấy tin cũ: hỏi máy chủ 2 giây một lần cho đến khi điện thoại gửi xong hoặc báo lỗi.
     const drawPhone = p => {
-      const e = $("#pst"); if (!e || !p || (p.state === "idle" && !p.text)) return; const run = p.state === "running", wait = run && !p.other_side && p.step !== "receiving", onPhone = T.phone(), swap = may("zalo.connect") ? '<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo khác</button>' : "", sig = JSON.stringify([p.state, p.step, p.text, p.message]); $('[data-act="phone"]', el).disabled = run || !linked;
+      const e = $("#pst"); if (!e || !p || (p.state === "idle" && !p.text)) return; const run = p.state === "running", wait = run && !p.other_side && p.step !== "receiving", onPhone = T.phone(), swap = !may("zalo.connect") ? "" : shared ? `<a class="btn btn-outline btn-sm" href="${T.otherZalo()}">Đổi Zalo ở web chính</a>` : '<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo khác</button>', sig = JSON.stringify([p.state, p.step, p.text, p.message]); $('[data-act="phone"]', el).disabled = run || !linked;
       if (sig !== shown || !e.innerHTML) {
         shown = sig; const help = wait ? `${onPhone ? T.openZalo("Mở Zalo trên máy này") : ""}<div class="wide muted">Hộp hỏi chỉ hiện trên điện thoại đang đăng nhập Zalo ${who}. ${onPhone ? "Zalo mở ra mà là tài khoản khác hoặc đòi đăng nhập thì cầm đúng điện thoại kia, hoặc nối Zalo của máy này:" : "Không còn dùng Zalo đó thì nối Zalo khác:"} ${swap}</div>`
           : p.state === "error" && p.phone_side ? `<ol class="ins-steps wide"><li>Mở Zalo trên điện thoại, vào <strong>Cá nhân</strong> xem có đúng là ${who} không.</li><li>Đúng rồi: để Zalo mở trên màn hình, quay lại bấm nút lần nữa.</li><li>Khác tài khoản: ${swap || "nhờ Super Admin nối Zalo của máy này."}</li></ol>` : "";
@@ -189,7 +189,7 @@ window.TWNapDon = T => {
     m.onchange = e => { const x = e.target; if (x.name === "mode") return setMode(x.value); if (x.id === "all") $$(".g", el).forEach(y => { y.checked = x.checked; }); else if (x.classList.contains("g")) $("#all").checked = $$(".g", el).every(y => y.checked); else return; est(); };
     const setup = async () => {
       const [g, phone, list, run] = await Promise.all([api("GET", `${c.api}/groups`), old ? api("GET", `${c.api}/zalo/phone-sync`).catch(() => null) : null, Q.list(), Q.running().catch(() => null)]); if (!ok()) return;
-      active = g.groups.filter(x => x.status === "active"); linked = g.zalo.state === "connected"; who = linked && g.zalo.account ? T.zaloName(g.zalo.account) : ""; if (phone && phone.state === "running") mode = "old";
+      active = g.groups.filter(x => x.status === "active"); linked = g.zalo.state === "connected"; shared = g.zalo.shared === "on"; who = linked && g.zalo.account ? T.zaloName(g.zalo.account) : ""; if (phone && phone.state === "running") mode = "old";
       const heard = linked && g.zalo.heard ? `<p class="muted">Từ ${when(new Date(g.zalo.heard.since).toISOString())} nghe được ${nf(g.zalo.heard.group)} tin nhóm, trong đó ${nf(g.zalo.heard.kept)} tin của nhóm đang dùng.</p>` : ""; zp = T.zaloPanel($("#zl"), ok, { note: heard, changed: () => go(c.intake) }); Object.assign(acts, zp.acts); zp.tick(); box(); hist(list); est();
       if (g.zalo.phone_reader === "error" && $("#phone")) $("#phone").insertAdjacentHTML("afterbegin", '<div class="warn bad"><span>Zalo vừa đổi cách gửi tin cũ nên phần này tạm hỏng. Tin mới vẫn đọc được.</span></div>');
       if (phone) { drawPhone(phone); if (phone.state === "running") pollPhone(); } if (run) { watching = run.id; live(run); } later(run ? 1200 : 8000);

@@ -77,7 +77,8 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const move = new MoveService({ config, audit, env }), offsite = new OffsiteCopy({ config, secretKey, audit });
   const setup = new SetupCode(config.dataDir, !users.hasAnyAdmin());
 
-  let timers = [], lastAuto = Date.now(), lastAutoEu = Date.now();
+  // Hai web dùng chung một tài khoản Zalo: web hai tab tự quét lệch 3 phút để không hỏi Zalo dồn dập cùng lúc.
+  let timers = [], lastAuto = Date.now() + (web.base ? 3 * 60e3 : 0), lastAutoEu = lastAuto;
   const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
   const jobs = {
     hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },

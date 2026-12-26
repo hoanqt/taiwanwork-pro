@@ -12,16 +12,19 @@ const { MOVED } = require("./move");
 const { createSystem } = require("./system");
 const { createApp } = require("./app");
 const { OtherWeb } = require("./webs");
+const { ZaloLine } = require("./zalo/shared");
 
 const config = loadConfig(), two = config.web.id === "hai-ben";
 // Chặn ở đây để mọi cách mở web (CHAY-WEB.bat, npm start...) đều không chạy lại bản dữ liệu cũ và giành Zalo với máy mới.
 if (fs.existsSync(path.join(config.dataDir, MOVED))) { console.error("Web đã chuyển sang máy khác và đang chạy ở đó, nên không mở ở máy này. Muốn xem thử bản đang sửa: bấm đúp CHAY-THU.bat."); process.exit(1); }
 // Web hai tab là chương trình con của web chính, ghi chung một nhật ký nên phải nói rõ dòng nào của ai.
 const say = out => (...a) => out("[web hai tab]", ...a), system = createSystem(config, two ? { log: say(console.error), info: say(console.log) } : {});
-const reconnect = () => setTimeout(() => Promise.resolve().then(() => system.zalo.takeBack()).catch(() => {}), 3000), other = two ? null : new OtherWeb({ config, ready: () => system.users.hasAnyAdmin(), onMessage: m => { if (m === "noi-lai-zalo") reconnect(); } });
+const reconnect = () => setTimeout(() => Promise.resolve().then(() => system.zalo.takeBack()).catch(() => {}), 3000), other = two ? null : new OtherWeb({ config, zalo: system.zalo, ready: () => system.users.hasAnyAdmin(), onMessage: m => { if (m === "noi-lai-zalo") reconnect(); } });
 system.zalo.onTaken = () => (two ? process.send && process.send("noi-lai-zalo") : other.send("noi-lai-zalo"));
+// Web hai tab dùng nhờ Zalo của web chính, nói chuyện qua đường nối nội bộ với chương trình đã mở nó.
+const line = two && process.send ? new ZaloLine(m => { if (process.connected) process.send({ zalo: m }); }) : null;
 const server = createApp(system, { other }).listen(two ? 0 : config.port, config.host, () => {
-  system.startJobs();
+  system.startJobs(); if (line) system.zalo.share(line);
   if (two) { if (process.send) process.send({ port: server.address().port }); return; }
   other.start();
   const base = `http://localhost:${config.port}`;
@@ -35,6 +38,6 @@ async function stop() { if (stopping) return; stopping = true; console.log("Đan
 for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, stop);
 system.move.onMoved = stop;
 // Windows không gửi được SIGTERM tử tế cho tiến trình con nên tiến trình cha báo dừng bằng tin nhắn.
-if (process.send) { process.on("message", m => { if (m === "dung") stop(); if (m === "noi-lai-zalo") reconnect(); }); process.on("disconnect", stop); }
+if (process.send) { process.on("message", m => { if (m === "dung") stop(); if (m === "noi-lai-zalo") reconnect(); if (m && m.zalo && line) line.handle(m.zalo); }); process.on("disconnect", stop); }
 process.on("unhandledRejection", err => console.error("Lỗi chưa xử lý:", err));
 process.on("uncaughtException", err => { console.error("Lỗi nghiêm trọng, máy chủ sẽ tắt để giữ an toàn dữ liệu:", err); stop().finally(() => process.exit(1)); });

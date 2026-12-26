@@ -11,7 +11,8 @@ const { CONSENT_VERSION } = require("../server/leads");
 const { writeData, rehearse } = require("../scripts/nhan-chuyen");
 const { copyData } = require("../scripts/tu-dong-bo");
 const { Database } = require("../server/db");
-const { FakeZalo } = require("./zalo-gia");
+const { ZaloLender, ZaloLine } = require("../server/zalo/shared");
+const { FakeZalo, msg, order } = require("./zalo-gia");
 
 const PASS = "mat-ma-thu-8642", tmp = n => fs.mkdtempSync(path.join(os.tmpdir(), n)), rm = d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }), sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (what, fn, ms = 40000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await fn()) return; throw new Error(`chờ quá lâu: ${what}`); };
@@ -44,8 +45,8 @@ test("Tách dữ liệu một lần: có đơn, tài khoản, cài đặt; khôn
 });
 
 test("Chạy thật hai chương trình: tài khoản và đơn độc lập, web hai tab bị tắt ngang thì web chính vẫn chạy và tự mở lại web kia", { timeout: 120000 }, async t => {
-  const dir = tmp("tw-hai-"); await before(dir); const main = system("", dir), said = [];
-  const other = new OtherWeb({ config: { ...loadConfig({}), dataDir: dir }, log: (...a) => said.push(a.join(" ")), info: () => {}, waits: [0.5] }), server = createApp(main, { other }).listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
+  const dir = tmp("tw-hai-"); await before(dir); const zalo = new FakeZalo(), main = system("", dir, { zalo }), said = [];
+  const other = new OtherWeb({ config: { ...loadConfig({}), dataDir: dir }, zalo: main.zalo, log: (...a) => said.push(a.join(" ")), info: () => {}, waits: [0.5] }), server = createApp(main, { other }).listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
   const site = `http://127.0.0.1:${server.address().port}`, get = (u, o) => fetch(site + u, { redirect: "manual", ...o }), token = {};
   const call = async (at, method, url, body, as) => { const r = await get(`${at}/api${url}`, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(as ? { authorization: `Bearer ${token[as]}` } : {}) }, body: body && JSON.stringify(body) }); return { status: r.status, data: await r.json() }; };
   t.after(async () => { await other.stop(); server.close(); server.closeAllConnections(); await main.stop(); rm(dir); });
@@ -66,9 +67,18 @@ test("Chạy thật hai chương trình: tài khoản và đơn độc lập, we
   const up = await get(`/hai-ben/api/admin/files?name=${encodeURIComponent("don.txt")}`, { method: "POST", headers: { authorization: `Bearer ${token.hai}`, "content-type": "application/octet-stream" }, body: Buffer.from("Công ty: Xưởng Gửi Qua\nĐịa điểm: Đài Trung\nSố lượng: 3 nam\nLương cơ bản: 30.900") }); assert.ok(up.status < 300, String(up.status));
   for (let i = 0; i < 12; i++) await call("/hai-ben", "POST", "/auth/login", { phone: "0900000099", password: "sai-mat-khau-1" }); const far = await get("/hai-ben/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.9" }, body: JSON.stringify({ phone: "0900000001", password: PASS }) }); assert.equal(far.status, 200, "người khác gõ sai nhiều lần thì khách ở địa chỉ khác không bị chặn theo");
 
+  // Zalo nối một lần ở web chính, web hai tab dùng nhờ được ngay. Nhóm và đơn của web nào ở web đó.
+  const linked = async () => (await call("/hai-ben", "GET", "/health")).data.zalo; assert.equal(await linked(), false); zalo.joined = [{ id: "N1", name: "Nhóm Một", member_count: 9 }, { id: "N2", name: "Nhóm Hai", member_count: 9 }]; zalo.messages = [msg("N2", order({ company: "Xưởng Nhóm Hai" }))];
+  main.settings.removeRaw("zalo_session"); assert.equal((await call("", "POST", "/admin/zalo/qr", null, "chinh")).status, 200); await until("web hai tab dùng nhờ Zalo", linked);
+  const z = (await call("/hai-ben", "GET", "/admin/zalo", null, "hai")).data; assert.deepEqual([z.state, z.shared, z.account.name], ["connected", "on", "Zalo Phụ Thử"]); assert.equal((await call("", "GET", "/admin/zalo", null, "chinh")).data.shared, "lend");
+  assert.equal((await call("/hai-ben", "GET", "/admin/groups/available", null, "hai")).data.groups.length, 2); assert.equal((await call("/hai-ben", "POST", "/admin/groups", { ids: ["N2"] }, "hai")).data.added, 1); assert.equal((await call("", "GET", "/admin/groups", null, "chinh")).data.groups.length, 0, "thêm nhóm ở web hai tab không thêm ở web chính");
+  zalo.session.h.onMessage(msg("N2", order({ company: "Xưởng Tin Mới" }), 0)); const scan = async () => { const v = await call("/hai-ben", "POST", "/admin/scans", {}, "hai"); assert.equal(v.status, 202, JSON.stringify(v.data)); let d; await until("quét xong", async () => (d = (await call("/hai-ben", "GET", `/admin/scans/${v.data.id}`, null, "hai")).data).status !== "running"); return d; };
+  const v = await scan(); assert.deepEqual([v.status, v.total.found], ["done", 2], JSON.stringify(v)); assert.equal(main.db.get("SELECT COUNT(*) n FROM zalo_messages").n, 0); assert.equal(main.db.get("SELECT COUNT(*) n FROM orders").n, 1, "web chính không có đơn của nhóm đó"); assert.equal((await call("/hai-ben", "POST", "/admin/zalo/disconnect", null, "hai")).status, 409);
+
   // Tắt ngang web hai tab.
   const old = other.child.pid; other.child.kill("SIGKILL"); await until("biết web kia đã tắt", () => !other.running); r = await get("/hai-ben/admin.html"); assert.equal(r.status, 503); assert.equal((await get("/")).status, 200); assert.equal((await titles("")).length, 1);
   await until("web hai tab tự mở lại", () => other.running); assert.notEqual(other.child.pid, old); assert.equal((await titles("/hai-ben")).length, 2, "dữ liệu còn nguyên"); assert.equal((await call("/hai-ben", "GET", "/auth/me", null, "hai")).status, 200, "không phải đăng nhập lại"); assert.match(said.join("\n"), /Web chính vẫn chạy/);
+  assert.equal(main.zalo.connected, true, "web chính vẫn giữ Zalo"); await until("mở lại là dùng nhờ Zalo tiếp", linked); assert.equal((await scan()).status, "done");
   const child = other.child; await other.stop(); assert.ok(child.exitCode === 0 || child.signalCode, "tắt web chính thì web kia tắt theo"); assert.equal((await get("/hai-ben")).status, 503);
 });
 
@@ -83,11 +93,11 @@ test("Web chính không có phần Châu Âu: không đường dẫn, không tê
   const read = f => fs.readFileSync(path.join(__dirname, "../public", f), "utf8"); assert.doesNotMatch(read("admin.html"), /quan-ly-au|hai-ben/); assert.ok(!fs.existsSync(path.join(__dirname, "../public/quan-ly-au.js")));
 });
 
-test("Mỗi web một tài khoản Zalo: quét trùng tài khoản web kia đang dùng thì không nối và nói rõ lý do", async t => {
+test("Nối Zalo riêng cho từng web: quét trùng tài khoản web kia đang dùng thì không nối và nói rõ lý do", async t => {
   const dir = tmp("tw-zalo-"), two = twoDir(dir); t.after(() => rm(dir)); await before(dir); prepareTwo(dir); const z1 = new FakeZalo(), z2 = new FakeZalo(), a = system("", dir, { zalo: z1 }), b = system("hai-ben", two, { zalo: z2, host: dir }); let told = 0; b.zalo.onTaken = () => { told++; };
   try {
     a.settings.removeRaw("zalo_session"); a.zalo.startQr(boss(a)); await until("web chính nối Zalo", () => a.zalo.connected, 3000);
-    b.zalo.startQr(boss(b)); await until("web hai tab từ chối", () => b.zalo.state === "error", 3000); assert.equal(b.zalo.connected, false); assert.match(JSON.stringify(b.zalo.status()), /đang dùng cho web chính/); assert.equal(told, 1, "báo web chính nối lại"); assert.equal(a.zalo.connected, true);
+    b.zalo.startQr(boss(b)); await until("web hai tab từ chối", () => b.zalo.state === "error", 3000); assert.equal(b.zalo.connected, false); assert.match(JSON.stringify(b.zalo.status()), /đang dùng riêng cho web chính/); assert.equal(told, 1, "báo web chính nối lại"); assert.equal(a.zalo.connected, true);
     // Web chính vừa bị đá vì lần quét nhầm đó: vẫn giữ dấu, và nối lại được phiên cũ.
     z1.session.h.onClosed("kicked"); assert.equal(a.zalo.hasSavedSession(), false); b.zalo.startQr(boss(b)); await until("vẫn từ chối", () => b.zalo.state === "error", 3000); assert.equal(told, 2); await a.zalo.takeBack(); assert.equal(a.zalo.connected, true); assert.equal(a.zalo.hasSavedSession(), true);
     const marks = fs.readFileSync(path.join(dir, "zalo-dang-noi.txt"), "utf8"); assert.match(marks, /^[0-9a-f]{64}$/, "chỉ ghi dấu, không ghi số hay tên");
@@ -104,4 +114,51 @@ test("Chép về máy tính và chuyển sang máy khác đều có đủ dữ l
     const n = f => { const d = new Database(f); try { return d.get("SELECT COUNT(*) n FROM orders").n; } finally { d.close(); } }; assert.equal(n(path.join(pc, "sao-luu", name)), 1); assert.equal(n(path.join(pc, "hai-ben", "sao-luu", name)), 2);
     const files = collect(dir, "", { keepSessions: true }); assert.ok(files[TWO_DB]); await rehearse({ files, env: {} }); writeData(moi, { files, env: {} }); assert.equal(count(moi, "orders"), 1); assert.equal(count(twoDir(moi), "orders"), 2); assert.equal(prepareTwo(moi), "co-san", "máy mới dùng đúng dữ liệu của web hai tab");
   } finally { server.close(); server.closeAllConnections(); await s.stop(); }
+});
+
+/** Hai web nối với nhau như khi chạy thật: tin đi qua dạng chữ, tới nơi ở lượt sau. cut = web hai tab đang tắt. */
+function pair(a, b) {
+  const wire = { cut: false }, later = to => m => { const s = JSON.stringify(m); setImmediate(() => { if (!wire.cut) to(JSON.parse(s)); }); };
+  const line = new ZaloLine(later(m => lender.handle(m)), { get: async url => Buffer.from(`tải ${url}`) }), lender = new ZaloLender(a.zalo, later(m => line.handle(m))); b.zalo.share(line); return wire;
+}
+
+test("Một Zalo cho hai web: web chính nối là web hai tab đọc được, mỗi web giữ nhóm, tin và đơn riêng", async t => {
+  const dir = tmp("tw-chung-"), two = twoDir(dir); t.after(() => rm(dir)); await before(dir); prepareTwo(dir); const z = new FakeZalo(), z2 = new FakeZalo(), a = system("", dir, { zalo: z }), b = system("hai-ben", two, { zalo: z2, host: dir }), A = boss(a), B = boss(b); a.settings.removeRaw("zalo_session");
+  const n = (s, table) => s.db.get(`SELECT COUNT(*) n FROM ${table}`).n; z.joined = ["chung", "rieng", "au", "la"].map(id => ({ id, name: `Nhóm ${id}`, member_count: 3 }));
+  try {
+    pair(a, b); await until("hỏi được web chính", () => /chưa nối Zalo/.test(b.zalo.message), 3000); assert.equal(b.zalo.status().shared, "wait"); assert.throws(() => b.scanner.start(B), /Chưa/);
+    a.zalo.startQr(A); await until("web hai tab nối theo", () => b.zalo.connected, 3000); assert.equal(b.zalo.account.phone_tail, "321"); assert.equal(b.zalo.status().login_at, a.zalo.status().login_at);
+    assert.equal(b.settings.getRaw("zalo_session"), null, "phiên đăng nhập Zalo chỉ nằm ở web chính"); assert.ok(!fs.existsSync(path.join(two, "zalo-dang-noi.txt")));
+
+    await a.groups.add(A, ["chung"]); await b.groups.add(B, ["chung", "rieng"]); await b.euGroups.add(B, ["au"]); assert.deepEqual([a.groups.active().length, b.groups.active().length], [1, 2]);
+    const hear = (...m) => m.forEach(x => z.session.h.onMessage(x)); hear(msg("chung", order({ company: "Xưởng Chung" }), 0), msg("rieng", order({ company: "Xưởng Riêng" }), 0), msg("au", "ĐƠN HÀNG BA LAN\nCông việc: Đóng gói thực phẩm\nSố lượng: 5 nam\nTuổi: 20-45\nLương: 5200 PLN/tháng", 0), msg("la", order(), 0));
+    await until("tin sang tới web hai tab", () => n(b, "eu_messages") === 1, 3000); assert.deepEqual([n(a, "zalo_messages"), n(b, "zalo_messages")], [1, 2], "nhóm chưa thêm thì không web nào lưu"); assert.deepEqual([b.zalo.status().heard.group, b.zalo.status().heard.kept], [4, 3]);
+    z.messages = [msg("rieng", order({ company: "Xưởng Tin Cũ" }), 5, { sender_name: "", sender_uid: "u9" })]; z.names = { u9: "Anh Nguồn" }; b.scanner.start(B); await b.scanner.promise; a.scanner.start(A); await a.scanner.promise;
+    const firms = s => s.db.all("SELECT company_name c FROM orders WHERE source='zalo' ORDER BY c").map(r => r.c); assert.deepEqual(firms(b), ["Xưởng Chung", "Xưởng Riêng", "Xưởng Tin Cũ"]); assert.deepEqual(firms(a), ["Xưởng Chung"]); assert.equal(b.db.get("SELECT source_officer x FROM orders WHERE company_name='Xưởng Tin Cũ'").x, "Anh Nguồn", "hỏi được tên người đăng");
+    b.euIntake.scan(B); await b.euIntake.promise; assert.equal(n(b, "eu_orders"), 2); assert.equal((await b.zalo.download("https://f.zdn.vn/a.jpg", 99)).toString(), "tải https://f.zdn.vn/a.jpg");
+    b.groups.remove(B, "chung"); assert.deepEqual([a.groups.active().length, firms(a).length, n(a, "zalo_messages")], [1, 1, 1], "gỡ nhóm ở web này không đụng web kia");
+
+    // Điện thoại chỉ gửi tin cũ cho một web một lúc, và chỉ xin nhóm của web đang hỏi.
+    let go; z.phoneWait = new Promise(r => { go = r; }); z.phoneMessages = [msg("rieng", order({ company: "Xưởng Điện Thoại" }), 20)]; b.zalo.syncPhone(B, 2); await until("điện thoại đang hỏi", () => /Đồng bộ ngay/.test(b.zalo.phoneStatus().text), 3000);
+    assert.deepEqual(z.phoneAsked.groupIds, ["rieng"]); assert.throws(() => a.zalo.syncPhone(A, 2), /Web kia đang lấy tin cũ/); go(); await b.zalo.phonePromise; assert.equal(b.zalo.phoneStatus().saved, 1); await b.scanner.promise; assert.ok(firms(b).includes("Xưởng Điện Thoại"));
+    z.phoneWait = new Promise(r => { go = r; }); a.zalo.syncPhone(A, 2); b.zalo.syncPhone(B, 2); await b.zalo.phonePromise; assert.match(b.zalo.phoneStatus().text, /Web kia đang lấy tin cũ/); go(); await a.zalo.phonePromise; assert.equal(a.zalo.phoneStatus().state, "done"); z.phoneWait = null;
+    await assert.rejects(b.zalo.line.call("disconnect"), /Không có lệnh/, "web hai tab chỉ nhờ đọc được, không điều khiển được Zalo");
+
+    // Web chính rớt mạng rồi tự nối lại, đổi tài khoản, ngắt hẳn: web hai tab theo ngay.
+    z.restoreFails = true; z.session.h.onClosed("network"); await until("web hai tab biết mất kết nối", () => !b.zalo.connected, 3000); assert.match(b.zalo.message, /Web chính đang mất kết nối Zalo/); z.restoreFails = false; await until("nối lại cả hai", () => a.zalo.connected && b.zalo.connected, 3000);
+    z.account = { uid: "7", name: "Zalo Mới", phone_tail: "777" }; a.zalo.startQr(A); await until("theo tài khoản mới", () => b.zalo.account.name === "Zalo Mới" && b.zalo.connected, 3000);
+    a.zalo.disconnect(A); await until("ngắt theo", () => !b.zalo.connected, 3000); assert.match(b.zalo.message, /Web chính chưa nối Zalo/);
+  } finally { await b.stop(); await a.stop(); }
+});
+
+test("Web hai tab vẫn nối được Zalo riêng: quét trùng Zalo web chính thì giữ dùng chung, bỏ Zalo riêng thì về dùng chung", async t => {
+  const dir = tmp("tw-rieng-"), two = twoDir(dir); t.after(() => rm(dir)); await before(dir); prepareTwo(dir); const z = new FakeZalo(), z2 = new FakeZalo(), a = system("", dir, { zalo: z }), b = system("hai-ben", two, { zalo: z2, host: dir }), B = boss(b); a.settings.removeRaw("zalo_session"); let told = 0; b.zalo.onTaken = () => { told++; };
+  try {
+    // Web chính chưa nối: bấm lấy mã rồi hủy thì quay về chờ web chính.
+    pair(a, b); z2.autoLogin = false; b.zalo.startQr(B); assert.equal(b.zalo.shared, "own"); b.zalo.cancelQr(); assert.equal(b.zalo.shared, "wait"); z2.autoLogin = true; a.zalo.startQr(boss(a)); await until("dùng chung", () => b.zalo.connected, 3000); assert.throws(() => b.zalo.disconnect(B), /Zalo này nối ở web chính/);
+    b.zalo.startQr(B); await until("từ chối quét trùng", () => b.zalo.swap && b.zalo.swap.state === "error", 3000); assert.match(b.zalo.swap.message, /dùng chung được nên không cần quét/); assert.equal(told, 1); assert.deepEqual([b.zalo.connected, b.zalo.shared], [true, "on"]); b.zalo.cancelQr();
+    z2.account = { uid: "2", name: "Zalo Riêng", phone_tail: "222" }; b.zalo.startQr(B); await until("nối Zalo riêng", () => b.zalo.shared === "own" && b.zalo.connected, 3000); assert.equal(b.zalo.hasSavedSession(), true);
+    a.zalo.disconnect(boss(a)); await sleep(50); assert.deepEqual([b.zalo.connected, b.zalo.account.name], [true, "Zalo Riêng"], "Zalo riêng không phụ thuộc web chính"); a.zalo.startQr(boss(a)); await until("web chính nối lại", () => a.zalo.connected, 3000);
+    b.zalo.disconnect(B); await until("về dùng chung", () => b.zalo.shared === "on" && b.zalo.connected, 3000); assert.deepEqual([b.zalo.account.name, b.zalo.hasSavedSession(), z2.session.stopped], ["Zalo Phụ Thử", false, true]); assert.ok(!fs.existsSync(path.join(two, "zalo-dang-noi.txt")));
+  } finally { await b.stop(); await a.stop(); }
 });

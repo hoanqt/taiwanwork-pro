@@ -167,13 +167,16 @@
 
   // ---------- Tài khoản Zalo đang nối ----------
   const zaloName = a => `<strong>${esc(a.name)}</strong>${a.phone_tail ? ` (số cuối ${esc(a.phone_tail)})` : ""}`;
+  /** Trang Kết nối Zalo của web kia. */
+  const otherZalo = () => esc(`${CFG.webKia ? CFG.webKia.url : ""}#zalo`);
   const openZalo = label => `<a class="btn btn-zalo" href="${TWApp.zalo}">${label}</a>`;
   /**
    * Khung dùng chung cho trang Quét đơn và Kết nối Zalo: đang nối Zalo nào, nối lần đầu, đổi sang Zalo khác.
-   * Đổi Zalo thì tài khoản cũ vẫn chạy tới khi tài khoản mới đăng nhập xong. full = có thêm nút ngắt kết nối. changed = gọi khi tài khoản hoặc tình trạng nối đã đổi.
+   * Đổi Zalo thì tài khoản cũ vẫn chạy tới khi tài khoản mới đăng nhập xong. full = có thêm nút ngắt kết nối.
+   * Hai web dùng chung một Zalo do web chính nối (z.shared): web hai tab chỉ xem đang dùng Zalo nào, đổi và ngắt làm ở web chính. Muốn thì vẫn nối được Zalo riêng. changed = gọi khi tài khoản hoặc tình trạng nối đã đổi.
    */
   function zaloPanel(el, ok, { full = false, note = "", changed = () => {} } = {}) {
-    let last = "", was = null, t = null; const BUSY = ["connecting", "waiting_qr", "scanned"], can = may("zalo.connect"), here = TWApp.phone(), eu = side === "chau_au";
+    let last = "", was = null, t = null, own = false; const BUSY = ["connecting", "waiting_qr", "scanned"], can = may("zalo.connect"), here = TWApp.phone(), eu = side === "chau_au", kia = CFG.webKia ? esc(CFG.webKia.ten) : "";
     const steps = (l, first) => {
       if (l.state === "waiting_qr" && l.qr) {
         const img = `<img class="qr" src="${esc(l.qr)}" alt="Mã QR đăng nhập Zalo">`;
@@ -181,22 +184,25 @@
           : `<div class="same">${img}<ol class="ins-steps"><li>Mở Zalo trên điện thoại, bấm biểu tượng quét mã QR.</li><li>Quét mã này, bấm <strong>Đăng nhập</strong>.</li></ol><p class="muted">Mã dùng được khoảng một phút rưỡi, hết hạn thì lấy mã mới.</p></div>`;
       }
       if (BUSY.includes(l.state)) return "";
-      return first ? `<ol class="ins-steps"><li>Mở Zalo trên điện thoại, xem đã đăng nhập đúng Zalo có các nhóm đơn chưa. Zalo hỏi số điện thoại thì đăng nhập trước.${CFG.webKia ? ` Không dùng Zalo đang nối ở ${esc(CFG.webKia.ten)}: một tài khoản chỉ nối được một web.` : ""}${here ? `<br>${openZalo("Mở Zalo")}` : ""}</li><li>Quay lại đây bấm <strong>Lấy mã QR</strong>.</li></ol>` : "";
+      return first ? `<ol class="ins-steps"><li>Mở Zalo trên điện thoại, xem đã đăng nhập đúng Zalo có các nhóm đơn chưa. Zalo hỏi số điện thoại thì đăng nhập trước.${own ? ` Không quét Zalo đang nối ở ${kia}: Zalo đó web này dùng chung được, khỏi quét.` : ""}${here ? `<br>${openZalo("Mở Zalo")}` : ""}</li><li>Quay lại đây bấm <strong>Lấy mã QR</strong>.</li></ol>` : "";
     };
     const draw = z => {
-      const on = z.state === "connected", l = z.swap || (on ? null : z), busy = l && BUSY.includes(l.state), miss = z.groups_missing || [];
-      const sig = JSON.stringify([z.state, z.message, z.account, z.swap, z.qr, miss]); if (sig === last) return; last = sig;
-      const top = on ? `<p class="zl-now">${st("connected", "Đã nối")} Zalo ${zaloName(z.account)}</p>${miss.length ? `<div class="warn bad"><span>Zalo này không có trong ${miss.length} nhóm đang dùng: ${esc(miss.slice(0, 3).join(", "))}${miss.length > 3 ? "..." : ""}. Những nhóm đó sẽ không có tin.</span>${may("groups.manage") ? `<button class="btn btn-outline btn-sm" data-act="to" data-p="${eu ? "eusources" : "sources"}">Chọn nhóm của Zalo này</button>` : ""}</div>` : ""}${note}`
+      const on = z.state === "connected", l = z.swap || (on ? null : z), busy = l && BUSY.includes(l.state), miss = z.groups_missing || [], wait = z.shared === "wait"; own = z.shared === "own";
+      const sig = JSON.stringify([z.state, z.message, z.account, z.swap, z.qr, z.shared, miss]); if (sig === last) return; last = sig;
+      const top = on ? `<p class="zl-now">${st("connected", "Đã nối")} Zalo ${zaloName(z.account)}</p>${miss.length ? `<div class="warn bad"><span>Zalo này không có trong ${miss.length} nhóm đang dùng: ${esc(miss.slice(0, 3).join(", "))}${miss.length > 3 ? "..." : ""}. Những nhóm đó sẽ không có tin.</span>${may("groups.manage") ? `<button class="btn btn-outline btn-sm" data-act="to" data-p="${eu ? "eusources" : "sources"}">Chọn nhóm của Zalo này</button>` : ""}</div>` : ""}${z.shared === "on" ? `<p class="muted">Dùng chung Zalo của ${kia}. Nhóm, tin và đơn của hai web vẫn để riêng.${can ? ` Đổi hay ngắt Zalo thì làm ở <a href="${otherZalo()}">quản trị ${kia}</a>.` : ""}</p>` : z.shared === "lend" && full ? `<p class="muted">${kia[0].toUpperCase() + kia.slice(1)} dùng chung Zalo này. Nhóm, tin và đơn của hai web vẫn để riêng.</p>` : ""}${note}`
         : `<p class="zl-now">${st(z.state === "error" ? "error" : "pending", busy ? "Đang chờ đăng nhập" : "Chưa nối Zalo")} ${esc(z.message || "Nối Zalo để quét được đơn trong nhóm.")}</p>${z.account && !busy ? `<p class="muted">Lần trước nối Zalo ${zaloName(z.account)}.</p>` : ""}`;
-      const login = !l ? "" : !can ? '<p class="muted">Nhờ Super Admin nối Zalo.</p>' : `${on ? `<div class="same"><p><strong>Đổi sang Zalo khác.</strong> ${esc(l.message)}</p></div>` : ""}${steps(l, !on)}`;
+      const login = !l || (wait && l === z) ? "" : !can ? '<p class="muted">Nhờ Super Admin nối Zalo.</p>' : `${on ? `<div class="same"><p><strong>Đổi sang Zalo khác.</strong> ${esc(l.message)}</p></div>` : ""}${steps(l, !on)}`;
       const btn = [];
       if (can) {
         if (busy) btn.push('<button class="btn btn-outline" data-act="zstop">Hủy</button>');
-        else {
+        else if (!z.swap && (wait || z.shared === "on")) {
+          if (wait) btn.push(`<a class="btn btn-brand" href="${otherZalo()}">${z.state === "error" ? "Xem" : "Nối"} Zalo ở ${kia}</a>`); if (full) btn.push('<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo riêng cho web này</button>');
+        } else {
           if (l) btn.push(`<button class="btn btn-brand" data-act="zqr">${on ? "Lấy mã QR mới" : "Lấy mã QR"}</button>`); else btn.push('<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo khác</button>');
           if (!on && z.has_saved_session) btn.push('<button class="btn btn-outline" data-act="zagain">Nối lại Zalo cũ</button>');
           if (on && l) btn.push('<button class="btn btn-outline" data-act="zstop">Giữ Zalo cũ</button>');
-          if (on && full && !l) btn.push('<button class="btn btn-danger btn-sm" data-act="zoff">Ngắt kết nối</button>');
+          if (own && !z.swap) btn.push(`<button class="btn btn-outline btn-sm" data-act="zshare">Dùng chung Zalo của ${kia}</button>`);
+          else if (on && full && !l) btn.push('<button class="btn btn-danger btn-sm" data-act="zoff">Ngắt kết nối</button>');
         }
       }
       el.innerHTML = `${top}${login}${btn.length ? `<div class="row" style="margin-top:12px;">${btn.join("")}</div>` : ""}`;
@@ -215,7 +221,8 @@
     };
     const acts = {
       saveqr, to: d => go(d.p), zqr: async () => { await now(api("POST", "/admin/zalo/qr")); el.scrollIntoView({ block: "start" }); }, zstop: () => now(api("POST", "/admin/zalo/qr/cancel")), zagain: () => now(api("POST", "/admin/zalo/reconnect")),
-      zoff: () => { confirmBox("Ngắt kết nối Zalo?", "Hệ thống sẽ ngừng nhận tin và quên phiên đăng nhập này. Muốn dùng lại phải quét mã QR.", "Ngắt kết nối", () => now(api("POST", "/admin/zalo/disconnect"))); }
+      zoff: () => { confirmBox("Ngắt kết nối Zalo?", `${kia ? "Cả hai web" : "Hệ thống"} sẽ ngừng nhận tin và quên phiên đăng nhập này. Muốn dùng lại phải quét mã QR.`, "Ngắt kết nối", () => now(api("POST", "/admin/zalo/disconnect"))); },
+      zshare: () => { confirmBox(`Dùng chung Zalo của ${CFG.webKia.ten}?`, `Web này quên Zalo riêng và đọc tin qua Zalo đang nối ở ${CFG.webKia.ten}. Nhóm nào Zalo đó không tham gia thì không có tin mới. Đơn đã lấy giữ nguyên.`, "Dùng chung", () => now(api("POST", "/admin/zalo/disconnect"))); }
     };
     return { acts, tick };
   }
@@ -416,7 +423,7 @@
 
   // ---------- Các phần nằm ở tệp riêng, dùng chung bộ công cụ T ----------
   const T = {
-    $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, download, setSide, installPanel, installActs, zaloPanel, zaloName, openZalo, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page, side: () => side,
+    $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, download, setSide, installPanel, installActs, zaloPanel, zaloName, openZalo, otherZalo, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page, side: () => side,
     officers: officersHere, mine: () => (officersHere().some(u => u.id === me.id && u.care) ? me.id : null), sourcesPage: () => (side === "chau_au" ? "eusources" : "sources"),
     /** Những chỗ đơn hay thiếu. Khóa phải khớp GAPS ở server/order-list.js. */
     gaps: { missing: "Thiếu thông tin", officer: "Chưa giao cán bộ", fee: "Chưa ghi phí", supplier: "Chưa rõ đơn vị tuyển", similar: "Nghi trùng" }
