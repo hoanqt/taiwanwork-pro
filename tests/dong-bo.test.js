@@ -64,13 +64,13 @@ test("Đồng bộ: số điện thoại, khóa và giấy tờ để nhầm ch�
 });
 
 test("Bản lưu: lưu đúng bản đang chạy, quay về đúng nội dung, không đụng khi cấu trúc dữ liệu đã đổi", async () => {
-  const w = world(); w.live = w.top().slice(0, 7);
-  const name = /ban-luu-[\d-]+/.exec(await keep({ ...w.o, message: "Bản tốt" }))[0]; assert.match(await keep(w.o), /đã được lưu từ trước/); assert.equal(git(w.far, "rev-parse", `${name}^{commit}`), w.top());
-  w.fromPhone("server/hong.js", "lỗi"); w.fromPhone("server/a.js", "hỏng"); pull(w.o); w.live = w.top().slice(0, 7); assert.match(await keep(w.o), new RegExp(`${name}-2`)); assert.match(list(w.o), /Bản tốt/);
+  const w = world(), first = w.top(); w.live = first.slice(0, 7);
+  const name = /ban-luu-[\d-]+/.exec(await keep(w.o))[0]; assert.match(await keep(w.o), /đã được lưu từ trước/); assert.equal(git(w.far, "rev-parse", `claude/${name}`), w.top());
+  w.fromPhone("server/hong.js", "lỗi"); w.fromPhone("server/a.js", "hỏng"); pull(w.o); w.live = w.top().slice(0, 7); assert.match(await keep(w.o), new RegExp(`${name}-2`)); assert.match(list(w.o), new RegExp(`${name}-2 [\\s\\S]*\\n${name} .*đầu`)); assert.equal(git(w.far, "rev-parse", `claude/${name}`), first, "bản lưu cũ không bị đè");
   w.write(w.pc, "server/a.js", "dở"); await assert.rejects(back({ ...w.o, name }), /chưa đưa lên/); git(w.pc, "checkout", "-q", "."); await assert.rejects(back({ ...w.o, name: "ban-luu-la" }), /Không có bản lưu/);
   const top = w.top(); await assert.rejects(back({ ...w.o, name, test: async () => false }), /chưa đạt/); assert.equal(git(w.pc, "rev-parse", "HEAD"), top); assert.equal(w.read(w.pc, "server/a.js"), "hỏng");
-  assert.match(await back({ ...w.o, name }), /XONG/); assert.equal(git(w.far, "diff", name, "n"), "", "giống hệt bản lưu"); assert.ok(!fs.existsSync(path.join(w.pc, "server/hong.js"))); assert.equal(git(w.far, "merge-base", top, "n"), top, "lịch sử còn đủ");
-  assert.match(await back({ ...w.o, name }), /không cần quay về/);
+  assert.match(await back({ ...w.o, name }), /XONG/); assert.equal(git(w.far, "diff", `claude/${name}`, "n"), "", "giống hệt bản lưu"); assert.ok(!fs.existsSync(path.join(w.pc, "server/hong.js"))); assert.equal(git(w.far, "merge-base", top, "n"), top, "lịch sử còn đủ");
+  assert.match(await back({ ...w.o, name: `claude/${name}` }), /không cần quay về/, "gõ tên có hay không có claude/ đều được");
   w.fromPhone("server/db.js", "const MIGRATIONS = [\n  `A`,\n  `B`\n];\n"); await assert.rejects(back({ ...w.o, name }), /cách cất dữ liệu đã đổi/); w.end();
 });
 

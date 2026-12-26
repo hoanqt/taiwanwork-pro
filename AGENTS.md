@@ -28,7 +28,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 - Số hotline nằm trong mục Cài đặt (hai ô), không viết vào code. Thông tin đơn (thẻ, chi tiết, khung chat, dữ liệu `/public/orders`) chỉ có tên cán bộ phụ trách, không có số. Số chỉ trả về từ `/public/contact` khi khách bấm Liên hệ; đơn không có cán bộ thì là hotline.
 - Đẩy lên nhánh `claude/he-thong-that` là đưa lên web thật: máy đang giữ web tự lấy commit đạt kiểm thử trong vài phút. Đưa lên bằng `node scripts/dong-bo.js len-web "mô tả"`, không `git push` tay. Việc dang dở thì để ở nhánh khác.
 - Kho GitHub này công khai. Không thêm dữ liệu khách, tệp Word, Excel, ảnh giấy tờ. `len-web` chặn số điện thoại, khóa và để lại tệp lạ; ca thử dùng số `0900000xxx`.
-- Trước thay đổi lớn hoặc khó quay lại, chạy `node scripts/dong-bo.js luu "mô tả"` để lưu bản web thật đang chạy tốt.
+- Trước thay đổi lớn hoặc khó quay lại, chạy `node scripts/dong-bo.js luu` để lưu bản web thật đang chạy tốt.
 - Không đưa `KHOI-TAO-MAY-CHU.txt` hay thư mục `data/` lên git.
 - Không bao giờ để hai máy cùng chạy web: hai dữ liệu tách đôi và Zalo bị nối hai nơi. `DA-CHUYEN-MAY-CHU.txt` và `CHO-MAY-MOI.json` trong `data/` là chốt chặn, đừng xóa khi máy kia còn chạy.
 - Không tạo `data/tu-cap-nhat.txt` trong thư mục đang được sửa trực tiếp: tự cập nhật dùng `git reset --hard`. Có sửa tay thì nó tự dừng, nhưng đừng dựa vào điều đó.

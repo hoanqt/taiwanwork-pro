@@ -1,7 +1,7 @@
 /**
  * Giữ thư mục này và GitHub khớp nhau, để sửa ở máy nào cũng ra cùng một web. Không bao giờ ghi đè phần đang sửa dở.
  *   lay: lấy bản mới nhất về   |   len-web "mô tả": kiểm thử, đưa bản sửa lên GitHub, chờ web thật chạy bản đó
- *   luu "mô tả": lưu lại bản web thật đang chạy   |   ds: xem các bản lưu   |   quay-ve TÊN: đưa web về bản lưu
+ *   luu: lưu lại bản web thật đang chạy   |   ds: xem các bản lưu   |   quay-ve TÊN: đưa web về bản lưu
  */
 const fs = require("fs");
 const path = require("path");
@@ -127,34 +127,41 @@ async function deploy({ root = ROOT, branch = BRANCH, message = "", say = consol
   const s = await live(sha); return LIVE[s](short(sha));
 }
 
-const TAG = /^ban-luu-[\w.-]+$/;
+const SAVED = "claude/ban-luu-", savedName = ref => ref.replace(/^.*(?=ban-luu-)/, "");
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-/** Bản lưu là nhãn cố định trên GitHub, trỏ vào đúng bản web thật đang chạy. */
-async function keep({ root = ROOT, message = "", version = liveVersion } = {}) {
-  const g = repo(root); g.raw(["fetch", "-q", "--tags", "origin"]); const v = await version(); if (!v) throw new Stop("Chưa hỏi được web thật đang chạy bản nào, nên chưa lưu.");
-  const sha = g.raw(["rev-parse", "-q", "--verify", `${v}^{commit}`]).stdout.trim(); if (!sha) throw new Stop(`Máy này chưa có bản ${v}. Lấy bản mới nhất rồi thử lại.`);
-  const had = g.lines("tag", "--points-at", sha).find(t => TAG.test(t)); if (had) return `Bản đang chạy ${v} đã được lưu từ trước: ${had}`;
-  let name = `ban-luu-${today()}`; for (let i = 2; g.ok("rev-parse", "-q", "--verify", `refs/tags/${name}`); i++) name = `ban-luu-${today()}-${i}`;
-  g.git(...NAME, "tag", "-a", name, sha, "-m", message.trim() || "Bản web thật đang chạy tốt");
-  const p = g.raw(["push", "-q", "origin", `refs/tags/${name}`]); if (p.status !== 0) { g.git("tag", "-d", name); throw new Stop(`GitHub chưa nhận bản lưu: ${p.stderr.trim().slice(-300)}`); }
-  return `Đã lưu bản đang chạy ${v} với tên ${name}`;
+/** Các bản lưu đang có trên GitHub: [{ name, sha, subject }], mới nhất trước. */
+function saved(g) {
+  if (!g.ok("fetch", "-q", "--prune", "origin", `+refs/heads/${SAVED}*:refs/remotes/origin/${SAVED}*`)) throw new Stop("Chưa hỏi được GitHub, có thể do mất mạng.");
+  return g.lines("for-each-ref", "--sort=-refname", "--format=%(refname) %(objectname) %(contents:subject)", `refs/remotes/origin/${SAVED}*`).map(l => { const [ref, sha, ...t] = l.split(" "); return { name: savedName(ref), sha, subject: t.join(" ") }; });
 }
-function list({ root = ROOT } = {}) { const g = repo(root); g.raw(["fetch", "-q", "--tags", "origin"]); return g.lines("tag", "-l", "ban-luu-*", "--sort=-creatordate", "--format=%(refname:short)  %(contents:subject)").join("\n") || "Chưa có bản lưu nào."; }
+const listText = all => all.map(x => `${x.name}  (bản ${short(x.sha)}: ${x.subject})`).join("\n") || "Chưa có bản lưu nào.";
+const list = ({ root = ROOT } = {}) => listText(saved(repo(root)));
+/** Bản lưu là một nhánh riêng trên GitHub, trỏ vào đúng bản web thật đang chạy, tạo xong thì không ai sửa vào đó. */
+async function keep({ root = ROOT, version = liveVersion } = {}) {
+  const g = repo(root), all = saved(g), v = await version(); if (!v) throw new Stop("Chưa hỏi được web thật đang chạy bản nào, nên chưa lưu.");
+  const sha = g.raw(["rev-parse", "-q", "--verify", `${v}^{commit}`]).stdout.trim(); if (!sha) throw new Stop(`Máy này chưa có bản ${v}. Lấy bản mới nhất rồi thử lại.`);
+  const had = all.find(x => x.sha === sha); if (had) return `Bản đang chạy ${v} đã được lưu từ trước: ${had.name}`;
+  let day = today(), n = 1; const name = () => `ban-luu-${day}${n > 1 ? `-${n}` : ""}`; while (all.some(x => x.name === name())) n++;
+  // Phần "=...:" trống nghĩa là chỉ tạo khi trên GitHub chưa có tên này, không bao giờ đè lên bản lưu cũ.
+  const ref = `refs/heads/claude/${name()}`, p = g.raw(["push", "-q", `--force-with-lease=${ref}:`, "origin", `${sha}:${ref}`]);
+  if (p.status !== 0) throw new Stop(`GitHub chưa nhận bản lưu: ${p.stderr.trim().slice(-300)}`);
+  return `Đã lưu bản đang chạy ${v} với tên ${name()}`;
+}
 
 const steps = text => (/const MIGRATIONS = \[([\s\S]*?)\n\];/.exec(text) || ["", ""])[1];
 /** Quay về bằng một bản sửa mới có nội dung y như bản lưu, nên lịch sử còn đủ và vẫn đi qua kiểm thử. Dữ liệu trên web không bị đụng tới. */
 async function back({ root = ROOT, branch = BRANCH, name = "", say = console.log, test = defaultTest(root, say), live = waitLive } = {}) {
-  const g = open(root, branch), next = fetchNew(g, branch); g.raw(["fetch", "-q", "--tags", "origin"]);
-  if (!TAG.test(name) || !g.ok("rev-parse", "-q", "--verify", `refs/tags/${name}`)) throw new Stop(`Không có bản lưu "${name}". Các bản đang có:\n${list({ root })}`);
+  const g = open(root, branch), next = fetchNew(g, branch), all = saved(g), old = all.find(x => x.name === savedName(name));
+  if (!old) throw new Stop(`Không có bản lưu "${name}". Các bản đang có:\n${listText(all)}`);
   if (dirty(g).length || g.count(`${next}..HEAD`)) throw new Stop("Máy này còn phần sửa chưa đưa lên, chưa quay về để không làm mất.");
   if (g.count(`HEAD..${next}`)) g.git("merge", "-q", "--ff-only", next);
   const db = ref => steps(g.raw(["show", `${ref}:server/db.js`]).stdout || "");
-  if (db("HEAD") !== db(name)) throw new Stop("Từ bản lưu đó đến nay cách cất dữ liệu đã đổi, bản cũ không mở được dữ liệu mới. Cần sửa lỗi trên bản hiện tại thay vì quay về.");
-  g.git("read-tree", "-m", "-u", "HEAD", `${name}^{tree}`);
-  if (g.ok("diff", "--cached", "--quiet")) return `Web đang giống hệt ${name}, không cần quay về.`;
-  commit(g, root, `Quay về ${name}`);
+  if (db("HEAD") !== db(old.sha)) throw new Stop("Từ bản lưu đó đến nay cách cất dữ liệu đã đổi, bản cũ không mở được dữ liệu mới. Cần sửa lỗi trên bản hiện tại thay vì quay về.");
+  g.git("read-tree", "-m", "-u", "HEAD", `${old.sha}^{tree}`);
+  if (g.ok("diff", "--cached", "--quiet")) return `Web đang giống hệt ${old.name}, không cần quay về.`;
+  commit(g, root, `Quay về ${old.name}`);
   let sha; try { sha = await send({ g, root, branch, test, say }); } catch (e) { g.git("reset", "-q", "--keep", next); throw e; }
-  say(`Đã đưa bản ${short(sha)} lên GitHub, nội dung như ${name}. Chờ web thật cập nhật...`);
+  say(`Đã đưa bản ${short(sha)} lên GitHub, nội dung như ${old.name}. Chờ web thật cập nhật...`);
   return LIVE[await live(sha)](short(sha));
 }
 
@@ -162,10 +169,10 @@ async function main([cmd = "", ...rest]) {
   const message = rest.join(" ");
   if (cmd === "lay") return pull();
   if (cmd === "len-web") return deploy({ message });
-  if (cmd === "luu") return keep({ message });
+  if (cmd === "luu") return keep();
   if (cmd === "ds") return list();
   if (cmd === "quay-ve") return back({ name: rest[0] });
-  throw new Stop('Lệnh có: lay | len-web "mô tả" | luu "mô tả" | ds | quay-ve TÊN-BẢN-LƯU');
+  throw new Stop('Lệnh có: lay | len-web "mô tả" | luu | ds | quay-ve TÊN-BẢN-LƯU');
 }
 // Lệnh "lay" chạy tự động khi mở Claude Code, nên có vướng gì cũng chỉ báo, không coi là lỗi.
 if (require.main === module) main(process.argv.slice(2)).then(t => console.log(t), e => { console.log(e instanceof Stop ? e.message : `Lỗi: ${e.message}`); if (process.argv[2] !== "lay") process.exitCode = 1; });
