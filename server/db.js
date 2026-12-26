@@ -413,6 +413,82 @@ const MIGRATIONS = [
   );
   CREATE UNIQUE INDEX idx_eu_order_content ON eu_orders(content_key) WHERE status <> 'archived';
   CREATE INDEX idx_eu_order_status ON eu_orders(status, updated_at);
+  `,
+  // 10. Nạp đơn châu Âu từ tệp và nhóm Zalo. Nhóm, tin, tệp để ở bảng riêng: hai bên không đọc được của nhau, bản cũ khi quay về cũng không quét nhầm.
+  `
+  ALTER TABLE eu_orders ADD COLUMN source TEXT NOT NULL DEFAULT 'manual';
+  ALTER TABLE eu_orders ADD COLUMN group_id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_orders ADD COLUMN sender_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_orders ADD COLUMN posted_at TEXT;
+  ALTER TABLE eu_orders ADD COLUMN raw_text TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_orders ADD COLUMN read_json TEXT NOT NULL DEFAULT '';
+  CREATE TABLE eu_groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','removed')),
+    officer_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    supplier TEXT NOT NULL DEFAULT '',
+    member_count INTEGER,
+    last_scan_at TEXT,
+    added_by TEXT NOT NULL DEFAULT '',
+    added_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE eu_messages (
+    group_id TEXT NOT NULL REFERENCES eu_groups(id),
+    msg_id TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    sender_uid TEXT NOT NULL DEFAULT '',
+    sender_name TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'text',
+    text TEXT NOT NULL DEFAULT '',
+    file_url TEXT NOT NULL DEFAULT '',
+    file_name TEXT NOT NULL DEFAULT '',
+    file_size INTEGER,
+    tries INTEGER NOT NULL DEFAULT 0,
+    received_at TEXT NOT NULL,
+    processed_at TEXT,
+    PRIMARY KEY (group_id, msg_id)
+  );
+  CREATE INDEX idx_eu_messages_ts ON eu_messages(group_id, ts);
+  CREATE TABLE eu_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL,
+    sha TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('upload','zalo')),
+    group_id TEXT NOT NULL DEFAULT '',
+    sender_name TEXT NOT NULL DEFAULT '',
+    posted_at TEXT,
+    status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','reading','done','none','error')),
+    note TEXT NOT NULL DEFAULT '',
+    ocr INTEGER NOT NULL DEFAULT 0,
+    on_disk INTEGER NOT NULL DEFAULT 1,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_eu_files_sha ON eu_files(sha);
+  CREATE TABLE eu_order_files (
+    file_id INTEGER NOT NULL REFERENCES eu_files(id) ON DELETE CASCADE,
+    order_id INTEGER NOT NULL REFERENCES eu_orders(id) ON DELETE CASCADE,
+    result TEXT NOT NULL CHECK (result IN ('pending','duplicate')),
+    PRIMARY KEY (file_id, order_id)
+  );
+  CREATE INDEX idx_eu_order_files_order ON eu_order_files(order_id);
+  CREATE TABLE eu_scans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    status TEXT NOT NULL CHECK (status IN ('running','done','cancelled','interrupted','error')),
+    window TEXT NOT NULL DEFAULT 'new',
+    user_name TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL DEFAULT '',
+    report_json TEXT NOT NULL DEFAULT '',
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+  );
   `
 ];
 

@@ -1,0 +1,123 @@
+/**
+ * Lấy chữ ra khỏi tệp: ảnh, PDF, Word, Excel, tệp chữ. Tất cả chạy ngay trên máy giữ web, không gửi tệp cho dịch vụ nào.
+ * Bảng được giữ dạng các ô cách nhau bằng tab, sang trang là \f, để server/europe/parser.js biết ô nào là tên mục, ô nào là nội dung.
+ */
+const path = require("path");
+const { AppError } = require("../errors");
+const { textFromBlocks } = require("./ocr-layout");
+const { fixOcr } = require("./parser");
+
+const MAX_BYTES = 20e6, MAX_UNZIPPED = 250e6, MAX_PIXELS = 60e6, MAX_PAGES = 15, MAX_SCANS = 8, PASS_MS = 180e3, IDLE_MS = 3 * 60e3;
+const bad = (m, code = "BAD_FILE") => new AppError(400, m, code);
+const letters = t => (String(t).match(/[\p{L}\p{N}]/gu) || []).length;
+
+/** Nhìn nội dung chứ không tin đuôi tệp. */
+function kindOf(buf, name = "") {
+  const h = buf.subarray(0, 16), hex = Buffer.from(h).toString("hex"), text = Buffer.from(h).toString("latin1"), ext = (/\.([a-z0-9]{2,5})$/i.exec(name) || [])[1]?.toLowerCase() || "";
+  if (text.includes("%PDF") || Buffer.from(buf.subarray(0, 1024)).toString("latin1").includes("%PDF-")) return "pdf";
+  if (hex.startsWith("89504e47")) return "png"; if (hex.startsWith("ffd8ff")) return "jpg"; if (text.startsWith("RIFF") && text.slice(8, 12) === "WEBP") return "webp"; if (text.startsWith("BM") && ext === "bmp") return "bmp";
+  if (text.slice(4, 8) === "ftyp" && /heic|heix|mif1|msf1|hevc/.test(text.slice(8, 12))) throw bad("Ảnh kiểu HEIC của iPhone chưa đọc được. Hãy chụp màn hình ảnh đó, hoặc gửi ảnh qua Zalo rồi tải về.");
+  if (hex.startsWith("504b0304")) { const names = Buffer.from(buf).toString("latin1"); return names.includes("word/document") ? "docx" : names.includes("xl/workbook") ? "xlsx" : zipBad(); }
+  if (hex.startsWith("d0cf11e0")) { if (ext === "xls") throw bad("Tệp Excel đời cũ (.xls) chưa đọc được. Mở tệp, bấm Lưu thành (Save As), chọn dạng .xlsx rồi gửi lại."); return "doc"; }
+  if (["txt", "csv", "tsv"].includes(ext)) return "txt";
+  throw bad("Loại tệp này chưa đọc được. Hãy dùng ảnh (JPG, PNG), PDF, Word (.docx, .doc), Excel (.xlsx) hoặc tệp chữ (.txt).");
+}
+const zipBad = () => { throw bad("Tệp nén này không phải Word hay Excel. Hãy giải nén rồi gửi từng tệp."); };
+/** Tệp Word, Excel là tệp nén. Cộng dung lượng thật ghi trong mục lục, quá lớn thì không mở, để không làm đầy bộ nhớ máy giữ web. */
+function checkZip(buf) {
+  let total = 0; for (let i = 0; (i = buf.indexOf("PK\u0001\u0002", i, "latin1")) >= 0 && i + 46 <= buf.length; i += 46) total += buf.readUInt32LE(i + 24);
+  if (total > MAX_UNZIPPED) throw bad("Tệp này bung ra quá lớn nên không mở. Hãy chép phần đơn hàng sang một tệp mới.");
+}
+/** Kích thước ảnh đọc từ phần đầu tệp. */
+function pixelsOf(buf, kind) {
+  if (kind === "png") return buf.readUInt32BE(16) * buf.readUInt32BE(20);
+  if (kind === "jpg") for (let i = 2; i + 9 < buf.length;) { if (buf[i] !== 0xff) { i++; continue; } const m = buf[i + 1]; if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return buf.readUInt16BE(i + 5) * buf.readUInt16BE(i + 7); i += m === 0xff || (m >= 0xd0 && m <= 0xd9) ? (m === 0xff ? 1 : 2) : 2 + buf.readUInt16BE(i + 2); }
+  return 0;
+}
+
+const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }, plain = s => s.replace(/<[^>]+>/g, "").replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (all, d, x, n) => (d || x ? String.fromCodePoint(parseInt(d || x, d ? 10 : 16)) : NAMED[n] ?? all)).replace(/[ \t\u00a0]+/g, " ").trim();
+/** HTML của mammoth thành chữ: mỗi đoạn một dòng, mỗi hàng của bảng một dòng với các ô cách nhau bằng tab. */
+function htmlToText(html) {
+  const lines = s => s.replace(/<li[^>]*>/gi, "\n- ").replace(/<br\s*\/?>|<\/(?:p|h\d|li|ul|ol|div)>/gi, "\n").split("\n").map(plain).filter(Boolean), out = [];
+  for (const part of html.split(/(<table[\s\S]*?<\/table>)/i)) {
+    if (!/^<table/i.test(part)) { out.push(...lines(part)); continue; }
+    for (const row of part.match(/<tr[\s\S]*?<\/tr>/gi) || []) { const cells = (row.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/gi) || []).map(c => lines(c).map(x => x.replace(/^- /, "")).join("; ")); if (cells.length === 1) out.push(...lines(row)); else out.push(cells.join("\t")); }
+  }
+  return out.join("\n");
+}
+const cell = v => (v === null || v === undefined ? "" : v instanceof Date ? v.toISOString().slice(0, 10).split("-").reverse().join("/") : String(v)).replace(/\s*\r?\n\s*/g, "; ").replace(/\t/g, " ").trim();
+
+class FileReader {
+  /** ocr: thay bằng bản giả khi kiểm thử. */
+  constructor({ ocr = null, log = () => {} } = {}) { this.fake = ocr; this.log = log; this.engine = null; this.pdf = null; this.idle = null; this.line = Promise.resolve(); }
+
+  /** Đọc lần lượt từng tệp: máy giữ web là điện thoại, đọc nhiều ảnh cùng lúc thì hết bộ nhớ. */
+  read(buf, name = "") { const run = this.line.then(() => this._read(Buffer.from(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength ?? buf.length), name)); this.line = run.catch(() => {}); return run; }
+  async _read(buf, name) {
+    if (!buf.length) throw bad("Tệp rỗng."); if (buf.length > MAX_BYTES) throw bad(`Tệp quá lớn, tối đa ${MAX_BYTES / 1e6} MB.`, "TOO_BIG");
+    const kind = kindOf(buf, name);
+    try {
+      if (["png", "jpg", "webp", "bmp"].includes(kind)) { if (pixelsOf(buf, kind) > MAX_PIXELS) throw bad("Ảnh có kích thước quá lớn. Hãy chụp màn hình ảnh đó rồi gửi lại."); const r = await this._ocr(buf); return { kind, ocr: true, ...r, note: r.text ? "" : "Không thấy chữ nào trong ảnh." }; }
+      if (kind === "pdf") return { kind, ...await this._pdf(buf) };
+      if (kind === "docx") return { kind, ...await this._docx(buf) };
+      if (kind === "xlsx") { checkZip(buf); const sheets = await require("read-excel-file/node").default(buf); return { kind, ocr: false, note: "", text: sheets.map(s => s.data.map(r => r.map(cell)).filter(r => r.some(Boolean)).map(r => (r.filter(Boolean).length === 1 ? r.find(Boolean) : r.join("\t"))).join("\n")).filter(Boolean).join("\f") }; }
+      if (kind === "doc") { const d = await new (require("word-extractor"))().extract(buf); return { kind, ocr: false, note: "", text: [d.getBody(), d.getTextboxes ? d.getTextboxes() : ""].join("\n").replace(/\u0007/g, "\t").replace(/\r/g, "\n") }; }
+      return { kind, ocr: false, note: "", text: buf[0] === 0xff && buf[1] === 0xfe ? buf.toString("utf16le").slice(1) : buf.toString("utf8").replace(/^\ufeff/, "") };
+    } catch (err) {
+      if (err instanceof AppError) throw err; this.log(`Đọc tệp ${kind} lỗi:`, err && err.message);
+      throw bad(/password|encrypt/i.test(err && err.message) ? "Tệp đang đặt mật khẩu nên không mở được." : err && err.code === "OCR_SLOW" ? "Ảnh này đọc quá lâu. Hãy cắt bớt phần thừa hoặc gửi ảnh nhỏ hơn." : "Không mở được tệp này. Tệp có thể bị hỏng, hãy lưu lại rồi thử lần nữa.");
+    }
+  }
+
+  async _docx(buf) {
+    checkZip(buf); const mammoth = require("mammoth"), pics = [];
+    const r = await mammoth.convertToHtml({ buffer: buf }, { convertImage: mammoth.images.imgElement(async img => { if (pics.length < MAX_SCANS && /png|jpe?g|webp/.test(img.contentType)) pics.push(Buffer.from(await img.read("base64"), "base64")); return { src: "" }; }) });
+    let text = htmlToText(r.value), ocr = false, confidence;
+    // Nhiều người dán ảnh thông báo vào Word rồi gửi. Có sẵn chữ thì không đọc ảnh, vì ảnh trong đó thường là logo.
+    if (letters(text) < 150) for (const p of pics.filter(p => p.length > 15e3)) { const x = await this._ocr(p); if (letters(x.text) > 30) { text += `\f${x.text}`; ocr = true; confidence = Math.min(confidence ?? 100, x.confidence); } }
+    return { text: text.trim(), ocr, confidence, note: text.trim() ? "" : "Tệp Word không có chữ." };
+  }
+
+  async _pdf(buf) {
+    if (!this.pdf) { const { PDFiumLibrary } = require("@hyzyla/pdfium"); this.pdf = await PDFiumLibrary.init(); }
+    const doc = await this.pdf.loadDocument(buf), out = []; let scans = 0, ocr = false, confidence, note = "";
+    try {
+      const total = doc.getPageCount(); if (total > MAX_PAGES) note = `Tệp có ${total} trang, chỉ đọc ${MAX_PAGES} trang đầu.`;
+      for (let i = 0; i < Math.min(total, MAX_PAGES); i++) {
+        const page = doc.getPage(i), text = String(page.getText() || "").replace(/\r\n?/g, "\n"); if (letters(text) >= 40) { out.push(text); continue; }
+        if (scans++ >= MAX_SCANS) { note = `Chỉ đọc được ${MAX_SCANS} trang ảnh đầu tiên.`; continue; }
+        const { originalWidth: width } = page.getOriginalSize(), scale = Math.min(3, Math.max(1, 1700 / (width || 600))), pic = await page.render({ scale, render: "bitmap" }), r = await this._ocr(grayImage(pic));
+        out.push(r.text); ocr = true; confidence = Math.min(confidence ?? 100, r.confidence);
+      }
+    } finally { doc.destroy(); }
+    const text = out.join("\f").trim(); return { text, ocr, confidence, note: note || (letters(text) ? "" : "Tệp PDF không có chữ.") };
+  }
+
+  async _engine() {
+    clearTimeout(this.idle); if (this.engine) return this.engine;
+    const T = require("tesseract.js"), data = path.join(path.dirname(require.resolve("@tesseract.js-data/vie/package.json")), "4.0.0_best_int");
+    this.engine = await T.createWorker("vie", 1, { langPath: data, gzip: true, cacheMethod: "none", errorHandler: e => this.log("Bộ đọc chữ trong ảnh:", e && (e.message || e)) }); return this.engine;
+  }
+  /** Đọc hai lượt: lượt thường, và lượt bắt thêm chữ màu trên nền đậm hay gặp ở ảnh quảng cáo. */
+  async _ocr(buf) {
+    if (this.fake) return this.fake(buf);
+    const w = await this._engine(), passes = []; let timer;
+    try {
+      const slow = new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error("đọc quá lâu"), { code: "OCR_SLOW" })), PASS_MS * 2); });
+      const work = (async () => { for (const way of ["0", "2"]) { await w.setParameters({ tessedit_pageseg_mode: "4", preserve_interword_spaces: "1", thresholding_method: way, debug_file: "/dev/null" }); passes.push((await w.recognize(buf, {}, { blocks: true, text: false })).data.blocks); } })();
+      await Promise.race([work, slow]); const r = textFromBlocks(passes); return { text: fixOcr(r.text), confidence: r.confidence };
+    } catch (err) { await this.stop(); throw err; }
+    finally { clearTimeout(timer); if (this.engine) { this.idle = setTimeout(() => this.stop(), IDLE_MS); if (this.idle.unref) this.idle.unref(); } }
+  }
+  /** Trả lại bộ nhớ khi không dùng. */
+  async stop() { clearTimeout(this.idle); const w = this.engine; this.engine = null; if (w) await w.terminate().catch(() => {}); if (this.pdf) { try { this.pdf.destroy(); } catch { /* đã đóng */ } this.pdf = null; } }
+}
+
+/** Trang PDF vẽ ra thành ảnh xám dạng PGM: chỉ có phần đầu và các điểm ảnh, không cần thư viện nén ảnh. */
+function grayImage({ width, height, data }) {
+  const head = Buffer.from(`P5\n${width} ${height}\n255\n`, "latin1"), out = Buffer.alloc(head.length + width * height); head.copy(out);
+  for (let i = 0, k = head.length; k < out.length; i += 4, k++) out[k] = (data[i] * 28 + data[i + 1] * 151 + data[i + 2] * 77) >> 8;
+  return out;
+}
+
+module.exports = { FileReader, kindOf, htmlToText, MAX_BYTES };

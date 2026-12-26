@@ -32,9 +32,10 @@ const PHONE_ERRORS = [
   [/not connected|closed/i, "Mất kết nối tới Zalo. Vào mục Kết nối Zalo kiểm tra rồi thử lại."], [/not compatible|libzproto/, "Zalo vừa đổi phiên bản web nên cách lấy tin cũ tạm chưa dùng được. Tin mới vẫn đọc bình thường."]
 ];
 
-/** Giữ MỘT kết nối Zalo cho cả hệ thống. Chỉ lưu tin của nhóm đang được chọn. */
+/** Giữ MỘT kết nối Zalo cho cả hệ thống, dùng chung cho hai bên. Chỉ lưu tin của nhóm đang được chọn, tin của nhóm bên nào vào bảng của bên đó. */
 class ZaloService {
-  constructor({ db, settings, audit, groups, adapter, secretKey, sleep = ms => new Promise(r => setTimeout(r, ms)), pageDelayMs = 1200, maxPages = 20, retryMs = RETRY_MS, onLog = () => {}, onInfo = () => {} }) {
+  constructor({ db, settings, audit, groups, euGroups = null, adapter, secretKey, sleep = ms => new Promise(r => setTimeout(r, ms)), pageDelayMs = 1200, maxPages = 20, retryMs = RETRY_MS, onLog = () => {}, onInfo = () => {} }) {
+    this.sides = [groups, euGroups].filter(Boolean);
     Object.assign(this, { db, settings, audit, groups, adapter, secretKey, sleep, pageDelayMs, maxPages, retryMs, onLog, onInfo });
     this.state = "disconnected"; this.message = ""; this.account = null; this.session = null; this.qr = null; this.groupCache = null; this.attempt = 0; this.timer = null; this.epoch = 0;
     this.swap = null; this.loginRun = 0; this.joined = null;
@@ -44,11 +45,13 @@ class ZaloService {
   get connected() { return this.state === "connected" && !!this.session; }
   hasSavedSession() { return !!this.settings.getRaw(KEY); }
 
-  status({ withQr = false } = {}) {
-    return { state: this.state, message: this.message, account: this.account, has_saved_session: this.hasSavedSession(), login_at: this.settings.getRaw(LOGIN_AT), qr: withQr ? this.qr : null, heard: this.connected && this.session.heard ? { ...this.session.heard, kept: this.kept } : null, phone_reader: this.reader.state, groups_missing: this._missing(), swap: this.swap && { state: this.swap.state, message: this.swap.message, qr: withQr ? this.swap.qr : null } };
+  /** Nhóm của bên nào. Không nói rõ thì là bên Đài Loan. */
+  _side(side = "dai_loan") { return this.sides.find(g => g.side === side) || this.groups; }
+  status({ withQr = false, side } = {}) {
+    return { state: this.state, message: this.message, account: this.account, has_saved_session: this.hasSavedSession(), login_at: this.settings.getRaw(LOGIN_AT), qr: withQr ? this.qr : null, heard: this.connected && this.session.heard ? { ...this.session.heard, kept: this.kept } : null, phone_reader: this.reader.state, groups_missing: this._missing(side), swap: this.swap && { state: this.swap.state, message: this.swap.message, qr: withQr ? this.swap.qr : null } };
   }
   /** Nhóm đang dùng mà tài khoản đang nối không tham gia: không bao giờ có tin. null = chưa biết. */
-  _missing() { return this.connected && this.joined ? this.groups.active().filter(g => !this.joined.has(bare(g.id))).map(g => g.name) : null; }
+  _missing(side) { return this.connected && this.joined ? this._side(side).active().filter(g => !this.joined.has(bare(g.id))).map(g => g.name) : null; }
   get who() { const a = this.account || {}; return `Zalo "${a.name || NO_NAME}"${a.phone_tail ? ` (số cuối ${a.phone_tail})` : ""}`; }
 
   _save() { if (this.session) this.settings.setRaw(KEY, encrypt(this.secretKey, JSON.stringify({ credentials: this.session.currentCredentials(), account: this.account }))); }
@@ -100,7 +103,7 @@ class ZaloService {
       onConnected: () => { if (epoch === this.epoch) { this.attempt = 0; this.state = "connected"; this.message = ""; } },
       onMessage: m => { if (epoch !== this.epoch) return; if (this.joined) this.joined.add(bare(m.group_id)); if (this.receive(m, "truc_tiep")) this.kept++; },
       // Đã tích đồng bộ ngay lúc quét QR: lấy luôn tin 3 ngày của các nhóm đang dùng, khỏi hỏi điện thoại lần nữa.
-      onSyncOffer: () => { if (epoch === this.epoch && this.connected && this.phone.state !== "running" && this.groups.active().length) { try { this.syncPhone(actor, 3); } catch (err) { this.onLog("Tự lấy tin cũ lỗi:", err.message); } } },
+      onSyncOffer: () => { const sides = this.sides.filter(g => g.active().length).map(g => g.side); if (epoch === this.epoch && this.connected && this.phone.state !== "running" && sides.length) { try { this.syncPhone(actor, 3, sides); } catch (err) { this.onLog("Tự lấy tin cũ lỗi:", err.message); } } },
       onClosed: why => { if (epoch === this.epoch) this._closed(why); }
     });
     this.checkReader(epoch); this.checkGroups(epoch); return true;
@@ -108,7 +111,7 @@ class ZaloService {
 
   async checkGroups(epoch = this.epoch) {
     if (!this.session || !this.session.joinedIds) return;
-    try { const ids = await this.session.joinedIds(); if (epoch !== this.epoch) return; this.joined = new Set(ids.map(bare)); const none = this._missing(); if (none && none.length) this.onInfo(`Tài khoản Zalo đang nối không có trong ${none.length} nhóm đang dùng`); }
+    try { const ids = await this.session.joinedIds(); if (epoch !== this.epoch) return; this.joined = new Set(ids.map(bare)); const none = this.sides.flatMap(g => this._missing(g.side) || []); if (none.length) this.onInfo(`Tài khoản Zalo đang nối không có trong ${none.length} nhóm đang dùng`); }
     catch (err) { this.onLog("Xem nhóm của tài khoản Zalo lỗi:", err.message); }
   }
 
@@ -176,41 +179,51 @@ class ZaloService {
 
   /** Lưu tin nếu và chỉ nếu nhóm đang được dùng. Tin nhóm khác bị bỏ ngay, không ghi lại gì. */
   receive(m, via) {
-    if (!this.groups.isActive(m.group_id)) return false;
-    return this.db.run(
-      "INSERT OR IGNORE INTO zalo_messages (group_id,msg_id,ts,sender_uid,sender_name,kind,text,received_at) VALUES (?,?,?,?,?,?,?,?)",
-      m.group_id, m.msg_id, m.ts, m.sender_uid, m.sender_name, m.kind, m.text, new Date().toISOString()
-    ).changes > 0 && !!via;
+    const g = this.sides.find(x => x.isActive(m.group_id)); if (!g) return false;
+    const f = g.side === "chau_au" ? { file_url: m.file ? m.file.url : "", file_name: m.file ? m.file.name : "", file_size: m.file ? m.file.size : null } : {}; // bên Đài Loan chưa đọc tệp nên không giữ đường dẫn
+    const row = { group_id: m.group_id, msg_id: m.msg_id, ts: m.ts, sender_uid: m.sender_uid, sender_name: m.sender_name, kind: m.kind, text: m.text, received_at: new Date().toISOString(), ...f }, cols = Object.keys(row);
+    return this.db.run(`INSERT OR IGNORE INTO ${g.T.messages} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`, ...Object.values(row)).changes > 0 && !!via;
   }
 
   /** Tin thiếu tên người đăng thì hỏi lại Zalo, để mục Nguồn lấy đơn có tên cán bộ. Lỗi thì bỏ qua, không làm hỏng lần quét. */
-  async fillNames(groupId) {
-    const uids = this.db.all("SELECT DISTINCT sender_uid FROM zalo_messages WHERE group_id=? AND sender_name='' AND sender_uid<>'' AND processed_at IS NULL LIMIT 500", groupId).map(r => r.sender_uid);
+  async fillNames(groupId, side) {
+    const table = this._side(side).T.messages, uids = this.db.all(`SELECT DISTINCT sender_uid FROM ${table} WHERE group_id=? AND sender_name='' AND sender_uid<>'' AND processed_at IS NULL LIMIT 500`, groupId).map(r => r.sender_uid);
     if (!uids.length || !this.connected) return;
-    try { for (const [uid, name] of await this.session.memberNames(uids)) if (name) this.db.run("UPDATE zalo_messages SET sender_name=? WHERE group_id=? AND sender_uid=? AND sender_name=''", name, groupId, uid); }
+    try { for (const [uid, name] of await this.session.memberNames(uids)) if (name) this.db.run(`UPDATE ${table} SET sender_name=? WHERE group_id=? AND sender_uid=? AND sender_name=''`, name, groupId, uid); }
     catch (err) { this.onLog("Hỏi tên người đăng lỗi:", err.message); }
   }
 
-  phoneStatus() { return { ...this.phone, text: this.phone.step ? PHONE_STEPS[this.phone.step](this.who) : this.phone.message || "" }; }
+  /** Bên không tham gia lần này chỉ biết điện thoại đang bận, không thấy tên nhóm hay kết quả của bên kia. */
+  phoneStatus(side = "dai_loan") {
+    const { sides = [side], results = {}, ...p } = this.phone;
+    if (!sides.includes(side)) return p.state === "running" ? { state: "running", other_side: true, text: "Điện thoại đang gửi tin cũ cho phần việc khác. Chờ vài phút rồi thử lại." } : { state: "idle", text: "" };
+    const mine = results[side] || {}; return { ...p, ...mine, text: p.step ? PHONE_STEPS[p.step](this.who) : mine.message || p.message || "" };
+  }
+
+  /** Tải tệp trong tin nhóm. Phiên Zalo nào không tải được tệp thì báo như lỗi tải. */
+  async download(url, max) { const s = this._need(); if (!s.download) throw new Error("Bản Zalo này chưa tải được tệp"); return s.download(url, max); }
 
   /**
    * Zalo chỉ trả tin nhóm kể từ lúc máy này đăng nhập. Tin cũ hơn chỉ còn trên điện thoại, nên phải xin điện thoại gửi sang.
    * Trả về ngay, việc nhận chạy nền; xong thì gọi onPhoneDone để quét luôn.
    */
-  syncPhone(actor, days) {
+  syncPhone(actor, days, sides = ["dai_loan"]) {
     const n = Number(days); if (!Number.isInteger(n) || n < 1 || n > 14) throw new AppError(400, "Số ngày lấy tin cũ phải từ 1 đến 14.");
     if (this.phone.state === "running") throw new AppError(409, "Đang lấy tin cũ từ điện thoại rồi.");
-    const session = this._need(), active = this.groups.active();
+    const session = this._need(), mine = sides.map(x => this._side(x)), active = mine.flatMap(g => g.active());
     if (!active.length) throw new AppError(409, "Chưa có nhóm Zalo nào đang dùng. Hãy thêm nhóm trước.", "NO_GROUPS");
-    const from = Date.now() - n * 86400e3, job = this.phone = { state: "running", step: "calling", days: n, started_at: new Date().toISOString() };
-    if (actor) this.audit.write(actor, "Lấy tin cũ từ điện thoại", `${n} ngày, ${active.length} nhóm`);
+    const from = Date.now() - n * 86400e3, job = this.phone = { state: "running", step: "calling", days: n, sides, results: {}, started_at: new Date().toISOString() };
+    if (actor) for (const g of mine) this.audit.write(actor, "Lấy tin cũ từ điện thoại", `${n} ngày, ${g.active().length} nhóm`, null, null, g.side);
     this.phonePromise = session.phoneHistory(active.map(g => g.id), from, step => { if (this.phone === job) job.step = step; }).then(r => {
       this.onInfo("Lấy tin cũ từ điện thoại xong:", r.info || `${r.messages.length} tin`);
-      let saved = 0; const groups = new Set();
-      for (const m of r.messages) if (m.ts >= from) { groups.add(m.group_id); if (this.receive(m, "dien_thoai")) saved++; }
-      const lost = active.filter(g => !r.groups_found.includes(g.id)).map(g => g.name);
-      Object.assign(job, { state: "done", step: null, saved, groups: groups.size, message: `Đã lấy ${saved} tin mới từ ${groups.size} nhóm.${lost.length ? ` Trong ${n} ngày qua điện thoại không có tin của: ${lost.join(", ")}.` : ""}` });
-      if (saved && this.onPhoneDone) this.onPhoneDone(actor, job);
+      for (const side of mine) {
+        let saved = 0; const groups = new Set(), own = side.active();
+        for (const m of r.messages) if (m.ts >= from && side.isActive(m.group_id)) { groups.add(m.group_id); if (this.receive(m, "dien_thoai")) saved++; }
+        const lost = own.filter(g => !r.groups_found.includes(g.id)).map(g => g.name);
+        job.results[side.side] = { saved, groups: groups.size, message: `Đã lấy ${saved} tin mới từ ${groups.size} nhóm.${lost.length ? ` Trong ${n} ngày qua điện thoại không có tin của: ${lost.join(", ")}.` : ""}` };
+      }
+      Object.assign(job, { state: "done", step: null });
+      for (const side of mine) if (job.results[side.side].saved && this.onPhoneDone) this.onPhoneDone(actor, job.results[side.side], side.side);
     }).catch(err => {
       this.onLog("Lấy tin cũ từ điện thoại lỗi:", err.message, err.trace ? `(${err.trace})` : "");
       const known = PHONE_ERRORS.find(([re]) => re.test(err.message));

@@ -17,6 +17,8 @@ const { InsightService } = require("./insight");
 const { EuOrderService } = require("./europe/orders");
 const { EuFeeService } = require("./europe/fees");
 const { EuAgent } = require("./europe/agent");
+const { EuIntake } = require("./europe/intake");
+const { FileReader } = require("./europe/reader");
 const { Agent } = require("./agent");
 const { modelFromEnv } = require("./agent/llm");
 const { loadSecretKey } = require("./security");
@@ -42,8 +44,8 @@ function applyPending(file, settings, audit, log) {
   fs.rmSync(file, { force: true });
 }
 
-/** Ghép các phần của hệ thống. adapter và model có thể thay khi kiểm thử. */
-function createSystem(config, { adapter, model, log = console.error, info = log === console.error ? console.log : () => {}, env = process.env, zaloOptions = {} } = {}) {
+/** Ghép các phần của hệ thống. adapter, model và ocr (đọc chữ trong ảnh) có thể thay khi kiểm thử. */
+function createSystem(config, { adapter, model, ocr = null, log = console.error, info = log === console.error ? console.log : () => {}, env = process.env, zaloOptions = {} } = {}) {
   fs.mkdirSync(config.dataDir, { recursive: true });
   const db = new Database(path.join(config.dataDir, "taiwanwork.sqlite"));
   const secretKey = loadSecretKey(config);
@@ -54,13 +56,15 @@ function createSystem(config, { adapter, model, log = console.error, info = log 
   const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
   const euOrders = new EuOrderService({ db, audit, settings, users }), euFees = new EuFeeService({ db, audit, users }), euAgent = new EuAgent({ orders: euOrders, fees: euFees, settings });
   const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup });
-  const groups = new GroupService({ db, audit, orders, users });
+  const groups = new GroupService({ db, audit, orders, users }), euGroups = new GroupService({ db, audit, orders: euOrders, users, side: "chau_au" });
+  groups.other = euGroups; euGroups.other = groups;
   if (!adapter) { const { ZcaAdapter } = require("./zalo/zca-adapter"); adapter = new ZcaAdapter(); }
-  const zalo = new ZaloService({ db, settings, audit, groups, adapter, secretKey, onLog: log, onInfo: info, ...zaloOptions });
-  groups.zalo = zalo;
+  const zalo = new ZaloService({ db, settings, audit, groups, euGroups, adapter, secretKey, onLog: log, onInfo: info, ...zaloOptions });
+  groups.zalo = euGroups.zalo = zalo;
   const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, onLog: log, onInfo: info });
   scanner.rereadOrders();
-  zalo.onPhoneDone = (actor, job) => { try { scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Bắt đầu quét để đọc các tin này.`; } };
+  const euIntake = new EuIntake({ db, audit, settings, users, orders: euOrders, groups: euGroups, zalo, reader: new FileReader({ ocr, log }), dir: path.join(config.dataDir, "tep-chau-au"), log });
+  zalo.onPhoneDone = (actor, job, side) => { try { if (side === "chau_au") euIntake.scan(actor); else scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Bắt đầu quét để đọc các tin này.`; } };
   if (model === undefined) model = modelFromEnv(env);
   const insight = new InsightService({ db, audit, settings, dir: path.join(config.dataDir, "cau-hoi"), secretKey });
   const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, record: q => insight.record(q), log: e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); } });
@@ -68,16 +72,21 @@ function createSystem(config, { adapter, model, log = console.error, info = log 
   const move = new MoveService({ config, audit, env }), offsite = new OffsiteCopy({ config, secretKey, audit });
   const setup = new SetupCode(config.dataDir, !users.hasAnyAdmin());
 
-  let timers = [], lastAuto = Date.now();
+  let timers = [], lastAuto = Date.now(), lastAutoEu = Date.now();
   const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
   const jobs = {
-    hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
-    minute: () => safe("tự quét", () => { const m = settings.get("auto_scan_minutes"); if (!m || Date.now() - lastAuto < m * 60e3 || scanner.live || !zalo.connected || !groups.active().length) return; lastAuto = Date.now(); scanner.start(null, { window: "new", trigger: "auto" }); })
+    hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp châu Âu", () => euIntake.purge()); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
+    minute: () => {
+      const due = last => { const m = settings.get("auto_scan_minutes"); return !!m && Date.now() - last >= m * 60e3 && zalo.connected; };
+      safe("tự quét", () => { if (!due(lastAuto) || scanner.live || !groups.active().length) return; lastAuto = Date.now(); scanner.start(null, { window: "new", trigger: "auto" }); });
+      // Bên Châu Âu quét sau, khi bên Đài Loan đã xong, để không hỏi Zalo dồn dập cùng lúc.
+      safe("tự quét châu Âu", () => { if (!due(lastAutoEu) || scanner.live || euIntake.live || !euGroups.active().length) return; lastAutoEu = Date.now(); euIntake.scan(null); });
+    }
   };
   return {
-    config, db, audit, settings, users, orders, euOrders, euFees, euAgent, leads, groups, zalo, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
-    startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); },
-    async stop() { timers.forEach(clearInterval); if (scanner.live) { scanner.live.cancel = true; await scanner.promise; } zalo.shutdown(); db.close(); }
+    config, db, audit, settings, users, orders, euOrders, euFees, euAgent, euGroups, euIntake, leads, groups, zalo, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
+    startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); euIntake.resume(); },
+    async stop() { timers.forEach(clearInterval); if (scanner.live) { scanner.live.cancel = true; await scanner.promise; } await euIntake.stop(); zalo.shutdown(); db.close(); }
   };
 }
 

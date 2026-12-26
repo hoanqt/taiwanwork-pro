@@ -19,13 +19,15 @@ class FakeSession {
     onStep("receiving"); const messages = this.world.phoneMessages.filter(m => groupIds.includes(m.group_id));
     return { groups_found: [...new Set(messages.map(m => m.group_id))], messages };
   }
+  /** Kho tệp giả: files = { đường dẫn: Buffer }. Không có trong kho thì coi như tải lỗi. */
+  async download(url) { this.world.downloads.push(url); const f = this.world.files[url]; if (!f) throw new Error("Kho tệp trả mã 404"); return f; }
   async checkPhoneSync() { if (this.world.checkFails) throw new Error(this.world.checkFails); return "giả lập"; }
   async memberNames(uids) { return new Map(uids.filter(u => this.world.names[u]).map(u => [u, this.world.names[u]])); }
   listen(h) { this.h = h; this.world.session = this; h.onConnected(); }
   stop() { this.stopped = true; }
 }
 class FakeZalo {
-  constructor() { Object.assign(this, { joined: [], messages: [], fetchCalls: [], failGroups: new Set(), delay: 0, phoneMessages: [], phoneFail: "", phoneWait: null, phoneAsked: null, names: {}, account: {}, checkFails: "", session: null, autoLogin: true, restoreFails: false }); }
+  constructor() { Object.assign(this, { joined: [], messages: [], fetchCalls: [], failGroups: new Set(), delay: 0, phoneMessages: [], phoneFail: "", phoneWait: null, phoneAsked: null, names: {}, files: {}, downloads: [], account: {}, checkFails: "", session: null, autoLogin: true, restoreFails: false }); }
   async loginQr({ onQr, onScanned }) { onQr("data:image/png;base64,iVBORw0KGgo="); if (!this.autoLogin) await new Promise(r => { this.finish = r; }); onScanned("Zalo Phụ Thử"); return new FakeSession(this); }
   cancelQr() {}
   async restore() { if (this.restoreFails) throw new Error("hết phiên"); return new FakeSession(this); }

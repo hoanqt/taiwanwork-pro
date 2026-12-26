@@ -4,6 +4,7 @@
  */
 const path = require("path");
 const decoder = require("./zproto");
+const { attachmentOf, download } = require("./files");
 const { Zalo, LoginQRCallbackEventType: QR, ThreadType, CloseReason } = require("zca-js");
 
 /** Phần đồng bộ từ điện thoại của zca-js. Dùng thẳng từng bước thay cho api.syncMessages, vì lệnh đó tải MỌI cuộc trò chuyện, kể cả chat riêng. */
@@ -21,16 +22,17 @@ function mapMessage(m) {
   if (!m || m.type !== ThreadType.Group || !m.data || !m.threadId) return null;
   const d = m.data, c = d.content;
   const type = String(d.msgType || "");
-  let kind = "text", text = "";
+  let kind = "text", text = "", file = null;
   if (typeof c === "string") text = c;
   else if (c && typeof c === "object") {
     kind = /photo|image|gif/.test(type) ? "image" : "other";
     text = [c.title, c.description].filter(x => typeof x === "string" && x.trim()).join("\n");
     if (kind !== "image" && text) kind = "text";
+    file = attachmentOf(c, /photo|image/.test(type));
   }
   const ts = Number(d.ts);
   if (!d.msgId || !Number.isFinite(ts) || ts <= 0) return null;
-  return { group_id: bare(m.threadId), msg_id: String(d.msgId), ts, sender_uid: String(d.uidFrom || ""), sender_name: String(d.dName || ""), kind, text: text.slice(0, 20000) };
+  return { group_id: bare(m.threadId), msg_id: String(d.msgId), ts, sender_uid: String(d.uidFrom || ""), sender_name: String(d.dName || ""), kind, text: text.slice(0, 20000), ...(file ? { file } : {}) };
 }
 
 const PHOTO_TYPES = new Set([32, 37, 49]);
@@ -40,9 +42,10 @@ function mapSynced(m, groupId, uid, name) {
   let json = null; if (/^\s*[{[]/.test(m.content || "")) { try { json = JSON.parse(m.content); } catch { /* chữ bình thường bắt đầu bằng ngoặc */ } }
   if (json && typeof json === "object") { add(json.title); add(json.description); add(json.msg); } else add(m.content);
   for (const a of (m.meta && m.meta.attachs) || []) { add(a.title); add(a.description); }
+  const photo = PHOTO_TYPES.has(m.msgType), file = [json, ...((m.meta && m.meta.attachs) || [])].map(a => attachmentOf(a, photo)).find(Boolean);
   const id = m.globalId && m.globalId !== "0" ? m.globalId : `c${m.clientId}`, ts = Number(m.timestamp), text = texts.join("\n");
   if (id === "c0" || !Number.isFinite(ts) || ts <= 0) return null;
-  return { group_id: String(groupId), msg_id: String(id), ts, sender_uid: String(uid || ""), sender_name: String(name || ""), kind: PHOTO_TYPES.has(m.msgType) ? "image" : text ? "text" : "other", text: text.slice(0, 20000) };
+  return { group_id: String(groupId), msg_id: String(id), ts, sender_uid: String(uid || ""), sender_name: String(name || ""), kind: photo ? "image" : text ? "text" : "other", text: text.slice(0, 20000), ...(file ? { file } : {}) };
 }
 
 class ZcaSession {
@@ -87,6 +90,9 @@ class ZcaSession {
       throw err;
     }
   }
+
+  /** Tải ảnh hay tệp đính kèm trong tin nhóm. */
+  download(url, max) { return download(url, { max }); }
 
   /** Tên Zalo của người gửi theo mã người dùng. Người nào không tra được thì bỏ qua: thiếu tên vẫn đọc được đơn. */
   async memberNames(uids) {
