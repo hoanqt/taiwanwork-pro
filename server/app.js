@@ -11,6 +11,7 @@ const { REQUIRED_CHOICES, hotlines, companyInfo } = require("./settings");
 const { approvedTopics } = require("./agent/knowledge");
 const { RateLimiter } = require("./security");
 const { eachOrder, bulkEdit } = require("./order-list");
+const { DuplicateService, duplicateRoutes } = require("./duplicates");
 const { WINDOWS } = require("./scanner");
 const { scansToXlsx, leadsToXlsx } = require("./export");
 const { compress, compressedFiles } = require("./compress");
@@ -209,17 +210,24 @@ function createApp(s, { other = null } = {}) {
     route("GET", `${base}/files`, "orders.view", req => files.files({ ids: str(req.query.ids), page: page(req.query.page), size: page(req.query.size || 20, 100) }));
     // Tệp gốc luôn được tải về hoặc hiện như ảnh, không bao giờ mở như một trang của web này.
     route("GET", `${base}/files/:id/content`, "orders.view", (req, res) => { const { file, data } = files.content(req.params.id); res.set({ "Content-Type": file.mime, "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`, "Content-Security-Policy": "sandbox; default-src 'none'" }); res.send(data); });
+    route("GET", `${base}/files/:id/view`, "orders.view", req => files.view(req.params.id));
+    route("GET", `${base}/files/:id/page/:n`, "orders.view", async (req, res) => { const png = await files.page(req.params.id, req.params.n); res.set({ "Content-Type": "image/png", "Content-Security-Policy": "sandbox; default-src 'none'" }); res.send(png); });
+    // Đọc lại đơn từ tệp hay tin gốc: chỉ trả về các ô để người duyệt xem, lưu hay không là việc của họ.
+    route("POST", `${base}/orders/:id/reread`, "orders.create", (req, res) => { limit("files", req.user.id); const r = files.reread(req.params.id); res.status(202); return r; });
+    route("GET", `${base}/orders/:id/reread`, "orders.create", req => files.rereadView(req.params.id));
     route("DELETE", `${base}/files/:id`, "orders.archive", req => files.remove(req.user, req.params.id));
     route("POST", `${base}/intake/paste`, "orders.create", (req, res) => { const r = files.paste(req.user, req.body?.text, chosen(req.body || {})); res.status(201); return r; });
   };
-  workRoutes("/admin", orders, intake);
+  workRoutes("/admin", orders, intake); duplicateRoutes(route, "/admin", new DuplicateService({ orders, scanner }));
   route("GET", "/admin/orders", "orders.view", req => ({ ...orders.listStaff({ ...listQuery(req.query), group: str(req.query.group) }), counts: orders.counts() }));
   // Nguồn đơn: chỉ cán bộ đã đăng nhập. Khách không bao giờ thấy tên nhóm, người đăng hay người lấy về.
   route("GET", "/admin/sources", "orders.view", req => orders.sources.list({ by: str(req.query.by), q: str(req.query.q) }));
   route("GET", "/admin/orders/:id", "orders.view", req => { const o = orders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return { order: { ...orders.staffView(o), files: intake.filesOf(o.id) } }; });
+  // Xem như khách trước khi đăng: chỉ trả về bản khách sẽ thấy, không lưu.
+  route("POST", "/admin/orders/preview", "orders.view", req => ({ order: orders.asGuest(req.body || {}) }));
   route("POST", "/admin/orders", "orders.create", (req, res) => { res.status(201); return { order: orders.createManual(req.user, req.body || {}) }; });
   route("PATCH", "/admin/orders/:id", "orders.edit_unpublished", req => ({ order: orders.update(req.user, req.params.id, req.body || {}) }));
-  route("POST", "/admin/orders/:id/publish", "orders.publish", req => ({ order: orders.setStatus(req.user, req.params.id, "publish") }));
+  route("POST", "/admin/orders/:id/publish", "orders.publish", req => ({ order: orders.setStatus(req.user, req.params.id, "publish", { compared: req.body?.compared === true }) }));
   route("POST", "/admin/orders/:id/close", "orders.publish", req => ({ order: orders.setStatus(req.user, req.params.id, "close") }));
   route("POST", "/admin/orders/:id/archive", "orders.archive", req => ({ order: orders.setStatus(req.user, req.params.id, "archive") }));
   route("POST", "/admin/orders/:id/restore", "orders.archive", req => ({ order: orders.setStatus(req.user, req.params.id, "restore") }));
@@ -236,14 +244,15 @@ function createApp(s, { other = null } = {}) {
     if (!euOn()) warnings.push({ text: "Link web hai tab đang tắt, khách chưa thấy đơn châu Âu. Super Admin bật ở Cài đặt.", page: can(req.user.role, "settings.manage") ? "settings" : "euorders" });
     return { sides: bothSides(req.user), orders: euOrders.counts(), leads: guests, fees_unread: unread, warnings };
   });
-  workRoutes("/admin/eu", euOrders, euIntake);
+  workRoutes("/admin/eu", euOrders, euIntake); duplicateRoutes(route, "/admin/eu", new DuplicateService({ orders: euOrders }));
   route("GET", "/admin/eu/orders", "orders.view", req => ({ ...euOrders.list({ ...listQuery(req.query), country: str(req.query.country) }), counts: euOrders.counts() }));
   route("GET", "/admin/eu/sources", "orders.view", req => euOrders.sources.list({ by: str(req.query.by), q: str(req.query.q) }));
   route("GET", "/admin/eu/orders/:id", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); const g = o.group_id ? euGroups.byId(o.group_id) : null; return { order: { ...euOrders.detail(o), group_name: g ? g.name : "", files: euIntake.filesOf(o.id) }, fee_plan: o.fee_plan_id && can(req.user.role, "fees.view") ? euFees.list(req.user).find(p => p.id === o.fee_plan_id) || null : null }; });
   route("GET", "/admin/eu/orders/:id/ctv", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return { text: euOrders.ctvMessage(o, { link: o.status === "published" && euOn() ? `${req.secure ? "https" : req.protocol}://${req.get("host")}${HAI_BEN}/chau-au/don/${o.id}` : "", sender: `${req.user.name}, ${req.user.phone}` }) }; });
+  route("POST", "/admin/eu/orders/preview", "orders.view", req => ({ order: euOrders.asGuest(req.body || {}) }));
   route("POST", "/admin/eu/orders", "orders.create", (req, res) => { res.status(201); return { order: euOrders.create(req.user, req.body || {}) }; });
   route("PATCH", "/admin/eu/orders/:id", "orders.edit_unpublished", req => ({ order: euOrders.update(req.user, req.params.id, req.body || {}) }));
-  route("POST", "/admin/eu/orders/:id/publish", "orders.publish", req => ({ order: euOrders.setStatus(req.user, req.params.id, "publish") }));
+  route("POST", "/admin/eu/orders/:id/publish", "orders.publish", req => ({ order: euOrders.setStatus(req.user, req.params.id, "publish", { compared: req.body?.compared === true }) }));
   route("POST", "/admin/eu/orders/:id/close", "orders.publish", req => ({ order: euOrders.setStatus(req.user, req.params.id, "close") }));
   route("POST", "/admin/eu/orders/:id/archive", "orders.archive", req => ({ order: euOrders.setStatus(req.user, req.params.id, "archive") }));
   route("POST", "/admin/eu/orders/:id/restore", "orders.archive", req => ({ order: euOrders.setStatus(req.user, req.params.id, "restore") }));
@@ -256,6 +265,7 @@ function createApp(s, { other = null } = {}) {
   route("GET", "/admin/eu/zalo", "scan.view", req => zalo.status({ withQr: can(req.user.role, "zalo.connect"), side: "chau_au" }));
   route("GET", "/admin/eu/zalo/phone-sync", "scan.view", () => zalo.phoneStatus("chau_au"));
   route("POST", "/admin/eu/zalo/phone-sync", "groups.manage", (req, res) => { zalo.syncPhone(req.user, req.body?.days, ["chau_au"]); res.status(202); return zalo.phoneStatus("chau_au"); });
+  route("POST", "/admin/eu/zalo/phone-sync/again", "groups.manage", req => zalo.callAgain("chau_au", { opening: req.body?.opening === true }));
   route("GET", "/admin/eu/scans", "scan.view", () => ({ live: euIntake.live ? euIntake.live.id : null, scans: euIntake.scans(), pending: euOrders.counts().pending }));
   route("POST", "/admin/eu/scans", "scan.run", (req, res) => { const v = euIntake.scan(req.user, req.body || {}); res.status(202); return v; });
   route("GET", "/admin/eu/scans/:id", "scan.view", req => euIntake.scanView(req.params.id));
@@ -297,6 +307,7 @@ function createApp(s, { other = null } = {}) {
   route("POST", "/admin/zalo/reconnect", "zalo.connect", () => zalo.reconnect());
   route("GET", "/admin/zalo/phone-sync", "scan.view", () => zalo.phoneStatus());
   route("POST", "/admin/zalo/phone-sync", "groups.manage", (req, res) => { const r = zalo.syncPhone(req.user, req.body?.days); res.status(202); return r; });
+  route("POST", "/admin/zalo/phone-sync/again", "groups.manage", req => zalo.callAgain("dai_loan", { opening: req.body?.opening === true }));
   route("POST", "/admin/zalo/disconnect", "zalo.connect", req => { zalo.disconnect(req.user); return zalo.status(); });
 
   // ===== Quét đơn =====
@@ -369,7 +380,7 @@ function createApp(s, { other = null } = {}) {
     return site.web;
   }
   // Trang khách cho phép bộ đếm lượt xem của Cloudflare (Cloudflare tự chèn khi bật). Trang quản trị thì không.
-  const csp = open => `default-src 'self'; script-src 'self'${open ? " 'unsafe-inline' https://static.cloudflareinsights.com" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'${open ? " https://cloudflareinsights.com" : ""}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+  const csp = (open, frame = "'none'") => `default-src 'self'; script-src 'self'${open ? " 'unsafe-inline' https://static.cloudflareinsights.com" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'${open ? " https://cloudflareinsights.com" : ""}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors ${frame}`;
   const siteOf = req => ({ origin: `${req.secure ? "https" : req.protocol}://${req.get("host")}`, company: companyInfo(settings.all()) });
   const pageFile = f => fs.readFileSync(path.join(site.dir, f), "utf8").replace('<html lang="vi">', () => `<html lang="vi" data-web="${webStamp()}">`);
   /** Đổi ./tệp thành địa chỉ đầy đủ, để trang nằm sâu như /don/12 vẫn tìm thấy tệp. */
@@ -381,11 +392,21 @@ function createApp(s, { other = null } = {}) {
    * Trang khách mang sẵn danh sách đơn, máy khách đỡ một lượt hỏi máy chủ nên thấy đơn sớm hơn. Luôn là bản dành cho khách, không có mã đơn;
    * cán bộ đã đăng nhập thì khach.js tự lấy lại kèm mã. Dấu < viết thành \u003c để chữ trong tin không thể thành thẻ HTML.
    */
-  const withData = (html, eu = false) => html.replace("<!-- du-lieu -->", mark => {
-    try { return `<script type="application/json" id="du-lieu">${JSON.stringify({ at: Date.now(), ...(eu ? { meta: euMeta(), list: euList(false) } : { meta: publicMeta(), list: publicOrders({}, false) }) }).replace(/</g, "\\u003c")}</script>`; }
+  const withData = (html, eu = false, list = null) => html.replace("<!-- du-lieu -->", mark => {
+    try { return `<script type="application/json" id="du-lieu">${JSON.stringify({ at: Date.now(), ...(eu ? { meta: euMeta(), list: list || euList(false) } : { meta: publicMeta(), list: list || publicOrders({}, false) }) }).replace(/</g, "\\u003c")}</script>`; }
     catch (err) { s.log("[LỖI] Không gửi kèm được danh sách đơn, trang tự hỏi lại:", err); return mark; }
   });
   const guestOrder = id => { const o = /^\d{1,9}$/.test(id) ? orders.publicById(id) : null; return o ? orders.guestView(o) : null; };
+
+  /**
+   * Khung "Xem như khách" trong trang quản trị: đúng trang khách, nhưng danh sách trống và có xem-thu.js nạp trước để khung không ghi nhớ, không gọi máy chủ.
+   * Trang quản trị đưa đơn đang sửa vào khung. Chỉ trang này được nằm trong khung, và chỉ trong trang của chính web.
+   */
+  const tryPage = eu => (_req, res) => {
+    let html = fs.readFileSync(path.join(site.dir, "index.html"), "utf8").replace('<script src="./config.js"></script>', all => `<script src="./xem-thu.js"></script>\n  ${all}`); if (eu) html = euPage(html);
+    res.set({ "Cache-Control": "private, max-age=300", "Content-Security-Policy": csp(true, "'self'"), "X-Frame-Options": "SAMEORIGIN", "X-Robots-Tag": "noindex" }).type("html").send(withData(linked(html), eu, { staff: false, orders: [] }));
+  };
+  app.get("/xem-thu", tryPage(false)); if (two) app.get("/chau-au/xem-thu", tryPage(true));
 
   if (!web.base) app.get("/moi.html", (_req, res) => res.redirect(302, "/")); // trang xem thử trước ngày 26/12/2026, nay là trang chính
   // Tin chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở ô dán tin, máy chủ không đọc nội dung.

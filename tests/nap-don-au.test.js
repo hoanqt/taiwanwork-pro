@@ -55,7 +55,7 @@ async function boot(t, { fakeOcr = ocr, allow = [] } = {}) {
 test("Đọc tin tuyển dụng châu Âu: nước, ngành, số lượng, độ tuổi, lương, giấy tờ", () => {
   const { orders } = splitEu(HY_LAP()); assert.equal(orders.length, 1); const { order: o, docs } = parseEu(orders[0]);
   assert.deepEqual([o.country, o.industry, o.total_slots, o.age_min, o.age_max, o.salary_min, o.currency, o.approval_no, o.employer], ["Hy Lạp", "Nông nghiệp", 4, 20, 50, 920, "EUR", "2026-10001/QLLĐNN-ĐKHĐ", "Papadopoulos Nikos"]);
-  assert.match(o.city, /Ierapetra/); assert.match(o.contract_text, /09 tháng/); assert.deepEqual(docs, DOCS); assert.doesNotMatch(JSON.stringify(o), /0900000123/);
+  assert.match(o.city, /Ierapetra/); assert.match(o.contract_text, /^9 tháng/); assert.deepEqual(docs, DOCS); assert.doesNotMatch(JSON.stringify(o), /0900000123/);
   const two = splitEu(`${HY_LAP()}\n\n${BA_LAN}`); assert.equal(two.orders.length, 2); const b = parseEu(two.orders[1], { common: two.common }).order;
   assert.deepEqual([b.country, b.industry, b.total_slots, b.gender, b.age_min, b.age_max, b.salary_min, b.salary_max, b.currency, b.city], ["Ba Lan", "Chế biến thực phẩm", 15, "Nam", 22, 45, 5200, 6000, "PLN", "Poznan"]);
   // Một thông báo có hai dòng tiêu đề vẫn là một đơn.
@@ -69,6 +69,16 @@ test("Đọc tin tuyển dụng châu Âu: nước, ngành, số lượng, độ
   const bare = parseEu("Tuyển gấp lao động đi Hungary\nLương 320.000 HUF/tháng\nBao ăn ở").order; assert.deepEqual([bare.country, bare.total_slots, bare.age_min, bare.docs_text], ["Hungary", null, null, ""]); assert.equal(bare.salary_min, 320000);
   assert.equal(splitEu("Chào cả nhà, mai họp lúc 9 giờ nhé, ai đi Ba Lan nhớ mang áo ấm").orders.length, 0);
   assert.ok(personalPaper(HO_CHIEU)); assert.ok(!personalPaper(HY_LAP())); assert.ok(otherMarket("MS 7101 Đài Loan\nCông ty: Xưởng Thử\nĐịa điểm: Đào Viên\nSố lượng: 8 nam\nLương cơ bản 30.900 đài tệ")); assert.ok(!otherMarket(HY_LAP()));
+});
+
+test("Tin chữ liệt kê nhiều nghề: một đơn, đúng thứ tự từ trên xuống; mỗi dòng một nước thì vẫn tách đơn", () => {
+  const read = t => { const s = splitEu(t); return s.orders.map(o => parseEu(o, { common: s.common }).order); };
+  const [a, more] = read("TUYỂN LAO ĐỘNG ĐI BA LAN\n1. Thợ hàn MIG: 5 người, lương 1.200 EUR/tháng\n2. Đóng gói thực phẩm: 10 người, lương 900 EUR/tháng\n3. Lái xe nâng: 3 người, lương 1.100 EUR/tháng\nHợp đồng 2 năm\nChủ lo chỗ ở, hỗ trợ ăn trưa\nTuổi 20-45"); assert.equal(more, undefined);
+  assert.equal(a.jobs_text, "Thợ hàn MIG: 5 người; 1.200 EUR/tháng\nĐóng gói thực phẩm: 10 người; 900 EUR/tháng\nLái xe nâng: 3 người; 1.100 EUR/tháng"); assert.deepEqual([a.title, a.country, a.total_slots, a.salary_min, a.salary_max, a.age_min, a.contract_text, a.housing_text, a.meal_text], ["Thợ hàn MIG, đóng gói thực phẩm, lái xe nâng", "Ba Lan", 18, 900, 1200, 20, "2 năm", "Chủ lo chỗ ở", "Hỗ trợ ăn trưa"]);
+  const [b] = read("Đơn Hungary cần gấp\n- 5 nam thợ hàn, lương 1.300 EUR\n- 3 nam thợ sơn, lương 1.200 EUR\n- 10 nữ đóng gói, lương 950 EUR\nBao ở, vé máy bay chủ trả"); assert.deepEqual([b.jobs_text, b.total_slots, b.gender, b.flight_text], ["Thợ hàn: 5 nam; 1.300 EUR\nThợ sơn: 3 nam; 1.200 EUR\nĐóng gói: 10 nữ; 950 EUR", 18, "Nam / Nữ", "Vé máy bay chủ trả"]);
+  const two = read("1. Đơn Ba Lan: thợ hàn 5 nam, lương 1200 EUR, tuổi 20-45, bao ở\n2. Đơn Hungary: đóng gói 10 nữ, lương 900 EUR, tuổi 18-40, bao ở"); assert.deepEqual(two.map(o => [o.country, o.total_slots, o.jobs_text]), [["Ba Lan", 5, ""], ["Hungary", 10, ""]]);
+  // "Nơi làm việc: Trang trại ông A, thành phố B": phần đầu là chủ sử dụng, không phải tên thành phố.
+  const [c] = read("THÔNG BÁO TUYỂN DỤNG\nQuốc gia: Hy Lạp\nCông việc: Thu hoạch nông sản\nNơi làm việc: Trang trại ông Nguyễn Ví Dụ, Ierapetra, đảo Crete\nSố lượng: 4 người\nMức lương: 920 EUR/tháng"); assert.deepEqual([c.employer, c.city], ["Trang trại ông Nguyễn Ví Dụ", "Ierapetra, đảo Crete"]);
 });
 
 test("Lấy chữ từ Word, Excel, PDF, tệp chữ; tệp lạ báo rõ lý do", async t => {
@@ -100,9 +110,10 @@ test("Kéo thả tệp: tạo đơn chờ duyệt kèm giấy tờ hồ sơ, kh�
   assert.equal((await w.call("POST", `/admin/eu/orders/${oid}/publish`, { as: "auQL" })).status, 200); const pub = JSON.stringify((await w.call("GET", "/public/eu/orders")).data); assert.match(pub, /Phiếu lý lịch tư pháp số 2/); assert.doesNotMatch(pub, /raw_text|read_json|sender_name|group_|Hy Lạp tháng 12/);
   assert.match((await w.call("GET", `/admin/eu/orders/${oid}/ctv`, { as: "au" })).data.text, /GIẤY TỜ HỒ SƠ YÊU CẦU\n1\. Hộ chiếu còn hạn tối thiểu 36 tháng\n2\. Phiếu/);
   assert.match((await w.call("POST", "/agent", { body: { market: "chau_au", persona: "lao_dong", message: "cần giấy tờ gì", context: { focus_id: oid } } })).data.reply || "", /lý lịch tư pháp/);
-  // Đúng tệp đó thì không đọc lại; tệp khác cùng nội dung thì chỉ về đơn đã có.
+  // Đúng tệp đó thì không đọc lại; tệp khác cùng nội dung với đơn đang đăng thì chờ duyệt, kèm đơn đang đăng để so. Nạp thêm lần nữa thì chỉ về đơn đã có.
   const again = await w.send("auQL", "bản khác tên.docx", docx(HY_LAP())); assert.equal(again.status, 200); assert.equal(again.data.again, true);
-  const [g] = await w.wait((await w.send("auQL", "ảnh chụp.png", anh(HY_LAP()))).data.file.id); assert.deepEqual([g.ocr, g.items[0].result, g.items[0].order_id], [true, "duplicate", oid]); assert.equal((await w.orders()).length, 1);
+  const [g] = await w.wait((await w.send("auQL", "ảnh chụp.png", anh(HY_LAP()))).data.file.id); assert.deepEqual([g.ocr, g.items[0].result, g.items[0].order.status, g.items[0].order.similar.id, g.items[0].order.similar.score], [true, "pending", "pending", oid, 100]);
+  const [k] = await w.wait((await w.send("auQL", "bản thứ ba.docx", docx(`${HY_LAP()}\n\n`, "x"))).data.file.id); assert.deepEqual([k.items[0].result, k.items[0].order_id], ["duplicate", oid]); assert.equal((await w.orders()).length, 2);
   // Ảnh có đơn khác: tạo mới, kèm lời nhắc so lại số vì chữ đọc từ ảnh.
   const [h] = await w.wait((await w.send("au", "ba lan.png", anh(BA_LAN))).data.file.id), b = h.items[0].order; assert.deepEqual([b.country, b.status], ["Ba Lan", "pending"]); assert.ok(b.warnings.some(x => /ảnh/.test(x)));
   assert.equal((await w.send("auXem", "x.docx", docx(HY_LAP()))).status, 403); const odd = await w.send("au", "x.exe", Buffer.from("MZ gì đó")); assert.equal(odd.status, 400); assert.match(odd.data.error, /Loại tệp này chưa đọc được/);

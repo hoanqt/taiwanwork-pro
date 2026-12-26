@@ -35,7 +35,10 @@ window.TWDonHang = T => {
   async function run(o, k, after = () => {}) {
     const c = here();
     if (k === "view") return void window.open(c.guest(o), "_blank", "noopener"); if (k === "clone") return clone(o.id); if (c.runs && c.runs[k]) return c.runs[k](o);
-    const send = async () => { await api("POST", `${c.api}/orders/${o.id}/${k}`); toast(DONE[k]); await after(k); };
+    const send = async () => {
+      try { await api("POST", `${c.api}/orders/${o.id}/${k}`); } catch (err) { if (!T.SO.near(err)) throw err; return T.SO.open(`o${o.id}`, (how, x) => (how === "edit" ? open(x.id, { done: after }) : after(how === "keep" ? "archive" : "publish"))); }
+      toast(DONE[k]); await after(k);
+    };
     if (k === "archive") return void confirmBox("Lưu trữ đơn này?", "Đơn rời khỏi web, khôi phục lại được trong mục Lưu trữ.", "Lưu trữ", send); return send();
   }
   /** Sửa nhanh một ô của một hay nhiều đơn mà không phải mở từng đơn. list: các đơn, chỉ cần id và giá trị đang có. */
@@ -61,7 +64,7 @@ window.TWDonHang = T => {
   const feeCell = o => (o.fee_internal || o.fee_text ? `${o.fee_internal ? `<b>${esc(o.fee_internal)}</b>` : ""}${o.fee_text ? `<span>${o.fee_hidden ? "Mã phí, khách không thấy: " : "Khách: "}${esc(o.fee_text)}</span>` : ""}` : o.fee_plan_id ? "<b>Theo quy trình phí</b>" : '<em>Chưa ghi phí</em>');
   /** pick: có ô chọn nhiều đơn. mixed: danh sách lẫn nhiều trạng thái nên phải ghi rõ từng đơn. */
   function row(o, { pick = false, picked = false, mixed = false } = {}) {
-    const s = o.origin, edit = canEdit(o), swap = edit && !own(o), pub = may("orders.publish"), c = here(), lack = o.missing.length ? `<span class="dr-m">Thiếu: ${esc(o.missing.join(", ").toLowerCase())}</span>` : o.similar && o.status === "pending" ? `<span class="dr-m">Giống đơn ${esc(o.similar.code)}</span>` : "";
+    const s = o.origin, edit = canEdit(o), swap = edit && !own(o), pub = may("orders.publish"), c = here(), lack = o.missing.length ? `<span class="dr-m">Thiếu: ${esc(o.missing.join(", ").toLowerCase())}</span>` : o.similar && o.status === "pending" ? `<span class="dr-m">Giống ${o.similar.score ? `${o.similar.score}% ` : ""}đơn ${esc(o.similar.code)}</span>` : "";
     const why = o.status === "closed" && o.closed_reason ? (o.closed_reason === "old" ? "Tự hết hạn vì đăng đã lâu" : "Quá hạn nộp hồ sơ") : o.status === "archived" ? o.archived_reason : "";
     const cell = (k, cls, html, on, name) => (on ? `<button class="dr-e ${cls}" data-act="quick" data-k="${k}" data-id="${o.id}" title="Bấm để sửa ${name}">${html}</button>` : `<div class="dr-e ${cls} khoa">${html}</div>`);
     return `<li class="dr${pick ? "" : " no-pick"}" data-row="${o.id}">${pick ? `<label class="dr-c"><input type="checkbox" class="c" value="${o.id}" ${picked ? "checked" : ""} aria-label="Chọn đơn ${esc(o.code)}"></label>` : ""}
@@ -70,14 +73,16 @@ window.TWDonHang = T => {
       ${cell("officer", "dr-w", `${I.person}${o.officer_name ? `<b>${esc(o.officer_name)}</b>` : "<em>Chưa giao ai</em>"}`, swap, "người phụ trách")}
       ${cell("fee", "dr-f", `${I.fee}<span class="dr-ff">${feeCell(o)}</span>`, edit, "phí")}
       <div class="dr-d"><span>${esc(ago(s.posted_at || o.created_at))}</span>${o.deadline ? `<span>Hạn ${day(o.deadline).slice(0, 5)}</span>` : ""}</div>
-      <div class="dr-a">${o.status === "pending" && pub ? (o.missing.length ? `<button class="btn btn-outline btn-sm" data-act="open" data-id="${o.id}">Bổ sung</button>` : `<button class="btn btn-brand btn-sm" data-act="publish" data-id="${o.id}">Đăng</button>`) : ""}<button class="dr-n" data-act="menu" data-id="${o.id}" aria-label="Việc khác với đơn ${esc(o.code)}">${I.more}</button></div></li>`;
+      <div class="dr-a">${o.status === "pending" && pub ? (o.missing.length ? `<button class="btn btn-outline btn-sm" data-act="open" data-id="${o.id}">Bổ sung</button>` : `<button class="btn btn-brand btn-sm" data-act="${twin(o) ? "publish" : "look"}" data-id="${o.id}">${twin(o) ? "So rồi đăng" : "Xem và đăng"}</button>`) : ""}<button class="dr-n" data-act="menu" data-id="${o.id}" aria-label="Việc khác với đơn ${esc(o.code)}">${I.more}</button></div></li>`;
   }
+  /** Đơn chờ duyệt giống từ 95% một đơn đang đăng: máy chủ bắt phải so rồi mới cho đăng. */
+  const twin = o => o.status === "pending" && o.similar && o.similar.score >= 95 && o.similar.status === "published";
   const HEAD = pick => `<div class="dr dr-head${pick ? "" : " no-pick"}">${pick ? '<label class="dr-c"><input type="checkbox" id="ca" aria-label="Chọn cả trang"></label>' : ""}<span>Đơn</span><span>Nguồn, người đăng</span><span>Phụ trách</span><span>Phí</span><span>Đăng lúc</span><span></span></div>`;
   const rows = (list, o = {}) => (list.length ? `${HEAD(o.pick)}<ul class="drs">${list.map(x => row(x, { ...o, picked: o.chosen && o.chosen.has(x.id) })).join("")}</ul>` : "");
   /** Các nút bấm trên dòng đơn. get(): { orders, ids, queue } đang hiện; after(): tải lại danh sách. */
   const rowActs = (get, after) => {
     const find = d => get().orders.find(o => o.id === Number(d.id));
-    return { open: d => open(d.id, { ...get(), done: after }), menu: d => menu(find(d), after), publish: d => run(find(d), "publish", after), quick: d => quick(d.k, [find(d)], after) };
+    return { open: d => open(d.id, { ...get(), done: after }), look: d => open(d.id, { ...get(), done: after, look: true }), menu: d => menu(find(d), after), publish: d => run(find(d), "publish", after), quick: d => quick(d.k, [find(d)], after) };
   };
 
   // ---------- Trang danh sách đơn ----------
@@ -124,7 +129,10 @@ window.TWDonHang = T => {
   }
   const boardActs = again => { const c = () => here(), to = f => go(c().page, { ...NO_FILTER, ...f }); return { nap: () => go(c().intake), list: d => to({ status: d.s }), gap: d => to({ status: "published", gap: d.k }), lead: d => go("leads", { status: d.s, officer: "", q: "", page: 1 }), queue: async () => { const r = await api("GET", `${c().api}/orders?status=pending&size=1`); if (!r.ids.length) return toast("Không còn đơn nào chờ duyệt."); await open(r.ids[0], { ids: r.ids, queue: true, done: again }); } }; };
   /** Đơn đang đăng còn thiếu gì, đếm sau khi trang đã hiện để mở trang cho nhanh. */
-  async function boardGaps(ok) { const r = await api("GET", `${here().api}/orders?status=published&size=1`).catch(() => null), e = $("#thieu"); if (!r || !ok() || !e) return; const g = Object.entries(T.gaps).filter(([k]) => r.gaps[k]); if (g.length) e.innerHTML = `<span class="muted">Đơn đang đăng cần bổ sung:</span>${g.map(([k, l]) => `<button class="chip" data-act="gap" data-k="${k}">${l} <b>${nf(r.gaps[k])}</b></button>`).join("")}`; }
+  async function boardGaps(ok) {
+    const [r, d] = await Promise.all([api("GET", `${here().api}/orders?status=published&size=1`).catch(() => null), api("GET", `${here().api}/duplicates`).catch(() => null)]), e = $("#thieu"); if (!r || !ok() || !e) return;
+    if (d && d.total) e.insertAdjacentHTML("beforebegin", `<div class="warn"><span><strong>${nf(d.total)} đơn trùng từ ${d.same}%</strong> đang chờ so với đơn đã có, web không tự đăng.</span><button class="btn btn-outline btn-sm" data-act="nap">Xem và duyệt</button></div>`); const g = Object.entries(T.gaps).filter(([k]) => r.gaps[k]); if (g.length) e.innerHTML = `<span class="muted">Đơn đang đăng cần bổ sung:</span>${g.map(([k, l]) => `<button class="chip" data-act="gap" data-k="${k}">${l} <b>${nf(r.gaps[k])}</b></button>`).join("")}`;
+  }
 
   // ---------- Các kiểu ô nhập trong màn hình đơn ----------
   /** miss: tên các ô bắt buộc còn trống, để tô vàng. x: { wide, hint, ph, list }. */
@@ -160,22 +168,27 @@ window.TWDonHang = T => {
   // ---------- Cột tin gốc, tệp gốc, đơn giống ----------
   const digits = raw => String(raw).split(/(\d[\d.,:/-]*\d|\d)/).map((x, i) => (i % 2 ? `<b>${esc(x)}</b>` : esc(x))).join("");
   function sourcePane(o) {
-    const files = o.files || [], pics = files.filter(f => f.on_disk && T.isPic(f.kind)), rest = files.filter(f => !pics.includes(f)), sim = o.similar; if (!o.raw_text && !files.length && !sim) return "";
-    return `<aside class="od-src" aria-label="Tin gốc">${sim ? `<section class="card giong"><h3>Giống đơn ${esc(sim.code)}${sim.score ? ` (${sim.score}%)` : ""}</h3><p class="muted">${esc(sim.title)} ${st(sim.status)}</p><div id="od-cmp"><button type="button" class="btn btn-outline btn-sm" data-od="compare">So hai đơn</button></div></section>` : ""}
-      ${pics.map(f => `<section class="card"><h3>Ảnh gốc</h3><div class="od-pic" data-pic="${f.id}"><p class="muted">Đang mở ảnh ${esc(f.name)}...</p></div></section>`).join("")}${rest.length ? `<section class="card"><h3>Tệp gốc</h3><div class="row">${rest.map(f => (f.on_disk ? `<button type="button" class="btn btn-outline btn-sm" data-od="file" data-id="${f.id}" data-n="${esc(f.name)}">Tải ${esc(f.name)}</button>` : `<span class="muted">${esc(f.name)}: tệp gốc không còn trên máy</span>`)).join("")}</div></section>` : ""}
+    const files = o.files || [], here = files.filter(f => f.on_disk), sim = o.similar; if (!o.raw_text && !files.length && !sim) return ""; const again = canEdit(o) && may("orders.create") && (here.length || (o.raw_text && o.source !== "manual") || (o.raw_text && o.intake));
+    const raw = o.raw_text ? `<pre class="raw">${digits(o.raw_text)}</pre>` : "";
+    return `${sim ? `<section class="card giong"><h3>Giống đơn ${esc(sim.code)}${sim.score ? ` (${sim.score}%)` : ""}</h3><p class="muted">${esc(sim.title)} ${st(sim.status)}</p><div id="od-cmp"><button type="button" class="btn btn-outline btn-sm" data-od="compare">So hai đơn</button></div></section>` : ""}
+      ${again ? `<div class="od-lai"><button type="button" class="btn btn-outline btn-sm" data-od="reread">${here.length ? "Đọc lại từ tệp gốc" : "Đọc lại từ tin gốc"}</button><span class="muted">Web điền lại các ô để anh/chị xem, bấm Lưu mới lưu.</span></div>` : ""}
+      ${here.map(f => `<section class="card tepg"><div class="tep-h"><h3>Tệp gốc</h3><span class="muted">${esc(f.name)}</span><button type="button" class="btn btn-outline btn-sm" data-od="file" data-id="${f.id}" data-k="${esc(f.kind)}" data-n="${esc(f.name)}">Mở to</button></div><div class="tep" data-tep="${f.id}" data-k="${esc(f.kind)}" data-n="${esc(f.name)}"></div></section>`).join("")}
+      ${files.length > here.length ? `<section class="card"><h3>Tệp gốc</h3>${files.filter(f => !f.on_disk).map(f => `<p class="muted">${esc(f.name)}: đã hết hạn giữ, không còn trên máy.</p>`).join("")}</section>` : ""}
       ${o.leftover && o.leftover.length ? `<section class="card"><h3>Chưa xếp vào ô nào</h3><p class="muted">Xem có cần ghi thêm vào đơn không.</p><ul class="sot">${o.leftover.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>` : ""}
-      ${o.raw_text ? `<section class="card"><h3>${files.length ? "Chữ web đọc được" : "Tin gốc"}</h3><pre class="raw">${digits(o.raw_text)}</pre></section>` : ""}</aside>`;
+      ${raw ? (here.length ? `<details class="card"><summary>Chữ web đọc được từ tệp</summary>${raw}</details>` : `<section class="card"><h3>${files.length ? "Chữ web đọc được" : "Tin gốc"}</h3>${raw}</section>`) : ""}`;
   }
+  const GUEST = `<div class="od-kd"><div class="chon2" role="group" aria-label="Xem trang nào"><button type="button" data-od="card" data-c="" aria-pressed="true">Trang đơn</button><button type="button" data-od="card" data-c="1" aria-pressed="false">Thẻ trong danh sách</button></div><p class="muted">Bấm vào dòng nào để sửa dòng đó.</p></div><p class="od-ke" role="status" hidden></p><iframe title="Đơn như khách xem trên web"></iframe>`;
   async function compare() {
-    const c = cur.cfg, a = (await api("GET", `${c.api}/orders/${cur.order.similar.id}`)).order, b = { ...cur.order, ...read() }, name = v => (v === null || v === undefined || v === "" ? "Chưa ghi" : typeof v === "number" ? nf(v) : v === true ? "Có" : v === false ? "Không" : v);
-    const say = (k, o) => (k === "officer_id" ? o.officer_name || "Chưa giao ai" : c.tris.includes(k) || ["urgent", "fast_visa", "salary_assumed"].includes(k) ? (o[k] === null || o[k] === undefined || o[k] === "" ? "Chưa ghi" : Number(o[k]) ? "Có" : "Không") : k === "supplier" ? SUPPLIER[o[k]] || "Chưa rõ" : name(o[k]));
-    const diff = Object.entries(c.names).filter(([k]) => k in a && say(k, a) !== say(k, b) && !["code"].includes(k)), el = $("#od-cmp"); if (!el) return;
-    el.innerHTML = `${diff.length ? `<table class="t cmp"><thead><tr><th></th><th>Đơn này</th><th>Đơn ${esc(a.code)}</th></tr></thead><tbody>${diff.map(([k, l]) => `<tr><td>${esc(l)}</td><td>${esc(say(k, b))}</td><td>${esc(say(k, a))}</td></tr>`).join("")}</tbody></table>` : '<p>Các ô chính giống hệt nhau.</p>'}<div class="row" style="margin-top:10px;"><button type="button" class="btn btn-outline btn-sm" data-od="other" data-id="${a.id}">Mở đơn ${esc(a.code)}</button>${may("orders.archive") && cur.order.status !== "archived" ? '<button type="button" class="btn btn-outline btn-sm" data-od="twin">Đơn này trùng, lưu trữ</button>' : ""}</div>`;
+    const c = cur.cfg, my = cur, a = (await api("GET", `${c.api}/orders/${cur.order.similar.id}`)).order, el = $("#od-cmp"); if (cur !== my || !el) return; const s = a.origin || {};
+    el.innerHTML = `<p class="muted">${esc([s.source_name && `Nguồn: ${s.source_name}`, s.poster && `${s.poster} đăng tin`, s.posted_at && when(s.posted_at), a.officer_name ? `${a.officer_name} phụ trách` : "chưa giao ai"].filter(Boolean).join(" • "))}</p>${T.SO.table(c, { ...cur.order, ...read() }, a, ["Đơn này", `Đơn ${a.code}`])}<div class="row" style="margin-top:10px;"><button type="button" class="btn btn-outline btn-sm" data-od="other" data-id="${a.id}">Mở đơn ${esc(a.code)}</button>${may("orders.archive") && cur.order.status !== "archived" ? '<button type="button" class="btn btn-outline btn-sm" data-od="twin">Đơn này trùng, lưu trữ</button>' : ""}</div>`;
   }
 
   // ---------- Màn hình đơn ----------
-  /** Đơn đang mở: { cfg, order, isNew, x: dữ liệu thêm của từng bên, ids, queue, done, changed, snap }. null là không mở. */
-  let cur = null, pushed = false;
+  /**
+   * Đơn đang mở: { cfg, order, isNew, x: dữ liệu thêm của từng bên, ids, queue, done, changed, snap, view, side, lai }. null là không mở.
+   * view: trên điện thoại đang xem gì ("" là ô nhập, "src" là tin gốc, "guest" là như khách xem). side: cột bên phải trên máy tính. pane: thẻ cột phải mà người dùng chọn lần trước.
+   */
+  let cur = null, pushed = false, pane = "", shot = 0, soon = null;
   const box = document.createElement("div"); box.id = "sheet"; box.hidden = true; document.body.append(box);
   const form = () => $("form", box);
   function read() {
@@ -186,19 +199,52 @@ window.TWDonHang = T => {
   const lack = o => { const c = cur.cfg, must = o.missing || [], names = c.required(); return { must: must.map(l => [names[l] || "title", l]), should: [!o.officer_id && ["officer_id", "Cán bộ phụ trách"], !o.fee_internal && !o.fee_text && !o.fee_plan_id && ["fee_internal", "Phí"], !o.supplier && !o.supplier_group && ["supplier", "Đơn vị tuyển"], ...(c.advised ? c.advised(o) : [])].filter(Boolean) }; };
 
   function draw() {
-    const { cfg: c, order: o, isNew, x } = cur, editable = isNew || canEdit(o), L = lack(o), K = kit(o, new Set(L.must.map(y => y[0]))), parts = c.parts(o, K, x), src = isNew ? "" : sourcePane(o), pub = may("orders.publish") && editable && ["pending", "closed"].includes(isNew ? "pending" : o.status), at = cur.ids ? cur.ids.indexOf(o.id) : -1;
-    const why = [...(o.pending_reasons || []), ...(o.warnings || [])].filter(t => !/^(Thiếu:|Giống \d|Đủ thông tin)/.test(t)); cur.locked = !editable; cur.view = cur.view && src ? cur.view : "";
-    const btns = `${editable ? `<button class="btn btn-outline" value="save">${isNew ? "Lưu, chờ duyệt" : "Lưu"}</button>` : ""}${pub ? `<button class="btn btn-brand" value="publish">${isNew ? "Đăng ngay" : o.status === "closed" ? "Lưu và đăng lại" : "Lưu và đăng"}</button>` : ""}`, chip = ([f, l], k) => `<button type="button" class="chip ${k}" data-od="goto" data-f="${f}">${esc(l)}</button>`;
-    box.innerHTML = `<form class="od${src ? "" : " mot"}" novalidate aria-label="${isNew ? "Tạo đơn" : `Đơn ${esc(o.code)}`}"><header class="od-h"><button type="button" class="od-i" data-od="close" aria-label="Quay lại danh sách">${I.back}</button>
+    const { cfg: c, order: o, isNew, x } = cur, editable = isNew || canEdit(o), L = lack(o), K = kit(o, new Set(L.must.map(y => y[0]))), parts = c.parts(o, K, x), src = isNew ? "" : sourcePane(o), saw = o.status !== "archived", pub = may("orders.publish") && editable && ["pending", "closed"].includes(isNew ? "pending" : o.status), at = cur.ids ? cur.ids.indexOf(o.id) : -1;
+    const why = [...(o.pending_reasons || []), ...(o.warnings || [])].filter(t => !/^(Thiếu:|Giống \d|Đủ thông tin)/.test(t)); cur.locked = !editable; if (cur.view === "src" && !src) cur.view = ""; if (!cur.side) cur.side = cur.view || pane || "src"; if (cur.side === "src" && !src) cur.side = "guest"; if (cur.side === "guest" && !saw) cur.side = "src"; const two = src || saw;
+    const btns = `${editable ? `<button class="btn btn-outline" value="save">${isNew ? "Lưu, chờ duyệt" : "Lưu"}</button>` : ""}${pub ? `<button class="btn btn-brand" value="publish" data-say="${o.status === "closed" ? "Đăng lại lên web" : "Đăng lên web"}">Xem trước và đăng</button>` : ""}`, chip = ([f, l], k) => `<button type="button" class="chip ${k}" data-od="goto" data-f="${f}">${esc(l)}</button>`;
+    box.innerHTML = `<form class="od${two ? "" : " mot"}${src && saw ? " ba" : ""}${pub ? " duoc-dang" : ""}" novalidate aria-label="${isNew ? "Tạo đơn" : `Đơn ${esc(o.code)}`}"><header class="od-h"><button type="button" class="od-i" data-od="close" aria-label="Quay lại danh sách">${I.back}</button>
         <div class="od-tt"><h2 tabindex="-1">${esc(isNew ? cur.title : o.title)}</h2><div>${isNew ? '<span class="muted">Đơn mới, chưa lưu</span>' : `${st(o.status, label(o))}<span class="muted">${esc(o.code)}${o.published_by ? ` • ${esc(o.published_by)} đăng ${esc(ago(o.published_at))}` : ""}</span>`}</div></div>
         ${at >= 0 && cur.ids.length > 1 ? `<div class="od-nav"><button type="button" class="od-i" data-od="step" data-d="-1" aria-label="Đơn trước" ${at ? "" : "disabled"}>${I.back}</button><span>${nf(at + 1)}/${nf(cur.ids.length)}</span><button type="button" class="od-i" data-od="step" data-d="1" aria-label="Đơn sau" ${at < cur.ids.length - 1 ? "" : "disabled"}>${I.next}</button></div>` : ""}
         ${isNew ? "" : `<button type="button" class="od-i" data-od="menu" aria-label="Việc khác với đơn này">${I.more}</button>`}<div class="od-b">${btns}</div></header>
-      <nav class="od-j" aria-label="Các phần của đơn">${src ? `<button type="button" class="od-v" data-od="view" aria-pressed="${cur.view === "src"}">Tin gốc</button>` : ""}<button type="button" data-od="jump" data-p="ql">Quản lý</button>${parts.map(p => `<button type="button" data-od="jump" data-p="${p.id}">${esc(p.short || p.name)}</button>`).join("")}</nav>
-      <div class="od-w" data-view="${cur.view}"><div class="od-main">${isNew ? "" : `<section class="card dai${L.must.length ? " bad" : o.status === "pending" && !why.length ? " xong" : ""}">${o.status === "archived" ? "<p>Đơn đang lưu trữ. Khôi phục rồi mới sửa được.</p>" : !editable ? "<p>Anh/chị chỉ xem được đơn này.</p>" : L.must.length ? `<p><strong>Chưa đăng được, còn thiếu:</strong></p><div class="chips">${L.must.map(y => chip(y, "must")).join("")}</div>` : o.status === "pending" ? '<p><strong>Đủ thông tin để đăng.</strong> So lại với tin gốc rồi bấm Lưu và đăng.</p>' : ""}${editable && L.should.length ? `<p class="muted">Nên bổ sung:</p><div class="chips">${L.should.map(y => chip(y, "")).join("")}</div>` : ""}${why.length ? `<ul class="reasons">${why.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</section>`}
-        <fieldset class="plainset" ${editable ? "" : "disabled"}>${manage(o, K, c, x)}${parts.map(p => `<section class="card" id="p-${p.id}"><h3>${esc(p.name)}</h3>${p.sub ? `<p class="muted boxsub">${p.sub}</p>` : ""}<div class="form">${p.html}</div></section>`).join("")}</fieldset></div>${src}</div>
-      <footer class="od-f${btns ? "" : " hidden"}"><div class="err" role="alert" hidden></div>${src ? `<button type="button" class="btn btn-outline od-v" data-od="view">${cur.view === "src" ? "Sửa đơn" : "Tin gốc"}</button>` : ""}${btns}</footer></form>`;
-    const strip = $(".card.dai", box); if (strip && !strip.textContent.trim()) strip.remove(); if (c.wire) c.wire(box, o, x); cur.snap = JSON.stringify(read());
-    $$("[data-num]", box).forEach(e => { e.onblur = () => { const n = plainNum(e.value); e.value = n === null ? "" : nf(n); }; }); $$("[data-pic]", box).forEach(async e => { try { e.innerHTML = `<img class="ndimg" src="${await T.picture(c.api, e.dataset.pic)}" alt="Ảnh gốc của đơn">`; } catch (err) { e.innerHTML = `<p class="muted">${esc(err.message)}</p>`; } });
+      <nav class="od-j" aria-label="Các phần của đơn">${src ? '<button type="button" class="od-v" data-od="view" data-v="src">Tin gốc</button>' : ""}${saw ? '<button type="button" class="od-v" data-od="view" data-v="guest">Như khách xem</button>' : ""}<button type="button" data-od="jump" data-p="ql">Quản lý</button>${parts.map(p => `<button type="button" data-od="jump" data-p="${p.id}">${esc(p.short || p.name)}</button>`).join("")}</nav>
+      <div class="od-w"><div class="od-main">${laiBox()}${isNew ? "" : `<section class="card dai${L.must.length ? " bad" : twin(o) ? " bad" : o.status === "pending" && !why.length ? " xong" : ""}">${o.status === "archived" ? "<p>Đơn đang lưu trữ. Khôi phục rồi mới sửa được.</p>" : !editable ? "<p>Anh/chị chỉ xem được đơn này.</p>" : L.must.length ? `<p><strong>Chưa đăng được, còn thiếu:</strong></p><div class="chips">${L.must.map(y => chip(y, "must")).join("")}</div>` : twin(o) ? `<p><strong>Giống ${o.similar.score}% đơn ${esc(o.similar.code)} đang đăng.</strong> Xem hai đơn khác nhau chỗ nào rồi mới đăng.</p>` : o.status === "pending" ? '<p><strong>Đủ thông tin để đăng.</strong> So lại với tin gốc, xem đơn như khách xem rồi đăng.</p>' : ""}${editable && L.should.length ? `<p class="muted">Nên bổ sung:</p><div class="chips">${L.should.map(y => chip(y, "")).join("")}</div>` : ""}${why.length ? `<ul class="reasons">${why.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</section>`}
+        <fieldset class="plainset" ${editable ? "" : "disabled"}>${manage(o, K, c, x)}${parts.map(p => `<section class="card" id="p-${p.id}"><h3>${esc(p.name)}</h3>${p.sub ? `<p class="muted boxsub">${p.sub}</p>` : ""}<div class="form">${p.html}</div></section>`).join("")}</fieldset></div>${two ? `<aside class="od-src" aria-label="Tin gốc và đơn như khách xem">${src && saw ? '<div class="od-tabs" role="group" aria-label="Cột bên phải"><button type="button" data-od="side" data-s="src">Tin gốc</button><button type="button" data-od="side" data-s="guest">Như khách xem</button></div>' : ""}${src ? `<div class="od-goc">${src}</div>` : ""}${saw ? `<div class="od-khach">${GUEST}</div>` : ""}</aside>` : ""}</div>
+      <footer class="od-f${btns ? "" : " hidden"}"><div class="err" role="alert" hidden></div><button type="button" class="btn btn-outline od-s" data-od="view" data-v="">Sửa đơn</button>${btns}</footer></form>`;
+    if (twin(o)) compare().catch(() => { /* bấm nút So hai đơn để thử lại */ });
+    const strip = $(".card.dai", box); if (strip && !strip.textContent.trim()) strip.remove(); if (c.wire) c.wire(box, o, x); cur.snap = JSON.stringify(read()); cur.card = ""; view();
+    $$("[data-num]", box).forEach(e => { e.onblur = () => { const n = plainNum(e.value); e.value = n === null ? "" : nf(n); }; });
+  }
+
+  // ---------- Xem như khách ----------
+  /** Khung "Như khách xem" có đang hiện không: trên điện thoại là khi mở nó ra, trên màn hình rộng thì hiện sẵn cạnh ô nhập. */
+  const seen = () => { const e = $(".od-khach", box); return !!e && e.getClientRects().length > 0; };
+  /** Khung là đúng trang khách, chỉ tải khi cần xem. Bấm dòng nào trong khung thì tới ô của dòng đó. */
+  const frame = f => f.ready || (f.ready = new Promise((ok, no) => {
+    f.onload = () => { const w = f.contentWindow; if (!w || !w.xemThu) { f.ready = null; return no(new Error("Không mở được trang khách.")); } w.xemThu.pick = k => (k && $(`#o-${k}`, box) ? DO.goto({ f: k }) : toast("Đây là bản xem thử, nút trong này không bấm được.")); ok(w); };
+    f.src = cur.cfg.preview;
+  }));
+  async function paint() {
+    clearTimeout(soon); if (!cur || !form() || !seen()) return; const my = cur, n = ++shot, note = $(".od-ke", box);
+    try { const [r, w] = await Promise.all([api("POST", `${cur.cfg.api}/orders/preview`, { ...(cur.locked ? {} : read()), id: cur.isNew ? undefined : cur.order.id }), frame($(".od-khach iframe", box))]); if (cur !== my || n !== shot || !w.xemThu) return; note.hidden = true; w.xemThu.show(r.order, cur.card ? "the" : "don"); }
+    catch (err) { if (cur === my && n === shot) { note.textContent = `Chưa xem được: ${err.message}`; note.hidden = false; } }
+  }
+  const later = () => { clearTimeout(soon); soon = setTimeout(paint, 450); };
+  /** Mở khung xem trước, dùng khi bấm "Xem trước và đăng". */
+  function look() { if (wide()) cur.side = "guest"; else cur.view = "guest"; view(); }
+
+  // ---------- Đọc lại từ tệp, tin gốc ----------
+  /** Những ô web không đụng tới khi đọc lại: việc quản lý và ghi chú của cán bộ. */
+  const KEEP = new Set(["code", "source_name", "source_officer", "officer_id", "supplier", "fee_internal", "fee_plan_id", "ctv_note", "internal_note", "urgent", "fast_visa", "salary_assumed", "currency", "region", "county"]), DOI = [["age_min", "age_max"], ["salary_min", "salary_max"], ["total_income_min_ntd", "total_income_max_ntd"], ["region", "county"]];
+  const laiBox = () => { const l = cur.lai, n = cur.cfg.names; if (!l) return ""; const chips = a => `<div class="chips">${a.map(k => `<button type="button" class="chip" data-od="goto" data-f="${k}">${esc(n[k] || (k === "place" ? n.county : k))}</button>`).join("")}</div>`;
+    return `<section class="card lai"><p><strong>${l.done.length ? `Đã điền lại ${nf(l.done.length)} ô, chưa lưu.` : "Đọc lại ra đúng như đang có."}</strong>${l.done.length ? " So với tin gốc rồi bấm Lưu." : ""}</p>${l.done.length ? chips(l.done) : ""}${l.left.length ? `<p class="muted">Không thấy ghi trong tin, đang giữ nội dung cũ:</p>${chips(l.left)}<button type="button" class="link" data-od="dropleft">Để trống các ô này</button>` : ""}${l.done.length ? '<button type="button" class="link" data-od="reload">Bỏ, lấy lại bản đã lưu</button>' : ""}</section>`; };
+  /** Vẽ lại với dữ liệu mới mà vẫn tính là chưa lưu. */
+  const refill = o => { const snap = cur.snap; cur.order = o; redraw(); cur.snap = snap; for (const k of cur.lai ? cur.lai.done : []) { const e = $(`#o-${k}`, box); if (e) (e.closest(".seg") || e).classList.add("moi"); } };
+  async function reread() {
+    const my = cur, url = `${cur.cfg.api}/orders/${cur.order.id}/reread`, b = $('[data-od="reread"]', box); let r = await api("POST", url); if (cur !== my) return; b.textContent = "Đang đọc lại...";
+    try { while (r.status === "reading") { await new Promise(ok => setTimeout(ok, 1000)); if (cur !== my) return; r = await api("GET", url); if (cur !== my) return; } if (r.status !== "done") throw new Error(r.note); } finally { if (b.isConnected) b.textContent = "Đọc lại lần nữa"; }
+    const was = read(), v = { ...r.values }, same = (a, b2) => String(a === null || a === undefined || a === false ? "" : a === true ? 1 : a) === String(b2 === null || b2 === undefined || b2 === false ? "" : b2 === true ? 1 : b2); for (const [a, b2] of DOI) if (a in v !== b2 in v) v[a in v ? b2 : a] = null; for (const k of ["source_name", "source_officer", "officer_id", "supplier", "code"]) delete v[k]; if (v.county && v.county === was.county) delete v.region;
+    const names = cur.cfg.names, at = k => (k === "county" || k === "region") && !$(`#o-${k}`, box) ? "place" : k, done = [...new Set(Object.keys(v).filter(k => !same(v[k], was[k])).map(at))].filter(k => $(`#o-${k}`, box)), left = Object.keys(names).filter(k => !KEEP.has(k) && !(k in v) && $(`#o-${k}`, box) && !same(was[k], ""));
+    cur.lai = { done, left }; refill({ ...cur.order, ...was, ...v }); $(".od-w", box).scrollTop = 0; $(".od-main", box).scrollTop = 0; if (cur.view) { cur.view = ""; view(); }
   }
   function show() { if (box.hidden) { box.hidden = false; document.body.classList.add("co-don"); } if (!pushed) { history.pushState({ don: 1 }, ""); pushed = true; } }
   /** nav: đang chuyển sang trang khác, không lùi lịch sử để khỏi giật về trang cũ. swap: đóng đơn này để mở ngay đơn khác. */
@@ -216,26 +262,26 @@ window.TWDonHang = T => {
 
   async function load(id) {
     const c = cur.cfg, my = cur; box.setAttribute("aria-busy", "true");
-    try { const r = await c.load(id); if (cur !== my) return; Object.assign(cur, { order: r.order, x: r.x || {}, isNew: false }); draw(); const w = $(".od-w", box); w.scrollTop = 0; $(".od-tt h2", box).focus({ preventScroll: true }); }
+    try { const r = await c.load(id); if (cur !== my) return; Object.assign(cur, { order: r.order, x: r.x || {}, isNew: false, lai: null }); draw(); const w = $(".od-w", box); w.scrollTop = 0; $(".od-tt h2", box).focus({ preventScroll: true }); }
     catch (err) { if (cur !== my) return; if (!form()) { hide(); throw err; } fail(err); } finally { box.removeAttribute("aria-busy"); }
   }
   /** Đóng đơn mà đang đứng ở trang Đơn hàng thì tải lại danh sách. */
   const back = c => () => { if (reload && here() === c && T.page() === c.page) return reload(); };
-  /** ids: các đơn trong danh sách đang xem để bấm trước, sau. queue: đang duyệt đơn chờ, đăng xong thì mở đơn kế tiếp. */
-  async function open(id, { ids = null, queue = false, done = null } = {}) {
-    const was = cur; if (cur && !(await leave({ swap: true }))) return; const c = here(); cur = { cfg: c, ids: ids && ids.includes(Number(id)) ? [...ids] : null, queue, done: done || (was && was.done) || back(c), changed: !!was && !!was.changed, view: "" };
+  /** look: mở thẳng khung như khách xem. ids: các đơn trong danh sách đang xem để bấm trước, sau. queue: đang duyệt đơn chờ, đăng xong thì mở đơn kế tiếp. */
+  async function open(id, { ids = null, queue = false, done = null, look = false } = {}) {
+    const was = cur; if (cur && !(await leave({ swap: true }))) return; const c = here(); cur = { cfg: c, ids: ids && ids.includes(Number(id)) ? [...ids] : null, queue, done: done || (was && was.done) || back(c), changed: !!was && !!was.changed, view: look && !wide() ? "guest" : "", side: look ? "guest" : "" };
     box.innerHTML = '<p class="boot">Đang mở đơn...</p>'; show(); await load(Number(id));
   }
   async function create(draft = {}, { title = "Tạo đơn mới", done = null, focus = "title" } = {}) {
-    const was = cur; if (cur && !(await leave({ swap: true }))) return; const c = here(), blank = await c.blank(); cur = { cfg: c, isNew: true, title, ids: null, changed: !!was && !!was.changed, done: done || (was && was.done) || back(c), order: { ...blank.order, ...draft }, x: blank.x || {}, view: "" }; draw(); show(); const e = $(`#o-${focus}`, box); if (e && wide()) e.focus();
+    const was = cur; if (cur && !(await leave({ swap: true }))) return; const c = here(), blank = await c.blank(); cur = { cfg: c, isNew: true, title, ids: null, changed: !!was && !!was.changed, done: done || (was && was.done) || back(c), order: { ...blank.order, ...draft }, x: blank.x || {}, view: "", side: "" }; draw(); show(); view(); const e = $(`#o-${focus}`, box); if (e && wide()) e.focus();
   }
   async function clone(id) { const c = here(), o = (await api("GET", `${c.api}/orders/${id}`)).order, keep = Object.fromEntries(c.keep.map(k => [k, o[k]])); await create(keep, { title: "Đơn mới, chép từ đơn cũ", focus: c.first }); toast("Đã chép. Điền lại những ô riêng của đơn này."); }
 
   /** Lưu những gì đang gõ. Lỗi thì ném ra để nơi gọi hiện. */
-  async function store(publish = false) {
-    const c = cur.cfg, my = cur;
-    if (cur.isNew) { const r = await api("POST", `${c.api}/orders`, { ...read(), publish }); cur.changed = true; return r.order; }
-    if (!dirty()) return cur.order; const r = await api("PATCH", `${c.api}/orders/${cur.order.id}`, { ...read(), version: cur.order.version }); if (cur !== my) return r.order; cur.changed = true; cur.order = { ...cur.order, ...r.order }; cur.snap = JSON.stringify(read()); return cur.order;
+  async function store(publish = false, compared = false) {
+    const c = cur.cfg, my = cur, mark = compared ? { compared: true } : {};
+    if (cur.isNew) { const r = await api("POST", `${c.api}/orders`, { ...read(), publish, ...mark }); cur.changed = true; return r.order; }
+    if (!dirty()) return cur.order; const r = await api("PATCH", `${c.api}/orders/${cur.order.id}`, { ...read(), version: cur.order.version, ...mark }); if (cur !== my) return r.order; cur.changed = true; cur.order = { ...cur.order, ...r.order }; cur.snap = JSON.stringify(read()); return cur.order;
   }
   const fail = err => { const e = $(".od-f:not(.hidden) .err", box); if (!e) return toast(err.message); e.textContent = err.message; e.hidden = false; if (err.code === "STALE") e.insertAdjacentHTML("beforeend", ' <button type="button" class="link" data-od="reload">Mở bản mới nhất</button>'); if (err.code === "DUPLICATE" && err.data && err.data.order_id) e.insertAdjacentHTML("beforeend", ` <button type="button" class="link" data-od="other" data-id="${err.data.order_id}">Mở đơn đó</button>`); };
   /** Đăng mà còn thiếu ô: tô các ô đó và đưa tới ô đầu tiên. Đơn mới thì chỉ tô, không vẽ lại, để giữ những gì đang gõ. */
@@ -244,33 +290,46 @@ window.TWDonHang = T => {
     list.forEach(e => (e.closest(".seg") || e).classList.add("miss")); if (list.length) jump(list[0].closest(".f") || list[0]);
   };
   const redraw = () => { const w = $(".od-w", box), at = w.scrollTop; draw(); $(".od-w", box).scrollTop = at; };
-  async function submit(how) {
-    const my = cur, wasNew = cur.isNew, o = await store(how === "publish"); if (cur !== my) return;
+  async function submit(how, compared = false) {
+    const my = cur, wasNew = cur.isNew; let o;
+    // Đang nhập một đơn trùng đơn đã có: đặt hai đơn cạnh nhau, cán bộ xem rồi mới lưu thành đơn riêng.
+    try { o = await store(how === "publish", compared); } catch (err) { if (compared || !(T.SO.near(err) || T.SO.same(err))) throw err; return T.SO.draft({ ...cur.order, ...read() }, err.data.order_id, err.data.score, how === "publish" ? "Vẫn đăng đơn này" : "Vẫn lưu thành đơn riêng", () => submit(how, true)); }
+    if (cur !== my) return;
     if (wasNew) { hide(); return toast(`Đã ${how === "publish" ? "đăng" : "lưu"} đơn ${o.code}.`); }
-    if (how !== "publish") { redraw(); return toast("Đã lưu."); } await api("POST", `${cur.cfg.api}/orders/${o.id}/publish`); await moved("Đã đăng đơn lên web.");
+    cur.lai = null; if (how !== "publish") { redraw(); return toast("Đã lưu."); } try { await api("POST", `${cur.cfg.api}/orders/${o.id}/publish`); }
+    catch (err) { if (!T.SO.near(err)) throw err; redraw(); return T.SO.open(`o${o.id}`, how2 => (cur !== my || how2 === "edit" ? null : moved(how2 === "keep" ? "Đã bỏ đơn trùng." : "Đã đăng thành đơn riêng."))); }
+    await moved("Đã đăng đơn lên web.");
   }
   /** Đơn vừa rời khỏi hàng chờ duyệt: mở đơn kế tiếp, hết thì về danh sách. Không phải đang duyệt lần lượt thì ở lại đơn. */
   async function moved(say) {
     cur.changed = true; if (!cur.queue || !cur.ids) { toast(say); return load(cur.order.id); } const at = cur.ids.indexOf(cur.order.id); cur.ids.splice(at, 1);
-    if (!cur.ids.length) { hide(); return toast(`${say} Hết đơn chờ duyệt.`); } toast(`${say} Sang đơn kế tiếp.`); cur.view = ""; return load(cur.ids[Math.min(at, cur.ids.length - 1)]);
+    if (!cur.ids.length) { hide(); return toast(`${say} Hết đơn chờ duyệt.`); } toast(`${say} Sang đơn kế tiếp.`); cur.view = ""; cur.side = ""; return load(cur.ids[Math.min(at, cur.ids.length - 1)]);
   }
 
   const jump = el => { if (!el) return; const w = $(".od-w", box); if (cur.view) { cur.view = ""; view(); } const main = $(".od-main", box), pane = wide() && getComputedStyle(main).overflowY === "auto" ? main : w; pane.scrollTo({ top: el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - 12, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); };
-  const view = () => { $(".od-w", box).dataset.view = cur.view; $(".od-w", box).scrollTop = 0; $$(".od-v", box).forEach(b => { if (b.closest(".od-f")) b.textContent = cur.view === "src" ? "Sửa đơn" : "Tin gốc"; else b.setAttribute("aria-pressed", cur.view === "src"); }); };
+  const view = () => {
+    const w = $(".od-w", box), v = cur.view, side = $(".od-src", box); form().dataset.view = v; w.dataset.view = v; w.scrollTop = 0; if (side) { side.dataset.side = cur.side; side.scrollTop = 0; }
+    $$(".od-v", box).forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v)); $$(".od-tabs button", box).forEach(b => b.setAttribute("aria-pressed", b.dataset.s === cur.side)); const ready = seen();
+    $$('[value="publish"]', box).forEach(b => { b.textContent = ready ? b.dataset.say : "Xem trước và đăng"; }); if (ready) paint();
+    (async () => { for (const e of $$("[data-tep]", box)) if (!e.dataset.mo && e.getClientRects().length) { e.dataset.mo = 1; await T.TEP.put(e, cur ? cur.cfg.api : "", { id: e.dataset.tep, kind: e.dataset.k, name: e.dataset.n }); if (!cur) return; } })();
+  };
   const DO = {
-    close: () => leave(), reload: () => load(cur.order.id), view: () => { cur.view = cur.view === "src" ? "" : "src"; view(); }, jump: d => jump($(`#p-${d.p}`, box)), compare, menu: () => menu(cur.order, async k => (k === "archive" || k === "publish" ? moved(DONE[k]) : (cur.changed = true, load(cur.order.id)))),
-    goto: d => { const e = $(`#o-${d.f}`, box); if (!e) return; jump(e.closest(".f") || e); (e.matches("input, select, textarea") ? e : $("input", e) || e).focus({ preventScroll: true }); },
+    close: () => leave(), reload: () => load(cur.order.id), view: d => { cur.view = cur.view === d.v ? "" : d.v; view(); }, side: d => { cur.side = pane = d.s; view(); }, card: d => { cur.card = d.c; $$(".chon2 button", box).forEach(b => b.setAttribute("aria-pressed", b.dataset.c === d.c)); return paint(); }, reread,
+    dropleft: () => { const o = { ...cur.order, ...read() }; for (const k of cur.lai.left) o[k] = null; cur.lai = { done: [...cur.lai.done, ...cur.lai.left], left: [] }; refill(o); }, jump: d => jump($(`#p-${d.p}`, box)), compare, menu: () => menu(cur.order, async k => (k === "archive" || k === "publish" ? moved(DONE[k]) : (cur.changed = true, load(cur.order.id)))),
+    goto: d => { const e = $(`#o-${d.f}`, box); if (!e) return; jump(e.closest(".f") || e); const x = e.matches("input, select, textarea") ? e : $("input", e) || e; x.focus({ preventScroll: true }); if (/^(?:text|)$/.test(x.type || "") || x.matches("textarea")) try { x.setSelectionRange(x.value.length, x.value.length); } catch { /* ô không có con trỏ */ } },
     step: async d => { const to = cur.ids[cur.ids.indexOf(cur.order.id) + Number(d.d)]; if (to && (!dirty() || (await ask()))) await load(to); },
-    movefee: () => { const a = $("#o-fee_text", box), b = $("#o-fee_internal", box); b.value = [b.value.trim(), a.value.trim()].filter(Boolean).join("; "); a.value = ""; toast("Đã chuyển. Nhớ bấm Lưu."); },
-    file: d => T.saveFile(cur.cfg.api, d.id, d.n), other: d => open(d.id, { done: cur.done }), twin: () => run(cur.order, "archive", () => moved("Đã lưu trữ đơn trùng."))
+    movefee: () => { const a = $("#o-fee_text", box), b = $("#o-fee_internal", box); b.value = [b.value.trim(), a.value.trim()].filter(Boolean).join("; "); a.value = ""; later(); toast("Đã chuyển. Nhớ bấm Lưu."); },
+    file: d => T.TEP.open(cur.cfg.api, { id: d.id, kind: d.k, name: d.n }), other: d => open(d.id, { done: cur.done }), twin: () => run(cur.order, "archive", () => moved("Đã lưu trữ đơn trùng."))
   };
   box.addEventListener("click", async e => { const b = e.target.closest("[data-od]"); if (!b || b.disabled || !cur) return; b.disabled = true; try { await DO[b.dataset.od](b.dataset); } catch (err) { toast(err.message); } finally { b.disabled = b.dataset.od === "step" && !b.isConnected; } });
   box.addEventListener("submit", async e => {
-    e.preventDefault(); if (!cur || cur.saving) return; const how = e.submitter?.value || "save", my = cur, btns = $$(".od-h button, .od-f button", box); my.saving = true; $(".od-f .err", box).hidden = true; btns.forEach(b => { b.dataset.was = b.disabled; b.disabled = true; });
+    e.preventDefault(); if (!cur || cur.saving) return; const how = e.submitter?.value || "save", my = cur; if (how === "publish" && $(".od-khach", box) && !seen()) return look(); const btns = $$(".od-h button, .od-f button", box); my.saving = true; $(".od-f .err", box).hidden = true; btns.forEach(b => { b.dataset.was = b.disabled; b.disabled = true; });
     try { await submit(how); } catch (err) { if (cur === my) { fail(err); if (err.code === "MISSING_FIELDS") need(err); } } finally { my.saving = false; btns.forEach(b => { b.disabled = b.dataset.was === "true"; }); }
   });
   // Điền xong ô nào thì dấu nhắc của ô đó tự đổi màu, để thấy ngay còn thiếu gì.
   const tick = e => { const n = e.target.name; if (!n) return; const b = $(`.dai [data-f="${n}"]`, box); if (b) b.classList.toggle("ok", e.target.type === "radio" ? !!e.target.value : !!e.target.value.trim()); }; box.addEventListener("input", tick); box.addEventListener("change", tick);
+  // Đang mở khung như khách xem thì gõ tới đâu khung đổi tới đó.
+  const typed = e => { if (e.target.name) later(); }; box.addEventListener("input", typed); box.addEventListener("change", typed);
   document.addEventListener("keydown", e => {
     if (!cur || $("#dlg").open) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); const b = $('.od-h [value="save"]', box); if (b && form()) form().requestSubmit(b); } else if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); leave(); }
   });

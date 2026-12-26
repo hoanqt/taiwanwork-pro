@@ -2,9 +2,10 @@
  * Nạp đơn Đài Loan từ ảnh, PDF, Word, Excel và tin dán. Cách đọc từng đơn là của server/parser.js, giống hệt lúc quét nhóm Zalo.
  * Phần nhận tệp, đọc chữ, giữ tệp dùng chung với bên Châu Âu ở server/file-intake.js.
  */
-const { FileIntake, NOT_JOB, PAPER, nothing } = require("./file-intake");
+const { FileIntake, NOT_JOB, PAPER, nothing, known } = require("./file-intake");
 const { personalPaper } = require("./europe/parser");
-const { splitOrders, orderSignals, normalizeVi } = require("./parser");
+const { splitOrders, parseOrder, orderSignals, normalizeVi } = require("./parser");
+const { FIELDS, INTS } = require("./orders");
 
 const MAX_ORDERS = 40;
 const HEADS = [/cong ty|nha may|chu su dung|\bcsd\b/, /cong viec|noi dung|nganh/, /so luong|\bsl\b|can tuyen/, /luong/, /tuoi/, /dia diem|dia chi|khu vuc|noi lam/, /gioi tinh/, /tang ca/, /phi\b/, /ma don|ma so|\bms\b/, /ghi chu|yeu cau/, /an o|ky tuc/];
@@ -34,10 +35,12 @@ function unfold(raw) {
 class OrderIntake extends FileIntake {
   constructor(deps) { super({ ...deps, side: "dai_loan" }); }
 
+  _split(raw) { const { text, rows } = unfold(raw), good = rows.filter(r => orderSignals(r) >= 2); return good.length ? good : splitOrders(text); }
+  parts(text, { refTs }) { return this._split(String(text || "").slice(0, 200000)).map(raw => ({ raw, values: known(parseOrder(raw, { refTs }), FIELDS, INTS) })); }
   /** ocr: chữ lấy từ ảnh, đơn nào cũng nhắc so lại số. */
   read(actor, text, from, { ocr = false } = {}) {
     const raw = String(text || "").slice(0, 200000); if (personalPaper(raw)) return { ...nothing(PAPER), final: true };
-    const { text: rest, rows } = unfold(raw), good = rows.filter(r => orderSignals(r) >= 2), parts = good.length ? good : splitOrders(rest); if (!parts.length) return nothing(NOT_JOB);
+    const parts = this._split(raw); if (!parts.length) return nothing(NOT_JOB);
     const items = [], together = []; // các đơn cùng một tệp hay giống nhau, đừng báo chúng nghi trùng lẫn nhau
     for (const p of parts.slice(0, MAX_ORDERS)) { const r = this.orders.createRead(actor, p, from, { ocr, together }); if (r.result === "pending") together.push(r.order_id); items.push(r); }
     return { status: "done", note: parts.length > MAX_ORDERS ? `Có ${parts.length} đơn, mới tạo ${MAX_ORDERS} đơn đầu. Hãy tách tệp ra để nạp phần còn lại.` : "", items };

@@ -246,13 +246,20 @@ const miniRow = o => `<button type="button" class="dong-don ${tone(o)}" onclick=
 const STATE = { ok: ["i-ok", "Đạt"], no: ["i-x", "Chưa đạt"], ask: ["i-hoi", "Hỏi cán bộ"] };
 
 // ===== Các phần giống nhau của trang đơn =====
-const infoRow = (k, v, always) => (v || always ? `<div><dt>${k}</dt>${v ? `<dd>${esc(tidy(v))}</dd>` : `<dd class="cho">${UNKNOWN}</dd>`}</div>` : "");
+/** name: tên ô trong màn hình sửa đơn, để cán bộ xem trước bấm vào là tới đúng ô cần sửa. */
+const infoRow = (k, v, always, name) => (v || always ? `<div${name ? ` data-o="${name}"` : ""}><dt>${k}</dt>${v ? `<dd>${esc(tidy(v))}</dd>` : `<dd class="cho">${UNKNOWN}</dd>`}</div>` : "");
+/** Ô nhiều dòng: mỗi dòng một ý, giữ đúng thứ tự cán bộ nhập. */
+const linesOf = v => String(v || "").split(/\n/).map(x => tidy(x.replace(/^\s*[-–•+*]\s*/, ""))).filter(Boolean);
+/** Một dòng thì viết liền, nhiều dòng thì thành danh sách. */
+const rowList = (k, v, always, name) => { const l = linesOf(v); return l.length > 1 ? `<div class="dai"${name ? ` data-o="${name}"` : ""}><dt>${k}</dt><dd><ul>${l.map(x => `<li>${esc(cap(x))}</li>`).join("")}</ul></dd></div>` : infoRow(k, l[0] && cap(l[0]), always, name); };
+/** Tên ô của từng điều kiện, để trang quản trị biết bấm vào dòng nào thì sửa ô nào. */
+const O_DK = { "Vợ chồng": "couple_friendly", "Nam, nữ": "gender", "Tuổi": "age_min", "Chiều cao": "height_male", "Cân nặng": "weight_male", "Hình xăm": "accepts_tattoo", "Từng đi Đài Loan": "accepts_returnee", "Kinh nghiệm": "experience_required" };
 const detailHead = (o, map, big, small) => `<header class="ct-dau ${tone(o)}">
       <div class="ct-nut"><button type="button" onclick="closeDetail()" aria-label="Quay lại">${icon("i-trai", 24)}</button><span></span><button type="button" onclick="shareOrder(${o.id})" aria-label="Gửi đơn này cho người khác">${icon("i-gui", 22)}</button>${saveBtn(o, "ct-luu")}</div>
-      ${map}<div class="ct-noi"><b>${esc(big)}</b><span>${esc(small)}</span></div>
+      ${map}<div class="ct-noi" data-o="${EU ? "country" : "place"}"><b>${esc(big)}</b><span>${esc(small)}</span></div>
     </header>`;
 const fitSection = o => `<section><h3>${hasMe() ? "Anh/chị có đi được không?" : "Điều kiện"}</h3>
-        <ul class="dk">${checks(o).map(r => `<li class="${r.state}"><span>${r.name}</span><b class="${r.need === UNKNOWN ? "cho" : ""}">${esc(r.need)}</b>${r.state ? `<em>${icon(STATE[r.state][0], 16)}${STATE[r.state][1]}</em>` : ""}</li>`).join("")}</ul>
+        <ul class="dk">${checks(o).map(r => `<li class="${r.state}" data-o="${O_DK[r.name] || ""}"><span>${r.name}</span><b class="${r.need === UNKNOWN ? "cho" : ""}">${esc(r.need)}</b>${r.state ? `<em>${icon(STATE[r.state][0], 16)}${STATE[r.state][1]}</em>` : ""}</li>`).join("")}</ul>
         ${o.status === "closed" ? "" : `<button type="button" class="btn btn-nhe so-toi" onclick="openMe()">${hasMe() ? "Sửa thông tin của tôi" : "Nhập tuổi, chiều cao để web so giúp"}</button>`}</section>`;
 const askSection = o => (AGENT_ON ? `<section><h3>Hỏi trợ lý về đơn này</h3><div class="chips">${[["Tôi có đủ điều kiện không?", "fit"], ...askList(o)].map(([t, k]) => `<button type="button" class="chip" onclick="askFromDetail(${o.id},'${esc(k)}')">${esc(t)}</button>`).join("")}</div></section>` : "");
 const nearSection = o => { const near = similar(o); return near.length ? `<section><h3>${hasMe() ? "Đơn tương tự, hợp với anh/chị" : "Đơn tương tự"}</h3>${near.map(miniRow).join("")}</section>` : ""; };

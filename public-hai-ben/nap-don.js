@@ -35,10 +35,9 @@ window.TWNapDon = T => {
   }
   const busy = () => local.some(r => ["wait", "sending"].includes(r.state));
   /** Ảnh hiện ngay trong trang; tệp khác tải về máy để mở bằng Word, Excel. */
-  async function picture(at, id) { const b = await api("GET", `${at}/files/${id}/content`, null, { blob: true }); return new Promise((ok, no) => { const r = new window.FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error("Không mở được ảnh.")); r.readAsDataURL(b); }); }
   async function saveFile(at, id, name) { const b = await api("GET", `${at}/files/${id}/content`, null, { blob: true }), a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-  async function see(id, kind, name) { if (KIND[kind] !== "Ảnh") { await saveFile(base(), id, name); return toast("Đã tải tệp về máy."); } dialog({ title: name, body: `<img class="ndimg" src="${await picture(base(), id)}" alt="Tệp gốc: ${esc(name)}">`, foot: '<button type="button" class="btn btn-outline" data-close>Đóng</button>' }); }
-  Object.assign(T, { picture, saveFile, isPic: k => KIND[k] === "Ảnh" });
+  const see = (id, kind, name) => T.TEP.open(base(), { id, kind, name });
+  T.saveFile = saveFile;
 
   const found = list => list.flatMap(f => f.items), fresh = list => found(list).filter(i => i.result === "pending").length;
   function fileRow(f) {
@@ -52,18 +51,20 @@ window.TWNapDon = T => {
   // ---------- Trang ----------
   const TABS = () => [...(may("scan.view") ? [["zalo", "Nhóm Zalo"]] : []), ["tep", "Ảnh, tệp"], ["dan", "Dán tin"]];
   async function page(m, arg, ok) {
-    if (arg && arg.tab) tab = arg.tab; if (arg && arg.text) text = arg.text; if (!TABS().some(x => x[0] === tab)) tab = "tep"; const c = DON.SIDES[T.side()], add = may("orders.create");
+    if (arg && arg.tab) tab = arg.tab; if (arg && arg.mode) mode = arg.mode; if (arg && arg.text) text = arg.text; if (!TABS().some(x => x[0] === tab)) tab = "tep"; const c = DON.SIDES[T.side()], add = may("orders.create");
     m.innerHTML = `<div class="head"><h1>Lấy đơn</h1>${add ? '<button class="btn btn-outline" data-act="hand">Nhập tay</button>' : ""}</div>
       <div class="big-tabs" role="tablist">${TABS().map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-act="tab" data-t="${k}">${l}</button>`).join("")}</div><div id="nd"></div>
+      <section class="panel hidden" id="trung" aria-live="polite"></section>
       <section class="panel" id="moi" aria-live="polite"><p class="muted" style="margin:0;">Đang tải đơn chờ duyệt...</p></section>`;
     // Đơn vừa lấy về nằm ngay dưới, để lấy xong là kiểm tra và đăng luôn mà không phải sang trang khác.
     let wait = { orders: [], ids: [], total: 0 }, pane = {}; const known = new Map();
-    const pend = async () => {
+    const twins = T.SO.box($("#trung"), ok, () => Promise.all([list(), pane.refresh && pane.refresh()])), pend = () => Promise.all([list(), twins.load()]);
+    const list = async () => {
       const r = await api("GET", `${c.api}/orders?status=pending&size=8`).catch(() => null); if (!r || !ok()) return; wait = r; badge(c.page, r.counts.pending); r.orders.forEach(o => known.set(o.id, o));
       $("#moi").innerHTML = `<div class="head"><h2>Đơn chờ duyệt${r.total ? ` (${nf(r.total)})` : ""}</h2>${r.total ? `<div class="row"><button class="btn btn-outline btn-sm" data-act="all">Xem tất cả</button><button class="btn btn-brand btn-sm" data-act="queue">Duyệt lần lượt</button></div>` : ""}</div>${DON.rows(r.orders) || '<p class="muted" style="margin:0;">Không còn đơn nào chờ duyệt. Lấy đơn mới ở khung trên.</p>'}`;
     };
     const refresh = async () => { await Promise.all([pend(), pane.refresh && pane.refresh()]); };
-    const acts = { ...DON.rowActs(() => ({ orders: [...known.values()], ids: wait.ids, queue: true }), refresh), tab: d => go(c.intake, { tab: d.t }), hand: () => DON.create({}, { done: refresh }), all: () => go(c.page, { ...DON.NO_FILTER, status: "pending" }), queue: () => DON.open(wait.ids[0], { ids: wait.ids, queue: true, done: refresh }) };
+    const acts = { ...DON.rowActs(() => ({ orders: [...known.values()], ids: wait.ids, queue: true }), refresh), tab: d => go(c.intake, { tab: d.t }), hand: () => DON.create({}, { done: refresh }), all: () => go(c.page, { ...DON.NO_FILTER, status: "pending" }), queue: () => DON.open(wait.ids[0], { ids: wait.ids, queue: true, done: refresh }), ...twins.acts };
     act(m, acts); pane = { zalo: zaloTab, tep: fileTab, dan: pasteTab }[tab]($("#nd"), m, { ok, add, c, known, pend, refresh, acts });
     await Promise.all([pend(), pane.ready]);
   }
@@ -129,9 +130,9 @@ window.TWNapDon = T => {
   const RES = { published: "Đã đăng", duplicate: "Trùng, không đăng", pending: "Chờ duyệt", expired: "Hết hạn, không đăng", error: "Lỗi" };
   async function showItems({ scan, group, result }, p = 1) {
     const r = await api("GET", `/admin/scans/${scan}/items?group=${encodeURIComponent(group)}&result=${result}&page=${p}`), more = r.total > r.page * r.size;
-    const d = dialog({ title: `${result ? RES[result] : "Tất cả đơn quét được"} (${nf(r.total)})`, body: r.items.map(i => `<div class="qi"><div class="row">${st(i.result, RES[i.result])}<span class="muted">${esc(i.group_name)} • ${esc(i.sender_name)} • ${when(i.msg_ts)}</span></div><strong>${esc(i.title)}</strong>${i.reason ? `<div class="muted">${esc(i.reason)}</div>` : ""}<div class="row">${i.order_id ? `<button type="button" class="btn btn-outline btn-sm" data-open="${i.order_id}">Mở đơn ${esc(i.order_code)}</button>` : ""}${i.duplicate_of ? `<button type="button" class="btn btn-outline btn-sm" data-open="${i.duplicate_of}">Mở đơn gốc ${esc(i.dup_code)}</button>` : ""}</div><details><summary class="muted">Tin gốc</summary><pre class="raw">${esc(i.excerpt)}</pre></details></div>`).join("") || "Không có đơn nào.",
+    const d = dialog({ title: `${result ? RES[result] : "Tất cả đơn quét được"} (${nf(r.total)})`, body: r.items.map(i => `<div class="qi"><div class="row">${st(i.result, RES[i.result])}<span class="muted">${esc(i.group_name)} • ${esc(i.sender_name)} • ${when(i.msg_ts)}</span></div><strong>${esc(i.title)}</strong>${i.reason ? `<div class="muted">${esc(i.reason)}</div>` : ""}<div class="row">${i.order_id ? `<button type="button" class="btn btn-outline btn-sm" data-open="${i.order_id}">Mở đơn ${esc(i.order_code)}</button>` : ""}${i.duplicate_of ? `<button type="button" class="btn btn-outline btn-sm" data-so="i${i.id}">So với đơn ${esc(i.dup_code)}</button><button type="button" class="btn btn-outline btn-sm" data-open="${i.duplicate_of}">Mở đơn ${esc(i.dup_code)}</button>` : ""}</div><details><summary class="muted">Tin gốc</summary><pre class="raw">${esc(i.excerpt)}</pre></details></div>`).join("") || "Không có đơn nào.",
       foot: more || p > 1 ? `${p > 1 ? '<button type="button" class="btn btn-outline" data-pg="-1">Trang trước</button>' : ""}${more ? '<button type="button" class="btn btn-outline" data-pg="1">Trang sau</button>' : ""}` : "" });
-    $("form", d).onclick = e => { const o = e.target.closest("[data-open]"), g = e.target.closest("[data-pg]"); if (o) { d.close(); DON.open(o.dataset.open).catch(err => toast(err.message)); } if (g) showItems({ scan, group, result }, p + Number(g.dataset.pg)); };
+    $("form", d).onclick = e => { const o = e.target.closest("[data-open]"), g = e.target.closest("[data-pg]"), c = e.target.closest("[data-so]"); if (c) T.SO.open(c.dataset.so, () => T.go(T.page())).catch(err => toast(err.message)); if (o) { d.close(); DON.open(o.dataset.open).catch(err => toast(err.message)); } if (g) showItems({ scan, group, result }, p + Number(g.dataset.pg)); };
   }
   const WHAT = { pending: ["pending", "Đơn mới"], duplicate: ["closed", "Đã có"], none: ["closed", "Không có đơn"], error: ["error", "Lỗi"] }, KW = { text: "Tin chữ", image: "Ảnh", file: "Tệp" }, EU_COLS = [["messages", "Tin"], ["files", "Ảnh, tệp"], ["orders", "Đơn mới"], ["duplicate", "Đã có"], ["error", "Lỗi"]];
   /** Hai bên quét bằng hai bộ máy khác nhau (bên Châu Âu đọc cả ảnh, tệp trong nhóm). Chỗ khác nhau gom hết vào đây. */
@@ -150,18 +151,21 @@ window.TWNapDon = T => {
     }
   };
 
+  const STEPS = who => [`Mở sẵn Zalo ${who} trên điện thoại, để màn hình sáng.`, "Chọn số ngày rồi bấm <strong>Gọi Zalo đồng bộ tin cũ</strong> ở dưới.", "Trong Zalo hiện hộp <strong>Đồng bộ tin nhắn</strong>, bấm <strong>Đồng bộ ngay</strong>.", "Web nhận tin, chờ tới khi báo đã lấy xong.", "Web tự quét đơn trong nhóm. Muốn quét lại thì chọn <strong>Tin web đã nhận</strong>, bấm <strong>Quét đơn</strong>."];
+  const AT = { calling: 0, silent: 0, sleeping: 0, relink: 1, confirm: 2, receiving: 3 };
   function zaloTab(el, m, X) {
     const { ok, c } = X, Q = SCAN[c.side], can = may("scan.run"), old = may("groups.manage"), touch = matchMedia("(max-width: 860px)").matches; let timer = null, watching = null, phoneT = null, shown = "", ran = false, active = [], linked = false, shared = false, who = "", zp = null; const later = ms => { clearTimeout(timer); if (ok()) timer = setTimeout(poll, ms); };
     el.innerHTML = `<div class="panel zl" id="zl"><p class="muted" style="margin:0;">Đang xem Zalo...</p></div><div id="live"></div><div id="startbox"></div><details class="panel" id="lsu"><summary>Lịch sử quét</summary><div id="hist"></div></details>`;
     const box = () => {
       const days = [1, 2, 3, 7, 14];
       $("#startbox").innerHTML = !active.length ? `<div class="panel"><h2>Chưa có nhóm nào</h2><p class="muted">Chọn nhóm Zalo có đơn hàng để web đọc.</p>${old ? '<button class="btn btn-brand" data-act="groups">Thêm nhóm Zalo</button>' : "<p>Nhờ quản lý thêm nhóm ở mục Nguồn đơn.</p>"}</div>`
-        : `<div class="panel">${old ? `<div class="hai" role="radiogroup" aria-label="Lấy tin nào">${[["new", "Tin web đã nhận", "Tin nhóm gửi từ lúc nối Zalo"], ["old", "Tin cũ trong điện thoại", "Tin đăng trước lúc nối Zalo"]].map(([k, l, s]) => `<label><input type="radio" name="mode" value="${k}" ${mode === k ? "checked" : ""}><span><strong>${l}</strong><small>${s}</small></span></label>`).join("")}</div>` : ""}
+        : `<div class="panel">${old ? `<div class="hai" role="radiogroup" aria-label="Lấy tin nào">${[["new", "Tin web đã nhận", "Đăng từ lúc nối Zalo. Quét được ngay"], ["old", "Tin những ngày trước", "Phải đồng bộ từ điện thoại trước"]].map(([k, l, s]) => `<label><input type="radio" name="mode" value="${k}" ${mode === k ? "checked" : ""}><span><strong>${l}</strong><small>${s}</small></span></label>`).join("")}</div>` : ""}
           <div data-m="new" ${mode === "new" || !old ? "" : "hidden"}><details class="nhom" id="gl"><summary>Đọc <strong id="gn">tất cả ${active.length} nhóm đang dùng</strong></summary><label class="check"><input type="checkbox" id="all" checked> <strong>Tất cả nhóm</strong></label>${active.map(x => `<label class="check"><input type="checkbox" class="g" value="${esc(x.id)}" checked> <span>${esc(x.name)} <span class="muted">${x.last_scan_at ? `quét ${when(x.last_scan_at)}` : "chưa quét lần nào"}</span></span></label>`).join("")}${old ? '<button class="link" data-act="groups">Thêm, bớt nhóm</button>' : ""}</details>
             <div class="pdays rong" role="radiogroup" aria-label="Khoảng thời gian">${Q.windows().map(([k, l]) => `<label><input type="radio" name="win" value="${esc(k)}" ${k === "new" ? "checked" : ""}><span>${esc(l)}</span></label>`).join("")}</div>
             ${can ? `<button class="btn btn-brand big" data-act="start" ${linked ? "" : "disabled"}>Quét đơn</button>` : ""}<p class="muted" id="est">${linked ? Q.about : "Nối Zalo ở khung trên trước đã."}</p></div>
-          ${old ? `<div data-m="old" id="phone" ${mode === "old" ? "" : "hidden"}><div class="pdays" role="radiogroup" aria-label="Lấy tin của mấy ngày">${days.map(d => `<label><input type="radio" name="pd" value="${d}" ${d === 3 ? "checked" : ""}><span>${d} ngày</span></label>`).join("")}</div><button class="btn btn-brand big" data-act="phone" ${linked ? "" : "disabled"}>${touch ? "Quét đơn trong Zalo" : "Lấy tin cũ từ điện thoại"}</button><div id="pst" role="status" aria-live="polite"></div>
-            <p class="muted">Bấm nút, rồi mở Zalo ${who || "đang nối"} trên điện thoại đang đăng nhập nó và bấm <strong>Đồng bộ ngay</strong>. Chỉ lấy tin của ${active.length} nhóm đang dùng, không lấy chat riêng.</p></div>` : ""}</div>`;
+          ${old ? `<div data-m="old" id="phone" ${mode === "old" ? "" : "hidden"}><p class="muted">Zalo chỉ đưa tin cũ khi anh/chị đồng ý trên điện thoại đang đăng nhập ${who || "Zalo đã nối"}. Làm lần lượt:</p>
+            <ol class="buoc" id="buoc">${STEPS(who).map(x => `<li>${x}</li>`).join("")}</ol><div class="pdays" role="radiogroup" aria-label="Lấy tin của mấy ngày">${days.map(d => `<label><input type="radio" name="pd" value="${d}" ${d === 3 ? "checked" : ""}><span>${d} ngày</span></label>`).join("")}</div><button class="btn btn-brand big" data-act="phone" ${linked ? "" : "disabled"}>Gọi Zalo đồng bộ tin cũ</button><div id="pst" role="status" aria-live="polite"></div>
+            <p class="muted">Chỉ lấy tin của ${active.length} nhóm đang dùng, không lấy chat riêng.</p></div>` : ""}</div>`;
     };
     const picked = () => $$(".g", el).filter(x => x.checked).map(x => x.value);
     const est = async () => { const e = $("#est"), b = $('[data-act="start"]', el), ids = picked(); if (!e || !b || !linked) return; b.disabled = !ids.length; $("#gn").textContent = ids.length === active.length ? `tất cả ${active.length} nhóm đang dùng` : `${ids.length}/${active.length} nhóm`; if (!ids.length) { e.textContent = "Hãy chọn ít nhất một nhóm."; return; } if (c.side !== "dai_loan" || !can) return; const r = await api("POST", "/admin/scans/estimate", { group_ids: ids }).catch(() => null); if (r && r.estimated_ms && e.isConnected) e.innerHTML = `Dự kiến xong trong khoảng <strong>${dur(r.estimated_ms)}</strong>.`; };
@@ -175,22 +179,22 @@ window.TWNapDon = T => {
         X.pend(); Q.list().then(l => ok() && hist(l)).catch(() => { /* lần sau tải lại */ });
       } later(8000);
     }
-    // Tiến trình lấy tin cũ: hỏi máy chủ 2 giây một lần cho đến khi điện thoại gửi xong hoặc báo lỗi.
+    // Tiến trình lấy tin cũ: hỏi máy chủ mỗi giây một lần cho đến khi điện thoại gửi xong hoặc báo lỗi.
     const drawPhone = p => {
-      const e = $("#pst"); if (!e || !p || (p.state === "idle" && !p.text)) return; const run = p.state === "running", wait = run && !p.other_side && p.step !== "receiving", onPhone = T.phone(), swap = !may("zalo.connect") ? "" : shared ? `<a class="btn btn-outline btn-sm" href="${T.otherZalo()}">Đổi Zalo ở web chính</a>` : '<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo khác</button>', sig = JSON.stringify([p.state, p.step, p.text, p.message]); $('[data-act="phone"]', el).disabled = run || !linked;
+      const e = $("#pst"), now = !p ? -1 : p.state === "running" && !p.other_side ? AT[p.step] ?? 1 : p.state === "done" ? 4 : -1; $$("#buoc li", el).forEach((x, i) => { x.className = now < 0 ? "" : i < now || (p.step === "calling" && i === 1) ? "xong" : i === now ? "dang" : ""; }); if (!e || !p || (p.state === "idle" && !p.text)) return; const run = p.state === "running", wait = run && !p.other_side && p.step !== "receiving", onPhone = T.phone(), swap = !may("zalo.connect") ? "" : shared ? `<a class="btn btn-outline btn-sm" href="${T.otherZalo()}">Đổi Zalo ở web chính</a>` : '<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo khác</button>', sig = JSON.stringify([p.state, p.step, p.text, p.message]); $('[data-act="phone"]', el).disabled = run || !linked;
       if (sig !== shown || !e.innerHTML) {
-        shown = sig; const help = wait ? `${onPhone ? T.openZalo("Mở Zalo trên máy này") : ""}<div class="wide muted">Hộp hỏi chỉ hiện trên điện thoại đang đăng nhập Zalo ${who}. ${onPhone ? "Zalo mở ra mà là tài khoản khác hoặc đòi đăng nhập thì cầm đúng điện thoại kia, hoặc nối Zalo của máy này:" : "Không còn dùng Zalo đó thì nối Zalo khác:"} ${swap}</div>`
+        shown = sig; const ask = AT[p.step] === 0, help = wait ? `${ask ? `<div class="row wide">${onPhone ? T.openZalo("Mở Zalo trên máy này") : ""}<button class="btn btn-brand" data-act="again">Zalo đã mở, gọi lại ngay</button></div>` : onPhone ? T.openZalo("Mở Zalo trên máy này") : ""}<div class="wide muted">Hộp hỏi chỉ hiện trên điện thoại đang đăng nhập Zalo ${who}, kể cả khi anh/chị bấm từ máy tính. ${onPhone ? "Zalo mở ra mà là tài khoản khác hoặc đòi đăng nhập thì cầm đúng điện thoại kia, hoặc nối Zalo của máy này:" : "Không còn dùng Zalo đó thì nối Zalo khác:"} ${swap}</div>`
           : p.state === "error" && p.phone_side ? `<ol class="ins-steps wide"><li>Mở Zalo trên điện thoại, vào <strong>Cá nhân</strong> xem có đúng là ${who} không.</li><li>Đúng rồi: để Zalo mở trên màn hình, quay lại bấm nút lần nữa.</li><li>Khác tài khoản: ${swap || "nhờ Super Admin nối Zalo của máy này."}</li></ol>` : "";
         e.innerHTML = `<div class="warn${p.state === "error" ? " bad" : p.state === "done" ? " okbox" : ""}"><span>${esc(p.text || p.message)} <span class="muted" id="pwait" aria-hidden="true"></span></span>${help}</div>`;
       } const w = $("#pwait"); if (w) w.textContent = run && p.started_at ? `Đã chờ ${dur(Date.now() - Date.parse(p.started_at))}.` : "";
     };
-    const pollPhone = async () => { clearTimeout(phoneT); if (!ok()) return; const p = await api("GET", `${c.api}/zalo/phone-sync`).catch(() => null); if (!ok()) return; clearTimeout(phoneT); drawPhone(p); if (!p || p.state === "running") { ran ||= !!p; phoneT = setTimeout(pollPhone, 2000); } else if (p.state === "done" && ran) { ran = false; poll(); X.pend(); } };
+    const pollPhone = async () => { clearTimeout(phoneT); if (!ok()) return; const p = await api("GET", `${c.api}/zalo/phone-sync`).catch(() => null); if (!ok()) return; clearTimeout(phoneT); drawPhone(p); if (!p || p.state === "running") { ran ||= !!p; phoneT = setTimeout(pollPhone, 1000); } else if (p.state === "done" && ran) { ran = false; poll(); X.pend(); } };
     const setMode = k => { mode = k; $$("[data-m]", el).forEach(x => { x.hidden = x.dataset.m !== k; }); };
     m.onchange = e => { const x = e.target; if (x.name === "mode") return setMode(x.value); if (x.id === "all") $$(".g", el).forEach(y => { y.checked = x.checked; }); else if (x.classList.contains("g")) $("#all").checked = $$(".g", el).every(y => y.checked); else return; est(); };
     const setup = async () => {
       const [g, phone, list, run] = await Promise.all([api("GET", `${c.api}/groups`), old ? api("GET", `${c.api}/zalo/phone-sync`).catch(() => null) : null, Q.list(), Q.running().catch(() => null)]); if (!ok()) return;
-      active = g.groups.filter(x => x.status === "active"); linked = g.zalo.state === "connected"; shared = g.zalo.shared === "on"; who = linked && g.zalo.account ? T.zaloName(g.zalo.account) : ""; if (phone && phone.state === "running") mode = "old";
-      const heard = linked && g.zalo.heard ? `<p class="muted">Từ ${when(new Date(g.zalo.heard.since).toISOString())} nghe được ${nf(g.zalo.heard.group)} tin nhóm, trong đó ${nf(g.zalo.heard.kept)} tin của nhóm đang dùng.</p>` : ""; zp = T.zaloPanel($("#zl"), ok, { note: heard, changed: () => go(c.intake) }); Object.assign(acts, zp.acts); zp.tick(); box(); hist(list); est();
+      active = g.groups.filter(x => x.status === "active"); linked = g.zalo.state === "connected"; shared = g.zalo.shared === "on"; who = linked && g.zalo.account ? T.zaloName(g.zalo.account) : ""; if (phone && phone.state === "running") { mode = "old"; ran = true; }
+      const heard = linked && g.zalo.heard ? `<p class="muted">Từ ${when(new Date(g.zalo.heard.since).toISOString())} nghe được ${nf(g.zalo.heard.group)} tin nhóm, trong đó ${nf(g.zalo.heard.kept)} tin của nhóm đang dùng.</p>` : ""; zp = T.zaloPanel($("#zl"), ok, { note: `${heard}${T.zaloGuide()}`, changed: () => go(c.intake) }); Object.assign(acts, zp.acts); zp.tick(); box(); hist(list); est();
       if (g.zalo.phone_reader === "error" && $("#phone")) $("#phone").insertAdjacentHTML("afterbegin", '<div class="warn bad"><span>Zalo vừa đổi cách gửi tin cũ nên phần này tạm hỏng. Tin mới vẫn đọc được.</span></div>');
       if (phone) { drawPhone(phone); if (phone.state === "running") pollPhone(); } if (run) { watching = run.id; live(run); } later(run ? 1200 : 8000);
       // Vừa từ Zalo quay lại thì cập nhật ngay, không đợi nhịp hỏi máy chủ đã bị điện thoại làm chậm.
@@ -199,8 +203,11 @@ window.TWNapDon = T => {
     const acts = X.acts; Object.assign(acts, {
       groups: () => go(T.sourcesPage(), { by: "group" }), items: showItems, xlsx: () => T.download("/admin/scans/export.xlsx", "lich-su-quet.xlsx"), cancel: async d => { live(await api("POST", `${c.api}/scans/${d.id}/cancel`)); toast("Đang dừng. Đơn đã tạo vẫn giữ."); },
       start: async () => { const v = await api("POST", `${c.api}/scans`, { group_ids: $("#all").checked ? [] : picked(), window: $("input[name=win]:checked", el).value }); watching = v.id; live(v); later(600); },
+      again: async () => { drawPhone(await api("POST", `${c.api}/zalo/phone-sync/again`, {})); toast("Đang gọi lại. Nhìn vào Zalo trên điện thoại."); },
       phone: async () => { drawPhone(await api("POST", `${c.api}/zalo/phone-sync`, { days: Number($("input[name=pd]:checked", el).value) })); ran = true; phoneT = setTimeout(pollPhone, 300); }
     });
+    // Bấm mở Zalo ngay trên máy này: báo web gọi lại sau hai giây, lúc Zalo vừa hiện lên, để hộp hỏi ra liền.
+    el.addEventListener("click", e => { if (ran && e.target.closest(".btn-zalo[href]")) api("POST", `${c.api}/zalo/phone-sync/again`, { opening: true }).catch(() => { /* web vẫn tự gọi lại theo nhịp */ }); });
     return { ready: setup() };
   }
 

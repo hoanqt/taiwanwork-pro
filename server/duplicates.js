@@ -1,0 +1,87 @@
+const crypto = require("crypto");
+const { AppError } = require("./errors");
+const { can } = require("./permissions");
+
+/** Từ mức này trở lên coi là cùng một đơn: không bao giờ tự đăng, phải có người so với đơn đang có rồi mới quyết định. */
+const SAME = 95;
+
+/** Khóa của đơn mà người duyệt đã chọn giữ riêng dù trùng nội dung: khóa thường, dấu § và một đuôi riêng. */
+const APART = /§[0-9a-f]{10}$/, apartKey = key => `${key}§${crypto.randomBytes(5).toString("hex")}`;
+/** Sửa đơn thì tính lại khóa nhưng giữ cái đuôi, để đơn đã được duyệt giữ riêng không bị báo trùng lại. */
+const keepApart = (old, key) => key + (String(old || "").match(APART) || [""])[0], isApart = o => APART.test(o.content_key);
+
+/**
+ * Các đơn trùng từ 95% đang chờ người duyệt, dùng chung cho hai bên. Có hai loại:
+ * "o12": đơn số 12 đã nằm ở Chờ duyệt và giống một đơn khác; "i345": tin trong nhóm Zalo trùng hẳn một đơn đang có, chưa thành đơn (chỉ bên Đài Loan).
+ * orders phải có: byId, staffView, twinOf(đơn) trả { id, score }, waitingTwins(), setStatus, dropTwin.
+ */
+class DuplicateService {
+  constructor({ orders, scanner = null }) { this.orders = orders; this.scanner = scanner; }
+
+  /** Đơn đang có, nói rõ ở nguồn nào, ai đăng, ngày nào, ai phụ trách. */
+  _side(v) {
+    const s = v.origin || {};
+    return { id: v.id || null, code: v.code || "", title: v.title, status: v.status, source_name: s.source_name || "", poster: s.poster || "", posted_at: s.posted_at || v.posted_at || v.created_at || null, published_at: v.published_at || null, officer_name: v.officer_name || "", how: s.how || "", again: (s.again || []).slice(0, 5) };
+  }
+
+  _pairs() {
+    const out = [];
+    for (const o of this.orders.waitingTwins()) { const t = this.orders.twinOf(o), old = t && this.orders.byId(t.id); if (old && ["published", "pending"].includes(old.status)) out.push({ key: `o${o.id}`, score: t.score, mine: this.orders.staffView(o), old }); }
+    if (this.scanner) for (const i of this.scanner.waitingTwins()) { const old = this.orders.byId(i.duplicate_of); if (old) out.push({ key: `i${i.id}`, score: 100, mine: this.scanner.twinView(i), old }); }
+    return out;
+  }
+  count() { return this._pairs().length; }
+  list() {
+    const rows = this._pairs().map(p => ({ key: p.key, score: p.score, mine: this._side(p.mine), old: this._side(this.orders.staffView(p.old)) }));
+    return { total: rows.length, same: SAME, items: rows.sort((a, b) => String(b.mine.posted_at).localeCompare(String(a.mine.posted_at))).slice(0, 100) };
+  }
+
+  _find(key) {
+    const m = /^([oi])(\d{1,12})$/.exec(String(key)), gone = () => new AppError(404, "Đơn trùng này đã có người xử lý. Hãy tải lại trang."); if (!m) throw gone();
+    if (m[1] === "o") { const o = this.orders.byId(m[2]), t = o && this.orders.twinOf(o), old = t && this.orders.byId(t.id); if (!old) throw gone(); return { kind: "o", o, old, score: t.score, mine: this.orders.staffView(o) }; }
+    const i = this.scanner && this.scanner.twinItem(m[2]), old = i && this.orders.byId(i.duplicate_of); if (!old) throw gone();
+    return { kind: "i", item: i, old, score: 100, mine: this.scanner.twinView(i) };
+  }
+  /** Hai đơn đặt cạnh nhau, đủ mọi ô, để cán bộ so. */
+  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old); return { key, score: p.score, waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine }, old: { ...this._side(old), order: old } }; }
+
+  /**
+   * keep: giữ đơn đang có, bỏ đơn trùng (đơn thì vào Lưu trữ, tin thì thôi không hỏi lại).
+   * publish: vẫn đăng thành một đơn riêng. edit: thành đơn riêng ở Chờ duyệt để sửa trước.
+   */
+  decide(actor, key, action) {
+    if (!["keep", "publish", "edit"].includes(action)) throw new AppError(400, "Thao tác không hợp lệ.");
+    const p = this._find(key), ref = `${p.old.code} (#${p.old.id})`;
+    if (p.kind === "o") {
+      if (p.o.status !== "pending") throw new AppError(409, "Đơn này không còn ở Chờ duyệt. Hãy tải lại trang.");
+      if (action === "keep") return { action, order: this.orders.dropTwin(actor, p.o, `Trùng ${p.score}% đơn ${ref}, giữ đơn đang có`) };
+      return { action, order: action === "publish" ? this.orders.setStatus(actor, p.o.id, "publish", { compared: true }) : p.mine };
+    }
+    if (p.item.review !== "wait" && action === "keep") return { action, order: null };
+    if (action === "keep") { this.scanner.settleTwin(actor, p.item, `Giữ đơn ${ref}, không đăng tin trùng`); return { action, order: null }; }
+    const made = this.scanner.splitTwin(actor, p.item, p.old); if (action === "edit") return { action, order: made };
+    // Đơn thiếu thông tin thì chưa đăng được, vẫn nằm ở Chờ duyệt để bổ sung.
+    try { return { action, order: this.orders.setStatus(actor, made.id, "publish", { compared: true }) }; }
+    catch (err) { if (!err.status) throw err; return { action: "edit", order: made, note: err.message }; }
+  }
+  /** Giữ hết các đơn đang có, bỏ mọi đơn trùng trong danh sách. Chỉ làm với các mục người bấm đang nhìn thấy. */
+  keepAll(actor, keys) {
+    if (!Array.isArray(keys) || !keys.length || keys.length > 100) throw new AppError(400, "Hãy chọn từ 1 đến 100 đơn trùng."); let ok = 0;
+    for (const k of new Set(keys)) try { this.decide(actor, k, "keep"); ok++; } catch (err) { if (!err.status) throw err; } return { ok };
+  }
+}
+
+/** Trước khi đăng một đơn Chờ duyệt: đang có đơn khác trên web giống từ 95% mà chưa ai so thì dừng lại hỏi. */
+function assertCompared(twin, compared) {
+  if (!twin || compared || twin.score < SAME) return;
+  throw new AppError(409, `Đơn này giống ${twin.score}% đơn ${twin.order.code} đang đăng. Hãy mở ra so hai đơn rồi quyết định.`, "NEAR_DUPLICATE", { order_id: twin.order.id, score: twin.score });
+}
+
+const duplicateRoutes = (route, base, dup) => {
+  route("GET", `${base}/duplicates`, "orders.view", () => dup.list());
+  route("GET", `${base}/duplicates/:key`, "orders.view", req => dup.compare(req.params.key));
+  route("POST", `${base}/duplicates/keep-all`, "orders.publish", req => dup.keepAll(req.user, req.body?.keys));
+  route("POST", `${base}/duplicates/:key`, "orders.publish", req => dup.decide(req.user, req.params.key, req.body?.action));
+};
+
+module.exports = { SAME, isApart, apartKey, keepApart, DuplicateService, assertCompared, duplicateRoutes };

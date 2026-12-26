@@ -11,9 +11,11 @@ function wordsOf(blocks) {
   const words = [], slopes = [];
   for (const b of blocks || []) for (const p of b.paragraphs || []) for (const l of p.lines || []) {
     const bl = l.baseline, wide = bl ? bl.x1 - bl.x0 : 0; if (wide > 250 && l.confidence > 60) slopes.push((bl.y1 - bl.y0) / wide);
+    const sure = mid((l.words || []).map(w => w.confidence)) >= 80;
     for (const w of l.words || []) {
-      const t = String(w.text || "").replace(/^[|¦\[\]{}“”"'`_—¬]+|[|¦\[\]{}“”"`_—¬]+$/gu, "").trim(), n = letters(t);
-      if (!t || (!n && !/^[-–•+*]$/.test(t)) || (w.confidence < 25 && n < 3)) continue;
+      const dash = /^[—–]$/.test(w.text) && w.confidence >= 35; // "từ 20 — 45 tuổi"
+      const t = dash ? "-" : String(w.text || "").replace(/^[|¦\[\]{}“”"'`_—¬]+|[|¦\[\]{}“”"`_—¬]+$/gu, "").trim(), n = letters(t);
+      if (!t || (!n && !/^[-–•+*]$/.test(t)) || (w.confidence < 25 && n < 3 && !(sure && /^\d{1,2}$/.test(t)))) continue; // "- 2 năm": số đứng lẻ giữa dòng rõ thì giữ
       words.push({ t, c: w.confidence, x0: w.bbox.x0, x1: w.bbox.x1, y0: w.bbox.y0, y1: w.bbox.y1 });
     }
   }
@@ -54,6 +56,8 @@ function contentColumn(rows, tall) {
   return best ? best.x - tall * 1.6 : null;
 }
 
+/** Nối các dòng của một ô. Dòng có gạch đầu dòng là một ý mới. */
+const joined = parts => parts.reduce((s, p) => (!s ? p : `${s}${/^[-–•+*]\s*\p{L}/u.test(p) ? "; " : " "}${p}`), "");
 function layout(words, slope) {
   if (!words.length) return "";
   const { rows, tall } = rowsOf(words, slope), col = contentColumn(rows, tall), join = s => s.map(x => x.t).join(" ").trim();
@@ -75,14 +79,54 @@ function layout(words, slope) {
     if (head) out[out.length - 1].parts.push(...run.slice(0, head).map(x => x.right)); out.push(...run.slice(head, tail).map(x => x.right));
     if (next && named(next) && !next.wide) { next.row = { left: next.left, parts: [...run.slice(tail).map(x => x.right), ...(next.right ? [next.right] : [])] }; out.push(next.row); i = end + 1; } else { out.push(...run.slice(tail).map(x => x.right)); i = end; }
   }
-  return out.map(o => (typeof o === "string" ? o : `${o.left}\t${o.parts.join(" ")}`.trim())).filter(Boolean).join("\n");
+  return out.map(o => (typeof o === "string" ? o : `${o.left}\t${joined(o.parts)}`.trim())).filter(Boolean).join("\n");
 }
 
-/** passes: kết quả blocks của từng lượt đọc, lượt đầu là chính. */
-function textFromBlocks(passes) {
+// ---------- Bảng có kẻ ô ----------
+const inBox = (w, b) => { const x = (w.x0 + w.x1) / 2, y = (w.y0 + w.y1) / 2; return x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1; };
+/** Mọi chữ của một lượt đọc, chưa bỏ gì: trong ô bảng, một nét đứng "|" có khi chính là số 1. */
+const rawWords = blocks => (blocks || []).flatMap(b => (b.paragraphs || []).flatMap(p => (p.lines || []).flatMap(l => (l.words || []).map(w => ({ t: String(w.text || "").trim(), c: w.confidence, ...w.bbox }))))).filter(w => w.t);
+const ONE = /^[|¦lI!1]{1,2}$/;
+/** Chữ trong một ô. Dòng ngắn rồi xuống dòng viết hoa hay có gạch đầu dòng là ý mới, còn lại là câu dài bị gấp dòng. */
+function cellText(words, box, slope) {
+  if (words.length && words.every(w => ONE.test(w.t)) && words.length <= 2) return "1";
+  const good = words.map(w => ({ ...w, t: /^[—–]$/.test(w.t) ? "-" : w.t.replace(/^[|¦\[\]{}“”"'`_—¬]+|[|¦\[\]{}“”"`_—¬]+$/gu, "") })).filter(w => (letters(w.t) && !(w.c < 40 && letters(w.t) < 2 && words.length > 1 && !/\d/.test(w.t)) && !(w.c < 25 && letters(w.t) < 3)) || /^[-–•+*&/(),.:~≈]$/.test(w.t)); if (!good.some(w => letters(w.t))) return "";
+  const { rows } = rowsOf(good, slope), wide = box.x1 - box.x0; let out = "", end = 0;
+  for (const r of rows) {
+    const t = r.segs.map(s => s.t).join(" ").trim(); if (!letters(t)) continue; const last = r.segs[r.segs.length - 1];
+    if (!out) out = t; else out += (/^[-–•+*]\s*\p{L}/u.test(t) || (/^[\p{Lu}\d]/u.test(t) && end < 0.72 && !/^\p{Lu}{2,}/u.test(t))) && !/[-–/,(:]$/.test(out) ? `; ${t}` : ` ${t}`;
+    end = (last.x1 - box.x0) / wide;
+  }
+  return out.replace(/^[=~≈^z]\s?(?=\d)/, "").trim();
+}
+/** Đọc rõ tới đâu, từ 0 tới 100, tính theo số chữ cái. */
+const clear = words => { let n = 0, s = 0; for (const w of words) { const k = Math.max(1, letters(w.t)); n += k; s += k * w.c; } return n ? s / n : 0; };
+
+/**
+ * Các ô của bảng, mỗi ô lấy lượt đọc rõ hơn. Ô nào vẫn mờ thì gọi again(ô) để đọc riêng.
+ * Trả về các hàng, mỗi hàng là mảng chữ. Ô gộp nhiều hàng thì lặp lại ở từng hàng, vì "5,3 euro/giờ" ghi một lần là áp cho cả ba nghề.
+ */
+async function gridOf(table, passes, slope, again) {
+  const rows = Array.from({ length: table.R }, () => Array(table.C).fill(""));
+  for (const c of table.cells) {
+    const reads = passes.map(p => p.filter(w => inBox(w, c))).map(ws => ({ ws, score: clear(ws), n: ws.reduce((s, w) => s + letters(w.t), 0) }));
+    let best = reads.reduce((a, b) => (!a.n || (b.n && b.score > a.score + 2 && b.n >= a.n * 0.7) ? b : a));
+    if (again && (best.score < 72 || best.ws.some(w => w.c < 45 && letters(w.t) > 1) || !best.n)) { const ws = await again(c); if (ws && ws.length) { const n = ws.reduce((s, w) => s + letters(w.t), 0), score = clear(ws); if (n && (score > best.score + 3 || !best.n) && n >= best.n * 0.5) best = { ws, score, n }; } }
+    const text = best.n && best.score < 22 ? "" : cellText(best.ws, best.box || c, slope); for (let r = c.r; r < c.r + c.rows; r++) rows[r][c.c] = text;
+  }
+  return rows.filter(r => r.some(Boolean));
+}
+
+/** passes: kết quả blocks của từng lượt đọc, lượt đầu là chính. tables: khung các bảng tìm thấy trong ảnh, cùng tỉ lệ với chữ. */
+async function textFromBlocks(passes, tables = [], again = null) {
   const [a, ...rest] = passes.map(wordsOf); let words = a.words; for (const r of rest) words = addMissed(words, r.words);
-  const slope = a.words.length >= 10 ? a.slope : (rest[0] || a).slope, good = words.filter(w => letters(w.t) >= 2);
-  return { text: layout(words, slope), words: good.length, confidence: good.length ? Math.round(good.reduce((s, w) => s + w.c, 0) / good.length) : 0 };
+  const slope = a.words.length >= 10 ? a.slope : (rest[0] || a).slope, good = words.filter(w => letters(w.t) >= 2), raw = tables.length ? passes.map(rawWords) : [], out = []; let left = words.filter(w => !tables.some(t => inBox(w, t)));
+  for (const t of tables) {
+    const y = (t.y0 + t.y1) / 2, above = left.filter(w => (w.y0 + w.y1) / 2 < y); left = left.filter(w => !above.includes(w)); out.push(layout(above, slope));
+    out.push((await gridOf(t, raw, slope, again)).map(r => (r.filter(Boolean).length === 1 && t.C > 2 ? r.find(Boolean) : r.join("\t"))).join("\n"));
+  }
+  out.push(layout(left, slope));
+  return { text: out.filter(Boolean).join("\n"), words: good.length, confidence: good.length ? Math.round(good.reduce((s, w) => s + w.c, 0) / good.length) : 0 };
 }
 
-module.exports = { textFromBlocks };
+module.exports = { textFromBlocks, rawWords };

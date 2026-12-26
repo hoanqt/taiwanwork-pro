@@ -10,7 +10,7 @@ const { hasWord, normalizeVi } = require("../parser");
 const { can } = require("../permissions");
 const { COUNTRY_KEYS, INDUSTRY_KEYS, INDUSTRIES } = require("./constants");
 const { HAI_BEN } = require("./page");
-const { payText, ageText, bodyText, placeText, dmy, docItems } = require("./orders");
+const { payText, payNote, lines, ageText, bodyText, placeText, dmy, docItems } = require("./orders");
 
 const NAMES = { lao_dong: "Trợ lý tư vấn châu Âu", ctv: "Trợ lý cộng tác viên châu Âu", can_bo: "Trợ lý cán bộ châu Âu" };
 const GREET = {
@@ -36,10 +36,11 @@ const TOPICS = [
   ["so_phieu", "Pháp lý của đơn", /(so phieu|hop phap|giay phep|don (?:nay )?(?:co )?that|lua dao|uy tin|tin duoc khong|cuc quan ly)/, (o, c) => [o.approval_no && `số phiếu của Cục Quản lý lao động ngoài nước là ${o.approval_no}`, c.license_no && `công ty có giấy phép số ${c.license_no}`].filter(Boolean).join("; ")],
   ["kinh_nghiem", "Kinh nghiệm", /(kinh nghiem|tay nghe|biet nghe)/, o => (o.experience_required === true ? "cần có kinh nghiệm" : o.experience_required === false ? "không cần kinh nghiệm" : "")],
   ["han_nop", "Hạn nộp hồ sơ", /(han nop|han cuoi|nop ho so den|con nhan)/, o => dmy(o.deadline)],
+  ["quyen_loi", "Quyền lợi", /(quyen loi|phuc loi|che do|bao hiem|nghi phep|xe dap|di lai|dua don)/, o => lines(o.welfare_text).join("; ")],
   ["so_luong", "Số lượng", /(tuyen may|bao nhieu nguoi|may nguoi|con (?:tuyen|cho|slot))/, o => [o.total_slots && `${o.total_slots} người`, o.gender].filter(Boolean).join(", ")],
-  ["luong", "Lương", /(luong|thu nhap|\beuro?\b|mot thang (?:duoc )?bao nhieu|bao nhieu tien)/, o => [payText(o), o.salary_note].filter(Boolean).join(", ")],
-  ["dieu_kien", "Điều kiện", /(dieu kien|yeu cau|do tuoi|may tuoi|chieu cao|can nang|hinh xam|deo kinh|can thi|tien an|benh)/, o => [o.gender && `tuyển ${o.gender.toLowerCase()}`, ageText(o), bodyText(o), o.requirements].filter(Boolean).join("; ")],
-  ["cong_viec", "Công việc", /(lam gi|lam (?:cong )?viec gi|cong viec|viec (?:nang|nhe|co)|nang khong|mo ta|lam nhung gi)/, o => o.summary],
+  ["luong", "Lương", /(luong|thu nhap|\beuro?\b|mot thang (?:duoc )?bao nhieu|bao nhieu tien)/, o => (lines(o.jobs_text).length ? [`\n${list(lines(o.jobs_text))}\n`, payNote(o)].filter(Boolean).join("") : [payText(o), payNote(o)].filter(Boolean).join(", "))],
+  ["dieu_kien", "Điều kiện", /(dieu kien|yeu cau|do tuoi|may tuoi|chieu cao|can nang|hinh xam|deo kinh|can thi|tien an|benh)/, o => [o.gender && `tuyển ${o.gender.toLowerCase()}`, ageText(o), bodyText(o), ...lines(o.requirements)].filter(Boolean).join("; ")],
+  ["cong_viec", "Công việc", /(lam gi|lam (?:cong )?viec gi|cong viec|viec (?:nang|nhe|co)|nang khong|mo ta|lam nhung gi)/, o => (lines(o.jobs_text).length ? `\n${list(lines(o.jobs_text))}` : o.summary)],
   ["noi_lam", "Nơi làm", /(o nuoc nao|nuoc nao|thanh pho nao|noi lam|cho lam|dia diem|lam o dau)/, o => [placeText(o), o.employer && `chủ sử dụng ${o.employer}`].filter(Boolean).join(", ")]
 ];
 /** Chữ hay gặp nhưng không giúp nhận ra ý hỏi. */
@@ -154,7 +155,7 @@ class EuAgent {
   }
   _fit(o, ctx) {
     ctx.orders = [o]; const p = ctx.profile, has = ["gender", "age", "height", "weight", "couple", "noExp"].some(k => p[k]);
-    if (!has) return `Đơn ${short(o)} cần: ${end([o.gender && `tuyển ${o.gender.toLowerCase()}`, ageText(o), bodyText(o), o.requirements].filter(Boolean).join("; ") || "điều kiện chưa ghi rõ")} Anh/chị cho biết nam hay nữ, tuổi, chiều cao, cân nặng để tôi so.`;
+    if (!has) return `Đơn ${short(o)} cần: ${end([o.gender && `tuyển ${o.gender.toLowerCase()}`, ageText(o), bodyText(o), ...lines(o.requirements)].filter(Boolean).join("; ") || "điều kiện chưa ghi rõ")} Anh/chị cho biết nam hay nữ, tuổi, chiều cao, cân nặng để tôi so.`;
     const r = fit(p, o), who = ctx.face === "ctv" ? "Ứng viên" : "Anh/chị";
     if (r.no.length) return `${who} (${describe(p)}) chưa hợp đơn ${short(o)}: ${r.no.join("; ")}.${r.ok.length ? ` Phần đạt: ${r.ok.join("; ")}.` : ""}`;
     if (r.ask.length) ctx.handoff = this._hand("can_thong_tin", o);

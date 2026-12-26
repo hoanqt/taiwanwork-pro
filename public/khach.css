@@ -212,6 +212,7 @@ a { color: var(--bien); }
   /* Đơn nằm ngoài màn hình thì máy chưa cần vẽ: lọc, tìm nhanh hơn rõ trên điện thoại yếu. Số 330px chỉ là chiều cao tạm tính. */
   .order-card { content-visibility: auto; contain-intrinsic-size: auto 330px; } }
 @media (max-width: 374px) { .bien { grid-template-columns: minmax(0, 1fr) 132px; } .map { width: 136px; } .phong .map { width: 178px; } .phong.bien { grid-template-columns: minmax(0, 1fr) 160px; } .bien h1 { font-size: 21px; } .dk li, .hang div { grid-template-columns: 88px minmax(0, 1fr) auto; } .hang div { grid-template-columns: 88px minmax(0, 1fr); } .tien-doi button { padding: 0 7px; font-size: 13.5px; } .hieu-dau { display: none; } }
+.hang ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; } .hang ul li { position: relative; padding-left: 14px; white-space: normal; } .hang ul li::before { content: ""; position: absolute; left: 0; top: .62em; width: 5px; height: 5px; border-radius: 50%; background: var(--mo); } .hang .dai { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 
 /* ---------- Máy tính ---------- */
 @media (min-width: 901px) {

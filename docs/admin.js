@@ -170,6 +170,12 @@
   /** Trang Kết nối Zalo của web kia. */
   const otherZalo = () => esc(`${CFG.webKia ? CFG.webKia.url : ""}#zalo`);
   const openZalo = label => `<a class="btn btn-zalo" href="${TWApp.zalo}">${label}</a>`;
+  /** Cách lấy đơn trong nhóm Zalo, đặt ở Kết nối Zalo, Nguồn đơn và Lấy đơn để cán bộ mới nhìn là làm được. */
+  const zaloGuide = ({ open = false, link = false } = {}) => `<details class="hd" ${open ? "open" : ""}><summary>Hướng dẫn lấy đơn từ nhóm Zalo</summary>
+    <p><strong>Tin nhóm đăng từ lúc nối Zalo:</strong> vào Lấy đơn, chọn nhóm, bấm <strong>Quét đơn</strong> là có.</p>
+    <p><strong>Tin của những ngày trước</strong> còn nằm trong điện thoại, phải đồng bộ rồi mới quét được:</p>
+    <ol class="ins-steps"><li>Nối đúng Zalo đang ở trong các nhóm đơn. Mục Kết nối Zalo ghi rõ đang nối tài khoản nào.</li><li>Thêm nhóm có đơn ở mục Nguồn đơn, bấm <strong>Thêm nhóm Zalo</strong>. Mỗi nhóm chỉ thêm một lần.</li><li>Mở sẵn Zalo đó trên điện thoại, để màn hình sáng.</li><li>Vào Lấy đơn, chọn <strong>Tin những ngày trước</strong>, chọn số ngày, bấm <strong>Gọi Zalo đồng bộ tin cũ</strong>. Bấm trên điện thoại hay máy tính đều được.</li><li>Zalo trên điện thoại hiện hộp <strong>Đồng bộ tin nhắn</strong>, bấm <strong>Đồng bộ ngay</strong>. Chưa thấy thì bấm <strong>Zalo đã mở, gọi lại ngay</strong> trên web.</li><li>Web báo đã lấy xong thì tự quét các nhóm. Muốn quét lại thì bấm <strong>Quét đơn</strong>.</li></ol>
+    <p class="muted">Đơn quét được nằm ở Chờ duyệt. Đơn giống từ 95% một đơn đã có thì không tự đăng, nằm riêng ở mục Đơn trùng để so rồi duyệt.</p>${link ? '<button class="btn btn-brand" data-act="layd">Mở trang Lấy đơn</button>' : ""}</details>`;
   /**
    * Khung dùng chung cho trang Quét đơn và Kết nối Zalo: đang nối Zalo nào, nối lần đầu, đổi sang Zalo khác.
    * Đổi Zalo thì tài khoản cũ vẫn chạy tới khi tài khoản mới đăng nhập xong. full = có thêm nút ngắt kết nối.
@@ -350,11 +356,11 @@
     },
 
     async zalo(m, _a, ok) {
-      m.innerHTML = `<div class="head"><h1>Kết nối Zalo</h1></div><div class="panel" id="zl"><p class="muted" style="margin:0;">Đang xem Zalo...</p></div>
+      m.innerHTML = `<div class="head"><h1>Kết nối Zalo</h1></div><div class="panel" id="zl"><p class="muted" style="margin:0;">Đang xem Zalo...</p></div><div class="panel">${zaloGuide({ open: true, link: may("scan.view") })}</div>
         <div class="warn bad"><span><strong>Rủi ro cần biết:</strong> phần này dùng thư viện không chính thức mô phỏng Zalo Web, Zalo có thể khóa tài khoản. Hãy dùng một số Zalo phụ, không dùng số hotline của công ty. Hệ thống chỉ đọc tin, không gửi tin nào.</span></div>`;
       const zp = zaloPanel($("#zl"), ok, { full: true, note: '<p class="muted">Tin mới trong các nhóm đã thêm được nhận ngay khi có người đăng.</p>', changed: () => go("zalo") });
       const back = () => { if (!ok()) return document.removeEventListener("visibilitychange", back); if (!document.hidden) zp.tick(); };
-      document.addEventListener("visibilitychange", back); act(m, zp.acts); await zp.tick();
+      document.addEventListener("visibilitychange", back); act(m, { ...zp.acts, layd: () => go(T.DON.SIDES[side].intake, { tab: "zalo", mode: "old" }) }); await zp.tick();
     },
 
     async users(m, _a, ok) {
@@ -423,12 +429,12 @@
 
   // ---------- Các phần nằm ở tệp riêng, dùng chung bộ công cụ T ----------
   const T = {
-    $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, download, setSide, installPanel, installActs, zaloPanel, zaloName, openZalo, otherZalo, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page, side: () => side,
+    $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, download, setSide, installPanel, installActs, zaloPanel, zaloGuide, zaloName, openZalo, otherZalo, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page, side: () => side,
     officers: officersHere, mine: () => (officersHere().some(u => u.id === me.id && u.care) ? me.id : null), sourcesPage: () => (side === "chau_au" ? "eusources" : "sources"),
     /** Những chỗ đơn hay thiếu. Khóa phải khớp GAPS ở server/order-list.js. */
     gaps: { missing: "Thiếu thông tin", officer: "Chưa giao cán bộ", fee: "Chưa ghi phí", supplier: "Chưa rõ đơn vị tuyển", similar: "Nghi trùng" }
   };
-  const DON = T.DON = window.TWDonHang(T); window.TWDonDaiLoan(T, DON); const NAP = window.TWNapDon(T), AU = window.TWQuanLyAu ? window.TWQuanLyAu(T) : { VIEW: {}, NAMES: {}, sidesTable: () => "", unread: async () => 0 }, nguon = window.TWNguonDon(T);
+  T.SO = window.TWSoDon(T); T.TEP = window.TWXemTep(T); const DON = T.DON = window.TWDonHang(T); window.TWDonDaiLoan(T, DON); const NAP = window.TWNapDon(T), AU = window.TWQuanLyAu ? window.TWQuanLyAu(T) : { VIEW: {}, NAMES: {}, sidesTable: () => "", unread: async () => 0 }, nguon = window.TWNguonDon(T);
   Object.assign(VIEW, AU.VIEW, { scan: NAP.page, euintake: NAP.page, orders: DON.list, sources: nguon, eusources: nguon });
 
   (async () => {

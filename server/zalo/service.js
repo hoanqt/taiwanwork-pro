@@ -20,15 +20,18 @@ const PHONE_STEPS = {
   silent: who => `Chưa thấy ${who} trả lời. Mở đúng Zalo này trên điện thoại và để màn hình sáng, web đang tự gọi lại.`,
   sleeping: who => `Đã thấy điện thoại của ${who}, nhưng Zalo đang chạy ngầm. Mở Zalo lên màn hình để hộp hỏi hiện ra.`,
   confirm: who => `Điện thoại của ${who} đang hỏi. Trong Zalo hiện hộp "Đồng bộ tin nhắn" thì bấm Đồng bộ ngay. Có 3 phút để bấm.`,
+  relink: () => "Đường truyền tới Zalo bị kẹt, web đang nối lại rồi tự gọi tiếp. Không cần bấm lại.",
   receiving: () => "Điện thoại đã đồng ý, đang nhận tin..."
 };
+/** Còn gọi lại được: điện thoại chưa hiện hộp hỏi. */
+const UNANSWERED = ["calling", "silent", "sleeping"], LINE_DOWN = /Request timed out|not connected|closed/i;
 /** Loại lỗi mà lỗi nằm ở phía điện thoại: trang quản trị hiện thêm cách kiểm tra đúng tài khoản và nút nối Zalo khác. */
 const PHONE_SIDE = /did not answer|did not come back|logged out/;
 const PHONE_ERRORS = [
   [/rejected/, "Yêu cầu đã bị từ chối trên điện thoại. Bấm thử lại và chọn đồng ý."], [/cancelled/, "Việc đồng bộ đã bị hủy trên điện thoại."],
   [/other web/, "Web kia đang lấy tin cũ từ điện thoại này. Chờ vài phút rồi thử lại."], [/busy/, "Điện thoại đang đồng bộ với một máy khác. Chờ vài phút rồi thử lại."], [/storage/, "Điện thoại sắp hết bộ nhớ nên không đồng bộ được."], [/logged out/, "Zalo trên điện thoại đã đăng xuất. Mở Zalo, đăng nhập lại rồi bấm quét."],
-  [/Request timed out/, "Đường truyền tới Zalo bị kẹt, web đang tự nối lại. Chờ khoảng 1 phút rồi bấm quét lại."],
-  [/not confirmed/, "Hết 3 phút mà trên điện thoại chưa bấm Đồng bộ ngay. Mở sẵn Zalo trên điện thoại rồi bấm quét lại, hộp hỏi sẽ hiện trong Zalo."],
+  [/Request timed out/, "Đường truyền tới Zalo bị kẹt, web nối lại chưa được. Chờ khoảng 1 phút rồi bấm lại."],
+  [/not confirmed/, "Hết 3 phút mà trên điện thoại chưa bấm Đồng bộ ngay. Mở sẵn Zalo trên điện thoại rồi bấm gọi lại, hộp hỏi sẽ hiện trong Zalo."],
   [/did not answer|did not come back/, who => `Đã gọi nhiều lần nhưng ${who} không trả lời.`],
   [/stopped sending/, "Điện thoại ngừng gửi giữa chừng. Giữ Zalo mở trên màn hình và thử lại, có thể chọn ít ngày hơn."],
   [/not connected|closed/i, "Mất kết nối tới Zalo. Vào mục Kết nối Zalo kiểm tra rồi thử lại."], [/not compatible|libzproto/, "Zalo vừa đổi phiên bản web nên cách lấy tin cũ tạm chưa dùng được. Tin mới vẫn đọc bình thường."]
@@ -123,7 +126,7 @@ class ZaloService {
     const s = this._need(); if (!s[call]) throw new Error(`Bản Zalo này không có lệnh ${call}`);
     if (call !== "phoneHistory") return s[call](...args);
     if (this.lent || this.phone.state === "running") throw new Error("other web is syncing");
-    this.lent = true; try { return await s.phoneHistory(...args, onStep); } finally { this.lent = false; }
+    this.lent = true; try { return await this._askPhone(...args, onStep); } finally { this.lent = false; }
   }
 
   async _attach(session, epoch, actor = null) {
@@ -248,6 +251,26 @@ class ZaloService {
   /** Tải tệp trong tin nhóm. Phiên Zalo nào không tải được tệp thì báo như lỗi tải. */
   async download(url, max) { const s = this._need(); if (!s.download) throw new Error("Bản Zalo này chưa tải được tệp"); return s.download(url, max); }
 
+  /** Đường truyền kẹt đúng lúc gọi thì nối lại rồi gọi tiếp một lần, để người đang cầm điện thoại chờ khỏi phải bấm lại từ đầu. */
+  async _askPhone(ids, from, onStep) {
+    const s = this._need(); try { return await s.phoneHistory(ids, from, onStep); }
+    catch (err) {
+      if (s.borrowed || !LINE_DOWN.test(err.message)) throw err; onStep("relink"); const uid = this.account && this.account.uid;
+      for (let i = 0, again = false; i < 40; i++) {
+        await this.sleep(1000); if (this.connected && (i > 1 || this.session !== s) && (!this.session.ready || this.session.ready())) break;
+        if (!again && this.state === "error" && this.hasSavedSession()) { again = true; this.reconnect().catch(() => {}); }
+      }
+      if (!this.connected || !this.account || this.account.uid !== uid) throw err; onStep("calling"); return this.session.phoneHistory(ids, from, onStep);
+    }
+  }
+
+  /** Người dùng vừa mở Zalo trên điện thoại: gọi lại ngay. opening: vừa bấm nút mở Zalo ngay trên máy này, chờ Zalo hiện lên rồi mới gọi. */
+  callAgain(side = "dai_loan", { opening = false } = {}) {
+    const job = this.phone, kick = () => { if (this.phone === job && job.state === "running" && UNANSWERED.includes(job.step) && this.session && this.session.recall) Promise.resolve(this.session.recall()).catch(() => {}); };
+    if (job.state === "running" && (job.sides || []).includes(side)) { if (opening) setTimeout(kick, 2000).unref(); else kick(); }
+    return this.phoneStatus(side);
+  }
+
   /**
    * Zalo chỉ trả tin nhóm kể từ lúc máy này đăng nhập. Tin cũ hơn chỉ còn trên điện thoại, nên phải xin điện thoại gửi sang.
    * Trả về ngay, việc nhận chạy nền; xong thì gọi onPhoneDone để quét luôn.
@@ -256,11 +279,11 @@ class ZaloService {
     const n = Number(days); if (!Number.isInteger(n) || n < 1 || n > 14) throw new AppError(400, "Số ngày lấy tin cũ phải từ 1 đến 14.");
     if (this.phone.state === "running") throw new AppError(409, "Đang lấy tin cũ từ điện thoại rồi.");
     if (this.lent) throw new AppError(409, "Web kia đang lấy tin cũ từ điện thoại này. Chờ vài phút rồi thử lại.");
-    const session = this._need(), mine = sides.map(x => this._side(x)), active = mine.flatMap(g => g.active());
+    this._need(); const mine = sides.map(x => this._side(x)), active = mine.flatMap(g => g.active());
     if (!active.length) throw new AppError(409, "Chưa có nhóm Zalo nào đang dùng. Hãy thêm nhóm trước.", "NO_GROUPS");
     const from = Date.now() - n * 86400e3, job = this.phone = { state: "running", step: "calling", days: n, sides, results: {}, started_at: new Date().toISOString() };
     if (actor) for (const g of mine) this.audit.write(actor, "Lấy tin cũ từ điện thoại", `${n} ngày, ${g.active().length} nhóm`, null, null, g.side);
-    this.phonePromise = session.phoneHistory(active.map(g => g.id), from, step => { if (this.phone === job) job.step = step; }).then(r => {
+    this.phonePromise = this._askPhone(active.map(g => g.id), from, step => { if (this.phone === job) job.step = step; }).then(r => {
       this.onInfo("Lấy tin cũ từ điện thoại xong:", r.info || `${r.messages.length} tin`);
       for (const side of mine) {
         let saved = 0; const groups = new Set(), own = side.active();

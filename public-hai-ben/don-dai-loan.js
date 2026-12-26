@@ -11,7 +11,7 @@ window.TWDonDaiLoan = (T, DON) => {
     /** Khi chép thành đơn mới chỉ giữ những ô thường giống nhau giữa hai đơn. */
     keep: ["title", "company_name", "industry", "region", "county", "location_detail", "gender", "age_min", "age_max", "height_male", "height_female", "weight_male", "weight_female", "base_salary_ntd", "total_income_min_ntd", "total_income_max_ntd", "overtime_text", "housing_text", "contract_text", "interview_type", "fee_text", "fee_internal", "accepts_tattoo", "accepts_short", "couple_friendly", "accepts_returnee", "experience_required", "requirements", "summary", "officer_id", "supplier", "source_name", "source_officer"],
     required: () => Object.fromEntries(Object.entries(T.meta().required_choices).map(([k, l]) => [l, FIELD[k] || k])),
-    guest: o => `./don/${o.id}`,
+    guest: o => `./don/${o.id}`, preview: "./xem-thu",
     facts: o => [o.county || o.region || "Chưa rõ nơi làm", o.total_slots ? `${nf(o.total_slots)} ${(o.gender || "người").toLowerCase()}` : "Chưa ghi số lượng", o.base_salary_ntd ? `${nf(o.base_salary_ntd)} NT$${o.salary_assumed ? " (tạm ghi)" : ""}` : "Chưa ghi lương", o.industry],
     load: async id => ({ order: (await T.api("GET", `/admin/orders/${id}`)).order }),
     blank: async () => ({ order: { officer_id: T.mine() } }),

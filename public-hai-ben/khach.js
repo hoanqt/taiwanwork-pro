@@ -100,7 +100,7 @@ function drawFilters() {
 
 function payHtml(o) {
   const total = known(o.total_income_min_ntd);
-  return `<div class="luong"><b>${esc(total ? incomeText(o) : moneyPrimary(o.base_salary_ntd))}</b><span>${total ? `${esc(incomeText(o, CURRENCY_MODE === "ntd" ? "vnd" : "ntd"))}, tổng thu nhập ghi trong tin` : known(o.base_salary_ntd) ? esc(moneyOther(o.base_salary_ntd)) : "Hỏi cán bộ"}</span></div>
+  return `<div class="luong" data-o="${total ? "total_income_min_ntd" : "base_salary_ntd"}"><b>${esc(total ? incomeText(o) : moneyPrimary(o.base_salary_ntd))}</b><span>${total ? `${esc(incomeText(o, CURRENCY_MODE === "ntd" ? "vnd" : "ntd"))}, tổng thu nhập ghi trong tin` : known(o.base_salary_ntd) ? esc(moneyOther(o.base_salary_ntd)) : "Hỏi cán bộ"}</span></div>
     ${total ? `<p class="luong-phu">Lương cơ bản ${esc(moneyPrimary(o.base_salary_ntd))}${o.salary_assumed ? ", tạm ghi, hỏi cán bộ" : ""}</p>` : o.salary_assumed ? '<p class="luong-phu">Lương tạm ghi, hỏi cán bộ</p>' : ""}`;
 }
 function card(o) {
@@ -130,12 +130,12 @@ function drawDetail() {
   $("ct-body").innerHTML = `${detailHead(o, map, o.county || mienName(o.region), o.county ? mienName(o.region) : "Chưa rõ huyện")}
     <div class="ct-than">
       ${codeChip(o) || tag(o) ? `<div class="nhans">${codeChip(o)}${tag(o)}</div>` : ""}
-      <h2 id="ct-ten">${esc(jobName(o))}</h2>
+      <h2 id="ct-ten" data-o="title">${esc(jobName(o))}</h2>
       ${payHtml(o)}${o.wage_note && !o.salary_assumed ? `<p class="luu-y">${esc(o.wage_note)}</p>` : ""}
       ${fitSection(o)}
-      <section><h3>Công việc</h3><dl class="hang">${row("Việc làm", o.summary && cap(tidy(o.summary)), 1)}${row("Yêu cầu", o.requirements && cap(tidy(o.requirements)))}${row("Số lượng", known(o.total_slots) ? `${o.total_slots} người` : "", 1)}${row("Tăng ca", overtimeShort(o), 1)}${row("Hợp đồng", o.contract_text, 1)}</dl></section>
-      <section><h3>Ăn ở và chi phí</h3><dl class="hang">${row("Ăn ở", o.housing_text && cap(tidy(o.housing_text)), 1)}${row("Chi phí đi", o.fee_text, 1)}</dl></section>
-      <section><h3>Ai tuyển, tuyển thế nào</h3><dl class="hang">${row("Đơn vị tuyển", supplierText(o))}${row("Nhà máy", o.company_name && cap(tidy(o.company_name)), 1)}${row("Địa điểm", o.location_detail || placeText(o))}${row("Hình thức tuyển", o.interview_type)}${row("Phỏng vấn", vnDate(o.interview_date))}${row("Hạn nộp hồ sơ", vnDate(o.deadline), 1)}${row("Số phiếu chấp thuận", o.approval_no, 1)}${row(o.officer ? "Cán bộ phụ trách" : "Tư vấn", contactName(o))}</dl>
+      <section><h3>Công việc</h3><dl class="hang">${rowList("Việc làm", o.summary, 1, "summary")}${rowList("Yêu cầu", o.requirements, 0, "requirements")}${row("Số lượng", known(o.total_slots) ? `${o.total_slots} người` : "", 1, "total_slots")}${row("Tăng ca", overtimeShort(o), 1, "overtime_text")}${row("Hợp đồng", o.contract_text, 1, "contract_text")}</dl></section>
+      <section><h3>Ăn ở và chi phí</h3><dl class="hang">${row("Ăn ở", o.housing_text && cap(tidy(o.housing_text)), 1, "housing_text")}${row("Chi phí đi", o.fee_text, 1, "fee_text")}</dl></section>
+      <section><h3>Ai tuyển, tuyển thế nào</h3><dl class="hang">${row("Đơn vị tuyển", supplierText(o), 0, "supplier")}${row("Nhà máy", o.company_name && cap(tidy(o.company_name)), 1, "company_name")}${row("Địa điểm", o.location_detail || placeText(o), 0, "location_detail")}${row("Hình thức tuyển", o.interview_type, 0, "interview_type")}${row("Phỏng vấn", vnDate(o.interview_date), 0, "interview_date")}${row("Hạn nộp hồ sơ", vnDate(o.deadline), 1, "deadline")}${row("Số phiếu chấp thuận", o.approval_no, 1, "approval_no")}${row(o.officer ? "Cán bộ phụ trách" : "Tư vấn", contactName(o), 0, "officer_id")}</dl>
         <p class="nho-chu">Ô ghi "${UNKNOWN}" là tin tuyển dụng chưa nêu. Anh/chị hỏi cán bộ và xem hợp đồng trước khi quyết định.</p>
         <div class="bo-bot"><button type="button" class="btn btn-vien" onclick="copyCTV(${o.id})">${icon("i-chep", 18)}Copy tin</button></div></section>
       ${askSection(o)}${nearSection(o)}
@@ -148,7 +148,7 @@ function copyCTV(id) {
   if (!o) return;
   const line = (k, v) => (v ? `${k}: ${v}` : null);
   copyText([o.code ? `${o.code} – ${o.title}` : o.title, line("Nơi làm việc", placeText(o)), line("Tuyển", peopleText(o)), known(o.age_min) || known(o.age_max) ? line("Tuổi", rangeText(o.age_min, o.age_max, "tuổi")) : null, known(o.base_salary_ntd) ? line("Lương cơ bản", `${fmtNtd(o.base_salary_ntd)}/tháng${o.salary_assumed ? " (tạm ghi, hỏi lại cán bộ)" : ", chưa gồm tăng ca"}`) : null,
-    line("Tăng ca", o.overtime_text), line("Ăn ở", o.housing_text), line("Chi phí", o.fee_text), line("Hình thức tuyển", o.interview_type), line("Hạn nộp hồ sơ", vnDate(o.deadline)), o.supplier ? line("Đơn vị tuyển", o.supplier === "company" ? supplierText(o) : "đơn vị khác") : null].filter(Boolean).join("\n"), `Đã sao chép tin đơn${o.code ? ` ${o.code}` : ""}`);
+    linesOf(o.summary).length > 1 ? `Việc làm:\n${linesOf(o.summary).map(x => `- ${x}`).join("\n")}` : line("Việc làm", linesOf(o.summary)[0]), line("Tăng ca", o.overtime_text), line("Ăn ở", o.housing_text), line("Chi phí", o.fee_text), line("Hình thức tuyển", o.interview_type), line("Hạn nộp hồ sơ", vnDate(o.deadline)), o.supplier ? line("Đơn vị tuyển", o.supplier === "company" ? supplierText(o) : "đơn vị khác") : null].filter(Boolean).join("\n"), `Đã sao chép tin đơn${o.code ? ` ${o.code}` : ""}`);
 }
 
 const CHAT_MENU = {

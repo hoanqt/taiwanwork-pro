@@ -5,6 +5,7 @@ const { contentKey } = require("./dedup");
 const { cleanInput, vnToday } = require("./orders");
 const { wageWarning } = require("./agent/knowledge");
 const { AUTO } = require("./sources");
+const { apartKey, keepApart } = require("./duplicates");
 
 const WINDOWS = { new: "Từ lần quét trước", "24h": "24 giờ qua", "7d": "7 ngày qua", "30d": "30 ngày qua" };
 const DAYS = { "24h": 1, "7d": 7, "30d": 30 };
@@ -47,7 +48,7 @@ class ScanService {
           if (missing.length) next.status = "pending";
         }
         if (!apart && o.status === "pending") this._recheckPending({ ...o, ...next }, o, next);
-        const key = contentKey({ ...o, ...next });
+        const key = keepApart(o.content_key, contentKey({ ...o, ...next }));
         if (!Object.keys(next).length && key === o.content_key) continue;
         const save = extra => this.db.tx(() => {
           this.db.update("orders", { ...next, ...extra, ...(Object.keys(next).length ? { updated_at: new Date(this.now()).toISOString() } : {}) }, "id=?", o.id);
@@ -61,7 +62,7 @@ class ScanService {
     }
     // Đơn đã lưu trữ: chỉ tính lại khóa trùng, để tin cũ đăng lại không tự lên web lần nữa.
     for (const o of this.db.all("SELECT * FROM orders WHERE source='zalo' AND status='archived' AND raw_text<>''")) {
-      try { const p = parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() }); this.db.update("orders", { content_key: contentKey({ ...this.orders.fill(cleanInput(p)), code: p.code || "", raw_text: o.raw_text }) }, "id=?", o.id); }
+      try { const p = parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() }); this.db.update("orders", { content_key: keepApart(o.content_key, contentKey({ ...this.orders.fill(cleanInput(p)), code: p.code || "", raw_text: o.raw_text })) }, "id=?", o.id); }
       catch (err) { this.onLog(`Tính lại khóa đơn ${o.code} lỗi:`, err.message); }
     }
     this.settings.setRaw("parser_version", String(PARSER_VERSION));
@@ -222,7 +223,7 @@ class ScanService {
   _importer(scanId) { const s = this.db.get("SELECT user_id, user_name FROM scans WHERE id=?", scanId); return s && s.user_id ? s.user_name : AUTO; }
 
   _item(scanId, g, m, i, r, text = m.text) {
-    this.db.insert("scan_items", { scan_id: scanId, group_id: g.id, msg_id: m.msg_id, item_index: i, result: r.result, title: String(r.title || "").slice(0, 160), reason: r.reason || "", order_id: r.order_id || null, duplicate_of: r.duplicate_of || null, sender_name: m.sender_name, msg_ts: m.ts, excerpt: String(text).slice(0, 600) });
+    this.db.insert("scan_items", { scan_id: scanId, group_id: g.id, msg_id: m.msg_id, item_index: i, result: r.result, title: String(r.title || "").slice(0, 160), reason: r.reason || "", order_id: r.order_id || null, duplicate_of: r.duplicate_of || null, sender_name: m.sender_name, msg_ts: m.ts, excerpt: String(text).slice(0, 600), review: r.review || "" });
   }
 
   _decide(scanId, g, m, i, text, autoPublish) {
@@ -235,7 +236,7 @@ class ScanService {
     if (row.deadline && row.deadline < vnToday(this.now())) return { result: "expired", title, reason: `Hạn nộp hồ sơ ${row.deadline.split("-").reverse().join("/")} đã qua` };
     const key = contentKey({ ...row, raw_text: text });
     const same = this.orders.findExact(key) || this.orders.findArchivedByHand(key);
-    if (same) { const back = this.orders.repost(same, m.ts, autoPublish); return { result: "duplicate", title, duplicate_of: same.id, reason: `Trùng nội dung với đơn ${ref(same)}${same.status === "archived" ? ", đang lưu trữ" : ""}${same.group_id && same.group_id !== g.id ? ` từ nhóm ${same.group_name}` : ""}${back ? `. ${back}` : ""}` }; }
+    if (same) { const back = this.orders.repost(same, m.ts, autoPublish); return { result: "duplicate", title, duplicate_of: same.id, reason: `Trùng nội dung với đơn ${ref(same)}${same.status === "archived" ? ", đang lưu trữ" : ""}${same.group_id && same.group_id !== g.id ? ` từ nhóm ${same.group_name}` : ""}${back ? `. ${back}` : ""}`, review: this._askTwin(same, g, m) }; }
     if (this.orders.isOld(new Date(m.ts).toISOString())) return { result: "expired", title, reason: `Tin đăng đã quá ${this.settings.get("expire_days")} ngày` };
 
     const { reasons, sim } = this.orders.doubts(row, p);
@@ -247,6 +248,36 @@ class ScanService {
       sender_name: m.sender_name, raw_text: text, pending_reasons_json: JSON.stringify(reasons), similar_order_id: sim ? sim.order.id : null, similar_score: sim ? sim.score : null, created_by: "Quét Zalo", imported_by: this._importer(scanId), published_by: publish ? "Tự động đăng" : null
     });
     return { result: publish ? "published" : "pending", title: `${o.code} – ${title}`, order_id: o.id, reason: reasons.join(". ") };
+  }
+
+  // ---------- Tin trùng hẳn một đơn đang có ----------
+  /**
+   * Nhóm khác, hoặc người khác, đăng lại đúng đơn đang có trên web: để cán bộ so nguồn rồi quyết định, mỗi nơi chỉ hỏi một lần.
+   * Cùng người đăng lại trong cùng nhóm thì chỉ là nhắc lại, không hỏi.
+   */
+  _askTwin(same, g, m) {
+    if (!["published", "pending"].includes(same.status) || (same.group_id === g.id && String(same.sender_name || "") === String(m.sender_name || ""))) return "";
+    return this.db.get("SELECT 1 AS x FROM scan_items WHERE duplicate_of=? AND group_id=? AND sender_name=? AND review<>''", same.id, g.id, m.sender_name || "") ? "" : "wait";
+  }
+  /** Chỉ hỏi khi đơn gốc đang đăng và tin chưa quá số ngày trong Cài đặt. */
+  waitingTwins() { const old = this.orders._oldBefore(); return this.db.all("SELECT i.* FROM scan_items i JOIN orders d ON d.id=i.duplicate_of WHERE i.review='wait' AND d.status='published' AND i.msg_ts>=? ORDER BY i.id DESC LIMIT 200", old ? Date.parse(old) : 0); }
+  twinItem(id) { return this.db.get("SELECT * FROM scan_items WHERE id=? AND result='duplicate' AND duplicate_of IS NOT NULL", Number(id)); }
+  /** Nội dung đơn trong tin trùng, đọc lại từ tin gốc còn lưu. Tin đã xóa sau 60 ngày thì đọc từ đoạn trích. */
+  _twinText(i) { const m = this.db.get("SELECT text FROM zalo_messages WHERE group_id=? AND msg_id=?", i.group_id, i.msg_id); return (m && splitOrders(m.text)[i.item_index]) || i.excerpt; }
+  _twinRow(i) {
+    const text = this._twinText(i), p = parseOrder(text, { refTs: i.msg_ts || this.now() }), row = this.orders.fill(cleanInput(p)), g = this.db.get("SELECT * FROM zalo_groups WHERE id=?", i.group_id); row.code = p.code || ""; row.urgent = p.urgent ? 1 : 0;
+    return { p, g, row: { ...row, source: "zalo", group_id: i.group_id, group_name: g ? g.name : "", source_name: g ? g.name : "", source_officer: i.sender_name || "", sender_name: i.sender_name || "", msg_id: i.msg_id, item_index: i.item_index, msg_ts: i.msg_ts, raw_text: text } };
+  }
+  twinView(i) { const { row } = this._twinRow(i); return this.orders.staffView({ ...row, id: 0, status: "pending", pending_reasons_json: "[]", officer_id: null, supplier: "", fee_text: row.fee_text || "", created_at: new Date(i.msg_ts || this.now()).toISOString() }); }
+  settleTwin(actor, i, note) { this.db.tx(() => { this.db.update("scan_items", { review: "keep" }, "id=?", i.id); this.audit.write(actor, "Bỏ tin trùng", String(i.title).slice(0, 120), null, { note }); }); }
+  /** Người duyệt chọn giữ tin trùng thành một đơn riêng: tạo đơn ở Chờ duyệt, từ đó sửa và đăng như mọi đơn khác. */
+  splitTwin(actor, i, old) {
+    const { p, g, row } = this._twinRow(i), have = this.orders.findByMessage(i.group_id, i.msg_id, i.item_index); if (have) throw new AppError(409, `Tin này đã thành đơn ${have.code}.`);
+    return this.db.tx(() => {
+      const officer = g && g.officer_id && this.db.get("SELECT 1 AS x FROM users WHERE id=? AND status='active'", g.officer_id) ? g.officer_id : null;
+      const o = this.orders.insert({ ...row, code: p.code && p.code !== old.code ? p.code : "", content_key: apartKey(contentKey({ ...row, raw_text: row.raw_text })), status: "pending", officer_id: officer, pending_reasons_json: JSON.stringify([`Người duyệt giữ riêng, dù trùng nội dung với đơn ${old.code} (#${old.id})`]), created_by: "Quét Zalo", imported_by: actor.name });
+      this.db.update("scan_items", { review: "apart", order_id: o.id }, "id=?", i.id); this.audit.write(actor, "Giữ tin trùng thành đơn riêng", `${o.code} (#${o.id})`, null, { duplicate_of: old.id }); return this.orders.staffView(o);
+    });
   }
 
   // ---------- Xem kết quả ----------

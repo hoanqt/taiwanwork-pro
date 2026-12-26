@@ -8,7 +8,7 @@
 const { download } = require("./files");
 
 /** Chỉ những lệnh đọc này. Đăng nhập, đổi và ngắt Zalo chỉ làm được ở web đang giữ kết nối. */
-const CALLS = ["joinedIds", "listGroups", "fetchPage", "memberNames", "checkPhoneSync", "phoneHistory"];
+const CALLS = ["joinedIds", "listGroups", "fetchPage", "memberNames", "checkPhoneSync", "phoneHistory", "recall"];
 
 class ZaloLender {
   constructor(zalo, send) {
@@ -38,6 +38,7 @@ class BorrowedSession {
   async memberNames(uids) { return new Map(await this.line.call("memberNames", [uids])); }
   checkPhoneSync() { return this.line.call("checkPhoneSync"); }
   phoneHistory(groupIds, from, onStep) { return this.line.call("phoneHistory", [groupIds, from], onStep); }
+  recall() { return this.line.call("recall"); }
   /** Tệp nằm ở kho của Zalo, tải không cần tài khoản nên web này tự tải. */
   download(url, max) { return this.line.download(url, { max }); }
   listen(h) { this.h = h; h.onConnected(); }

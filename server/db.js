@@ -527,6 +527,14 @@ const MIGRATIONS = [
     PRIMARY KEY (file_id, order_id)
   );
   CREATE INDEX idx_tw_order_files_order ON tw_order_files(order_id);
+  `,
+  // Đơn châu Âu nhiều nghề vẫn là một đơn, mỗi nghề một dòng. Quyền lợi ngoài chỗ ở, ăn uống, vé máy bay có ô riêng.
+  // Đơn trùng đọc được khi quét: ghi đã có người xem hay chưa, để nằm trong mục chờ duyệt của báo cáo quét.
+  `
+  ALTER TABLE eu_orders ADD COLUMN jobs_text TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_orders ADD COLUMN welfare_text TEXT NOT NULL DEFAULT '';
+  ALTER TABLE scan_items ADD COLUMN review TEXT NOT NULL DEFAULT '';
+  CREATE INDEX idx_scan_items_review ON scan_items(review) WHERE review<>'';
   `
 ];
 

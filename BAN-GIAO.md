@@ -1,6 +1,6 @@
 # Bàn giao dự án "website XKLĐ"
 
-Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là hiện trạng và việc còn dở. Xong việc nào thì sửa lại tệp này.
+Cập nhật 27/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là hiện trạng và việc còn dở. Xong việc nào thì sửa lại tệp này.
 
 ## Hiện trạng
 - Web thật có hai web tách riêng: web chính https://donhangxkld.dpdns.org và web hai tab https://donhangxkld.dpdns.org/hai-ben, trang quản trị của mỗi web thêm `/admin.html`. Xem mục Bên Châu Âu và link web hai tab.
@@ -93,8 +93,8 @@ Chủ dự án yêu cầu 26/12/2026: đơn châu Âu có tab riêng, phía cán
 - Khách: hai tab Đài Loan, Châu Âu; bản đồ châu Âu, lọc theo nước, trang đơn `/hai-ben/chau-au/don/SỐ`, trợ lý trả lời theo ghi chú của đơn.
 - Cán bộ: đơn, khách, nhật ký của hai bên tách riêng; mục Đơn hàng có ghi chú gửi cộng tác viên và nút soạn tin; mục Quy trình đóng phí phải bấm Tôi đã đọc.
 - Nạp đơn (yêu cầu tối 26/12/2026): mục **Nạp đơn** nhận ảnh, PDF, Word, Excel bằng cách kéo thả, chọn tệp, dán ảnh hoặc dán chữ; khung Trợ lý AI cũng đính kèm được. Nhóm Zalo riêng của bên Châu Âu: quét chữ và tải ảnh, tệp trong nhóm về đọc. Trợ lý tách từng đơn, xếp nước, ngành, số lượng, độ tuổi, lương, giấy tờ hồ sơ; đơn nào cũng chờ người duyệt. Đơn có mục **Giấy tờ hồ sơ yêu cầu**, hiện cho khách, cộng tác viên và trợ lý dùng để trả lời.
-  Đã thử với tệp mẫu tự làm và Zalo giả. Chưa thử: ảnh, tệp trong nhóm Zalo thật; ảnh thông báo thật của công ty; thời gian đọc ảnh trên Mi 9T Pro; iPhone.
-  Chưa đọc được: bảng nhiều cột, mỗi hàng một đơn, nằm trong ảnh hay PDF (dùng Excel hoặc Word), tệp `.xls` cũ (lưu lại thành `.xlsx`).
+  Đã thử với tệp mẫu tự làm và Zalo giả. Chưa thử: ảnh, tệp trong nhóm Zalo thật; thời gian đọc ảnh trên Mi 9T Pro; iPhone.
+  Chưa đọc được: bảng nhiều cột, mỗi hàng một đơn, nằm trong **ảnh** (dùng PDF, Excel hoặc Word), tệp `.xls` cũ (lưu lại thành `.xlsx`).
 - Lúc mới lên chưa có đơn châu Âu nào. Mọi tài khoản đang có đều thuộc bên Đài Loan; Super Admin chọn bên cho cán bộ châu Âu và chọn một Quản lý web ở mục Tài khoản của web hai tab.
 - Quay về bản cũ sau khi đã có cán bộ châu Âu: bản cũ không biết hai bên nên các tài khoản đó sẽ thấy đơn Đài Loan. Khóa các tài khoản đó trước khi quay về.
 - Lần lên web đầu tiên điện thoại phải tải thêm thư viện đọc ảnh, PDF (khoảng 70 MB trên đĩa), nên chờ lâu hơn thường lệ. Đẩy nhánh thử trước để mục "Thử điện thoại Android" chạy.
@@ -107,7 +107,16 @@ Chủ dự án yêu cầu 23:24 ngày 26/12/2026: phần nạp đơn qua nhóm Z
 - **Đơn hàng**: mỗi đơn một dòng, có nguồn, người đăng, cán bộ phụ trách, phí; bấm vào là sửa nhanh. Chọn nhiều đơn để giao cán bộ, ghi phí, đăng, lưu trữ. Dòng "Cần bổ sung" lọc đơn chưa giao ai, chưa ghi phí, chưa rõ đơn vị tuyển, nghi trùng, thiếu thông tin.
 - **Sửa đơn**: cả màn hình thay cho hộp thoại; thẻ Quản lý đơn trên cùng, tin gốc và ảnh gốc bên cạnh, so với đơn giống, hỏi khi chưa lưu.
 - Phí tách hai ô: phí nội bộ (khách không thấy) và phí báo cho khách. Mã phí cũ dạng "49 + pp" tự chuyển sang ô nội bộ khi web đọc lại tin.
-- Đã thử bằng trình duyệt ở khổ 390 và 1280 với Zalo giả, đủ vai trò. Chưa thử: điện thoại thật, nhóm Zalo thật, ảnh thật của công ty.
+- Đã thử bằng trình duyệt ở khổ 390 và 1280 với Zalo giả, đủ vai trò. Chưa thử: điện thoại thật, nhóm Zalo thật.
+
+## Đọc đơn đúng ô, xem như khách, đơn trùng 95% (27/12/2026)
+Chủ dự án yêu cầu sáng 27/12/2026: đọc tin và tệp vào các ô còn sai, gửi 19 ảnh đơn thật để dạy; hiện tệp gốc; xem đơn như khách xem trước khi đăng; nhiều nghề giữ một đơn; hướng dẫn cán bộ quét Zalo và gọi hộp đồng bộ nhanh hơn; đơn trùng từ 95% phải so sánh và chờ duyệt. Đã làm cho cả hai web:
+- **Đọc đơn:** bộ đọc ảnh nhận bảng, chữ hai cột, sửa chữ đọc nhầm; Word có ô gộp, PDF có bảng. 14 ảnh đơn châu Âu thật đọc ra đủ nước, nghề, số lượng, lương; 96 đơn Đài Loan đang có đã được đọc lại để so trước khi đưa lên. Đơn quét từ nhóm Zalo được web tự đọc lại, ô người đã sửa thì giữ. Đơn nạp từ tệp thì mở đơn, bấm **Đọc lại từ tệp gốc**, xem rồi Lưu.
+- **Như khách xem:** trong màn hình sửa đơn, xem cả trang đơn và thẻ trong danh sách, bấm dòng nào thì tới ô đó, gõ là khung đổi theo. Trên điện thoại nút là "Xem trước và đăng".
+- **Tệp gốc:** Word, Excel, PDF, ảnh xem ngay trong trang quản trị, không cần tải về.
+- **Đơn trùng từ 95%:** không tự đăng, nằm ở mục so đơn trùng (Lấy đơn, Tổng quan), hiện hai đơn cạnh nhau, ở nguồn nào, ai đăng; cán bộ chọn giữ đơn cũ và bỏ đơn trùng, sửa rồi đăng, hoặc vẫn đăng đơn này.
+- **Zalo:** hướng dẫn từng bước ở Lấy đơn, Nguồn đơn, Kết nối Zalo; bấm Quét là gọi hộp đồng bộ ngay, im 10 giây thì gọi lại, có nút Gọi lại ngay. Hộp này của Zalo chỉ hiện trên điện thoại, không hiện trên Zalo máy tính.
+- Đã thử bằng trình duyệt khổ 390, 1280, 1680 và Zalo giả. Chưa thử: Zalo thật, điện thoại thật, tốc độ đọc ảnh trên Mi 9T Pro. Chữ trong ảnh chụp mờ, nghiêng vẫn có thể đọc nhầm số, nên luôn so với tệp gốc trước khi đăng.
 
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **TaiwanWork** (khách, cài từ trang chủ) và **TW Quản lý** (cán bộ, cài từ `/admin.html`). Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
