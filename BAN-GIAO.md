@@ -11,13 +11,20 @@ Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là 
 
 ## Đưa bản sửa lên web thật
 **Đẩy lên nhánh `claude/he-thong-that` là lên web thật.** Điện thoại hỏi GitHub 2 phút một lần, chỉ lấy commit đạt cả hai mục kiểm thử (Ubuntu và Windows), sao lưu trước, bản mới không chạy được thì tự quay về bản cũ. Phiên trên mây làm được trọn vẹn, chủ dự án chỉ cần nhắn từ điện thoại.
-1. Sửa trên nhánh khác nếu chưa chắc. Thêm ca kiểm thử, chạy `npm test`. Sửa `public/` thì chạy `npm run dong-bo-docs`.
+1. Lấy bản mới: `node scripts/dong-bo.js lay`. Sửa, thêm ca kiểm thử. Chưa chắc thì sửa trên nhánh khác.
 2. Đổi phần chạy trên điện thoại (`scripts/`, `server/move.js`) thì đẩy nhánh thử trước, chờ mục "Thử điện thoại Android" đạt.
-3. Đẩy lên `claude/he-thong-that`, chờ khoảng 3 đến 5 phút, xem https://donhangxkld.dpdns.org/api/health: `version` phải là commit vừa đẩy, `zalo` là `true`.
+3. `node scripts/dong-bo.js len-web "mô tả bản sửa"`: tự chép `docs/`, chặn số điện thoại và khóa, ghép với bản sửa từ máy khác, kiểm thử, đẩy lên rồi chờ web thật chạy đúng bản đó. Xem thêm https://donhangxkld.dpdns.org/api/health: `zalo` phải là `true`.
 4. `version` không đổi: bản đó chưa đạt kiểm thử, hoặc đã bị quay về. Nhờ chủ dự án vào Cài đặt → Máy đang chạy web → **Chép nhật ký gửi Claude**.
 
-- Không chạy web ở thư mục trên máy Windows nữa. Muốn thử bản dở: chép code sang thư mục khác, chạy với `PORT` và `DATA_DIR` khác, không kết nối Zalo.
+- Sửa ở máy Windows (Claude Code, Antigravity) hay từ điện thoại (Claude) đều dùng đúng các bước trên. GitHub là nơi hai bên gặp nhau, web thật chỉ lấy từ GitHub. Hai bên cùng sửa một chỗ thì lệnh dừng lại, giữ nguyên cả hai và báo tên tệp.
+- Chỉ code được đồng bộ. Đơn hàng, tài khoản, Zalo chỉ nằm trên điện thoại giữ web, không chép ngược về máy Windows và không lên GitHub.
+- Không chạy web ở thư mục trên máy Windows nữa, mở lên là bị chặn. Muốn xem thử bản đang sửa: bấm đúp `CHAY-THU.bat`.
 - Không vào thẳng được điện thoại từ xa. Việc cần gõ trong Termux thì phải nhờ chủ dự án.
+
+## Bản lưu để quay về
+Bản lưu là nhãn `ban-luu-NĂM-THÁNG-NGÀY` trên GitHub, trỏ vào bản web thật đã chạy tốt. Chỉ có code, không có dữ liệu.
+- Lưu thêm: `node scripts/dong-bo.js luu "mô tả"`. Xem danh sách: `node scripts/dong-bo.js ds`.
+- Quay về: `node scripts/dong-bo.js quay-ve TÊN`. Lệnh tạo một bản sửa mới có nội dung như bản lưu nên không mất lịch sử, dữ liệu trên web giữ nguyên. Từ lúc lưu mà `MIGRATIONS` trong `server/db.js` đã đổi thì lệnh từ chối, vì bản cũ không mở được dữ liệu mới.
 
 ## Nối thư mục trên máy Windows với GitHub (đã làm)
 Thư mục đó được chép bằng tệp nén nên có thể chưa có `.git`. Kiểm tra bằng `git status`; nếu chưa có thì chạy lần lượt, cách này giữ nguyên mọi tệp đang có, kể cả `data/` và `.env`:

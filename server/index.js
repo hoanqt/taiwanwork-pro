@@ -8,10 +8,13 @@ const path = require("path");
 const { loadConfig, ROOT } = require("./config");
 
 if (fs.existsSync(path.join(ROOT, ".env"))) process.loadEnvFile(path.join(ROOT, ".env"));
+const { MOVED } = require("./move");
 const { createSystem } = require("./system");
 const { createApp } = require("./app");
 
 const config = loadConfig();
+// Chặn ở đây để mọi cách mở web (CHAY-WEB.bat, npm start...) đều không chạy lại bản dữ liệu cũ và giành Zalo với máy mới.
+if (fs.existsSync(path.join(config.dataDir, MOVED))) { console.error("Web đã chuyển sang máy khác và đang chạy ở đó, nên không mở ở máy này. Muốn xem thử bản đang sửa: bấm đúp CHAY-THU.bat."); process.exit(1); }
 const system = createSystem(config);
 const server = createApp(system).listen(config.port, config.host, () => {
   system.startJobs();

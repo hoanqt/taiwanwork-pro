@@ -131,6 +131,16 @@ AI chỉ được đọc dữ liệu. Nó lỗi hoặc nói số liệu không c
 
 Toàn bộ dữ liệu nằm trong thư mục `data/` (Docker: ổ `tw-data`). Hệ thống tự sao lưu mỗi ngày, giữ 14 bản trong `data/sao-luu`. Mỗi tuần nên tải một bản về nơi khác.
 
+## Sửa web từ máy tính hoặc điện thoại
+
+- **Từ điện thoại:** nhắn Claude trong dự án này. Claude sửa xong tự đưa lên web.
+- **Từ máy tính:** mở thư mục này bằng Claude Code hoặc Antigravity rồi nhắn như bình thường. Claude Code tự lấy bản mới nhất khi mở; trợ lý khác làm theo `AGENTS.md`.
+- **Xem thử trước khi đưa lên:** bấm đúp **CHAY-THU.bat**. Bản này dùng dữ liệu chép, không nối Zalo, chỉ máy đó xem được.
+- **Tự đưa bản sửa trên máy tính lên web:** bấm đúp **DUA-LEN-WEB.bat**, chờ chữ XONG.
+- **Quay về bản lưu:** nhắn Claude "quay về bản lưu" kèm ngày. Đơn hàng, tài khoản giữ nguyên.
+
+Hai nơi cùng sửa một chỗ thì không bên nào bị ghi đè: máy dừng lại và báo tên tệp.
+
 ## Cho người sửa code
 
 Đọc `AGENTS.md` (quy tắc) và `BAN-GIAO.md` (hiện trạng, việc còn dở). Chạy kiểm thử: `npm test`. Sửa giao diện xong: `npm run dong-bo-docs`.

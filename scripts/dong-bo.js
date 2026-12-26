@@ -1,0 +1,172 @@
+/**
+ * Giữ thư mục này và GitHub khớp nhau, để sửa ở máy nào cũng ra cùng một web. Không bao giờ ghi đè phần đang sửa dở.
+ *   lay: lấy bản mới nhất về   |   len-web "mô tả": kiểm thử, đưa bản sửa lên GitHub, chờ web thật chạy bản đó
+ *   luu "mô tả": lưu lại bản web thật đang chạy   |   ds: xem các bản lưu   |   quay-ve TÊN: đưa web về bản lưu
+ */
+const fs = require("fs");
+const path = require("path");
+const { spawnSync } = require("child_process");
+
+const ROOT = path.resolve(__dirname, ".."), BRANCH = "claude/he-thong-that", WEB = "https://donhangxkld.dpdns.org";
+const wait = ms => new Promise(r => setTimeout(r, ms));
+/** Kho GitHub ai cũng xem được. Tệp mới chỉ được đưa lên khi nằm trong các thư mục code và đúng loại; tệp Word, Excel, ảnh chụp để nhầm chỗ thì ở lại máy. */
+const NEW_OK = /^(server|public|docs|scripts|tests|\.github|\.claude)\/.+\.(js|css|html|md|json|webmanifest|svg|png|ico|sh|bat|ps1|yml)$|^[^/]+\.(bat|md)$/;
+const SECRETS = [
+  [/(?<!\d)(?:0|\+?84)[ .]?[35789]\d(?:[ .]?\d){7}(?!\d)/, "số điện thoại"],
+  [/sk-[\w-]{20,}|AIza[\w-]{30,}|gh[pousr]_\w{30,}|github_pat_\w{20,}|-----BEGIN [A-Z ]*PRIVATE KEY/, "khóa bí mật"]
+];
+const FAKE_PHONE = /0900000\d{3}/g;
+
+class Stop extends Error {}
+function repo(root) {
+  const raw = (args, o = {}) => spawnSync("git", ["-c", "core.quotepath=off", ...args], { cwd: root, encoding: "utf8", windowsHide: true, timeout: 120000, maxBuffer: 1 << 27, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, ...o });
+  const git = (...args) => { const r = raw(args); if (r.status !== 0) throw new Error(`git ${args[0]}: ${(r.stderr || r.error || "").toString().trim()}`); return r.stdout.replace(/\s+$/, ""); };
+  const lines = (...args) => git(...args).split("\n").filter(Boolean);
+  return { raw, git, lines, ok: (...args) => raw(args).status === 0, count: range => Number(git("rev-list", "--count", range)) };
+}
+const short = sha => sha.slice(0, 7);
+
+function open(root, branch) {
+  const g = repo(root);
+  if (!fs.existsSync(path.join(root, ".git"))) throw new Stop("Thư mục này chưa nối với GitHub.");
+  const at = g.raw(["symbolic-ref", "--short", "-q", "HEAD"]).stdout.trim();
+  if (at !== branch) throw new Stop(`Thư mục đang ở nhánh "${at || "không rõ"}", không phải ${branch}, nên không tự đồng bộ.`);
+  if (g.ok("rev-parse", "-q", "--verify", "MERGE_HEAD")) throw new Stop("Đang có một lần ghép hai bản sửa làm dở. Cần xem lại trước khi đồng bộ.");
+  return g;
+}
+function fetchNew(g, branch) { if (g.raw(["fetch", "-q", "origin", branch], { timeout: 45000 }).status !== 0) throw new Stop("Chưa hỏi được GitHub, có thể do mất mạng. Chưa thay đổi gì."); return g.git("rev-parse", "FETCH_HEAD"); }
+const dirty = g => g.lines("status", "--porcelain", "-uall").map(l => l.slice(3).replace(/^"|"$/g, "").split(" -> ").pop());
+
+/** Lấy bản mới nhất. Chỉ tiến thẳng: có phần sửa dở đụng cùng tệp thì git từ chối và mọi thứ giữ nguyên. */
+function pull({ root = ROOT, branch = BRANCH } = {}) {
+  const g = open(root, branch), next = fetchNew(g, branch), old = g.git("rev-parse", "HEAD"), mine = dirty(g), ahead = g.count(`${next}..HEAD`), behind = g.count(`HEAD..${next}`), notes = [];
+  if (behind && ahead) notes.push(`Máy này có ${ahead} bản sửa chưa đưa lên, GitHub có ${behind} bản mới. Chưa đổi gì; khi đưa lên web, hai bên sẽ được ghép lại.`);
+  else if (behind) {
+    if (g.ok("merge", "-q", "--ff-only", next)) { notes.push(`Đã lấy bản mới nhất ${short(next)} (${behind} thay đổi).`); if (g.lines("diff", "--name-only", old, next, "--", "package-lock.json").length) notes.push("Thư viện đã đổi, cần chạy: npm ci"); }
+    else { const both = g.lines("diff", "--name-only", old, next).filter(f => mine.includes(f)); throw new Stop(`GitHub có bản mới nhưng máy này đang sửa dở cùng tệp: ${both.join(", ") || "xem git status"}. Chưa đổi gì để không mất phần đang sửa.`); }
+  } else notes.push(`Đang có bản mới nhất ${short(old)}.`);
+  if (ahead && !behind) notes.push(`Có ${ahead} bản sửa đã lưu trên máy này nhưng chưa đưa lên web.`);
+  if (mine.length) notes.push(`Đang sửa dở: ${mine.slice(0, 8).join(", ")}${mine.length > 8 ? ` và ${mine.length - 8} tệp nữa` : ""}.`);
+  return notes.join("\n");
+}
+
+/** Tìm số điện thoại, khóa trong những dòng sắp thêm. Chỉ báo tệp và số dòng, không in ra nội dung. */
+function findSecrets(g, range) {
+  const out = []; let file = "", n = 0;
+  for (const l of g.git("diff", "--no-color", "--no-ext-diff", "-U0", ...range).split("\n")) {
+    if (l.startsWith("+++ ")) file = l.slice(4).replace(/^b\//, "").trim();
+    else if (l.startsWith("@@")) n = Number(/\+(\d+)/.exec(l)[1]);
+    else if (l.startsWith("+")) { const t = l.replace(FAKE_PHONE, ""); for (const [re, what] of SECRETS) if (re.test(t)) out.push(`${file} dòng ${n} (${what})`); n++; }
+  }
+  return out;
+}
+
+const NAME = ["-c", "user.name=TaiwanWork", "-c", "user.email=taiwanwork@users.noreply.github.com"];
+const identity = g => g.raw(["config", "user.email"]).stdout.trim() ? [] : NAME;
+function commit(g, root, message) {
+  const file = path.join(root, ".git", "TW_MO_TA"); fs.writeFileSync(file, `${message}\n`);
+  try { g.git(...identity(g), "commit", "-q", "-F", file); } finally { fs.rmSync(file, { force: true }); }
+}
+function save(g, root, message, say) {
+  const run = f => fs.existsSync(path.join(root, f)) && spawnSync(process.execPath, [path.join(root, f)], { cwd: root, windowsHide: true });
+  run("scripts/sync-docs.js");
+  g.git("reset", "-q"); // bỏ những gì đã "git add" sẵn để mọi tệp mới đều qua bước chọn lọc dưới đây
+  const fresh = g.lines("ls-files", "--others", "--exclude-standard"), left = fresh.filter(f => !NEW_OK.test(f)), add = fresh.filter(f => NEW_OK.test(f));
+  g.git("add", "-u"); if (add.length) g.git("add", "--", ...add);
+  if (left.length) say(`Để lại trên máy, không đưa lên GitHub: ${left.join(", ")}`);
+  if (g.ok("diff", "--cached", "--quiet")) return;
+  const bad = findSecrets(g, ["--cached"]);
+  if (bad.length) { g.git("reset", "-q"); throw new Stop(`Dừng lại, chưa đưa gì lên. Kho GitHub ai cũng xem được, mà trong bản sửa có: ${bad.slice(0, 5).join("; ")}.`); }
+  commit(g, root, message);
+}
+
+/** Ghép với bản mới trên GitHub rồi kiểm thử và đẩy lên. Hai bên sửa cùng một chỗ thì bỏ lần ghép, giữ nguyên cả hai. */
+async function send({ g, root, branch, test, say }) {
+  for (let turn = 0; ; turn++) {
+    const next = fetchNew(g, branch);
+    if (g.count(`HEAD..${next}`)) {
+      const r = g.raw([...identity(g), "merge", "-q", "--no-edit", next]);
+      if (r.status !== 0) {
+        const both = g.lines("diff", "--name-only", "--diff-filter=U"); g.raw(["merge", "--abort"]);
+        throw new Stop(`Bản sửa ở máy này và bản trên GitHub cùng sửa một chỗ: ${both.join(", ") || r.stderr.trim()}. Chưa đưa gì lên, cả hai bản còn nguyên. Cần chọn giữ phần nào.`);
+      }
+      say("Đã ghép với bản mới trên GitHub.");
+    }
+    if (!g.count(`${next}..HEAD`)) return null;
+    // Bản sửa có thể đã được lưu bằng lệnh git thường, không qua save(), nên phải soi lại toàn bộ phần sắp đẩy.
+    const bad = findSecrets(g, [`${next}..HEAD`]); if (bad.length) throw new Stop(`Dừng lại, chưa đưa gì lên. Trong bản sửa có: ${bad.slice(0, 5).join("; ")}.`);
+    say("Đang kiểm thử, khoảng một phút..."); if (!(await test())) throw new Stop("Bản sửa chưa đạt kiểm thử nên chưa đưa lên. Web thật không bị ảnh hưởng.");
+    const p = g.raw(["push", "-q", "origin", `HEAD:refs/heads/${branch}`], { timeout: 180000 }); if (p.status === 0) return g.git("rev-parse", "HEAD");
+    if (/rejected|fetch first|non-fast-forward/.test(p.stderr) && turn < 2) continue;
+    throw new Stop(/auth|credential|username|403|denied/i.test(p.stderr) ? "GitHub chưa cho máy này đẩy bản sửa lên, cần đăng nhập GitHub trên máy này. Bản sửa vẫn được lưu trên máy." : `Chưa đẩy lên được: ${p.stderr.trim().slice(-300)}. Bản sửa vẫn được lưu trên máy.`);
+  }
+}
+
+const json = async (url, headers = {}) => { try { const r = await fetch(url, { headers, signal: AbortSignal.timeout(12000) }); return r.ok ? await r.json() : null; } catch { return null; } };
+const liveVersion = async () => { const h = await json(`${WEB}/api/health`); return (h && h.version) || ""; };
+/** Chờ web thật chạy đúng bản vừa đẩy. Kiểm thử trên GitHub hỏng thì báo ngay, không chờ hết giờ. */
+async function waitLive(sha, { minutes = 10, every = 10000, version = liveVersion, checks } = {}) {
+  checks = checks || (async () => { const d = await json(`https://api.github.com/repos/hoanqt/taiwanwork-pro/commits/${sha}/check-runs`, { "user-agent": "taiwanwork" }); return d ? d.check_runs.filter(x => /^test /.test(x.name)).map(x => x.conclusion) : []; });
+  const end = Date.now() + minutes * 60e3;
+  for (let i = 0; Date.now() < end; i++) {
+    if ((await version()) === short(sha)) return "da-len";
+    if (i % 6 === 5 && (await checks()).some(c => c && c !== "success")) return "hong-kiem-thu";
+    await wait(every);
+  }
+  return "chua-thay";
+}
+const LIVE = { "da-len": v => `XONG. Web thật đang chạy bản ${v}.`, "hong-kiem-thu": v => `Bản ${v} đã lên GitHub nhưng chưa đạt kiểm thử ở đó, nên web thật vẫn chạy bản cũ.`, "chua-thay": v => `Bản ${v} đã lên GitHub nhưng web thật chưa chạy bản này. Kiểm tra điện thoại đang giữ web, hoặc bản này đã bị tự quay về.` };
+const runTests = root => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--test", "--test-concurrency=1", "tests/*.test.js"], { cwd: root, windowsHide: true, encoding: "utf8", maxBuffer: 1 << 27, timeout: 900000 });
+const defaultTest = (root, say) => async () => { const r = runTests(root); if (r.status !== 0) say((r.stdout.match(/^\s*not ok .*$/gm) || [String(r.stderr || r.error).slice(-500)]).slice(0, 10).join("\n")); return r.status === 0; };
+
+async function deploy({ root = ROOT, branch = BRANCH, message = "", say = console.log, test = defaultTest(root, say), live = waitLive } = {}) {
+  const g = open(root, branch); fetchNew(g, branch);
+  save(g, root, message.trim() || "Sửa từ máy tính", say);
+  const sha = await send({ g, root, branch, test, say }); if (!sha) return "Không có gì mới để đưa lên web.";
+  say(`Đã đưa bản ${short(sha)} lên GitHub. Chờ web thật cập nhật, khoảng 2 đến 5 phút...`);
+  const s = await live(sha); return LIVE[s](short(sha));
+}
+
+const TAG = /^ban-luu-[\w.-]+$/;
+const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+/** Bản lưu là nhãn cố định trên GitHub, trỏ vào đúng bản web thật đang chạy. */
+async function keep({ root = ROOT, message = "", version = liveVersion } = {}) {
+  const g = repo(root); g.raw(["fetch", "-q", "--tags", "origin"]); const v = await version(); if (!v) throw new Stop("Chưa hỏi được web thật đang chạy bản nào, nên chưa lưu.");
+  const sha = g.raw(["rev-parse", "-q", "--verify", `${v}^{commit}`]).stdout.trim(); if (!sha) throw new Stop(`Máy này chưa có bản ${v}. Lấy bản mới nhất rồi thử lại.`);
+  const had = g.lines("tag", "--points-at", sha).find(t => TAG.test(t)); if (had) return `Bản đang chạy ${v} đã được lưu từ trước: ${had}`;
+  let name = `ban-luu-${today()}`; for (let i = 2; g.ok("rev-parse", "-q", "--verify", `refs/tags/${name}`); i++) name = `ban-luu-${today()}-${i}`;
+  g.git(...NAME, "tag", "-a", name, sha, "-m", message.trim() || "Bản web thật đang chạy tốt");
+  const p = g.raw(["push", "-q", "origin", `refs/tags/${name}`]); if (p.status !== 0) { g.git("tag", "-d", name); throw new Stop(`GitHub chưa nhận bản lưu: ${p.stderr.trim().slice(-300)}`); }
+  return `Đã lưu bản đang chạy ${v} với tên ${name}`;
+}
+function list({ root = ROOT } = {}) { const g = repo(root); g.raw(["fetch", "-q", "--tags", "origin"]); return g.lines("tag", "-l", "ban-luu-*", "--sort=-creatordate", "--format=%(refname:short)  %(contents:subject)").join("\n") || "Chưa có bản lưu nào."; }
+
+const steps = text => (/const MIGRATIONS = \[([\s\S]*?)\n\];/.exec(text) || ["", ""])[1];
+/** Quay về bằng một bản sửa mới có nội dung y như bản lưu, nên lịch sử còn đủ và vẫn đi qua kiểm thử. Dữ liệu trên web không bị đụng tới. */
+async function back({ root = ROOT, branch = BRANCH, name = "", say = console.log, test = defaultTest(root, say), live = waitLive } = {}) {
+  const g = open(root, branch), next = fetchNew(g, branch); g.raw(["fetch", "-q", "--tags", "origin"]);
+  if (!TAG.test(name) || !g.ok("rev-parse", "-q", "--verify", `refs/tags/${name}`)) throw new Stop(`Không có bản lưu "${name}". Các bản đang có:\n${list({ root })}`);
+  if (dirty(g).length || g.count(`${next}..HEAD`)) throw new Stop("Máy này còn phần sửa chưa đưa lên, chưa quay về để không làm mất.");
+  if (g.count(`HEAD..${next}`)) g.git("merge", "-q", "--ff-only", next);
+  const db = ref => steps(g.raw(["show", `${ref}:server/db.js`]).stdout || "");
+  if (db("HEAD") !== db(name)) throw new Stop("Từ bản lưu đó đến nay cách cất dữ liệu đã đổi, bản cũ không mở được dữ liệu mới. Cần sửa lỗi trên bản hiện tại thay vì quay về.");
+  g.git("read-tree", "-m", "-u", "HEAD", `${name}^{tree}`);
+  if (g.ok("diff", "--cached", "--quiet")) return `Web đang giống hệt ${name}, không cần quay về.`;
+  commit(g, root, `Quay về ${name}`);
+  let sha; try { sha = await send({ g, root, branch, test, say }); } catch (e) { g.git("reset", "-q", "--keep", next); throw e; }
+  say(`Đã đưa bản ${short(sha)} lên GitHub, nội dung như ${name}. Chờ web thật cập nhật...`);
+  return LIVE[await live(sha)](short(sha));
+}
+
+async function main([cmd = "", ...rest]) {
+  const message = rest.join(" ");
+  if (cmd === "lay") return pull();
+  if (cmd === "len-web") return deploy({ message });
+  if (cmd === "luu") return keep({ message });
+  if (cmd === "ds") return list();
+  if (cmd === "quay-ve") return back({ name: rest[0] });
+  throw new Stop('Lệnh có: lay | len-web "mô tả" | luu "mô tả" | ds | quay-ve TÊN-BẢN-LƯU');
+}
+// Lệnh "lay" chạy tự động khi mở Claude Code, nên có vướng gì cũng chỉ báo, không coi là lỗi.
+if (require.main === module) main(process.argv.slice(2)).then(t => console.log(t), e => { console.log(e instanceof Stop ? e.message : `Lỗi: ${e.message}`); if (process.argv[2] !== "lay") process.exitCode = 1; });
+module.exports = { pull, deploy, keep, list, back, waitLive, NEW_OK, Stop };

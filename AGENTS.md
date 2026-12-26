@@ -3,7 +3,7 @@
 Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, nói rõ cái gì đã thử và cái gì chưa.
 
 ## Trước khi sửa
-1. `git pull` nhánh đang làm. Không làm trên bản cũ.
+1. Chạy `node scripts/dong-bo.js lay` để lấy bản mới nhất, vì bản sửa có thể vừa làm ở máy khác hoặc từ điện thoại. Mở bằng Claude Code thì lệnh này tự chạy (`.claude/settings.json`); trợ lý khác phải tự chạy. Lệnh báo vướng thì đọc kỹ, không dùng `git reset --hard`, `git checkout .` hay `git clean` để gỡ.
 2. Đọc tệp liên quan và `tests/` của phần đó.
 
 ## Không được làm
@@ -25,7 +25,9 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 - Không gộp vào `main` khi chủ dự án chưa đồng ý. `main` đang chạy trang GitHub Pages.
 
 - Số hotline nằm trong mục Cài đặt (hai ô), không viết vào code. Thông tin đơn (thẻ, chi tiết, khung chat, dữ liệu `/public/orders`) chỉ có tên cán bộ phụ trách, không có số. Số chỉ trả về từ `/public/contact` khi khách bấm Liên hệ; đơn không có cán bộ thì là hotline.
-- Đẩy lên nhánh `claude/he-thong-that` là đưa lên web thật nếu máy chủ đã cài: máy chủ tự lấy commit đạt kiểm thử trong vài phút. Việc dang dở thì để ở nhánh khác.
+- Đẩy lên nhánh `claude/he-thong-that` là đưa lên web thật: máy đang giữ web tự lấy commit đạt kiểm thử trong vài phút. Đưa lên bằng `node scripts/dong-bo.js len-web "mô tả"`, không `git push` tay. Việc dang dở thì để ở nhánh khác.
+- Kho GitHub này công khai. Không thêm dữ liệu khách, tệp Word, Excel, ảnh giấy tờ. `len-web` chặn số điện thoại, khóa và để lại tệp lạ; ca thử dùng số `0900000xxx`.
+- Trước thay đổi lớn hoặc khó quay lại, chạy `node scripts/dong-bo.js luu "mô tả"` để lưu bản web thật đang chạy tốt.
 - Không đưa `KHOI-TAO-MAY-CHU.txt` hay thư mục `data/` lên git.
 - Không bao giờ để hai máy cùng chạy web: hai dữ liệu tách đôi và Zalo bị nối hai nơi. `DA-CHUYEN-MAY-CHU.txt` và `CHO-MAY-MOI.json` trong `data/` là chốt chặn, đừng xóa khi máy kia còn chạy.
 - Không tạo `data/tu-cap-nhat.txt` trong thư mục đang được sửa trực tiếp: tự cập nhật dùng `git reset --hard`. Có sửa tay thì nó tự dừng, nhưng đừng dựa vào điều đó.
@@ -44,6 +46,8 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 | Mở link internet, tên miền | `scripts/mo-link.js`, `scripts/ket-noi-ten-mien.js`, chạy ngầm `scripts/chay-ngam.js` |
 | Máy chủ 24/7, tự cập nhật | `scripts/chuyen-may-chu.js`, `scripts/may-chu/`, ca thử `tests/thu-may-chu.sh` |
 | Chạy trên điện thoại Android | `server/move.js` (mã chuyển, gói dữ liệu), `scripts/dien-thoai/cai-dat.sh`, `scripts/nhan-chuyen.js`, `scripts/tu-cap-nhat.js`, chờ máy mới trong `scripts/mo-link.js`, ca thử `tests/thu-dien-thoai.sh` |
+| Đồng bộ với GitHub, đưa lên web, bản lưu | `scripts/dong-bo.js`, `DUA-LEN-WEB.bat` |
+| Xem thử bản đang sửa, không nối Zalo | `scripts/chay-thu.js`, `CHAY-THU.bat` (cổng 3100, dữ liệu chép trong `data/chay-thu`) |
 | Tình trạng máy, nhật ký gửi đi | `server/machine.js` |
 | Trang công khai | `public/index.html`, `public/app.js` |
 | Giao diện điện thoại | cuối `public/styles.css` (từ 860px trở xuống), `phoneCard`, `openFilterSheet`, `setupPhone` trong `public/app.js` |
