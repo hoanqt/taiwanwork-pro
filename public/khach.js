@@ -17,7 +17,8 @@ const store = {
 };
 let ME = store.get("tw_toi", {}), SAVED = store.get("tw_luu", []), SEEN = store.get("tw_xem", []);
 /** Mốc "lần trước": mở lại sau 30 phút mới tính là một lần mới, để đơn mới không mất dấu khi khách ra vào liên tục. */
-const SINCE = (() => { const t = Date.now(), v = store.get("tw_lan", null), base = v ? (t - v.last > 30 * 60e3 ? v.last : v.base) : 0; store.set("tw_lan", { base, last: t }); return base; })();
+const visit = () => { const t = Date.now(), v = store.get("tw_lan", null), base = v ? (t - v.last > 30 * 60e3 ? v.last : v.base) : 0; store.set("tw_lan", { base, last: t }); return base; };
+let SINCE = visit();
 
 /** Admin, cán bộ đã đăng nhập trên máy này thì máy chủ trả kèm mã đơn. Khách không có mã nên mọi chỗ hiện mã tự ẩn. */
 function staffToken() { try { return localStorage.getItem("tw_phien") || ""; } catch { return ""; } }
@@ -392,7 +393,7 @@ function switchView(v) {
 const drawNav = () => document.querySelectorAll("[data-v]").forEach(b => { b.classList.toggle("chon", b.dataset.v === VIEW); b.dataset.v === VIEW ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"); });
 
 // ===== Liên hệ, Tư Vấn Miễn Phí =====
-/** 0900000009 thành 0900 000 009 cho dễ đọc. */
+/** Tách số điện thoại thành ba nhóm cho dễ đọc. */
 const fmtPhone = p => (String(p).length === 10 ? String(p).replace(/^(\d{4})(\d{3})(\d{3})$/, "$1 $2 $3") : String(p));
 /** Trên thông tin đơn chỉ hiện tên người phụ trách. Số điện thoại chỉ lấy từ máy chủ khi khách bấm Liên hệ (openContact). */
 const contactName = o => (o.officer ? o.officer.name : "Hotline công ty");
@@ -578,7 +579,7 @@ const textHtml = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").re
 
 /** Thẻ đơn trong khung chat. Lý do phù hợp lấy từ câu trả lời của trợ lý nên không lặp lại hai lần. */
 function chatOrder(o, why) {
-  return `<div class="chat-order"><div class="co-top">${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div><div class="co-pay tabular">${known(o.base_salary_ntd) ? `${esc(moneyPrimary(o.base_salary_ntd))} <span>${esc(o.salary_assumed ? "tạm ghi, hỏi cán bộ" : moneyOther(o.base_salary_ntd))}</span>` : "Lương: hỏi cán bộ"}</div>${why ? `<div class="co-why">${esc(why)}</div>` : ""}
+  return `<div class="chat-order"><div class="co-top">${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div><div class="co-pay tabular">${known(o.base_salary_ntd) ? `${esc(moneyPrimary(o.base_salary_ntd))} <span>${esc(o.salary_assumed ? "tạm ghi, hỏi cán bộ" : moneyOther(o.base_salary_ntd))}</span>` : "Lương: hỏi cán bộ"}</div>${why ? `<div class="co-why">${esc(cap(why))}</div>` : ""}
     <div class="co-act"><button type="button" class="btn btn-vien" onclick="openDetail(${o.id})">Chi tiết</button><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>`;
 }
 function handoffHtml(h) {
@@ -754,6 +755,13 @@ async function installApp() {
   $("call-title").textContent = "Cài app trên điện thoại"; $("call-modal-body").innerHTML = r; show("call-modal");
 }
 TWApp.onChange(showInstall);
+// Đang xem đơn, đang hỏi trợ lý hay đang lọc thì app không tự tải lại, chỉ hiện thanh mời cập nhật (install.js).
+TWApp.busy = () => OPEN.length > 0 || CHAT_HISTORY.length > 0 || active().some(x => x[2] !== "lens");
+/** Mở lại app sau lúc nghỉ: lấy lại danh sách đơn, giữ nguyên chỗ đang xem. */
+TWApp.refresh = async () => {
+  if (NO_SERVER) return; if (!ORDERS.length) return boot();
+  try { const r = await api("/api/public/orders"); ORDERS = r.orders || ORDERS; hay.clear(); SINCE = visit(); draw(); if (VIEW === "toi") drawMine(); } catch { /* mất mạng thì giữ danh sách đang có */ }
+};
 
 let typing = null;
 history.scrollRestoration = "manual";
