@@ -44,8 +44,9 @@ const roleName = u => (u.role === "manager" && u.market === "all" ? "Quản lý 
 const initials = name => name.split(/\s+/).slice(-2).map(w => w[0]).join("").toUpperCase();
 
 class UserService {
-  constructor({ db, audit, now = Date.now }) {
-    this.db = db; this.audit = audit; this.now = now;
+  /** markets: những bên có trong web này. Web chính chỉ có Đài Loan, web hai tab có cả hai, xem server/webs.js. */
+  constructor({ db, audit, now = Date.now, markets = Object.keys(MARKETS) }) {
+    this.db = db; this.audit = audit; this.now = now; this.markets = markets;
     this.loginByPhone = new RateLimiter({ max: 5, windowMs: 15 * 60e3, now });
     this.loginByIp = new RateLimiter({ max: 30, windowMs: 15 * 60e3, now });
     this.loginAnywhere = new RateLimiter({ max: 60, windowMs: 15 * 60e3, now });
@@ -67,7 +68,8 @@ class UserService {
       avatar_color: COLORS[parseInt(crypto.createHash("md5").update(u.id).digest("hex").slice(0, 4), 16) % COLORS.length]
     };
   }
-  meView(u) { return { ...this.staffView(u), permissions: permissionsOf(u.role), markets: marketsOf(u) }; }
+  meView(u) { return { ...this.staffView(u), permissions: permissionsOf(u.role), markets: this.sidesOf(u) }; }
+  sidesOf(u) { return marketsOf(u).filter(m => this.markets.includes(m)); }
 
   byId(id) { return this.db.get("SELECT * FROM users WHERE id=?", id); }
   list() { return this.db.all("SELECT * FROM users ORDER BY status, name").map(u => this.staffView(u)); }
@@ -138,6 +140,7 @@ class UserService {
     if (!user || !ok) throw new AppError(401, "Số điện thoại hoặc mật khẩu không đúng.", "BAD_LOGIN");
     if (user.status !== "active") throw new AppError(403, "Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.", "LOCKED");
     for (const [lim, key] of limits) lim.reset(key);
+    if (!this.sidesOf(user).length) throw new AppError(403, "Tài khoản này làm bên Châu Âu. Hãy đăng nhập ở trang quản trị của web hai tab: /hai-ben/admin.html", "OTHER_WEB");
     this.db.run("UPDATE users SET last_login_at=? WHERE id=?", new Date(this.now()).toISOString(), user.id);
     this.audit.write({ ...user, ip }, "Đăng nhập");
     return { token: this.createSession(user, { ip, userAgent, remember }), user: this.meView(this.byId(user.id)) };
@@ -170,7 +173,7 @@ class UserService {
   // ---------- Quản lý tài khoản ----------
   /** "all" là Quản lý web: thấy cả hai bên. Chủ dự án quyết ngày 26/12/2026: ngoài Super Admin chỉ một người được quyền này. */
   _checkMarket(market, role, exceptId = "") {
-    if (market !== "all" && !MARKETS[market]) throw new AppError(400, "Hãy chọn bên làm việc: Đài Loan hoặc Châu Âu.");
+    if (market !== "all" && !this.markets.includes(market)) throw new AppError(400, this.markets.length > 1 ? "Hãy chọn bên làm việc: Đài Loan hoặc Châu Âu." : "Web này chỉ có bên Đài Loan. Cán bộ bên Châu Âu thêm ở trang quản trị của web hai tab.");
     if (market !== "all" || role === "super_admin") return market;
     if (role !== "manager") throw new AppError(400, "Chỉ tài khoản vai trò Quản lý mới được xem cả hai bên.");
     const other = this.db.get("SELECT name FROM users WHERE market='all' AND role='manager' AND status='active' AND id<>?", exceptId);

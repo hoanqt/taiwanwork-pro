@@ -16,9 +16,9 @@ const DON_AU = {
 
 async function boot(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-au-")), errors = [];
-  const sys = createSystem({ ...loadConfig({}), dataDir: dir }, { adapter: new FakeZalo(), model: null, env: {}, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
+  const sys = createSystem({ ...loadConfig({ WEB: "hai-ben" }), dataDir: dir }, { adapter: new FakeZalo(), model: null, env: {}, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
   const app = createApp(sys), server = app.listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
-  const root = `http://127.0.0.1:${server.address().port}`, w = { sys, app, root, errors, tk: {}, u: {} };
+  const site = `http://127.0.0.1:${server.address().port}`, root = `${site}/hai-ben`, w = { sys, app, site, errors, tk: {}, u: {} };
   w.call = async (method, url, { as, body } = {}) => { const r = await fetch(`${root}/api${url}`, { method, headers: { ...(as ? { authorization: `Bearer ${w.tk[as]}` } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }), t = r.headers.get("content-type") || ""; return { status: r.status, data: t.includes("json") ? await r.json() : await r.text() }; };
   const s = await w.call("POST", "/auth/setup", { body: { code: sys.setup.code, name: "Giám Đốc Thử", phone: "0900000001", password: PASS } }); w.tk.sa = s.data.token;
   w.mk = async (key, name, phone, role, market) => {
@@ -34,7 +34,7 @@ async function boot(t) {
 
 test("Cán bộ bên này gọi mọi đường dẫn của bên kia đều bị từ chối", async t => {
   const w = await boot(t), url = r => r.url.replace(/^\/api/, "").replace(/:\w+/g, "1");
-  const go = async (side, as) => { for (const r of w.app.locals.routes.filter(r => r.side === side)) { const x = await w.call(r.method, url(r), { as, body: r.method === "GET" ? undefined : {} }); assert.equal(x.status, 403, `${as} ${r.method} ${r.url} trả ${x.status}`); } };
+  const go = async (side, as) => { for (const r of w.app.locals.routes.filter(r => r.side === side && r.access !== "public")) { const x = await w.call(r.method, url(r), { as, body: r.method === "GET" ? undefined : {} }); assert.equal(x.status, 403, `${as} ${r.method} ${r.url} trả ${x.status}`); } };
   await go("chau_au", "dl"); await go("chau_au", "dlQL"); await go("dai_loan", "au"); await go("dai_loan", "auQL");
   // Đường dẫn dùng chung phải nằm trong danh sách này: thêm mới thì phải tự lọc theo bên rồi mới ghi vào đây.
   assert.deepEqual(w.app.locals.routes.filter(r => r.side === "both" && r.url.startsWith("/api/admin/")).map(r => `${r.method} ${r.url}`).sort(), ["DELETE /api/admin/leads/:id", "GET /api/admin/audit", "GET /api/admin/leads", "GET /api/admin/leads/:id", "GET /api/admin/leads/count", "GET /api/admin/leads/export.xlsx", "GET /api/admin/meta", "PATCH /api/admin/leads/:id"]);
@@ -117,11 +117,11 @@ test("Quy trình đóng phí: sửa là phải đọc lại, nhân viên chỉ �
 });
 
 test("Link /hai-ben: đơn của hai bên có đường dẫn riêng trong bản hai tab, mỗi đơn mở đúng tab, không lộ phần nội bộ", async t => {
-  const w = await boot(t), get = u => fetch(w.root + u, { redirect: "manual" }), id = (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true } })).data.order.id;
+  const w = await boot(t), get = u => fetch(w.site + u, { redirect: "manual" }), id = (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true } })).data.order.id;
   const dl = (await w.call("POST", "/admin/orders", { as: "dlQL", body: DON_DL })).data.order.id;
   const html = await (await get("/hai-ben/chau-au")).text(); assert.match(html, /id="du-lieu"/); assert.match(html, /src="\/hai-ben\/chau-au\.js\?v=\w{10}"/); assert.doesNotMatch(html, /Kín|Hoa hồng CTV|CA-0/);
   const one = await (await get(`/hai-ben/chau-au/don/${id}`)).text(); assert.match(one, /og:title" content="Nông nghiệp trồng trọt"/); assert.match(one, /Lương 920 euro\/tháng, tuyển 4 người, 20 đến 50 tuổi, làm tại Ierapetra, Hy Lạp/); assert.match(one, new RegExp(`og:url" content="[^"]+/hai-ben/chau-au/don/${id}"`)); assert.match(one, /chau-au" aria-current="page"/);
-  const tw = await (await get(`/hai-ben/don/${dl}`)).text(); assert.match(tw, new RegExp(`og:url" content="[^"]+/hai-ben/don/${dl}"`)); assert.match(tw, /<a href="\/hai-ben" aria-current="page">/); assert.match(await (await get(`/don/${dl}`)).text(), new RegExp(`og:url" content="https?://[^/"]+/don/${dl}"`));
+  const tw = await (await get(`/hai-ben/don/${dl}`)).text(); assert.match(tw, new RegExp(`og:url" content="[^"]+/hai-ben/don/${dl}"`)); assert.match(tw, /<a href="\/hai-ben" aria-current="page">/); assert.equal((await get(`/don/${dl}`)).headers.get("location"), "/hai-ben", "địa chỉ của web chính không do web này trả lời");
   assert.equal((await get("/hai-ben/don/999")).headers.get("location"), "/hai-ben"); assert.equal((await get("/hai-ben/chau-au/don/999")).headers.get("location"), "/hai-ben/chau-au");
   assert.match((await w.call("GET", `/admin/eu/orders/${id}/ctv`, { as: "auQL" })).data.text, new RegExp(`/hai-ben/chau-au/don/${id}`));
 });
@@ -141,7 +141,7 @@ test("Trang Châu Âu dựng từ trang Đài Loan của bản hai tab: đủ m�
 });
 
 test("Trang quản trị: các tệp nạp đúng thứ tự, mục nào cũng ghi rõ thuộc bên nào", () => {
-  const read = f => fs.readFileSync(path.join(__dirname, "../public", f), "utf8"), html = read("admin.html"), js = read("admin.js");
+  const read = f => fs.readFileSync(path.join(__dirname, "../public-hai-ben", f), "utf8"), html = read("admin.html"), js = read("admin.js");
   const order = ["don-hang.js", "don-dai-loan.js", "nap-don.js", "nguon-don.js", "quan-ly-au.js", "admin.js"].map(f => html.indexOf(`src="./${f}"`)); assert.ok(order[0] > 0); assert.deepEqual(order, [...order].sort((a, b) => a - b));
   const box = { window: {} }; require("vm").runInNewContext(read("quan-ly-au.js"), box); const au = box.window.TWQuanLyAu({ DON: { add: c => assert.equal(c.side, "chau_au") } }); assert.deepEqual(Object.keys(au.VIEW), ["euoverview", "euorders", "eufees"]);
   const pages = [...js.slice(js.indexOf("const PAGES = ["), js.indexOf("const SIDE_KEY")).matchAll(/\["(\w+)", "[^"]+", "([\w.]+)", "(dai_loan|chau_au|hai_ben)", "(?:don|khach|quantri)"\]/g)], { PERMISSIONS } = require("../server/permissions");

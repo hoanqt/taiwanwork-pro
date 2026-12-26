@@ -7,8 +7,8 @@ const API_BASE = String((window.TW_CONFIG || {}).apiBase || "").replace(/\/+$/, 
 const NO_SERVER = !API_BASE && (location.hostname.endsWith("github.io") || location.protocol === "file:");
 /** Hai bên khác nhau ở đường hỏi máy chủ và chỗ nhớ trên máy khách. Máy chủ ghi data-ben vào thẻ html (server/app.js). */
 const EU = document.documentElement.dataset.ben === "chau_au";
-const BEN = EU ? { meta: "/api/public/eu/meta", orders: "/api/public/eu/orders", don: "/hai-ben/chau-au/don/", market: "chau_au", luu: "tw_luu_eu", xem: "tw_xem_eu", lan: "tw_lan_eu", noi: "châu Âu" }
-  : { meta: "/api/public/meta", orders: "/api/public/orders", don: "/hai-ben/don/", market: "dai_loan", luu: "tw_luu", xem: "tw_xem", lan: "tw_lan", noi: "Đài Loan" };
+const BEN = EU ? { meta: "/api/public/eu/meta", orders: "/api/public/eu/orders", don: "/hai-ben/chau-au/don/", market: "chau_au", luu: "hb_luu_eu", xem: "hb_xem_eu", lan: "hb_lan_eu", noi: "châu Âu" }
+  : { meta: "/api/public/meta", orders: "/api/public/orders", don: "/hai-ben/don/", market: "dai_loan", luu: "hb_luu", xem: "hb_xem", lan: "hb_lan", noi: "Đài Loan" };
 let HOTLINES = [], COMPANY = {}, INDUSTRIES = [], OFFICERS = [], ORDERS = [], LEAD_FORM = { enabled: false };
 
 const $ = id => document.getElementById(id);
@@ -24,13 +24,13 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* máy chặn lưu thì vẫn dùng bình thường, chỉ không nhớ */ } }
 };
-let ME = store.get("tw_toi", {}), SAVED = store.get(BEN.luu, []), SEEN = store.get(BEN.xem, []);
+let ME = store.get("hb_toi", {}), SAVED = store.get(BEN.luu, []), SEEN = store.get(BEN.xem, []);
 /** Mốc "lần trước": mở lại sau 30 phút mới tính là một lần mới, để đơn mới không mất dấu khi khách ra vào liên tục. */
 const visit = () => { const t = Date.now(), v = store.get(BEN.lan, null), base = v ? (t - v.last > 30 * 60e3 ? v.last : v.base) : 0; store.set(BEN.lan, { base, last: t }); return base; };
 let SINCE = visit();
 
 /** Admin, cán bộ đã đăng nhập trên máy này thì máy chủ trả kèm mã đơn. Khách không có mã nên mọi chỗ hiện mã tự ẩn. */
-function staffToken() { try { return localStorage.getItem("tw_phien") || ""; } catch { return ""; } }
+function staffToken() { try { return localStorage.getItem("hb_phien") || ""; } catch { return ""; } }
 const codeChip = o => (o.code ? `<span class="ma">${esc(o.code)}</span>` : "");
 
 async function api(url, options = {}) {
@@ -225,10 +225,10 @@ const VALID = { age: [16, 65], height: [130, 210], weight: [30, 150] };
 const cleanMe = () => { const d = { ...DRAFT }; for (const [k, [lo, hi]] of Object.entries(VALID)) { const n = Number(d[k]); if (!(n >= lo && n <= hi)) delete d[k]; else d[k] = n; } for (const k of Object.keys(d)) if (!d[k]) delete d[k]; return d; };
 function meCount() { const d = cleanMe(), n = Object.keys(d).length ? ORDERS.filter(o => o.status !== "closed" && fits(o, d)).length : 0; $("toi-xem").textContent = n ? `Xem ${n} đơn hợp` : Object.keys(d).length ? "Lưu thông tin" : "Xem đơn hợp"; }
 function saveMe(e) {
-  e.preventDefault(); ME = cleanMe(); store.set("tw_toi", ME); hide("toi-sheet"); if (!hasMe()) return set({ lens: "all" });
+  e.preventDefault(); ME = cleanMe(); store.set("hb_toi", ME); hide("toi-sheet"); if (!hasMe()) return set({ lens: "all" });
   if (VIEW !== "tim") switchView("tim"); if (DETAIL.length) drawDetail(); set({ lens: "fit" }); if (!DETAIL.length) toResults();
 }
-function clearMe() { ME = {}; store.set("tw_toi", ME); hide("toi-sheet"); set({ lens: "all" }); if (VIEW === "toi") drawMine(); }
+function clearMe() { ME = {}; store.set("hb_toi", ME); hide("toi-sheet"); set({ lens: "all" }); if (VIEW === "toi") drawMine(); }
 
 
 // ===== Các đơn đang mở =====
@@ -268,7 +268,7 @@ function drawMine() {
     <p class="nho-chu">Đơn đã lưu, đơn vừa xem và thông tin của anh/chị chỉ nằm trên máy này. ${SAVED.length || SEEN.length || hasMe() ? '<button type="button" class="link-btn" onclick="forget()">Xóa hết khỏi máy</button>' : ""}</p>`;
   drawMeLine(); $("toi-the-dong").innerHTML = $("toi-dong").innerHTML; showInstall();
 }
-function forget() { ME = {}; SAVED = []; SEEN = []; for (const k of ["tw_toi", BEN.luu, BEN.xem]) store.set(k, k === "tw_toi" ? {} : []); drawSavedCount(); set({ lens: "all" }); drawMine(); showToast("Đã xóa khỏi máy này"); }
+function forget() { ME = {}; SAVED = []; SEEN = []; for (const k of ["hb_toi", BEN.luu, BEN.xem]) store.set(k, k === "hb_toi" ? {} : []); drawSavedCount(); set({ lens: "all" }); drawMine(); showToast("Đã xóa khỏi máy này"); }
 
 // ===== Các tấm mở chồng lên trang. Nút Quay lại của máy đóng tấm trên cùng, không thoát app. =====
 const OPEN = [];
@@ -358,7 +358,7 @@ const policyHtml = () => `<dl>${LEAD_FORM.policy.map(p => `<dt>${esc(p.title)}</
 function openPolicy() { $("lead-title").textContent = "Bảo vệ thông tin cá nhân"; $("lead-body").innerHTML = `<div class="lead-policy">${policyHtml()}</div>`; show("lead-modal"); }
 
 /** Đường dẫn riêng của đơn. Điện thoại mở bảng chia sẻ sẵn có (Zalo, Messenger...), máy tính thì chép đường dẫn. */
-const orderUrl = o => `${API_BASE || location.origin}${BEN.don}${o.id}`;
+const orderUrl = o => `${location.origin}${BEN.don}${o.id}`;
 async function shareOrder(id) {
   const o = findOrder(id); if (!o) return;
   if (navigator.share && PHONE.matches) { try { await navigator.share({ title: o.title, text: o.title, url: orderUrl(o) }); } catch { /* người dùng tắt bảng chia sẻ */ } return; }

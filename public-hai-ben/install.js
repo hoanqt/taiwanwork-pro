@@ -1,5 +1,5 @@
 /**
- * Cài web thành app trên điện thoại, và giữ cho app đã cài luôn là bản mới. Bản của trang hai tab, cùng cách làm với public/install.js.
+ * Cài web thành app trên điện thoại, và giữ cho app đã cài luôn là bản mới. Bản của web hai tab (khách và quản trị), cùng cách làm với public/install.js.
  * Android có hộp cài của trình duyệt, iPhone thì hướng dẫn từng bước.
  */
 (() => {
@@ -31,7 +31,7 @@
   // ---------- Tự cập nhật ----------
   // App cài trên màn hình chính thường nằm chờ nhiều ngày. Mở lại, điện thoại đưa ra đúng trang cũ chứ không tải lại, nhất là trên iPhone.
   // Mở lại sau 5 phút: có bản mới thì tự tải, chưa có thì lấy lại số liệu. Đang mở hoặc đang làm dở thì chỉ hiện thanh mời cập nhật.
-  const mine = document.documentElement.dataset.web, LONG = 5 * 60e3, EVERY = 10 * 60e3, TRIED = "tw_ban_da_tai";
+  const mine = document.documentElement.dataset.web, LONG = 5 * 60e3, EVERY = 10 * 60e3, TRIED = "hb_ban_da_tai";
   let awake = Date.now(), asked = Date.now(), skip = "";
   /** Có ô nào người dùng đã gõ hay đổi lựa chọn mà chưa gửi. */
   const typed = () => [...document.querySelectorAll("input, textarea, select")].some(e => e.type === "hidden" || !e.getClientRects().length ? false : e.type === "checkbox" || e.type === "radio" ? e.checked !== e.defaultChecked : e.tagName === "SELECT" ? e.selectedIndex !== Math.max(0, [...e.options].findIndex(o => o.defaultSelected)) : e.value !== e.defaultValue);
@@ -44,7 +44,7 @@
     b.querySelector(".nv-go").onclick = () => load(v); b.querySelector(".nv-x").onclick = () => { skip = v; b.remove(); };
     document.body.append(b);
   }
-  const latest = async () => { try { const r = await fetch("/api/public/app?ban=hai-ben", { cache: "no-store" }); return r.ok ? (await r.json()).web : ""; } catch { return ""; } };
+  const latest = async () => { try { const r = await fetch("/hai-ben/api/public/app", { cache: "no-store" }); return r.ok ? (await r.json()).web : ""; } catch { return ""; } };
   async function wake() {
     if (document.hidden) return;
     const now = Date.now(), long = now - awake >= LONG; awake = now;
@@ -60,5 +60,5 @@
     setInterval(wake, 30e3); document.addEventListener("visibilitychange", wake); ["pageshow", "focus", "online"].forEach(e => addEventListener(e, wake));
     TWApp.latest = async () => { const v = await latest(); return v ? v === mine : null; };
   }
-  if ("serviceWorker" in navigator && isSecureContext && !location.hostname.endsWith("github.io")) navigator.serviceWorker.register("/sw.js").catch(() => { /* không có phần chạy nền thì web vẫn dùng bình thường */ });
+  if ("serviceWorker" in navigator && isSecureContext && !location.hostname.endsWith("github.io")) navigator.serviceWorker.register("/hai-ben/sw.js", { scope: "/hai-ben" }).catch(() => { /* không có phần chạy nền thì web vẫn dùng bình thường */ });
 })();

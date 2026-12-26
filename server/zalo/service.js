@@ -3,6 +3,8 @@ const { encrypt, decrypt } = require("../security");
 
 const KEY = "zalo_session";
 const RETRY_MS = [10e3, 30e3, 60e3, 300e3];
+/** Bị đá khỏi Zalo thì giữ phiên cũ thêm chừng này, phòng khi web kia vừa quét nhầm tài khoản và trả lại. */
+const GIVE_BACK = 3 * 60e3;
 const BUSY = ["connecting", "waiting_qr", "scanned"], bare = id => String(id || "").replace(/^g/, "");
 
 const REASONS = {
@@ -34,9 +36,9 @@ const PHONE_ERRORS = [
 
 /** Giữ MỘT kết nối Zalo cho cả hệ thống, dùng chung cho hai bên. Chỉ lưu tin của nhóm đang được chọn, tin của nhóm bên nào vào bảng của bên đó. */
 class ZaloService {
-  constructor({ db, settings, audit, groups, euGroups = null, adapter, secretKey, sleep = ms => new Promise(r => setTimeout(r, ms)), pageDelayMs = 1200, maxPages = 20, retryMs = RETRY_MS, onLog = () => {}, onInfo = () => {} }) {
+  constructor({ db, settings, audit, groups, euGroups = null, adapter, secretKey, sleep = ms => new Promise(r => setTimeout(r, ms)), pageDelayMs = 1200, maxPages = 20, retryMs = RETRY_MS, guard = null, onLog = () => {}, onInfo = () => {} }) {
     this.sides = [groups, euGroups].filter(Boolean);
-    Object.assign(this, { db, settings, audit, groups, adapter, secretKey, sleep, pageDelayMs, maxPages, retryMs, onLog, onInfo });
+    Object.assign(this, { db, settings, audit, groups, adapter, secretKey, sleep, pageDelayMs, maxPages, retryMs, guard, onLog, onInfo }); this.onTaken = () => {};
     this.state = "disconnected"; this.message = ""; this.account = null; this.session = null; this.qr = null; this.groupCache = null; this.attempt = 0; this.timer = null; this.epoch = 0;
     this.swap = null; this.loginRun = 0; this.joined = null;
     this.phone = { state: "idle" }; this.onPhoneDone = null; this.kept = 0; this.reader = { state: "unknown" };
@@ -71,6 +73,9 @@ class ZaloService {
       onDeclined: () => set("error", "Bạn đã từ chối đăng nhập trên điện thoại.")
     }).then(async session => {
       if (!mine()) { session.stop(); return; }
+      // Một tài khoản Zalo chỉ chạy được ở một web: nối thêm ở đây là web kia mất kết nối, nên trả lại ngay.
+      if (this.guard && this.guard.taken((await session.account()).uid)) { session.stop(); set("error", `Zalo này đang dùng cho ${this.guard.name} nên không nối ở đây. Hãy quét bằng một tài khoản Zalo khác. Vài phút nữa xem lại ${this.guard.name}: nếu ở đó báo mất kết nối thì quét mã lại.`); this.onTaken(); return; }
+      if (!mine()) { session.stop(); return; }
       const old = this.session; clearTimeout(this.timer); this.swap = null;
       const next = ++this.epoch; if (old) old.stop();
       if (!await this._attach(session, next, actor)) return;
@@ -97,7 +102,7 @@ class ZaloService {
     // Zalo có lúc không trả tên: cùng tài khoản thì giữ tên đã biết, để trang quản trị luôn nói được đang nối Zalo nào.
     const same = before.uid === a.uid; this.account = { ...a, name: a.name || (same && before.name) || NO_NAME, phone_tail: a.phone_tail || (same && before.phone_tail) || null };
     if (!same && this.phone.state !== "idle") this.phone = { state: "idle" };
-    this._save();
+    this._save(); if (this.guard) this.guard.use(a.uid);
     this.state = "connected"; this.message = ""; this.onInfo("Đã kết nối Zalo, đang nghe tin nhóm");
     session.listen({
       onConnected: () => { if (epoch === this.epoch) { this.attempt = 0; this.state = "connected"; this.message = ""; } },
@@ -126,7 +131,8 @@ class ZaloService {
     if (why === "manual") return;
     const h = this.session && this.session.heard; this.onInfo(`Zalo ngắt kết nối (${why}).${h ? ` Đã nghe ${h.group} tin nhóm, giữ ${this.kept} tin của nhóm đang dùng.` : ""}`);
     this.session = null; this.state = "error"; this.message = REASONS[why] || REASONS.network;
-    if (why === "kicked") { this.settings.removeRaw(KEY); return; }
+    // Vừa bị đá thì giữ lại phiên và dấu thêm ít phút: có thể người dùng vừa quét nhầm tài khoản này cho web kia, web kia trả lại là nối lại được (takeBack).
+    if (why === "kicked") { this.kicked = { raw: this.settings.getRaw(KEY), at: Date.now() }; this.settings.removeRaw(KEY); clearTimeout(this.freeing); this.freeing = setTimeout(() => { this.kicked = null; if (this.guard && !this.hasSavedSession()) this.guard.free(); }, GIVE_BACK); if (this.freeing.unref) this.freeing.unref(); return; }
     if (why === "network") this._retryLater();
   }
   _retryLater() {
@@ -134,6 +140,12 @@ class ZaloService {
     const wait = this.retryMs[Math.min(this.attempt++, this.retryMs.length - 1)];
     this.timer = setTimeout(() => this.reconnect().catch(() => {}), wait);
     if (this.timer.unref) this.timer.unref();
+  }
+
+  /** Web kia báo vừa trả lại tài khoản của web này: nối lại, kể cả khi vừa bị đá ra. */
+  takeBack() {
+    if (this.connected) return this.status(); if (!this.hasSavedSession() && this.kicked?.raw) this.settings.setRaw(KEY, this.kicked.raw);
+    this.kicked = null; return this.reconnect();
   }
 
   /** Dùng lại phiên đã lưu, khi khởi động hoặc khi rớt mạng. */
@@ -163,10 +175,10 @@ class ZaloService {
     if (this.session) this.session.stop();
     const name = this.account ? this.account.name : "";
     Object.assign(this, { session: null, account: null, state: "disconnected", message: "", qr: null, groupCache: null });
-    this.settings.removeRaw(KEY);
+    this.settings.removeRaw(KEY); this.kicked = null; if (this.guard) this.guard.free();
     if (actor) this.audit.write(actor, "Ngắt kết nối Zalo", name);
   }
-  shutdown() { this.epoch++; clearTimeout(this.timer); if (this.session) { this._save(); this.session.stop(); } }
+  shutdown() { this.epoch++; clearTimeout(this.timer); clearTimeout(this.freeing); if (this.session) { this._save(); this.session.stop(); } }
 
   _need() { if (!this.connected) throw new AppError(409, "Chưa kết nối Zalo. Super Admin vào mục Kết nối Zalo để quét mã QR.", "ZALO_NOT_CONNECTED"); return this.session; }
 

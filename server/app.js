@@ -3,7 +3,9 @@ const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
 const { AppError } = require("./errors");
-const { PERMISSIONS, ROLES, MARKETS, can, seesAll, inMarket, marketsOf } = require("./permissions");
+const { PERMISSIONS, ROLES, MARKETS, can, seesAll, inMarket } = require("./permissions");
+const { WEBS } = require("./config");
+const { resting } = require("./webs");
 const { REGIONS, INDUSTRIES, GENDERS } = require("./constants");
 const { REQUIRED_CHOICES, hotlines, companyInfo } = require("./settings");
 const { approvedTopics } = require("./agent/knowledge");
@@ -27,16 +29,19 @@ const str = v => (typeof v === "string" ? v : "");
 /**
  * Mỗi đường dẫn BẮT BUỘC khai báo quyền: "public", "auth" (đã đăng nhập) hoặc tên quyền trong permissions.js.
  * Đường dẫn /admin/ còn thuộc một bên: mặc định là bên Đài Loan, /admin/eu/ là bên Châu Âu, cán bộ bên kia gọi vào thì bị từ chối.
- * Phần dùng chung khai báo side: "both" và phải tự lọc theo marketsOf(người dùng).
+ * Phần dùng chung khai báo side: "both" và phải tự lọc theo sidesOf(người dùng).
  * Thiếu hoặc sai khai báo thì máy chủ không khởi động.
+ *
+ * Một chương trình phục vụ một web (config.web, xem webs.js). Web chính không có bên Châu Âu nên đường dẫn của bên đó không tồn tại ở đây.
+ * other: web hai tab đang chạy riêng ({ handle, running }), web chính chỉ chuyển yêu cầu /hai-ben sang đó.
  */
-function createApp(s) {
+function createApp(s, { other = null } = {}) {
   const { config, users, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, scanner, settings, audit, backup, agent, insight, move, offsite, setup } = s;
-  const app = express();
-  app.disable("x-powered-by");
-  app.set("trust proxy", "loopback, linklocal, uniquelocal");
+  const web = config.web, two = web.markets.length > 1, sidesOf = u => users.sidesOf(u);
+  const newApp = () => { const a = express(); a.disable("x-powered-by"); a.set("trust proxy", "loopback, linklocal, uniquelocal"); return a; }, app = newApp();
   const routes = [];
   app.locals.routes = routes;
+  if (!web.base) app.use((req, res, next) => (new RegExp(`^${WEBS["hai-ben"].base}(?=[/?]|$)`, "i").test(req.url) ? (other ? other.handle : resting)(req, res) : next()));
 
   // Tính theo địa chỉ mạng: cả văn phòng, hay nhiều khách dùng 4G, có thể chung một địa chỉ nên không đặt quá thấp.
   const limits = {
@@ -79,6 +84,7 @@ function createApp(s) {
   function route(method, url, access, handler, { beforePasswordChange = false, body = null, side = url.startsWith("/admin/eu/") ? "chau_au" : url.startsWith("/admin/") ? "dai_loan" : "both" } = {}) {
     if (access !== "public" && access !== "auth" && !PERMISSIONS[access]) throw new Error(`Đường dẫn ${method} ${url} chưa khai báo quyền hợp lệ`);
     if (side !== "both" && !MARKETS[side]) throw new Error(`Đường dẫn ${method} ${url} khai báo sai bên`);
+    if (side !== "both" && !web.markets.includes(side)) return;
     routes.push({ method, url: "/api" + url, access, side });
     const guard = (req, _res, next) => {
       req.user = readUser(req);
@@ -95,15 +101,15 @@ function createApp(s) {
 
   // ===== Trang công khai =====
   // Để kiểm tra từ xa không cần đăng nhập: bản nào đang chạy, Zalo có đang nối không. Không thêm thông tin tài khoản hay dữ liệu vào đây.
-  route("GET", "/health", "public", () => ({ ok: true, version: config.version, zalo: zalo.connected }));
+  route("GET", "/health", "public", () => ({ ok: true, version: config.version, zalo: zalo.connected, ...(other ? { hai_ben: other.running } : {}) }));
   // Dấu của giao diện đang chạy. App đã cài so với dấu ghi sẵn trong trang (data-web) để biết khi nào cần tải lại, xem public/install.js.
-  route("GET", "/public/app", "public", req => ({ web: webStamp(req.query.ban === "hai-ben" ? two : one) }));
+  route("GET", "/public/app", "public", () => ({ web: webStamp() }));
   const publicMeta = () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled, save_questions: c.save_questions, company: companyInfo(c), lead_form: leads.formInfo() }; };
   route("GET", "/public/meta", "public", publicMeta);
   // Mã đơn chỉ dành cho admin và cán bộ đã đăng nhập. Người lao động, cộng tác viên xem web thì không nhận được mã, kể cả trong dữ liệu.
   // Mã chỉ hiện với cán bộ của đúng bên đó: cán bộ Châu Âu xem đơn Đài Loan thì như khách, và ngược lại.
   const isStaff = (req, side = "dai_loan") => !!req.user && !req.user.must_change_password && inMarket(req.user, side);
-  const staffOf = (req, side) => (isStaff(req, side) ? req.user : null), sideOf = v => (v === "chau_au" ? "chau_au" : "dai_loan");
+  const staffOf = (req, side) => (isStaff(req, side) ? req.user : null), sideOf = v => (two && v === "chau_au" ? "chau_au" : "dai_loan");
   const publicOrders = (query, staff) => { const list = orders.queryPublic(query, { withCode: staff }), page = list.slice(0, 600); return { count: list.length, staff, orders: staff ? page : page.map(o => orders.guestView(o)) }; };
   route("GET", "/public/orders", "public", req => publicOrders(req.query, isStaff(req)));
   route("GET", "/public/orders/:id", "public", req => { const o = orders.publicById(req.params.id); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: isStaff(req) ? o : orders.guestView(o) }; });
@@ -121,18 +127,18 @@ function createApp(s) {
   });
   // Khách để lại số. Ô "website" là bẫy cho máy gửi rác: người thật không thấy ô này.
   route("POST", "/public/leads", "public", req => {
-    const b = req.body || {}; limit("lead", req.ip);
+    const b = { ...req.body, market: sideOf(req.body?.market) }; limit("lead", req.ip);
     if (!str(b.website)) { const { phone } = leads.check(b); limit("leadPhone", phone); limit("leadAll", "all"); leads.create(b); hit("lead"); }
     return { message: "Đã nhận thông tin. Cán bộ sẽ gọi lại theo giờ anh/chị chọn." };
   });
-  // ===== Bản web hai tab (thư mục public-hai-ben). eu_enabled tắt thì khách không vào được bản này, bản ở public/ không liên quan =====
+  // ===== Bên Châu Âu, chỉ có ở web hai tab. eu_enabled tắt thì khách mở link /hai-ben được đưa về web chính =====
   const euOn = () => settings.get("eu_enabled") === true;
   const euMeta = () => { const c = settings.all(); return { site_name: c.site_name, countries: EU.COUNTRIES, industries: EU.INDUSTRIES, eur_to_vnd: c.eur_to_vnd, hotlines: hotlines(c), agent_enabled: c.agent_enabled, company: companyInfo(c), lead_form: leads.formInfo() }; };
   const euList = staff => ({ staff, orders: euOrders.queryPublic({ staff }).slice(0, 600) });
   const needEu = () => { if (!euOn()) throw new AppError(404, "Mục châu Âu chưa mở.", "NOT_FOUND"); };
-  route("GET", "/public/eu/meta", "public", () => { needEu(); return euMeta(); });
-  route("GET", "/public/eu/orders", "public", req => { needEu(); return euList(isStaff(req, "chau_au")); });
-  route("GET", "/public/eu/orders/:id", "public", req => { needEu(); const o = euOrders.publicById(req.params.id, isStaff(req, "chau_au")); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: o }; });
+  route("GET", "/public/eu/meta", "public", () => { needEu(); return euMeta(); }, { side: "chau_au" });
+  route("GET", "/public/eu/orders", "public", req => { needEu(); return euList(isStaff(req, "chau_au")); }, { side: "chau_au" });
+  route("GET", "/public/eu/orders/:id", "public", req => { needEu(); const o = euOrders.publicById(req.params.id, isStaff(req, "chau_au")); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: o }; }, { side: "chau_au" });
 
   route("POST", "/public/applications", "public", async req => { limit("apply", req.ip); await users.apply(req.body || {}); return { message: "Đã nhận hồ sơ. Quản trị viên sẽ liên hệ sau khi xem xét." }; });
 
@@ -164,7 +170,7 @@ function createApp(s) {
 
   // ===== Tổng quan =====
   /** Số liệu hai bên đặt cạnh nhau, chỉ cho người thấy cả hai bên. */
-  const bothSides = u => (seesAll(u) ? [["dai_loan", orders], ["chau_au", euOrders]].map(([id, s]) => { const l = leads.summary(u, id); return { id, name: MARKETS[id], orders: s.counts(), leads_todo: l ? l.todo : null, leads_late: l ? l.late : null, staff: users.listFor([id]).filter(x => x.status === "active" && x.market === id).length }; }) : null);
+  const bothSides = u => (two && seesAll(u) ? [["dai_loan", orders], ["chau_au", euOrders]].map(([id, s]) => { const l = leads.summary(u, id); return { id, name: MARKETS[id], orders: s.counts(), leads_todo: l ? l.todo : null, leads_late: l ? l.late : null, staff: users.listFor([id]).filter(x => x.status === "active" && x.market === id).length }; }) : null);
   route("GET", "/admin/overview", "orders.view", req => {
     const c = settings.all(), last = scanner.list({ size: 1 }).scans[0] || null, warnings = [];
     if (!hotlines(c).length) warnings.push({ text: "Chưa cài số hotline. Đơn không có cán bộ phụ trách sẽ không có người nhận liên hệ.", page: "settings" });
@@ -172,7 +178,7 @@ function createApp(s) {
     if (!groups.active().length) warnings.push({ text: "Chưa có nhóm Zalo nào đang dùng.", page: "groups" });
     if (groups.unconfirmed()) warnings.push({ text: `${groups.unconfirmed()} nhóm Zalo chưa chọn là nhóm của công ty hay của đơn vị khác. Đơn của các nhóm này đang hiện với khách là "Đơn vị tuyển: đang cập nhật".`, page: "groups" });
     if (can(req.user.role, "backup.manage") && !backup.list().length) warnings.push({ text: "Chưa có bản sao lưu nào.", page: "settings" });
-    const guests = leads.summary(req.user, "dai_loan");
+    const guests = leads.summary(req.user, two ? "dai_loan" : "");
     if (guests && guests.late) warnings.unshift({ text: `${guests.late} khách đã quá giờ hẹn gọi lại.`, page: "leads", bad: true });
     if (guests && guests.expiring) warnings.push({ text: `${guests.expiring} khách sẽ bị xóa thông tin trong 7 ngày tới vì chưa ghi nhận lần liên hệ mới.`, page: "leads" });
     if (guests && guests.unassigned) warnings.push({ text: `${guests.unassigned} khách chưa có cán bộ chăm sóc, hoặc cán bộ đã bị khóa.`, page: "leads" });
@@ -181,7 +187,7 @@ function createApp(s) {
     return { leads: guests, sides: bothSides(req.user), orders: orders.counts(), groups: groups.active().length, zalo: zalo.status(), last_scan: last, applications: can(req.user.role, "users.manage") ? users.pendingApplications() : null, auto_publish: c.auto_publish, auto_scan_minutes: c.auto_scan_minutes, warnings, agent_ai: !!agent.model };
   });
   // Số điện thoại đồng nghiệp chỉ trả cho người quản lý nhóm hoặc tài khoản; vai trò khác thấy tên và 3 số cuối để khỏi chọn nhầm người trùng tên.
-  route("GET", "/admin/meta", "auth", req => ({ markets: MARKETS, eu: inMarket(req.user, "chau_au") ? { ...EU, COUNTRY_KEYS: undefined, CITY_KEYS: undefined, INDUSTRY_KEYS: undefined, enabled: euOn() } : null, roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.listFor(marketsOf(req.user)).filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, market: u.market, care: can(u.role, "leads.own"), phone: can(req.user.role, "groups.manage") ? u.phone : `...${u.phone.slice(-3)}` })), order_sources: inMarket(req.user, "dai_loan") ? orders.sources.hints() : null, eu_order_sources: inMarket(req.user, "chau_au") ? euOrders.sources.hints() : null }), { side: "both" });
+  route("GET", "/admin/meta", "auth", req => ({ markets: two ? MARKETS : null, eu: two && inMarket(req.user, "chau_au") ? { ...EU, COUNTRY_KEYS: undefined, CITY_KEYS: undefined, INDUSTRY_KEYS: undefined, enabled: euOn() } : null, roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.listFor(sidesOf(req.user)).filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, market: u.market, care: can(u.role, "leads.own"), phone: can(req.user.role, "groups.manage") ? u.phone : `...${u.phone.slice(-3)}` })), order_sources: inMarket(req.user, "dai_loan") ? orders.sources.hints() : null, eu_order_sources: two && inMarket(req.user, "chau_au") ? euOrders.sources.hints() : null }), { side: "both" });
 
   // ===== Đơn hàng =====
   const listQuery = q => ({ status: str(q.status) || "all", q: str(q.q), source: str(q.source), poster: str(q.poster), importer: str(q.importer), officer: str(q.officer), gap: str(q.gap), page: page(q.page), size: page(q.size || 20, 100) });
@@ -261,9 +267,11 @@ function createApp(s) {
   route("POST", "/admin/eu/fees/:id/read", "fees.view", req => ({ plan: euFees.markRead(req.user, req.params.id) }));
 
   // ===== Khách hàng: cán bộ chỉ thấy khách của mình, server/leads.js kiểm tra lại từng khách =====
-  route("GET", "/admin/leads", "leads.own", req => leads.list(req.user, { status: str(req.query.status) || "todo", officer: str(req.query.officer), q: str(req.query.q), page: page(req.query.page), size: page(req.query.size || 20, 100), market: str(req.query.market) }), { side: "both" });
-  route("GET", "/admin/leads/count", "leads.own", req => leads.summary(req.user, str(req.query.market)), { side: "both" });
-  route("GET", "/admin/leads/export.xlsx", "leads.all", async (req, res) => { const buf = await leadsToXlsx(leads.exportRows(req.user, str(req.query.market))); res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="khach-hang.xlsx"' }); res.send(buf); }, { side: "both" });
+  // Web chính không chia bên: khách hỏi đơn châu Âu trước ngày tách web vẫn nằm ở đây, Super Admin phải thấy.
+  const leadSide = v => (two ? str(v) : "");
+  route("GET", "/admin/leads", "leads.own", req => leads.list(req.user, { status: str(req.query.status) || "todo", officer: str(req.query.officer), q: str(req.query.q), page: page(req.query.page), size: page(req.query.size || 20, 100), market: leadSide(req.query.market) }), { side: "both" });
+  route("GET", "/admin/leads/count", "leads.own", req => leads.summary(req.user, leadSide(req.query.market)), { side: "both" });
+  route("GET", "/admin/leads/export.xlsx", "leads.all", async (req, res) => { const buf = await leadsToXlsx(leads.exportRows(req.user, leadSide(req.query.market))); res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="khach-hang.xlsx"' }); res.send(buf); }, { side: "both" });
   route("GET", "/admin/leads/:id", "leads.own", req => ({ lead: leads.get(req.user, req.params.id) }), { side: "both" });
   route("PATCH", "/admin/leads/:id", "leads.own", req => ({ lead: leads.update(req.user, req.params.id, req.body || {}) }), { side: "both" });
   route("DELETE", "/admin/leads/:id", "leads.all", req => leads.erase(req.user, req.params.id), { side: "both" });
@@ -310,7 +318,7 @@ function createApp(s) {
   route("POST", "/admin/applications/:id/reject", "users.manage", req => { users.rejectApplication(req.user, req.params.id, str(req.body?.reason)); return { ok: true }; });
 
   // ===== Cài đặt, nhật ký, sao lưu =====
-  route("GET", "/admin/settings", "settings.manage", () => { const all = settings.all(); return { settings: all, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; });
+  route("GET", "/admin/settings", "settings.manage", () => { const all = settings.all(), { eu_enabled, eur_to_vnd, ...own } = all; return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; });
   route("PATCH", "/admin/settings", "settings.manage", req => {
     const before = settings.all(), after = settings.update(req.body || {}), changed = Object.keys(req.body || {}).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
     if (changed.length) audit.write(req.user, "Đổi cài đặt", changed.join(", "), Object.fromEntries(changed.map(k => [k, before[k]])), Object.fromEntries(changed.map(k => [k, after[k]])));
@@ -320,14 +328,15 @@ function createApp(s) {
     if (changed.includes("save_questions")) insight.purge();
     return { settings: after };
   });
-  route("GET", "/admin/audit", "audit.view", req => audit.list({ q: str(req.query.q), page: page(req.query.page), size: 50, markets: marketsOf(req.user).filter(m => !MARKETS[req.query.market] || m === req.query.market) }), { side: "both" });
+  route("GET", "/admin/audit", "audit.view", req => audit.list({ q: str(req.query.q), page: page(req.query.page), size: 50, markets: sidesOf(req.user).filter(m => !MARKETS[req.query.market] || m === req.query.market) }), { side: "both" });
   route("GET", "/admin/backups", "backup.manage", () => ({ backups: backup.list() }));
   route("POST", "/admin/backups", "backup.manage", req => { const b = backup.create(); audit.write(req.user, "Tạo bản sao lưu", b.name); return b; });
   route("GET", "/admin/backups/:name", "backup.manage", (req, res) => new Promise((ok, fail) => { const f = backup.path(req.params.name); audit.write(req.user, "Tải bản sao lưu", req.params.name); res.download(f, req.params.name, err => (err && !res.headersSent ? fail(err) : ok())); }));
 
-  // ===== Máy đang chạy web, chuyển sang máy khác =====
-  route("GET", "/admin/system", "system.manage", () => ({ ...machineInfo(config), can_move: !!move.domain }));
+  // ===== Máy đang chạy web, chuyển sang máy khác. Chuyển máy và chép về máy tính làm ở web chính, một lần cho cả hai web =====
+  route("GET", "/admin/system", "system.manage", () => ({ ...machineInfo(config), can_move: !web.base && !!move.domain }));
   route("GET", "/admin/system/log", "system.manage", () => ({ text: supportLog(config, zalo.status()) }));
+  if (!web.base) {
   route("POST", "/admin/move", "system.manage", async req => { await users.confirmPassword(req.user, str(req.body?.password)); return { ...move.create(req.user), origin: move.domain ? `https://${move.domain}` : "" }; });
   route("DELETE", "/admin/move", "system.manage", req => { move.cancel(req.user); return { ok: true }; });
   // Máy mới không đăng nhập mà chứng minh bằng mã dùng một lần. Gói trả về đã mã hóa bằng chính mã đó.
@@ -335,36 +344,36 @@ function createApp(s) {
   route("POST", "/public/move/done", "public", req => { limit("move", req.ip); return move.done(str(req.body?.proof), req.ip); });
   // Máy tính của chủ dự án tự lấy bản sao mỗi ngày, chứng minh bằng khóa bí mật chứ không đăng nhập. Xem server/offsite.js.
   route("POST", "/public/offsite", "public", (req, res) => { limit("move", req.ip); res.type("application/octet-stream").send(offsite.give(req.body, req.ip)); });
+  }
 
   api.use((_req, _res, next) => next(new AppError(404, "Không có chức năng này.", "NOT_FOUND")));
 
   // ===== Giao diện =====
-  // Hai bản web, mỗi bản một thư mục và một đường link: public/ là bản đang chạy từ trước (chỉ Đài Loan, kèm trang quản trị),
-  // public-hai-ben/ là bản có hai tab Đài Loan, Châu Âu, mở ở HAI_BEN. Sửa bản này không đụng bản kia; đơn hàng dùng chung.
-  const [one, two] = [["public", ""], ["public-hai-ben", HAI_BEN]].map(([d, base]) => ({ dir: path.join(config.root, d), base, stamps: new Map(), at: 0, web: "" }));
+  // Mỗi web một thư mục giao diện: public/ là web chính, public-hai-ben/ là web hai tab. Sửa web này không đụng web kia.
+  const site = { dir: path.join(config.root, web.dir), base: web.base, stamps: new Map(), at: 0, web: "" };
   const KEEP_FILE = "public, max-age=31536000, immutable";
   /**
    * Cloudflare cho trình duyệt giữ tệp .js, .css nhiều giờ dù máy chủ báo no-cache, nên khách thấy giao diện cũ sau khi cập nhật.
    * Gắn dấu phiên bản theo nội dung vào địa chỉ tệp: tệp đổi thì địa chỉ đổi, trình duyệt phải tải bản mới.
    */
-  const stamp = (site, f) => {
+  const stamp = f => {
     try {
       const p = path.join(site.dir, f), { mtimeMs, size } = fs.statSync(p), at = `${mtimeMs} ${size}`; let k = site.stamps.get(f);
       if (!k || k.at !== at) site.stamps.set(f, k = { at, v: crypto.createHash("sha1").update(fs.readFileSync(p)).digest("hex").slice(0, 10) });
       return k.v;
     } catch { return ""; }
   };
-  /** Dấu của cả một bản web. Mỗi bản một dấu, để sửa bản này thì app cài từ bản kia không phải tải lại. */
-  function webStamp(site) {
+  /** Dấu của cả giao diện, đổi là app đã cài biết phải tải lại. */
+  function webStamp() {
     if (Date.now() - site.at > 60e3) { const h = crypto.createHash("sha1"); for (const f of fs.readdirSync(site.dir).filter(f => /\.(html|js|css)$/.test(f) && f !== "sw.js").sort()) h.update(f).update(fs.readFileSync(path.join(site.dir, f))); Object.assign(site, { at: Date.now(), web: h.digest("hex").slice(0, 10) }); }
     return site.web;
   }
   // Trang khách cho phép bộ đếm lượt xem của Cloudflare (Cloudflare tự chèn khi bật). Trang quản trị thì không.
   const csp = open => `default-src 'self'; script-src 'self'${open ? " 'unsafe-inline' https://static.cloudflareinsights.com" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'${open ? " https://cloudflareinsights.com" : ""}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
   const siteOf = req => ({ origin: `${req.secure ? "https" : req.protocol}://${req.get("host")}`, company: companyInfo(settings.all()) });
-  const pageFile = (site, f) => fs.readFileSync(path.join(site.dir, f), "utf8").replace('<html lang="vi">', () => `<html lang="vi" data-web="${webStamp(site)}">`);
-  /** Đổi ./tệp thành địa chỉ đầy đủ của bản web đó, để trang nằm sâu như /don/12 vẫn tìm thấy tệp. */
-  const linked = (site, html) => html.replace(/((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g, (_all, head, f) => `${head}${site.base}/${f}?v=${stamp(site, f)}"`).replace(/((?:src|href)=")\.\//g, (_all, head) => `${head}${site.base}/`);
+  const pageFile = f => fs.readFileSync(path.join(site.dir, f), "utf8").replace('<html lang="vi">', () => `<html lang="vi" data-web="${webStamp()}">`);
+  /** Đổi ./tệp thành địa chỉ đầy đủ, để trang nằm sâu như /don/12 vẫn tìm thấy tệp. */
+  const linked = html => html.replace(/((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g, (_all, head, f) => `${head}${site.base}/${f}?v=${stamp(f)}"`).replace(/((?:src|href)=")\.\//g, (_all, head) => `${head}${site.base}/`);
   const sendPage = (res, html) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(true) }).type("html").send(html);
   /** Hai tab ở đầu trang, máy chủ chèn sẵn nên trang không bị giật. */
   const withTabs = (html, eu) => html.replace("<!-- hai-ben -->", () => `<nav class="hai-ben" aria-label="Chọn nơi đi làm"><a href="${HAI_BEN}"${eu ? "" : ' aria-current="page"'}>Đài Loan</a><a href="${HAI_BEN}/chau-au"${eu ? ' aria-current="page"' : ""}>Châu Âu</a></nav>`);
@@ -378,36 +387,30 @@ function createApp(s) {
   });
   const guestOrder = id => { const o = /^\d{1,9}$/.test(id) ? orders.publicById(id) : null; return o ? orders.guestView(o) : null; };
 
-  app.get("/moi.html", (_req, res) => res.redirect(302, "/")); // trang xem thử trước ngày 26/12/2026, nay là trang chính
-  app.get(["/", "/index.html", "/admin.html"], (req, res) => {
-    const admin = req.path === "/admin.html", html = pageFile(one, admin ? "admin.html" : "index.html");
-    if (!admin) opened(req);
-    res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(!admin) }).type("html").send(withData(html.replace(/((?:src|href)="\.\/)([\w-]+\.(?:js|css))"/g, (all, head, f) => { const v = stamp(one, f); return v ? `${head}${f}?v=${v}"` : all; })));
-  });
-  // Đường dẫn riêng của từng đơn, để gửi Zalo, Facebook có sẵn tên đơn và lương. Đơn đã gỡ thì về trang chủ.
-  app.get("/don/:id", (req, res) => {
-    const o = guestOrder(req.params.id); if (!o) return res.redirect(302, "/");
-    opened(req); sendPage(res, withData(linked(one, orderPage(pageFile(one, "index.html"), o, siteOf(req)))));
-  });
-  // Bản hai tab và đường dẫn riêng của từng đơn trong bản đó. Đang tắt thì về trang chính.
-  app.use(HAI_BEN, (req, res, next) => (euOn() ? next() : res.redirect(302, "/")));
-  app.get([HAI_BEN, `${HAI_BEN}/index.html`, `${HAI_BEN}/don/:id`], (req, res) => {
-    const id = req.params.id, o = id ? guestOrder(id) : null; if (id && !o) return res.redirect(302, HAI_BEN);
-    opened(req); let html = pageFile(two, "index.html"); if (o) html = orderPage(html, o, { ...siteOf(req), path: `${HAI_BEN}/don/` });
-    sendPage(res, withData(withTabs(linked(two, html), false)));
-  });
-  app.get([`${HAI_BEN}/chau-au`, `${HAI_BEN}/chau-au/don/:id`], (req, res) => {
-    const id = req.params.id, o = id && /^\d{1,9}$/.test(id) ? euOrders.publicById(id) : null; if (id && !o) return res.redirect(302, `${HAI_BEN}/chau-au`);
-    opened(req); let html = euPage(pageFile(two, "index.html")); if (o) html = orderPage(html, o, { ...siteOf(req), path: `${HAI_BEN}/chau-au/don/`, line: euLine(o) });
-    sendPage(res, withData(withTabs(linked(two, html), true), true));
-  });
+  if (!web.base) app.get("/moi.html", (_req, res) => res.redirect(302, "/")); // trang xem thử trước ngày 26/12/2026, nay là trang chính
   // Tin chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở ô dán tin, máy chủ không đọc nội dung.
-  app.post("/admin.html", (_req, res) => res.redirect(303, "/admin.html#dan-tin"));
+  app.post("/admin.html", (_req, res) => res.redirect(303, `${web.base}/admin.html#dan-tin`));
+  app.get("/admin.html", (_req, res) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(false) }).type("html").send(linked(pageFile("admin.html"))));
+  app.get("/quan-tri", (_req, res) => res.redirect(`${web.base}/admin.html`));
+  // Web hai tab đang tắt với khách thì về web chính. Cán bộ vẫn vào trang quản trị được.
+  if (two) app.get(["/", "/index.html", "/don/:id", "/chau-au", "/chau-au/don/:id"], (_req, res, next) => (euOn() ? next() : res.redirect(302, "/")));
+  // Trang khách, và đường dẫn riêng của từng đơn để gửi Zalo, Facebook có sẵn tên đơn và lương. Đơn đã gỡ thì về trang danh sách.
+  app.get(["/", "/index.html", "/don/:id"], (req, res) => {
+    const id = req.params.id, o = id ? guestOrder(id) : null; if (id && !o) return res.redirect(302, web.base || "/");
+    opened(req); let html = pageFile("index.html"); if (o) html = orderPage(html, o, { ...siteOf(req), path: `${web.base}/don/` });
+    html = linked(html); sendPage(res, withData(two ? withTabs(html, false) : html));
+  });
+  if (two) app.get(["/chau-au", "/chau-au/don/:id"], (req, res) => {
+    const id = req.params.id, o = id && /^\d{1,9}$/.test(id) ? euOrders.publicById(id) : null; if (id && !o) return res.redirect(302, `${web.base}/chau-au`);
+    opened(req); let html = euPage(pageFile("index.html")); if (o) html = orderPage(html, o, { ...siteOf(req), path: `${web.base}/chau-au/don/`, line: euLine(o) });
+    sendPage(res, withData(withTabs(linked(html), true), true));
+  });
   // Địa chỉ có đúng dấu phiên bản thì nội dung không bao giờ đổi: máy khách giữ luôn, lần sau mở web không phải hỏi lại máy chủ. Dấu cũ hay không có dấu thì vẫn phải hỏi.
-  for (const site of [two, one]) app.use(site.base || "/", (req, res, next) => { const m = /^\/([\w-]+\.(?:js|css))$/.exec(req.path); if (m && req.query.v && req.query.v === stamp(site, m[1])) res.locals.keep = KEEP_FILE; next(); }, compressedFiles(site.dir),
+  app.use((req, res, next) => { const m = /^\/([\w-]+\.(?:js|css))$/.exec(req.path); if (m && req.query.v && req.query.v === stamp(m[1])) res.locals.keep = KEEP_FILE;
+    if (web.base && req.path === "/sw.js") res.set("Service-Worker-Allowed", web.base); // cho phần chạy nền lo cả địa chỉ /hai-ben không có dấu / ở cuối
+    next(); }, compressedFiles(site.dir),
     express.static(site.dir, { index: false, redirect: false, setHeaders: (res, f) => { res.set("Cache-Control", f.endsWith(".woff2") ? KEEP_FILE : res.locals.keep || "no-cache"); // tệp chữ không đổi nội dung, đổi thì đặt tên khác
       if (f.endsWith(".html")) res.set("Content-Security-Policy", csp(!f.endsWith("admin.html"))); } }));
-  app.get("/quan-tri", (_req, res) => res.redirect("/admin.html"));
   app.use((_req, res) => res.status(404).type("text/plain; charset=utf-8").send("Không tìm thấy trang."));
 
   app.use((err, req, res, _next) => {
@@ -418,7 +421,9 @@ function createApp(s) {
     s.log(`[LỖI ${ref}] ${req.method} ${req.path}:`, err);
     res.status(500).json({ error: `Máy chủ gặp lỗi (mã ${ref}). Vui lòng thử lại hoặc báo quản trị viên.` });
   });
-  return app;
+  if (!web.base) return app;
+  // Web hai tab nằm trọn dưới /hai-ben. Mở thẳng cổng của nó (khi thử trên máy) thì đưa vào đúng chỗ.
+  const outer = newApp(); outer.locals.routes = routes; outer.use(web.base, app); outer.use((_req, res) => res.redirect(302, web.base)); return outer;
 }
 
 module.exports = { createApp };
