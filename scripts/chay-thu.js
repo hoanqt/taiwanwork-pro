@@ -18,7 +18,7 @@ function prepare(from) {
   if (!fs.existsSync(src)) return dir;
   const old = new DatabaseSync(src, { readOnly: true }); try { old.exec(`VACUUM INTO '${dst.replace(/'/g, "''")}'`); } finally { old.close(); }
   if (fs.existsSync(path.join(from, "secret.key"))) fs.copyFileSync(path.join(from, "secret.key"), path.join(dir, "secret.key"));
-  const db = new Database(dst); db.run("DELETE FROM settings WHERE key='zalo_session'"); db.run("DELETE FROM sessions"); db.close();
+  const db = new Database(dst); db.run("DELETE FROM settings WHERE key='zalo_session'"); db.run("DELETE FROM sessions"); db.run("DELETE FROM lead_events"); db.run("DELETE FROM leads"); db.close(); // bản thử không cần thông tin khách thật
   return dir;
 }
 

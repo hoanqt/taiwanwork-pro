@@ -65,7 +65,7 @@ class AutoSync {
   }
 }
 
-/** Lấy bản sao dữ liệu từ web thật. Chỉ chạy ở máy đã nhường web và còn giữ khóa bí mật. */
+/** Lấy bản sao dữ liệu từ web thật, và xóa theo những khách mà web thật đã xóa. Chỉ chạy ở máy đã nhường web và còn giữ khóa bí mật. */
 async function copyData({ dataDir, web = sync.WEB, secretKey = "", keep = 30 }) {
   if (!fs.existsSync(path.join(dataDir, MOVED)) || (!secretKey && !fs.existsSync(path.join(dataDir, "secret.key")))) return "";
   const key = loadSecretKey({ dataDir, secretKey }), h = await fetch(`${web}/api/health`, { signal: AbortSignal.timeout(15000) });
@@ -75,6 +75,8 @@ async function copyData({ dataDir, web = sync.WEB, secretKey = "", keep = 30 }) 
   const body = openPack(key, q.nonce, Buffer.from(await r.arrayBuffer())), dir = path.join(dataDir, "sao-luu"), tmp = path.join(dir, "dang-chep.tmp");
   fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(tmp, body, { mode: 0o600 });
   try { BackupService.verify(tmp); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+  // Khách mà web thật đã xóa thì xóa theo trong các bản cũ ở máy này.
+  new BackupService({ db: null, dir }).forget(BackupService.gone(tmp));
   const name = `taiwanwork-${new Date(Date.now() + 7 * HOUR).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15)}.sqlite`; fs.renameSync(tmp, path.join(dir, name));
   for (const f of new BackupService({ db: null, dir }).list().slice(keep)) fs.rmSync(path.join(dir, f.name), { force: true });
   return name;

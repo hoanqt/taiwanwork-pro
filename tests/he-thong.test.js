@@ -676,10 +676,143 @@ test("Trợ lý: hỏi đơn gấp ra đúng đơn tuyển gấp, không nhầm 
   await w.stop();
 });
 
+/** Bật phần Nhận tư vấn như khi công ty đã duyệt nội dung xin đồng ý. */
+const openLeads = async w => { assert.equal((await w.set({ hotline_phone: "0900000009", lead_form_enabled: true })).status, 200); const f = (await w.call("GET", "/public/meta")).data.lead_form; assert.equal(f.enabled, true); return (x = {}) => w.call("POST", "/public/leads", { body: { name: "Nguyễn Văn Thử", phone: "0900000101", call_slot: "asap", source: "order", consent: true, consent_version: f.consent.version, ...x } }); };
+
+test("Nhận tư vấn: tắt được, thiếu tên công ty hay hotline thì không hiện; phải tự tích đồng ý mới lưu; tên và số được mã hóa, không lộ ở nhật ký hay trang công khai", async () => {
+  const w = await boot();
+  assert.deepEqual((await w.call("GET", "/public/meta")).data.lead_form, { enabled: false }, "chưa có hotline để khách yêu cầu xóa thì không được xin thông tin");
+  await w.set({ hotline_phone: "0900000009", lead_form_enabled: false }); assert.deepEqual((await w.call("GET", "/public/meta")).data.lead_form, { enabled: false });
+  assert.equal((await w.call("POST", "/public/leads", { body: { name: "Nguyễn Văn Thử", phone: "0900000101", consent: true, consent_version: 1 } })).status, 503);
+  await w.set({ hotline_phone: "0900000009", company_name: "" }); await w.set({ lead_form_enabled: true });
+  assert.equal((await w.call("GET", "/public/meta")).data.lead_form.enabled, false, "không có tên công ty thì chưa được xin thông tin của khách");
+  await w.set({ company_name: "Công ty Thử" }); const send = await openLeads(w), f = (await w.call("GET", "/public/meta")).data.lead_form;
+  assert.ok(f.consent.main.includes("Công ty Thử") && f.policy.length >= 6 && f.policy.every(p => p.title && p.text));
+  for (const [x, status] of [[{ consent: false }, 400], [{ consent: "true" }, 400], [{ consent: undefined }, 400], [{ consent_version: 0 }, 409], [{ phone: "123" }, 400], [{ phone: "0900000101".replace("09", "02") }, 400], [{ name: "A" }, 400], [{ name: "www.quang-cao.vn" }, 400]]) assert.equal((await send(x)).status, status, JSON.stringify(x));
+  assert.equal(w.sys.db.get("SELECT COUNT(*) n FROM leads").n, 0);
+  assert.equal((await send({ website: "http://spam" })).status, 200); assert.equal(w.sys.db.get("SELECT COUNT(*) n FROM leads").n, 0, "máy tự điền ô bẫy thì bỏ qua");
+  const ok = await send({ phone: `+84 ${"0900000101".slice(1)}`, want_news: true }); assert.equal(ok.status, 200); assert.deepEqual(Object.keys(ok.data), ["message"], "không trả mã khách ra ngoài");
+  const row = w.sys.db.get("SELECT * FROM leads"); assert.ok(row.consent_text.includes("Công ty Thử") && row.consent_at && row.want_news === 1);
+  w.sys.db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+  const raw = fs.readFileSync(path.join(w.dir, "taiwanwork.sqlite")).toString("latin1") + JSON.stringify(w.sys.db.all("SELECT * FROM audit_logs"));
+  for (const x of ["0900000101", "0900000101".slice(1), Buffer.from("Nguyễn Văn Thử").toString("latin1"), "Nguyễn Văn Thử"]) assert.ok(!raw.includes(x), `tệp dữ liệu còn chữ rõ: ${x}`);
+  const { lead } = (await w.call("GET", `/admin/leads/${row.id}`, { token: w.tokens.super_admin })).data; assert.equal(lead.phone, "0900000101"); assert.equal(lead.name, "Nguyễn Văn Thử");
+  await w.stop();
+});
+
+test("Khách hàng: đúng cán bộ phụ trách nhận, hết người thì chia lần lượt; cán bộ chỉ thấy khách của mình; chỉ quản lý chia, xuất, xóa", async () => {
+  const w = await boot(); await w.mk("manager", "0900000003"); await w.mk("recruiter", "0900000004"); const first = { token: w.tokens.recruiter, id: w.users.recruiter.id }; await w.mk("recruiter", "0900000005"); const second = { token: w.tokens.recruiter, id: w.users.recruiter.id }; await w.mk("viewer", "0900000006");
+  const boss = w.tokens.manager, send = await openLeads(w), make = async (title, officer_id) => { const r = await w.call("POST", "/admin/orders", { token: w.tokens.super_admin, body: { title, region: "Đài Trung", industry: "Công xưởng", total_slots: 2, gender: "Nam", base_salary_ntd: 31000, company_name: title, officer_id, publish: true } }); assert.equal(r.status, 201, JSON.stringify(r.data)); return r.data.order.id; };
+  const a = await make("Hàn xì – Đài Trung", second.id), b = await make("May công nghiệp – Đài Nam", null);
+  const mine = async (who, q = "status=all") => (await w.call("GET", `/admin/leads?${q}`, { token: who })).data;
+  await send({ order_id: a, phone: "0900000101" }); assert.equal((await mine(second.token)).total, 1); assert.equal((await mine(first.token)).total, 0, "khách của đơn có người phụ trách thì vào đúng người đó");
+  await send({ order_id: b, phone: "0900000102", name: "Trần Thị Mẫu" }); await send({ phone: "0900000103" });
+  assert.equal((await mine(first.token)).total, 1); assert.equal((await mine(second.token)).total, 2, "chia lần lượt, ai nhận lâu nhất rồi thì tới lượt");
+  const all = await mine(boss); assert.equal(all.total, 3); assert.ok(all.leads.every(l => l.phone.startsWith("...") && !l.phone_full), "danh sách của quản lý chỉ hiện 3 số cuối");
+  const x = (await mine(first.token)).leads[0]; assert.equal(x.phone, "0900000102"); assert.equal(x.order_title, "May công nghiệp – Đài Nam");
+  // Không xem, không sửa được khách của người khác, dù biết số thứ tự.
+  for (const [m, body] of [["GET"], ["PATCH", { status: "called" }]]) assert.equal((await w.call(m, `/admin/leads/${x.id}`, { token: second.token, body })).status, 404);
+  assert.equal((await w.call("PATCH", `/admin/leads/${x.id}`, { token: first.token, body: { officer_id: second.id } })).status, 403);
+  assert.equal((await w.call("DELETE", `/admin/leads/${x.id}`, { token: first.token })).status, 403); assert.equal((await w.call("GET", "/admin/leads/export.xlsx", { token: first.token })).status, 403); assert.equal((await w.call("GET", "/admin/leads", { token: w.tokens.viewer })).status, 403);
+  assert.ok(!("report" in (await mine(first.token))) && (await mine(boss)).report.total === 3);
+  // Quản lý mở số đầy đủ thì có nhật ký, trong nhật ký không có tên hay số.
+  assert.equal((await w.call("GET", `/admin/leads/${x.id}`, { token: boss })).data.lead.phone, "0900000102");
+  const log = JSON.stringify((await w.call("GET", "/admin/audit", { token: boss })).data); assert.ok(log.includes("Mở thông tin khách") && log.includes(`Khách #${x.id}`) && !log.includes("0900000102") && !log.includes("Trần Thị Mẫu"));
+  // Các bước chăm sóc, hẹn phải có giờ, sửa cùng lúc thì báo.
+  const patch = (body, who = first.token) => w.call("PATCH", `/admin/leads/${x.id}`, { token: who, body });
+  assert.equal((await patch({ status: "appointment" })).status, 400); const at = new Date(Date.now() + 864e5).toISOString();
+  assert.equal((await patch({ status: "appointment", next_call_at: at, note: "Muốn làm gần Đài Trung" })).data.lead.due_at, at);
+  assert.equal((await patch({ status: "called", version: 1 })).status, 409); assert.equal((await patch({ status: "bay" })).status, 400);
+  assert.equal((await patch({ no_answer: true })).data.lead.status, "appointment"); assert.equal((await patch({ status: "applied" })).data.lead.due_at, null);
+  assert.deepEqual((await w.call("GET", `/admin/leads/${x.id}`, { token: first.token })).data.lead.events.map(e => e.kind), ["status", "no_answer", "status", "created"]);
+  // Chuyển khách xong thì người cũ không còn xem được.
+  assert.equal((await patch({ officer_id: second.id }, boss)).status, 200); assert.equal((await mine(first.token)).total, 0); assert.equal((await mine(second.token)).total, 3);
+  // Xuất Excel đủ số, có nhật ký.
+  const f = await w.call("GET", "/admin/leads/export.xlsx", { token: boss }); assert.equal(f.status, 200); const zip = await require("jszip").loadAsync(f.data); const cells = (await Promise.all(Object.values(zip.files).filter(x => x.name.endsWith(".xml")).map(x => x.async("string")))).join(""); assert.ok(cells.includes("0900000102") && cells.includes("Trần Thị Mẫu"));
+  // Khóa cán bộ thì khách của người đó hiện ở mục Chưa chia.
+  await w.call("PATCH", `/admin/users/${second.id}`, { token: w.tokens.super_admin, body: { status: "locked" } }); assert.equal((await mine(boss, "status=unassigned")).total, 3);
+  assert.ok((await w.call("GET", "/admin/overview", { token: boss })).data.warnings.some(v => v.page === "leads" && v.text.startsWith("3 khách")));
+  await w.stop();
+});
+
+test("Khách hàng: cùng một số chỉ thành một khách; xóa theo yêu cầu và hết hạn giữ là xóa hẳn tên, số, ghi chú", async () => {
+  const w = await boot(), send = await openLeads(w), T = w.tokens.super_admin, L = w.sys.leads;
+  const a = await send({ phone: "0900000101", name: "Tên Cũ" }), b = await send({ phone: `+84${"0900000101".slice(1)}`, name: "Tên Mới" }); assert.deepEqual(a.data, b.data, "người lạ không dò được số nào đã để lại");
+  let r = (await w.call("GET", "/admin/leads?status=all", { token: T })).data; assert.equal(r.total, 1); assert.equal(r.leads[0].name, "Tên Mới"); assert.equal(r.leads[0].officer_id, null); assert.equal(r.counts.unassigned, 1, "chưa có cán bộ nhận khách thì để quản lý chia");
+  const id = r.leads[0].id; await w.call("PATCH", `/admin/leads/${id}`, { token: T, body: { note: "ghi chú riêng tư" } });
+  assert.equal((await w.call("DELETE", `/admin/leads/${id}`, { token: T })).status, 200); const gone = w.sys.db.get("SELECT * FROM leads WHERE id=?", id); assert.equal(gone.name_enc + gone.phone_enc + gone.phone_key + gone.phone_tail, ""); assert.ok(w.sys.db.all("SELECT text_enc FROM lead_events WHERE lead_id=?", id).every(e => e.text_enc === ""));
+  assert.equal((await w.call("PATCH", `/admin/leads/${id}`, { token: T, body: { status: "called" } })).status, 409); assert.equal((await send({ phone: "0900000101" })).status, 200, "đã xóa rồi mà khách để lại số lần nữa thì là khách mới"); assert.equal(w.sys.db.get("SELECT COUNT(*) n FROM leads").n, 2);
+  // Mỗi số chỉ để lại được vài lần một ngày, để không ai lấy số người khác ra phá.
+  let last; for (let i = 0; i < 8; i++) last = await send({ phone: "0900000177" }); assert.equal(last.status, 429);
+  await w.stop();
+});
+
+test("Hạn giữ 1 tháng: không liên hệ thì xóa hẳn, có liên hệ hay hẹn thì tính lại, báo trước 7 ngày; đơn hàng và tài khoản không bị đụng tới", async () => {
+  const w = await boot(); await w.mk("recruiter", "0900000004"); const send = await openLeads(w), L = w.sys.leads, me = w.tokens.recruiter, now = Date.now(), D = 864e5, order = (await w.call("POST", "/admin/orders", { token: w.tokens.super_admin, body: { title: "Hàn xì – Đài Trung", region: "Đài Trung", industry: "Công xưởng", total_slots: 2, gender: "Nam", base_salary_ntd: 31000, company_name: "A", publish: true } })).data.order;
+  const f = (await w.call("GET", "/public/meta")).data.lead_form; assert.match(f.consent.note, /Tự xóa sau 1 tháng không liên hệ/); assert.match(f.policy.find(p => p.title === "Giữ bao lâu").text, /giữ 1 tháng kể từ lần liên hệ cuối, rồi tự xóa hẳn/);
+  for (const p of ["0900000101", "0900000102", "0900000103", "0900000104"]) assert.equal((await send({ phone: p, order_id: order.id })).status, 200);
+  const list = async s => (await w.call("GET", `/admin/leads?status=${s}`, { token: me })).data, patch = (id, body) => w.call("PATCH", `/admin/leads/${id}`, { token: me, body }), alive = () => w.sys.db.all("SELECT id FROM leads WHERE erased_at IS NULL ORDER BY id").map(l => l.id), ids = alive(), at = d => { L.now = () => now + d * D; };
+  await patch(ids[2], { status: "appointment", next_call_at: new Date(now + 60 * D).toISOString() });
+  at(20); assert.equal(L.purge(), 0); assert.equal((await list("expiring")).total, 0); assert.equal((await patch(ids[1], { note: "vẫn đang tư vấn" })).status, 200);
+  at(26); assert.deepEqual((await list("expiring")).leads.map(l => l.id).sort(), [ids[0], ids[3]]); assert.ok((await w.call("GET", "/admin/overview", { token: me })).data.warnings.some(v => /^2 khách sẽ bị xóa/.test(v.text)));
+  // Tăng số tháng trong Cài đặt không áp ngược lên khách đã đồng ý 1 tháng.
+  assert.equal((await w.set({ lead_keep_months: 24 })).status, 200); at(32); assert.equal(L.purge(), 2); assert.deepEqual(alive(), [ids[1], ids[2]]);
+  at(53); assert.equal(L.purge(), 1); assert.deepEqual(alive(), [ids[2]], "khách có hẹn thì giữ tới sau ngày hẹn 1 tháng"); at(92); assert.equal(L.purge(), 1);
+  assert.ok(w.sys.db.all("SELECT * FROM leads").every(l => l.name_enc + l.phone_enc + l.phone_key + l.phone_tail === "") && w.sys.db.all("SELECT * FROM lead_events").every(e => e.text_enc === "")); assert.equal(w.sys.orders.byId(order.id).status, "published"); assert.equal(w.sys.users.list().length, 2);
+  const { addMonths } = require("../server/leads"), up = (a, b) => assert.equal(new Date(addMonths(Date.parse(`${a}T05:00:00Z`), 1)).toISOString().slice(0, 10), b); up("2027-01-31", "2027-02-28"); up("2026-12-26", "2027-01-26"); up("2027-03-31", "2027-04-30"); await w.stop();
+});
+
+test("Khách đã xóa thì xóa luôn trong bản sao lưu ở điện thoại và máy tính, khách khác và ngày sao lưu giữ nguyên", async () => {
+  const w = await boot(), send = await openLeads(w), T = w.tokens.super_admin, { DatabaseSync } = require("node:sqlite"), dir = path.join(w.dir, "sao-luu");
+  await send({ phone: "0900000101", name: "Khách Xin Xóa" }); await send({ phone: "0900000102", name: "Khách Còn Lại" }); const [a, b] = w.sys.db.all("SELECT * FROM leads ORDER BY id");
+  const old = path.join(dir, w.sys.backup.create().name), before = path.join(w.dir, "taiwanwork.sqlite.truoc-nang-cap-v7-1"); fs.copyFileSync(old, before); const day = new Date(Date.now() - 2 * 864e5); fs.utimesSync(old, day, day);
+  const read = f => { const d = new DatabaseSync(f, { readOnly: true }); try { return { rows: d.prepare("SELECT id, name_enc, phone_enc, phone_key FROM leads ORDER BY id").all(), notes: d.prepare("SELECT text_enc FROM lead_events WHERE lead_id=?").all(a.id) }; } finally { d.close(); } }; assert.ok(read(old).rows[0].phone_enc);
+  assert.equal((await w.call("DELETE", `/admin/leads/${a.id}`, { token: T })).status, 200);
+  for (const f of [old, before]) { const r = read(f); assert.equal(r.rows[0].name_enc + r.rows[0].phone_enc + r.rows[0].phone_key, ""); assert.ok(r.notes.every(n => n.text_enc === "")); assert.equal(r.rows[1].phone_enc, b.phone_enc, "khách khác giữ nguyên"); assert.ok(!fs.readFileSync(f).includes(a.phone_enc), "không còn sót trong phần trống của tệp"); BackupService.verify(f); }
+  assert.equal(Math.round(fs.statSync(old).mtimeMs / 1000), Math.round(day / 1000)); assert.equal(w.sys.leads.forgetCopies(), 0, "xóa rồi thì không làm lại");
+  w.sys.db.run("PRAGMA wal_checkpoint(TRUNCATE)"); assert.ok(!fs.readFileSync(path.join(w.dir, "taiwanwork.sqlite")).includes(a.phone_enc)); await w.stop();
+  // Máy tính: bản cũ còn khách, bản mới chép về cho biết khách đã bị xóa.
+  const pc = fs.mkdtempSync(path.join(os.tmpdir(), "tw-pc-")), copies = path.join(pc, "sao-luu"); fs.mkdirSync(copies); const mine = path.join(copies, "taiwanwork-20261201-080000.sqlite"); fs.copyFileSync(old, mine);
+  const d = new DatabaseSync(mine); d.prepare("UPDATE leads SET erased_at=NULL, phone_enc=? WHERE id=?").run(a.phone_enc, a.id); d.close(); assert.equal(new BackupService({ db: null, dir: copies }).forget(BackupService.gone(path.join(w.dir, "taiwanwork.sqlite"))), 1); assert.equal(read(mine).rows[0].phone_enc, "");
+});
+
+test("Giờ phải gọi lại: để lại số lúc khuya thì tính từ 8 giờ sáng, chọn buổi nào thì hạn là hết buổi đó", () => {
+  const { dueAt, requireLeadPhone } = require("../server/leads"), vn = t => Date.parse(`${t}:00+07:00`), is = (slot, now, due) => assert.equal(new Date(dueAt(slot, vn(now), 120)).toISOString(), new Date(vn(due)).toISOString(), `${slot} ${now}`);
+  is("asap", "2026-12-26T09:00", "2026-12-26T11:00"); is("asap", "2026-12-26T23:30", "2026-12-27T10:00"); is("asap", "2026-12-26T02:00", "2026-12-26T10:00"); is("asap", "2026-12-26T20:00", "2026-12-27T09:00");
+  is("morning", "2026-12-26T09:00", "2026-12-26T11:30"); is("morning", "2026-12-26T12:00", "2026-12-27T11:30"); is("evening", "2026-12-26T09:00", "2026-12-26T21:00"); is("afternoon", "2026-12-26T17:25", "2026-12-27T17:30");
+  const n = "0900000101", tw = `+886${n.slice(1)}`; assert.equal(requireLeadPhone(`84 ${n.slice(1)}`), n); assert.equal(requireLeadPhone(`+886 ${n}`), tw); assert.equal(requireLeadPhone(`00886${n.slice(1)}`), tw);
+});
+
+test("Cán bộ sửa được đơn đang đăng mà mình phụ trách, không sửa đơn người khác, không tự chuyển đơn hay đổi đơn vị tuyển", async () => {
+  const w = await boot(); await w.mk("recruiter", "0900000004"); const T = w.tokens.super_admin, me = w.tokens.recruiter;
+  const make = async (title, officer_id) => (await w.call("POST", "/admin/orders", { token: T, body: { title, region: "Đài Trung", industry: "Công xưởng", total_slots: 2, gender: "Nam", base_salary_ntd: 31000, company_name: title, officer_id, publish: true } })).data.order;
+  const a = await make("Hàn xì – Đài Trung", w.users.recruiter.id), b = await make("May công nghiệp – Đài Nam", null), edit = (id, body) => w.call("PATCH", `/admin/orders/${id}`, { token: me, body });
+  assert.equal((await edit(a.id, { fee_text: "Hỏi cán bộ", officer_id: w.users.recruiter.id, supplier: "" })).status, 200); assert.equal((await edit(b.id, { fee_text: "x" })).status, 403);
+  assert.equal((await edit(a.id, { officer_id: w.users.super_admin.id })).status, 403); assert.equal((await edit(a.id, { supplier: "company" })).status, 403);
+  assert.ok(JSON.stringify((await w.call("GET", "/admin/audit", { token: T })).data).includes("Hỏi cán bộ")); await w.stop();
+});
+
+test("Đường dẫn riêng của đơn: Zalo, Facebook thấy đúng tên đơn; không lộ mã đơn; đơn đã gỡ thì về trang chính", async () => {
+  const w = await boot(), T = w.tokens.super_admin, site = w.base.replace(/\/api$/, "");
+  const o = (await w.call("POST", "/admin/orders", { token: T, body: { title: 'Hàn "xì" <b>– Đài Trung', region: "Đài Trung", industry: "Công xưởng", total_slots: 2, gender: "Nam", base_salary_ntd: null, company_name: "Nhà máy Thử", publish: true } })).data.order;
+  const r = await fetch(`${site}/don/${o.id}`), html = await r.text(); assert.equal(r.status, 200); assert.ok(!html.includes(o.code) && !/<b>– Đài Trung/.test(html), "tên đơn phải được viết an toàn trong trang");
+  assert.match(html, /<meta property="og:title" content="Hàn &quot;xì&quot;/); assert.match(html, /og:description" content="Lương cơ bản 30\.900 Đài tệ \(tạm ghi, hỏi cán bộ\), tuyển 2 nam/); assert.ok(!/(?:src|href)="\.\//.test(html), "trang nằm sâu hơn một cấp nên tệp phải gọi từ gốc");
+  const src = /src="(\/app\.js\?v=\w+)"/.exec(html)[1]; assert.equal((await fetch(site + src)).status, 200);
+  await w.call("POST", `/admin/orders/${o.id}/archive`, { token: T, body: { reason: "thử" } });
+  for (const p of [`/don/${o.id}`, "/don/99999", "/don/abc"]) { const x = await fetch(site + p, { redirect: "manual" }); assert.equal(x.status, 302, p); assert.equal(x.headers.get("location"), "/"); }
+  await w.stop();
+});
+
+test("Nén dữ liệu gửi cho khách, trừ phần đăng nhập", async () => {
+  const w = await boot(), http = require("http"), get = (p, gz = true) => new Promise((ok, no) => http.get(w.base.replace(/\/api$/, "") + p, { headers: gz ? { "accept-encoding": "gzip" } : {} }, r => { const b = []; r.on("data", d => b.push(d)).on("end", () => ok({ r, body: Buffer.concat(b) })); }).on("error", no));
+  for (const p of ["/", "/app.js", "/styles.css"]) { const a = await get(p), b = await get(p, false); assert.equal(a.r.headers["content-encoding"], "gzip", p); assert.equal(b.r.headers["content-encoding"], undefined); assert.ok(a.body.length < b.body.length / 2); assert.ok(require("zlib").gunzipSync(a.body).equals(b.body), p); assert.match(a.r.headers.vary, /Accept-Encoding/); }
+  assert.equal((await get("/api/auth/state")).r.headers["content-encoding"], undefined); await w.stop();
+});
+
 test("Nâng cấp dữ liệu cũ: đơn Zalo có sẵn nguồn là nhóm và người đăng, có bản sao trước khi nâng cấp", () => {
   const fs = require("fs"), path = require("path"), os = require("os"), { DatabaseSync } = require("node:sqlite"), { Database } = require("../server/db");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-nc-")), f = path.join(dir, "a.sqlite"); new Database(f).close();
-  const raw = new DatabaseSync(f); raw.exec("ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; ALTER TABLE orders DROP COLUMN supplier; ALTER TABLE zalo_groups DROP COLUMN supplier; ALTER TABLE orders DROP COLUMN salary_assumed; ALTER TABLE orders DROP COLUMN posted_at; ALTER TABLE orders DROP COLUMN closed_reason; DROP INDEX idx_scan_items_order; DROP INDEX idx_scan_items_dup; ALTER TABLE orders DROP COLUMN imported_by; UPDATE orders SET industry='Xây dựng'; PRAGMA user_version=1");
+  const raw = new DatabaseSync(f); raw.exec("DROP TABLE lead_events; DROP TABLE leads; ALTER TABLE users DROP COLUMN takes_leads; ALTER TABLE users DROP COLUMN last_lead_at; ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; ALTER TABLE orders DROP COLUMN supplier; ALTER TABLE zalo_groups DROP COLUMN supplier; ALTER TABLE orders DROP COLUMN salary_assumed; ALTER TABLE orders DROP COLUMN posted_at; ALTER TABLE orders DROP COLUMN closed_reason; DROP INDEX idx_scan_items_order; DROP INDEX idx_scan_items_dup; ALTER TABLE orders DROP COLUMN imported_by; UPDATE orders SET industry='Xây dựng'; PRAGMA user_version=1");
   raw.exec("INSERT INTO orders (code,status,title,source,group_id,group_name,msg_id,item_index,sender_name,content_key,created_at,updated_at) VALUES ('MS 1','published','A','zalo','g','Nhóm A','m',0,'Người Đăng','k1','x','x'),('TW-1','pending','B','manual',NULL,'',NULL,NULL,'','k2','x','x')"); raw.close();
   const db = new Database(f); assert.deepEqual(db.all("SELECT code, source_name, source_officer FROM orders ORDER BY id").map(r => ({ ...r })), [{ code: "MS 1", source_name: "Nhóm A", source_officer: "Người Đăng" }, { code: "TW-1", source_name: "", source_officer: "" }]); db.close();
   assert.ok(fs.readdirSync(dir).some(x => x.includes("truoc-nang-cap-v1"))); fs.rmSync(dir, { recursive: true, force: true });

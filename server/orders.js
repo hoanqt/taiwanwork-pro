@@ -178,7 +178,12 @@ class OrderService {
     if (!cur) throw new AppError(404, "Không tìm thấy đơn hàng.");
     if (cur.status === "archived") throw new AppError(409, "Đơn đang lưu trữ. Hãy khôi phục trước khi sửa.");
     const perm = cur.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published";
-    if (!can(actor.role, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng.");
+    // Cán bộ tự sửa được đơn đang đăng mà mình phụ trách, nhưng không tự chuyển đơn cho người khác. Mọi lần sửa đều có trong nhật ký.
+    const own = !can(actor.role, perm) && cur.officer_id === actor.id && can(actor.role, "orders.edit_own"); if (own && patch.officer_id === actor.id) delete patch.officer_id;
+    if (own && (patch.supplier || "") === (cur.supplier || "")) delete patch.supplier;
+    if (own && patch.supplier !== undefined) throw new AppError(403, "Chọn đơn vị tuyển là việc của quản lý.", "FORBIDDEN");
+    if (own && patch.officer_id !== undefined) throw new AppError(403, "Đổi người phụ trách là việc của quản lý.", "FORBIDDEN");
+    if (!own && !can(actor.role, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng.");
     if (patch.version !== undefined && Number(patch.version) !== cur.version) throw new AppError(409, "Đơn này vừa được người khác sửa. Hãy mở lại để xem bản mới nhất.", "STALE");
     const next = cleanInput(Object.fromEntries(FIELDS.filter(k => patch[k] !== undefined).map(k => [k, patch[k]])), { partial: true });
     if (next.code !== undefined) {

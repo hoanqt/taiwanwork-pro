@@ -22,6 +22,11 @@ const PERMISSIONS = {
   "orders.edit_published": ["super_admin", "manager", "editor"],
   "orders.publish": ["super_admin", "manager", "editor"],
   "orders.archive": ["super_admin", "manager"],
+  /** Sửa đơn đang đăng mà mình phụ trách. Đổi người phụ trách, đăng, đóng, lưu trữ vẫn là việc của quản lý và biên tập. */
+  "orders.edit_own": ["recruiter"],
+  /** leads.own: thấy và chăm sóc khách của mình. leads.all: thấy mọi khách, chia khách, xóa theo yêu cầu, xuất Excel. */
+  "leads.own": ["super_admin", "manager", "recruiter"],
+  "leads.all": ["super_admin", "manager"],
   "audit.view": ["super_admin", "manager"]
 };
 

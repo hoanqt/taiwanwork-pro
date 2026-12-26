@@ -24,6 +24,8 @@ Chủ dự án yêu cầu ngày 26/12/2026: ra lệnh ở đâu cũng được (
 - Tên công ty, giấy phép, địa chỉ... nằm trong Cài đặt → Thông tin công ty (`companyInfo()` ở `server/settings.js`). Ô trống thì khách không thấy; không tự điền thay chủ dự án.
 - Không để khách hiểu mọi đơn đều do công ty trực tiếp tuyển. "Đơn vị tuyển" lấy theo lựa chọn của nhóm Zalo (`zalo_groups.supplier`), đơn chọn riêng thì theo đơn (`orders.supplier`); chưa ai chọn thì hiện "Đang cập nhật".
 - Mã phí nội bộ của cò, đối tác ("49 + pp", "42+500 cọc") không ra tới khách: `isTradeFee`, `dropTradeFee` trong `server/parser.js`, dùng ở `publicView`.
+- Thông tin khách để lại (`server/leads.js`): tên, số, ghi chú phải mã hóa khi lưu; nhật ký chỉ ghi "Khách #số". Cán bộ chỉ thấy khách của mình, chỉ quản lý được chia, xuất Excel, xóa. Không lưu khi khách chưa tự tích ô đồng ý; ô này không được tích sẵn. Khách không liên hệ quá `lead_keep_months` (1) tháng thì `purge()` xóa hẳn, và `forget()` trong `server/backup.js` xóa theo trong mọi bản sao lưu; thêm chỗ nào chép dữ liệu thì chỗ đó cũng phải xóa theo. Đổi câu chữ xin đồng ý thì tăng `CONSENT_VERSION` và cho chủ dự án xem lại.
+- Trang đơn `/don/SỐ` dùng lại `index.html`: máy chủ đổi `./` thành `/` và điền tên đơn vào phần đầu (`server/order-page.js`). Chỉ đưa dữ liệu đã qua `guestView()` vào đó.
 - Ô tin tuyển dụng không ghi thì web hiện "Đang cập nhật", không đoán và không giấu.
 - Sửa cách đọc tin trong `server/parser.js` thì thêm ca vào bài thử "Đọc số lượng và giới tính" và tăng `PARSER_VERSION` để đơn đã quét được đọc lại. Khi đọc lại, ô nào người đã sửa tay (theo nhật ký "Sửa đơn") được giữ nguyên, đơn đang đăng cũng được đọc lại.
 - Thanh trợ lý nổi (`#dock` trong `public/`) theo đơn đang ở ngang tầm mắt nhờ `data-id` trên mỗi `.order-card`. Đổi mẫu thẻ đơn thì giữ `data-id`. Nút cam chỉ dành cho việc nói.
@@ -57,6 +59,8 @@ Chủ dự án yêu cầu ngày 26/12/2026: ra lệnh ở đâu cũng được (
 | Đọc tin tuyển dụng, chống trùng | `server/parser.js`, `server/dedup.js` |
 | Quét, tiến độ, báo cáo | `server/scanner.js` |
 | Nguồn đơn: ai đăng tin, nhóm nào, ai lấy về web (`orders.imported_by`), ai đăng lại; tìm và lọc theo nguồn | `server/sources.js`, trang `sources` trong `public/admin.js`. Chỉ cán bộ đã đăng nhập thấy, không đưa vào `publicView` |
+| Khách để lại số, chia khách, tự xóa sau hạn giữ | `server/leads.js`, trang `leads` trong `public/admin.js`, biểu mẫu `openLead` trong `public/app.js` |
+| Đường dẫn riêng của đơn, nén dữ liệu gửi đi | `server/order-page.js`, `server/compress.js` |
 | Zalo | `server/zalo/` |
 | Trợ lý | `server/agent/`, chỉ dẫn trong `server/agent/chi-dan/` |
 | Mở link internet, tên miền | `scripts/mo-link.js`, `scripts/ket-noi-ten-mien.js`, chạy ngầm `scripts/chay-ngam.js` |

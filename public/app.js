@@ -126,8 +126,54 @@ async function openContact(orderId, officerId) {
     $("call-modal-body").innerHTML = `
       <p style="margin:0;"><strong style="font-size:16px;">${esc(c.name)}</strong></p>
       ${o ? `<p style="margin:0;color:var(--text-muted);font-size:14px;">Khi liên hệ, ${o.code ? `đọc mã đơn <strong>${esc(o.code)}</strong>` : `nói tên đơn <strong>${esc(shortName(o))}</strong>`}.</p>` : ""}
-      ${[c, ...(c.more || [])].map(phoneBlock).join("")}`;
+      ${[c, ...(c.more || [])].map(phoneBlock).join("")}
+      ${LEAD_FORM.enabled ? `<p class="call-later">Chưa tiện gọi? Để lại số, cán bộ gọi lại. ${leadBtn(o, "order", "btn btn-outline btn-sm")}</p>` : ""}`;
   } catch (err) { $("call-modal-body").innerHTML = `<p style="margin:0;">${esc(err.message)}</p>`; }
+}
+
+/** Nút Nhận tư vấn chỉ hiện khi công ty đã bật và đã duyệt nội dung xin đồng ý; câu chữ lấy từ máy chủ. */
+let LEAD_FORM = { enabled: false };
+const leadBtn = (o, from = "order", cls = "btn btn-brand") => (LEAD_FORM.enabled && (!o || o.status !== "closed") ? `<button type="button" class="${cls}" onclick="openLead(${o ? o.id : "null"},'${from}')">Nhận tư vấn</button>` : "");
+function openLead(orderId, from = "page") {
+  if (!LEAD_FORM.enabled) return openContact(orderId);
+  const o = orderId ? findOrder(orderId) : null, c = LEAD_FORM.consent;
+  for (const id of ["detail-modal", "call-modal"]) if (!$(id).classList.contains("hidden")) closeModal(id);
+  $("lead-title").textContent = "Nhận tư vấn"; $("lead-body").innerHTML = `<form id="lead-form" class="lead" novalidate>
+    <p class="lead-about">${o ? `Đơn: <strong>${esc(o.title)}</strong>` : "Cán bộ gọi lại, tư vấn đơn hợp với anh/chị."}</p>
+    <label class="lead-f">Họ và tên<input class="input" name="name" autocomplete="name" maxlength="60" required></label>
+    <label class="lead-f">Số điện thoại có Zalo<input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required></label>
+    <fieldset class="lead-slots"><legend>Gọi cho tôi lúc</legend>${LEAD_FORM.slots.map((s, i) => `<label><input type="radio" name="slot" value="${esc(s.id)}"${i ? "" : " checked"}><span>${esc(s.name)}</span></label>`).join("")}</fieldset>
+    <label class="lead-trap" aria-hidden="true">Để trống ô này<input name="website" tabindex="-1" autocomplete="off"></label>
+    <label class="lead-ok"><input type="checkbox" name="consent"><span>${esc(c.main)}</span></label>
+    <label class="lead-ok"><input type="checkbox" name="news"><span>${esc(c.news)}</span></label>
+    <p class="lead-note">${esc(c.note)}</p>
+    <details class="lead-policy"><summary>Xem chính sách bảo vệ thông tin</summary>${policyHtml()}</details>
+    <p class="lead-err" role="alert" hidden></p>
+    <button class="btn btn-brand lead-send">Gửi, chờ cán bộ gọi</button></form>`;
+  const f = $("lead-form"), e = f.elements, err = f.querySelector(".lead-err"), send = f.querySelector(".lead-send");
+  f.onsubmit = async ev => {
+    ev.preventDefault(); err.hidden = true;
+    const stop = (text, el) => { err.textContent = text; err.hidden = false; if (el) el.focus(); };
+    if (e.name.value.trim().length < 2) return stop("Anh/chị cho biết tên để cán bộ tiện xưng hô.", e.name);
+    if (e.phone.value.replace(/\D/g, "").length < 9) return stop("Anh/chị nhập số điện thoại 10 số.", e.phone);
+    if (!e.consent.checked) return stop("Anh/chị tích ô đồng ý thì công ty mới được lưu số để gọi lại.", e.consent);
+    send.disabled = true;
+    try {
+      const r = await api("/api/public/leads", { method: "POST", body: JSON.stringify({ name: e.name.value, phone: e.phone.value, call_slot: e.slot.value, consent: true, consent_version: c.version, want_news: e.news.checked, website: e.website.value, order_id: orderId || null, source: from, who: CHAT_PERSONA === "ctv" && from === "chat" ? "ctv" : "lao_dong" }) });
+      $("lead-body").innerHTML = `<div class="lead-done" role="status"><strong>Đã nhận</strong><p>${esc(r.message)}</p><p>Cần gấp thì anh/chị gọi luôn, không phải chờ.</p><button type="button" class="btn btn-call" onclick="closeModal('lead-modal');openContact(${orderId || "null"})">${ICON_CALL} Gọi ngay</button></div>`;
+    } catch (x) { stop(x.message); send.disabled = false; }
+  };
+  openModal("lead-modal"); $("lead-body").scrollTop = 0;
+}
+const policyHtml = () => `<dl>${LEAD_FORM.policy.map(p => `<dt>${esc(p.title)}</dt><dd>${esc(p.text)}</dd>`).join("")}</dl>`;
+function openPolicy() { $("lead-title").textContent = "Bảo vệ thông tin cá nhân"; $("lead-body").innerHTML = `<div class="lead-policy">${policyHtml()}</div>`; openModal("lead-modal"); }
+
+/** Đường dẫn riêng của đơn. Điện thoại mở bảng chia sẻ sẵn có (Zalo, Messenger...), máy tính thì chép đường dẫn. */
+const orderUrl = o => `${API_BASE || location.origin}/don/${o.id}`;
+async function shareOrder(id) {
+  const o = findOrder(id); if (!o) return;
+  if (navigator.share && PHONE.matches) { try { await navigator.share({ title: o.title, text: o.title, url: orderUrl(o) }); } catch { /* người dùng tắt bảng chia sẻ */ } return; }
+  copyText(orderUrl(o), "Đã chép đường dẫn của đơn, anh/chị dán vào Zalo hoặc Facebook");
 }
 
 async function boot() {
@@ -143,7 +189,7 @@ async function boot() {
     REGIONS = m.regions; INDUSTRIES = m.industries; NTD_TO_VND = m.ntd_to_vnd;
     document.querySelectorAll(".brand-name").forEach(e => { e.textContent = m.site_name; });
     $("footer-name").textContent = m.site_name;
-    HOTLINES = m.hotlines || []; COMPANY = m.company || {}; renderCompany();
+    HOTLINES = m.hotlines || []; COMPANY = m.company || {}; LEAD_FORM = m.lead_form || { enabled: false }; renderCompany();
     if (HOTLINES.length) { $("footer-hotline").innerHTML = `Hotline: ${HOTLINES.map(telLink).join(", ")}`; $("footer-hotline").classList.remove("hidden"); }
     $("rate-note").textContent = PHONE.matches ? `1 NT$ ≈ ${m.ntd_to_vnd}đ` : `✓ 1 Đài tệ (NT$) ≈ ${m.ntd_to_vnd} VNĐ`;
   } catch (err) {
@@ -153,6 +199,7 @@ async function boot() {
   }
   renderRegionPills(); renderIndustryPills();
   await Promise.all([loadOfficers(), loadOrders()]);
+  const link = /^\/don\/(\d+)$/.exec(location.pathname); if (link) (findOrder(Number(link[1])) ? openDetail(Number(link[1])) : showToast("Đơn này không còn trên web. Mời anh/chị xem các đơn đang tuyển."));
   AGENT_ON = m0.agent_enabled !== false; $("dock").classList.toggle("hidden", !AGENT_ON);
   if (AGENT_ON) { drawDock(); if (!CHAT_READY) setPersona("lao_dong"); }
 }
@@ -166,7 +213,7 @@ function renderCompany() {
     box.classList.toggle("hidden", !c.name);
     box.innerHTML = c.name ? `<h2>${esc(c.name)}</h2>
       <dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v === c.website ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a>` : esc(v)}</dd></div>`).join("")}</dl>
-      <p>Web có cả đơn của đơn vị khác. Anh/chị xem dòng <strong>Đơn vị tuyển</strong> trong từng đơn để biết ai tuyển.</p>` : "";
+      <p>Web có cả đơn của đơn vị khác. Anh/chị xem dòng <strong>Đơn vị tuyển</strong> trong từng đơn để biết ai tuyển.</p>${LEAD_FORM.enabled ? `<p class="co-lead">${leadBtn(null, "page")}<button type="button" class="link-btn" onclick="openPolicy()">Chính sách bảo vệ thông tin cá nhân</button></p>` : ""}` : "";
   });
 }
 
@@ -223,7 +270,7 @@ function placeSpotlight() {
   else document.querySelector(".hero").before(band);
 }
 
-const OVERLAYS = { "voice-sheet": () => closeVoice(), "call-modal": () => closeModal("call-modal"), "detail-modal": () => closeModal("detail-modal"), "filter-panel": () => closeFilterSheet(), "chat-drawer": () => closeChat() };
+const OVERLAYS = { "voice-sheet": () => closeVoice(), "lead-modal": () => closeModal("lead-modal"), "call-modal": () => closeModal("call-modal"), "detail-modal": () => closeModal("detail-modal"), "filter-panel": () => closeFilterSheet(), "chat-drawer": () => closeChat() };
 const isOpen = id => (id === "filter-panel" ? $(id).classList.contains("open") : !$(id).classList.contains("hidden"));
 const topOverlay = () => Object.keys(OVERLAYS).find(isOpen);
 let IN_OVERLAY = false, SKIP_POP = false;
@@ -679,10 +726,10 @@ function phoneCard(o) {
       </div>
       ${o.salary_assumed ? "" : wageLine(o)}
       <div class="m-facts">${esc(facts.join(" · "))}${updating(o).length ? `<small>Đang cập nhật: ${updating(o).join(", ")}</small>` : ""}</div>
-      <div class="tag-row">${badges(o)}</div>
+      <div class="tag-row">${badges(o)}${LEAD_FORM.enabled && !closed ? '<span class="m-more-link">Xem chi tiết ›</span>' : ""}</div>
       <div class="m-act" onclick="event.stopPropagation()">
         ${closed ? "" : contactBtn(o)}
-        <button type="button" class="btn btn-outline" onclick="openDetail(${o.id})">Chi tiết</button>
+        ${leadBtn(o) || `<button type="button" class="btn btn-outline" onclick="openDetail(${o.id})">Chi tiết</button>`}
       </div>
     </article>`;
 }
@@ -725,8 +772,9 @@ function renderOrders(list) {
         <div style="font-size:12.5px;">${officerLine(o)}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${o.status === "closed" ? "" : `<button class="btn btn-zalo btn-sm" style="flex:1;" onclick="openContact(${o.id})">Liên hệ</button>`}
+          ${leadBtn(o, "order", "btn btn-brand btn-sm")}
           <button class="btn btn-outline btn-sm" onclick="copyCTV(${o.id})">Copy tin</button>
-          <button class="btn btn-brand btn-sm" onclick="openDetail(${o.id})">Chi tiết</button>
+          <button class="btn ${LEAD_FORM.enabled ? "btn-outline" : "btn-brand"} btn-sm" onclick="openDetail(${o.id})">Chi tiết</button>
         </div>
       </div>
     </article>`).join("");
@@ -742,11 +790,11 @@ function openDetail(id) {
   // [tên ô, nội dung, có phải ô quan trọng không]: ô quan trọng còn trống thì vẫn hiện, ghi rõ đang cập nhật.
   const rows = [["Đơn vị tuyển", supplierText(o)], ["Nhà máy / chủ sử dụng", o.company_name, 1], ["Địa điểm", o.location_detail || placeText(o)], ["Công việc", o.summary, 1], ["Yêu cầu", o.requirements], ["Tăng ca", o.overtime_text, 1], ["Ăn ở", o.housing_text, 1], ["Chi phí", o.fee_text, 1], ["Hợp đồng", o.contract_text, 1], ["Hình thức tuyển", o.interview_type], ["Ngày phỏng vấn", vnDate(o.interview_date)], ["Hạn nộp hồ sơ", vnDate(o.deadline), 1], ["Số phiếu chấp thuận", o.approval_no, 1]].filter(r => r[1] || r[2]);
   $("detail-body").innerHTML = `<div class="tag-row">${badges(o)}</div>${salaryStrip(o)}${wageLine(o)}${specs(o)}
-    <div class="contact-line">${officerLine(o)}</div>
+    <div class="contact-line detail-share"><span>${officerLine(o)}</span><span><button type="button" class="btn btn-outline btn-sm" onclick="shareOrder(${o.id})">Gửi đơn này</button>${PHONE.matches && LEAD_FORM.enabled ? `<button type="button" class="btn btn-outline btn-sm" onclick="copyCTV(${o.id})">Copy tin</button>` : ""}</span></div>
     <dl class="detail-rows">${rows.map(([k, v]) => `<div><dt>${k}</dt>${v ? `<dd>${esc(v)}</dd>` : `<dd class="dd-wait">${UNKNOWN}</dd>`}</div>`).join("")}</dl>
     ${rows.some(r => !r[1]) ? `<p class="detail-missing">Ô ghi "${UNKNOWN}" là tin tuyển dụng chưa nêu. Anh/chị hỏi cán bộ và xem hợp đồng trước khi quyết định.</p>` : ""}`;
-  $("detail-foot").innerHTML = `<button class="btn btn-outline btn-sm" onclick="copyCTV(${o.id})">Copy tin</button>${o.status === "closed" ? "" : `<button class="btn btn-zalo btn-sm" onclick="closeModal('detail-modal');openContact(${o.id})">Liên hệ tư vấn</button>`}<button class="btn btn-brand btn-sm" onclick="closeModal('detail-modal')">Đóng</button>`;
-  if (PHONE.matches && o.status !== "closed") $("detail-foot").innerHTML = `<button class="btn btn-outline" onclick="copyCTV(${o.id})">Copy tin</button>${contactBtn(o, `closeModal('detail-modal');openContact(${o.id})`)}`;
+  $("detail-foot").innerHTML = `<button class="btn btn-outline btn-sm" onclick="copyCTV(${o.id})">Copy tin</button>${o.status === "closed" ? "" : `<button class="btn btn-zalo btn-sm" onclick="closeModal('detail-modal');openContact(${o.id})">Liên hệ tư vấn</button>`}${leadBtn(o, "order", "btn btn-brand btn-sm")}<button class="btn ${LEAD_FORM.enabled ? "btn-outline" : "btn-brand"} btn-sm" onclick="closeModal('detail-modal')">Đóng</button>`;
+  if (PHONE.matches && o.status !== "closed") $("detail-foot").innerHTML = `${leadBtn(o) || `<button class="btn btn-outline" onclick="copyCTV(${o.id})">Copy tin</button>`}${contactBtn(o, `closeModal('detail-modal');openContact(${o.id})`)}`;
   openModal("detail-modal");
   $("detail-body").scrollTop = 0;
 }
@@ -898,10 +946,10 @@ function chatOrder(o, why) {
     <div class="co-act"><button type="button" class="btn btn-outline" onclick="openDetail(${o.id})">Chi tiết</button><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>`;
 }
 function handoffHtml(h) {
-  const o = h.order_id ? findOrder(h.order_id) : null;
-  if (o && o.officer) return `<div class="chat-hand"><div><span>Cán bộ phụ trách<b>${esc(o.officer.name)}</b></span><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>`;
+  const o = h.order_id ? findOrder(h.order_id) : null, later = LEAD_FORM.enabled ? `<div class="co-act">${leadBtn(o && o.status !== "closed" ? o : null, "chat")}</div>` : "";
+  if (o && o.officer) return `<div class="chat-hand"><div><span>Cán bộ phụ trách<b>${esc(o.officer.name)}</b></span><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>${later}`;
   if (!HOTLINES.length) return `<div class="co-act"><button type="button" class="btn btn-call" onclick="openContact(null)">${ICON_CALL} Gặp cán bộ</button></div>`;
-  return `<div class="chat-hand">${HOTLINES.map(p => `<div><span>Hotline công ty<b class="tabular">${esc(fmtPhone(p))}</b></span><a class="btn btn-call" href="tel:${esc(p)}">${ICON_CALL} Gọi</a><a class="btn btn-zalo" href="https://zalo.me/${esc(p)}" target="_blank" rel="noopener">Zalo</a></div>`).join("")}</div>`;
+  return `<div class="chat-hand">${HOTLINES.map(p => `<div><span>Hotline công ty<b class="tabular">${esc(fmtPhone(p))}</b></span><a class="btn btn-call" href="tel:${esc(p)}">${ICON_CALL} Gọi</a><a class="btn btn-zalo" href="https://zalo.me/${esc(p)}" target="_blank" rel="noopener">Zalo</a></div>`).join("")}</div>${later}`;
 }
 
 function handleChatSubmit(e) { e.preventDefault(); const text = $("chat-input").value.trim(); if (text && !CHAT_BUSY) { $("chat-input").value = ""; sendChat(text); } }

@@ -23,5 +23,5 @@
       return list([...open, "Bấm dấu ba chấm ở góc trên bên phải của Chrome.", "Chọn <strong>Thêm vào màn hình chính</strong>, rồi bấm <strong>Cài đặt</strong>.", "Mở app từ biểu tượng trên màn hình điện thoại."]);
     }
   };
-  if ("serviceWorker" in navigator && isSecureContext && !location.hostname.endsWith("github.io")) navigator.serviceWorker.register("./sw.js").catch(() => { /* không có phần chạy nền thì web vẫn dùng bình thường */ });
+  if ("serviceWorker" in navigator && isSecureContext && !location.hostname.endsWith("github.io")) navigator.serviceWorker.register("/sw.js").catch(() => { /* không có phần chạy nền thì web vẫn dùng bình thường */ });
 })();

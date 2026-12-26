@@ -11,7 +11,9 @@ const { approvedTopics } = require("./agent/knowledge");
 const { RateLimiter } = require("./security");
 const { splitOrders } = require("./parser");
 const { WINDOWS } = require("./scanner");
-const { scansToXlsx } = require("./export");
+const { scansToXlsx, leadsToXlsx } = require("./export");
+const { compress, compressedFiles } = require("./compress");
+const { orderPage } = require("./order-page");
 const { missingTopics, companyTopics } = require("./agent");
 const { machineInfo, supportLog } = require("./machine");
 
@@ -23,16 +25,17 @@ const str = v => (typeof v === "string" ? v : "");
  * Thiếu hoặc sai khai báo thì máy chủ không khởi động.
  */
 function createApp(s) {
-  const { config, users, orders, groups, zalo, scanner, settings, audit, backup, agent, move, offsite, setup } = s;
+  const { config, users, orders, leads, groups, zalo, scanner, settings, audit, backup, agent, move, offsite, setup } = s;
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", "loopback, linklocal, uniquelocal");
   const routes = [];
   app.locals.routes = routes;
 
-  // Tính theo địa chỉ mạng: cả văn phòng dùng chung một địa chỉ nên không đặt quá thấp.
+  // Tính theo địa chỉ mạng: cả văn phòng, hay nhiều khách dùng 4G, có thể chung một địa chỉ nên không đặt quá thấp.
   const limits = {
-    chat: new RateLimiter({ max: 40, windowMs: 60e3 }), staffChat: new RateLimiter({ max: 60, windowMs: 60e3 }), contact: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }),
+    chat: new RateLimiter({ max: 150, windowMs: 60e3 }), staffChat: new RateLimiter({ max: 60, windowMs: 60e3 }), contact: new RateLimiter({ max: 150, windowMs: 10 * 60e3 }),
+    lead: new RateLimiter({ max: 40, windowMs: 60 * 60e3 }), leadPhone: new RateLimiter({ max: 6, windowMs: 24 * 60 * 60e3 }), leadAll: new RateLimiter({ max: 400, windowMs: 60 * 60e3 }),
     apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 })
   };
   const limit = (name, key) => { const l = limits[name]; if (l.blocked(key)) throw new AppError(429, "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMIT"); l.hit(key); };
@@ -42,6 +45,8 @@ function createApp(s) {
     if (req.secure) res.set("Strict-Transport-Security", "max-age=15552000");
     next();
   });
+
+  app.use(compress);
 
   const api = express.Router();
   app.use("/api", (req, res, next) => {
@@ -79,7 +84,7 @@ function createApp(s) {
   // ===== Trang công khai =====
   // Để kiểm tra từ xa không cần đăng nhập: bản nào đang chạy, Zalo có đang nối không. Không thêm thông tin tài khoản hay dữ liệu vào đây.
   route("GET", "/health", "public", () => ({ ok: true, version: config.version, zalo: zalo.connected }));
-  route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled, company: companyInfo(c) }; });
+  route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled, company: companyInfo(c), lead_form: leads.formInfo() }; });
   // Mã đơn chỉ dành cho admin và cán bộ đã đăng nhập. Người lao động, cộng tác viên xem web thì không nhận được mã, kể cả trong dữ liệu.
   const isStaff = req => !!req.user && !req.user.must_change_password;
   route("GET", "/public/orders", "public", req => { const staff = isStaff(req), list = orders.queryPublic(req.query, { withCode: staff }), page = list.slice(0, 300); return { count: list.length, staff, orders: staff ? page : page.map(o => orders.guestView(o)) }; });
@@ -94,6 +99,12 @@ function createApp(s) {
     const [phone, ...more] = hotlines(c);
     if (phone) return { name: c.hotline_name || c.site_name, phone, zalo_url: `https://zalo.me/${phone}`, more: more.map(p => ({ phone: p, zalo_url: `https://zalo.me/${p}` })) };
     throw new AppError(503, "Công ty chưa cài số liên hệ trên web. Vui lòng quay lại sau.", "NO_CONTACT");
+  });
+  // Khách để lại số. Ô "website" là bẫy cho máy gửi rác: người thật không thấy ô này.
+  route("POST", "/public/leads", "public", req => {
+    const b = req.body || {}; limit("lead", req.ip);
+    if (!str(b.website)) { const { phone } = leads.check(b); limit("leadPhone", phone); limit("leadAll", "all"); leads.create(b); }
+    return { message: "Đã nhận thông tin. Cán bộ sẽ gọi lại theo giờ anh/chị chọn." };
   });
   route("POST", "/public/applications", "public", async req => { limit("apply", req.ip); await users.apply(req.body || {}); return { message: "Đã nhận hồ sơ. Quản trị viên sẽ liên hệ sau khi xem xét." }; });
 
@@ -131,10 +142,14 @@ function createApp(s) {
     if (!groups.active().length) warnings.push({ text: "Chưa có nhóm Zalo nào đang dùng.", page: "groups" });
     if (groups.unconfirmed()) warnings.push({ text: `${groups.unconfirmed()} nhóm Zalo chưa chọn là nhóm của công ty hay của đơn vị khác. Đơn của các nhóm này đang hiện với khách là "Đơn vị tuyển: đang cập nhật".`, page: "groups" });
     if (can(req.user.role, "backup.manage") && !backup.list().length) warnings.push({ text: "Chưa có bản sao lưu nào.", page: "settings" });
-    return { orders: orders.counts(), groups: groups.active().length, zalo: zalo.status(), last_scan: last, applications: can(req.user.role, "users.manage") ? users.pendingApplications() : null, auto_publish: c.auto_publish, auto_scan_minutes: c.auto_scan_minutes, warnings, agent_ai: !!agent.model };
+    const guests = leads.summary(req.user);
+    if (guests && guests.late) warnings.unshift({ text: `${guests.late} khách đã quá giờ hẹn gọi lại.`, page: "leads", bad: true });
+    if (guests && guests.expiring) warnings.push({ text: `${guests.expiring} khách sẽ bị xóa thông tin trong 7 ngày tới vì chưa ghi nhận lần liên hệ mới.`, page: "leads" });
+    if (guests && guests.unassigned) warnings.push({ text: `${guests.unassigned} khách chưa có cán bộ chăm sóc, hoặc cán bộ đã bị khóa.`, page: "leads" });
+    return { leads: guests, orders: orders.counts(), groups: groups.active().length, zalo: zalo.status(), last_scan: last, applications: can(req.user.role, "users.manage") ? users.pendingApplications() : null, auto_publish: c.auto_publish, auto_scan_minutes: c.auto_scan_minutes, warnings, agent_ai: !!agent.model };
   });
   // Số điện thoại đồng nghiệp chỉ trả cho người quản lý nhóm hoặc tài khoản; vai trò khác thấy tên và 3 số cuối để khỏi chọn nhầm người trùng tên.
-  route("GET", "/admin/meta", "auth", req => ({ roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.list().filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, phone: can(req.user.role, "groups.manage") ? u.phone : `...${u.phone.slice(-3)}` })), order_sources: orders.sourceHints() }));
+  route("GET", "/admin/meta", "auth", req => ({ roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.list().filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, care: can(u.role, "leads.own"), phone: can(req.user.role, "groups.manage") ? u.phone : `...${u.phone.slice(-3)}` })), order_sources: orders.sourceHints() }));
 
   // ===== Đơn hàng =====
   route("GET", "/admin/orders", "orders.view", req => ({ ...orders.listStaff({ status: str(req.query.status) || "all", q: str(req.query.q), group: str(req.query.group), source: str(req.query.source), poster: str(req.query.poster), importer: str(req.query.importer), page: page(req.query.page), size: page(req.query.size || 20, 100) }), counts: orders.counts() }));
@@ -168,6 +183,14 @@ function createApp(s) {
     for (const id of new Set(ids)) { try { ok.push(orders.setStatus(req.user, id, action).id); } catch (err) { if (!err.status) throw err; const o = orders.byId(id); failed.push({ id, code: o ? o.code : "", reason: err.message }); } }
     return { ok: ok.length, failed };
   });
+
+  // ===== Khách hàng: cán bộ chỉ thấy khách của mình, server/leads.js kiểm tra lại từng khách =====
+  route("GET", "/admin/leads", "leads.own", req => leads.list(req.user, { status: str(req.query.status) || "todo", officer: str(req.query.officer), q: str(req.query.q), page: page(req.query.page), size: page(req.query.size || 20, 100) }));
+  route("GET", "/admin/leads/count", "leads.own", req => leads.summary(req.user));
+  route("GET", "/admin/leads/export.xlsx", "leads.all", async (req, res) => { const buf = await leadsToXlsx(leads.exportRows(req.user)); res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="khach-hang.xlsx"' }); res.send(buf); });
+  route("GET", "/admin/leads/:id", "leads.own", req => ({ lead: leads.get(req.user, req.params.id) }));
+  route("PATCH", "/admin/leads/:id", "leads.own", req => ({ lead: leads.update(req.user, req.params.id, req.body || {}) }));
+  route("DELETE", "/admin/leads/:id", "leads.all", req => leads.erase(req.user, req.params.id));
 
   // ===== Nhóm Zalo =====
   route("GET", "/admin/groups", "scan.view", () => ({ groups: groups.list(), zalo: zalo.status() }));
@@ -244,8 +267,15 @@ function createApp(s) {
     const admin = req.path === "/admin.html", html = fs.readFileSync(path.join(pub, admin ? "admin.html" : "index.html"), "utf8");
     res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(!admin) }).type("html").send(html.replace(/((?:src|href)="\.\/)([\w-]+\.(?:js|css))"/g, (all, head, f) => { const v = stamp(f); return v ? `${head}${f}?v=${v}"` : all; }));
   });
+  // Đường dẫn riêng của từng đơn, để gửi Zalo, Facebook có sẵn tên đơn và lương. Đơn đã gỡ thì về trang chủ.
+  app.get("/don/:id", (req, res) => {
+    const o = /^\d{1,9}$/.test(req.params.id) ? orders.publicById(req.params.id) : null; if (!o) return res.redirect(302, "/");
+    const html = orderPage(fs.readFileSync(path.join(pub, "index.html"), "utf8"), orders.guestView(o), { origin: `${req.secure ? "https" : req.protocol}://${req.get("host")}`, company: companyInfo(settings.all()) });
+    res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(true) }).type("html").send(html.replace(/((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g, (_all, head, f) => `${head}/${f}?v=${stamp(f)}"`).replace(/((?:src|href)=")\.\//g, "$1/"));
+  });
   // Tin chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở ô dán tin, máy chủ không đọc nội dung.
   app.post("/admin.html", (_req, res) => res.redirect(303, "/admin.html#dan-tin"));
+  app.use(compressedFiles(pub));
   app.use(express.static(pub, { index: "index.html", setHeaders: (res, f) => { res.set("Cache-Control", "no-cache"); if (f.endsWith(".html")) res.set("Content-Security-Policy", csp(!f.endsWith("admin.html"))); } }));
   app.get("/quan-tri", (_req, res) => res.redirect("/admin.html"));
   app.use((_req, res) => res.status(404).type("text/plain; charset=utf-8").send("Không tìm thấy trang."));

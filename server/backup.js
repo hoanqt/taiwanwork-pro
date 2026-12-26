@@ -5,6 +5,12 @@ const { AppError } = require("./errors");
 
 const NAME = /^taiwanwork-\d{8}-\d{6}\.sqlite$/;
 
+/** Xóa hẳn tên, số, ghi chú của một khách. Chỉ giữ dòng trống để đếm. Dùng chung cho dữ liệu đang chạy và các bản sao lưu. */
+function wipeLead(run, id, at) {
+  run("UPDATE leads SET name_enc='', phone_enc='', phone_key='', phone_tail='', status='stopped', due_at=NULL, want_news=0, erased_at=?, updated_at=? WHERE id=?", at, at, id);
+  run("UPDATE lead_events SET text_enc='' WHERE lead_id=?", id);
+}
+
 class BackupService {
   constructor({ db, dir, keep = 14 }) {
     this.db = db; this.dir = dir; this.keep = keep;
@@ -35,6 +41,34 @@ class BackupService {
     return { name: path.basename(file) };
   }
 
+  /**
+   * Khách đã bị xóa (hết hạn giữ, hoặc tự yêu cầu) thì xóa luôn trong các bản sao lưu cũ, nếu không web nói "đã xóa" là sai.
+   * gone: [{ id, created_at }]. So cả lúc tạo, vì sau khi khôi phục bản cũ thì số thứ tự có thể được dùng lại cho người khác.
+   */
+  forget(gone) {
+    const root = path.dirname(this.dir), names = d => (fs.existsSync(d) ? fs.readdirSync(d) : []), key = l => `${l.id} ${l.created_at}`, set = new Set(gone.map(key)); if (!set.size) return 0;
+    const files = [...this.list().map(b => path.join(this.dir, b.name)), ...names(root).filter(f => /^(taiwanwork\.sqlite\.truoc-nang-cap-v\d+-\d+|truoc-khi-khoi-phuc-\d+\.sqlite)$/.test(f)).map(f => path.join(root, f))];
+    let cleaned = 0;
+    for (const file of files) {
+      const st = fs.statSync(file), d = new DatabaseSync(file);
+      try {
+        if (!d.prepare("SELECT 1 FROM sqlite_master WHERE name='leads'").get()) continue;
+        const hit = d.prepare("SELECT id, created_at FROM leads WHERE erased_at IS NULL").all().filter(l => set.has(key(l))); if (!hit.length) continue;
+        d.exec("PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON; BEGIN");
+        for (const l of hit) wipeLead((sql, ...p) => d.prepare(sql).run(...p), l.id, new Date().toISOString());
+        d.exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE)"); cleaned++;
+      } finally { d.close(); }
+      fs.utimesSync(file, st.atime, st.mtime); // giữ ngày của bản sao lưu, để lịch sao lưu hằng ngày không bị lệch
+    }
+    return cleaned;
+  }
+
+  /** Danh sách khách đã bị xóa ghi trong một tệp dữ liệu. */
+  static gone(file) {
+    const d = new DatabaseSync(file, { readOnly: true });
+    try { return d.prepare("SELECT 1 FROM sqlite_master WHERE name='leads'").get() ? d.prepare("SELECT id, created_at FROM leads WHERE erased_at IS NOT NULL").all() : []; } finally { d.close(); }
+  }
+
   static verify(file) {
     const d = new DatabaseSync(file, { readOnly: true });
     try {
@@ -58,4 +92,4 @@ class BackupService {
   }
 }
 
-module.exports = { BackupService };
+module.exports = { BackupService, wipeLead };

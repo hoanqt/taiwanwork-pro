@@ -311,6 +311,14 @@
     </div>
   </div>
 
+  <!-- NHẬN TƯ VẤN: chỉ mở được khi công ty đã bật trong Cài đặt -->
+  <div id="lead-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lead-title" onclick="backdropClose(event,'lead-modal')">
+    <div class="modal-box sm">
+      <div class="modal-head"><h3 id="lead-title" style="margin:0;font-size:17px;">Nhận tư vấn</h3><button class="close-x" onclick="closeModal('lead-modal')" aria-label="Đóng">×</button></div>
+      <div class="modal-body" id="lead-body"></div>
+    </div>
+  </div>
+
   <!-- TRỢ LÝ NỔI: đi theo khi lướt, biết đơn nào đang ở giữa màn hình. Trên điện thoại nằm ngay trên thanh dưới. -->
   <svg width="0" height="0" style="position:absolute;" aria-hidden="true"><symbol id="mat-tro-ly" viewBox="0 0 48 48"><path d="M24 6c10.5 0 18 6.6 18 16s-7.5 16-18 16c-1.700 0-3.300-.2-4.800-.5L10.500 42l1.600-7.600C8.300 31.500 6 27.100 6 22 6 12.600 13.500 6 24 6z" fill="#fff"/><path d="M10 22a14 14 0 0 1 28 0" fill="none" stroke="#f59e0b" stroke-width="3" stroke-linecap="round"/><rect x="6.500" y="20" width="6" height="9" rx="3" fill="#f59e0b"/><rect x="35.500" y="20" width="6" height="9" rx="3" fill="#f59e0b"/><g class="eyes"><ellipse cx="19" cy="22.500" rx="2.200" ry="2.400" fill="#0c414d"/><ellipse cx="29" cy="22.500" rx="2.200" ry="2.400" fill="#0c414d"/></g><path d="M19.500 29c1.200 1.500 2.700 2.200 4.500 2.200s3.300-.7 4.500-2.200" fill="none" stroke="#0c414d" stroke-width="2.200" stroke-linecap="round"/></symbol></svg>
   <div id="dock" class="dock hidden" role="region" aria-label="Trợ lý tìm đơn">

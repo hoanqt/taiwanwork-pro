@@ -240,7 +240,55 @@ const MIGRATIONS = [
   CREATE INDEX idx_scan_items_dup ON scan_items(duplicate_of);
   UPDATE orders SET imported_by = COALESCE(created_by, '') WHERE source = 'manual';
   UPDATE orders SET imported_by = COALESCE((SELECT CASE WHEN s.user_id IS NULL THEN 'Tự động quét' ELSE s.user_name END FROM scan_items i JOIN scans s ON s.id = i.scan_id WHERE i.order_id = orders.id ORDER BY i.id LIMIT 1), '') WHERE source = 'zalo';
+  `,
+  // 7: khách để lại số trên web. Tên, số điện thoại và ghi chú đã mã hóa, xem server/leads.js.
   `
+  ALTER TABLE users ADD COLUMN takes_leads INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN last_lead_at TEXT;
+  UPDATE users SET takes_leads = 1 WHERE role = 'recruiter';
+
+  CREATE TABLE leads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    version INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL CHECK (status IN ('new','called','appointment','applied','passed','stopped')),
+    name_enc TEXT NOT NULL,
+    phone_enc TEXT NOT NULL,
+    phone_key TEXT NOT NULL,
+    phone_tail TEXT NOT NULL DEFAULT '',
+    call_slot TEXT NOT NULL DEFAULT 'asap',
+    order_id INTEGER,
+    order_title TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'page',
+    who TEXT NOT NULL DEFAULT 'lao_dong',
+    want_news INTEGER NOT NULL DEFAULT 0,
+    consent_version INTEGER NOT NULL,
+    consent_text TEXT NOT NULL,
+    consent_at TEXT NOT NULL,
+    keep_months INTEGER NOT NULL,
+    officer_id TEXT,
+    due_at TEXT,
+    first_due_at TEXT,
+    first_call_at TEXT,
+    last_contact_at TEXT,
+    erased_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_leads_officer ON leads(officer_id, status);
+  CREATE INDEX idx_leads_phone ON leads(phone_key);
+
+  CREATE TABLE lead_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    at TEXT NOT NULL,
+    user_id TEXT,
+    user_name TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    text_enc TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_lead_events ON lead_events(lead_id, id);
+  `
+
 ];
 
 /**
@@ -260,7 +308,7 @@ class Database {
     this.file = file;
     if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
     this.raw = new DatabaseSync(file);
-    this.raw.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    this.raw.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
     this.cache = new Map();
     this.depth = 0;
     try { this._migrate(); } catch (err) { this.raw.close(); throw err; } // Windows khóa tệp còn mở, không đóng thì không khôi phục bản sao lưu được

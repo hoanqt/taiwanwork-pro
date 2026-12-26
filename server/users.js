@@ -54,7 +54,7 @@ class UserService {
       id: u.id, phone: u.phone, name: u.name, role: u.role, role_name: ROLES[u.role], status: u.status,
       must_change_password: !!u.must_change_password, title: u.title, facebook_url: u.facebook_url,
       regions: JSON.parse(u.regions_json), bio: u.bio, working_hours: u.working_hours,
-      show_public: !!u.show_public, last_login_at: u.last_login_at, created_at: u.created_at
+      show_public: !!u.show_public, takes_leads: !!u.takes_leads, last_login_at: u.last_login_at, created_at: u.created_at
     };
   }
   publicView(u) {
@@ -167,7 +167,7 @@ class UserService {
       password_hash: passwordHash, must_change_password: mustChange && !firstAdmin ? 1 : 0,
       title: String(data.title || "").trim().slice(0, 100), facebook_url: cleanUrl(data.facebook_url),
       regions_json: JSON.stringify(cleanRegions(data.regions)), bio: String(data.bio || "").trim().slice(0, 500),
-      working_hours: String(data.working_hours || "").trim().slice(0, 60), show_public: data.show_public === true,
+      working_hours: String(data.working_hours || "").trim().slice(0, 60), show_public: data.show_public === true, takes_leads: (data.takes_leads === undefined ? data.role === "recruiter" : data.takes_leads === true) ? 1 : 0,
       created_at: now, updated_at: now
     };
     try {
@@ -198,6 +198,7 @@ class UserService {
       if (patch.bio !== undefined) next.bio = String(patch.bio).trim().slice(0, 500);
       if (patch.working_hours !== undefined) next.working_hours = String(patch.working_hours).trim().slice(0, 60);
       if (patch.show_public !== undefined) next.show_public = patch.show_public === true ? 1 : 0;
+      if (patch.takes_leads !== undefined) next.takes_leads = patch.takes_leads === true ? 1 : 0;
       if (patch.role !== undefined && patch.role !== cur.role) {
         if (!ROLES[patch.role]) throw new AppError(400, "Vai trò không hợp lệ.");
         if (id === actor.id) throw new AppError(403, "Bạn không thể tự đổi vai trò của mình.");

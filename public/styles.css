@@ -1776,3 +1776,43 @@ button { font-family: inherit; }
 .install-card .btn { min-height: 44px; }
 .ins-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.5; }
 .ins-steps svg { vertical-align: -3px; }
+
+/* ---------- Nhận tư vấn ---------- */
+.lead { display: grid; gap: 12px; }
+.lead p { margin: 0; }
+.lead-about { font-size: 14.5px; line-height: 1.5; }
+.lead-f { display: grid; gap: 5px; font-size: 14px; font-weight: 600; }
+.lead-f .input { min-height: 46px; font-size: 16px; } /* dưới 16px thì iPhone tự phóng to trang khi gõ */
+.lead-slots { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.lead-slots legend { padding: 0; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
+.lead-slots label { position: relative; }
+.lead-slots input { position: absolute; inset: 0; opacity: 0; }
+.lead-slots span { display: grid; place-items: center; min-height: 46px; padding: 5px 8px; text-align: center; border: 1px solid var(--border-strong); border-radius: 10px; font-size: 13.5px; line-height: 1.3; cursor: pointer; }
+.lead-slots input:checked + span { background: var(--brand-light); border-color: var(--brand); color: var(--brand-dark); font-weight: 700; box-shadow: inset 0 0 0 1px var(--brand); }
+.lead-slots input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.lead-ok { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; line-height: 1.5; cursor: pointer; }
+.lead-ok input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--brand); }
+.lead-note { font-size: 13px; line-height: 1.55; color: var(--text-muted); }
+.lead-policy summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--brand); min-height: 32px; }
+.lead-policy dl { margin: 4px 0 0; font-size: 13.5px; line-height: 1.55; }
+.lead-policy dt { font-weight: 700; }
+.lead-policy dd { margin: 0 0 10px; color: var(--text-muted); }
+.lead-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.lead-err { color: #9f1239; font-size: 14px; font-weight: 600; }
+.lead-send { min-height: 50px; justify-content: center; font-size: 16px; }
+.lead-done { display: grid; gap: 10px; justify-items: start; }
+.lead-done strong { font-size: 18px; }
+.lead-done p { margin: 0; line-height: 1.55; }
+.co-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.link-btn { border: 0; background: none; padding: 6px 0; font: inherit; color: var(--brand); text-decoration: underline; cursor: pointer; }
+.call-later { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.6; }
+.detail-share { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.detail-share > span:last-child { display: flex; gap: 6px; }
+.m-more-link { display: none; }
+@media (max-width: 860px) {
+  .m-card .tag-row:has(.m-more-link) { justify-content: flex-start; }
+  .m-card .m-more-link { display: inline-block; margin-left: auto; font-size: 13px; line-height: 24px; font-weight: 600; color: var(--brand); }
+  #lead-modal .modal-box { max-height: calc(100dvh - 20px); }
+  .detail-share .btn { min-height: 40px; }
+}
+.lead-err[hidden] { display: none; }

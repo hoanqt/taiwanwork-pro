@@ -30,6 +30,10 @@ const DEFAULTS = {
   /** Chủ dự án quyết ngày 26/12/2026: đơn đăng quá số ngày này tự chuyển sang Hết hạn. 0 là không tự chuyển. */
   expire_days: 15,
   ntd_to_vnd: 800,
+  /** Nút Nhận tư vấn. Chủ dự án duyệt nội dung xin đồng ý (server/leads.js) và quyết ngày 26/12/2026: 1 tháng không liên hệ thì xóa hẳn thông tin khách. */
+  lead_form_enabled: true,
+  lead_call_minutes: 120,
+  lead_keep_months: 1,
   agent_enabled: true,
   agent_topics: {}
 };
@@ -56,6 +60,9 @@ const VALIDATORS = {
   default_salary_ntd: v => (Number(v) === 0 ? 0 : int(v, 10000, 150000, "Lương mặc định")),
   expire_days: v => int(v, 0, 90, "Số ngày đơn hết hạn"),
   ntd_to_vnd: v => int(v, 500, 1500, "Tỷ giá Đài tệ"),
+  lead_form_enabled: v => v === true,
+  lead_call_minutes: v => int(v, 15, 780, "Thời gian phải gọi lại"),
+  lead_keep_months: v => int(v, 1, 60, "Số tháng giữ thông tin khách"),
   agent_enabled: v => v === true,
   /** Câu trả lời công ty đã duyệt cho trợ lý. Để trống một mục là trợ lý lại chuyển câu đó cho cán bộ. */
   agent_topics: v => {
