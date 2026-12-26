@@ -76,7 +76,8 @@ function createApp(s) {
   }
 
   // ===== Trang công khai =====
-  route("GET", "/health", "public", () => ({ ok: true, version: config.version }));
+  // Để kiểm tra từ xa không cần đăng nhập: bản nào đang chạy, Zalo có đang nối không. Không thêm thông tin tài khoản hay dữ liệu vào đây.
+  route("GET", "/health", "public", () => ({ ok: true, version: config.version, zalo: zalo.connected }));
   route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled }; });
   // Mã đơn chỉ dành cho admin và cán bộ đã đăng nhập. Người lao động, cộng tác viên xem web thì không nhận được mã, kể cả trong dữ liệu.
   const isStaff = req => !!req.user && !req.user.must_change_password;

@@ -4,25 +4,23 @@ Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là 
 
 ## Hiện trạng
 - Web thật: https://donhangxkld.dpdns.org, trang quản trị thêm `/admin.html`.
-- Web đang chạy ngầm trên máy Windows của chủ dự án, trong chính thư mục này, ra internet qua Cloudflare Tunnel. **Máy tắt hoặc ngủ là web tắt (Error 1033).**
+- Web chạy trên **điện thoại Android cũ của chủ dự án** (Xiaomi Mi 9T Pro, MIUI 12.5.2, ứng dụng Termux) từ 12:12 ngày 26/12/2026, ra internet qua Cloudflare Tunnel. Điện thoại mất điện, mất Wi-Fi hoặc MIUI tắt Termux là web tắt (Error 1033 hoặc 530). Cách bật lại: mở Termux trên điện thoại đó.
+- Máy Windows đã nghỉ: `data/DA-CHUYEN-MAY-CHU.txt` chặn không cho web chạy lại ở đó. Dữ liệu trên máy Windows là bản cũ từ lúc chuyển. **Không xóa tệp chặn khi điện thoại còn chạy web.**
 - Nhánh đang dùng: `claude/he-thong-that`. Nhánh `main` là bản cũ chạy GitHub Pages; chủ dự án chưa đồng ý gộp hay thay.
-- Dữ liệu: `data/taiwanwork.sqlite`. Bản sao lưu hằng ngày: `data/sao-luu`. Khóa: `.env`, `data/secret.key`, `data/cloudflare/`.
+- Dữ liệu nằm trên điện thoại, trong `~/taiwanwork` của Termux: `data/taiwanwork.sqlite`, sao lưu hằng ngày `data/sao-luu`, khóa `.env`, `data/secret.key`, `data/cloudflare/`. Bản sao lưu cũng nằm trên điện thoại, nên chủ dự án cần tải một bản về nơi khác mỗi tuần (Cài đặt → Sao lưu dữ liệu).
 
-## Đưa bản sửa lên web thật (máy Windows này)
-Máy này KHÔNG tự lấy code từ GitHub. Sửa ngay trong thư mục này là sửa web thật, nên thứ tự phải là:
-1. Sửa, thêm ca kiểm thử, chạy `npm test` (dùng thư mục tạm, không đụng `data/`). Sửa `public/` thì chạy thêm `npm run dong-bo-docs`.
-2. Tệp trong `public/` có hiệu lực ngay khi lưu. Tệp trong `server/`, `scripts/` cần khởi động lại: tạo tệp rỗng `data/KHOI-DONG-LAI.txt`, chờ 30-60 giây.
-3. Đọc cuối `data/nhat-ky-chay-ngam.txt`. Tốt là có "Đã kết nối Zalo" và "Bộ giải mã tin cũ: dùng được". Mở web thật kiểm tra.
-4. Commit, đẩy lên `claude/he-thong-that`, chờ GitHub Actions đạt.
+## Đưa bản sửa lên web thật
+**Đẩy lên nhánh `claude/he-thong-that` là lên web thật.** Điện thoại hỏi GitHub 2 phút một lần, chỉ lấy commit đạt cả hai mục kiểm thử (Ubuntu và Windows), sao lưu trước, bản mới không chạy được thì tự quay về bản cũ. Phiên trên mây làm được trọn vẹn, chủ dự án chỉ cần nhắn từ điện thoại.
+1. Sửa trên nhánh khác nếu chưa chắc. Thêm ca kiểm thử, chạy `npm test`. Sửa `public/` thì chạy `npm run dong-bo-docs`.
+2. Đổi phần chạy trên điện thoại (`scripts/`, `server/move.js`) thì đẩy nhánh thử trước, chờ mục "Thử điện thoại Android" đạt.
+3. Đẩy lên `claude/he-thong-that`, chờ khoảng 3 đến 5 phút, xem https://donhangxkld.dpdns.org/api/health: `version` phải là commit vừa đẩy, `zalo` là `true`.
+4. `version` không đổi: bản đó chưa đạt kiểm thử, hoặc đã bị quay về. Nhờ chủ dự án vào Cài đặt → Máy đang chạy web → **Chép nhật ký gửi Claude**.
 
-- Đổi `scripts/chay-ngam.js` hoặc thư viện: `DUNG-WEB.bat` rồi `CHAY-NGAM.bat`, tạo `KHOI-DONG-LAI.txt` là không đủ.
-- Không chạy `npm start` khi web đang chạy ngầm: trùng cổng 3000 và Zalo bị đăng nhập hai nơi.
-- Không ghi thẳng vào tệp SQLite khi web đang chạy. Cần đổi cài đặt thì sửa trong trang quản trị.
-- Muốn thử bản dở mà không ảnh hưởng web thật: chép code sang thư mục khác, chạy với `PORT` và `DATA_DIR` khác, không kết nối Zalo.
-- Phiên chạy trên mây (cloud) sửa được code và đẩy nhánh, nhưng không đưa lên web thật được. Bước 2-3 phải làm bằng phiên mở trong thư mục này trên máy tính.
+- Không chạy web ở thư mục trên máy Windows nữa. Muốn thử bản dở: chép code sang thư mục khác, chạy với `PORT` và `DATA_DIR` khác, không kết nối Zalo.
+- Không vào thẳng được điện thoại từ xa. Việc cần gõ trong Termux thì phải nhờ chủ dự án.
 
-## Lần đầu mở bằng Claude Code: nối thư mục với GitHub
-Thư mục này được chép bằng tệp nén nên có thể chưa có `.git`. Kiểm tra bằng `git status`; nếu chưa có thì chạy lần lượt, cách này giữ nguyên mọi tệp đang có, kể cả `data/` và `.env`:
+## Nối thư mục trên máy Windows với GitHub (đã làm)
+Thư mục đó được chép bằng tệp nén nên có thể chưa có `.git`. Kiểm tra bằng `git status`; nếu chưa có thì chạy lần lượt, cách này giữ nguyên mọi tệp đang có, kể cả `data/` và `.env`:
 
 ```
 git init
@@ -55,10 +53,9 @@ Máy chủ và phân quyền, trang quản trị, quét nhóm Zalo có tiến đ
 
 ## Việc còn dở
 1. Thử lại mục lấy tin cũ ở trên, còn lỗi thì sửa tiếp trong `server/zalo/zca-adapter.js`.
-2. Chuyển web sang điện thoại Android cũ (chủ dự án chọn ngày 26/12/2026, chỉ dùng cách miễn phí): Xiaomi Mi 9T Pro, MIUI 12.5.2, RAM 8 GB. Bộ cài đã xong, đã thử trên Termux trong Docker, **chưa thử trên điện thoại thật**. Cách làm ở README, mục "Chạy 24/7 trên điện thoại Android cũ". Trước khi chuyển, máy Windows phải đang chạy bản có mục "Máy đang chạy web". Chuyển xong thì sửa lại phần Hiện trạng và "Đưa bản sửa lên web thật" ở trên: từ lúc đó đẩy nhánh này là lên web thật.
-   Phương án khác, đang để đó: đăng ký Oracle Cloud bị từ chối ở bước cuối dù thẻ đã xác minh; chủ dự án đang nhờ Oracle hỗ trợ. Không tạo thêm tài khoản Oracle khác. Dự phòng: Google Cloud e2-micro (chưa thử web trên máy này; máy đặt ở Mỹ nên Zalo có thể đòi xác minh lại). Có máy chủ rồi thì dùng `CHUYEN-LEN-MAY-CHU.bat`, xem README.
+2. Theo dõi web trên điện thoại vài ngày đầu: MIUI có thể tự tắt Termux sau vài giờ tắt màn hình, chưa có số liệu thật. Chưa thử khởi động lại điện thoại thật.
+   Phương án dự phòng, đang để đó: đăng ký Oracle Cloud bị từ chối ở bước cuối dù thẻ đã xác minh; chủ dự án đang nhờ Oracle hỗ trợ. Không tạo thêm tài khoản Oracle khác. Chủ dự án chỉ dùng cách miễn phí; Google Cloud e2-micro tính tiền địa chỉ mạng nên đã loại.
 3. Tin tuyển dụng chỉ có ảnh: chưa đọc được chữ trong ảnh.
-4. Trước mắt nên đặt Windows không ngủ khi cắm điện.
 
 ## Rủi ro cần nhớ
 - `zca-js` không phải kênh chính thức của Zalo, tài khoản có thể bị khóa. Nên dùng Zalo phụ để quét.

@@ -125,7 +125,10 @@ test("Quét: chỉ nhóm được thêm, đếm đúng, báo cáo từng nhóm",
   const w = await boot(); const z = w.zalo;
   z.joined = [{ id: "A", name: "Nhóm A", member_count: 10 }, { id: "B", name: "Nhóm B", member_count: 5 }, { id: "C", name: "Nhóm Trống", member_count: 2 }, { id: "LA", name: "Nhóm Lạ", member_count: 99 }];
   assert.equal((await w.scan()).status, 409, "chưa có nhóm thì không quét");
+  const health = async () => (await w.call("GET", "/health")).data;
+  assert.equal((await health()).zalo, false, "chưa nối Zalo thì mục kiểm tra từ xa phải nói thật");
   await w.connect();
+  const h = await health(); assert.equal(h.zalo, true); assert.deepEqual(Object.keys(h).sort(), ["ok", "version", "zalo"], "mục này ai cũng xem được, không thêm gì khác");
   assert.equal((await w.addGroups(["KHONG-CO"])).status, 400);
   await w.addGroups(["A", "B", "C"]);
   const same = order({ code: "MS 5001", company: "Xưởng Trùng" });

@@ -30,7 +30,7 @@ Chủ dự án không biết lập trình. Trả lời bằng tiếng Việt, n�
 - Không bao giờ để hai máy cùng chạy web: hai dữ liệu tách đôi và Zalo bị nối hai nơi. `DA-CHUYEN-MAY-CHU.txt` và `CHO-MAY-MOI.json` trong `data/` là chốt chặn, đừng xóa khi máy kia còn chạy.
 - Không tạo `data/tu-cap-nhat.txt` trong thư mục đang được sửa trực tiếp: tự cập nhật dùng `git reset --hard`. Có sửa tay thì nó tự dừng, nhưng đừng dựa vào điều đó.
 - Nhật ký hiện ra ngoài phải qua `mask()` trong `server/machine.js`.
-- Kiểm tra bản sửa đã lên web chưa: `/api/health` trả `version` là 7 ký tự đầu của commit đang chạy.
+- Kiểm tra bản sửa đã lên web chưa: `/api/health` trả `version` là 7 ký tự đầu của commit đang chạy, `zalo` là đang nối Zalo hay không.
 
 ## Bản đồ
 | Phần | Nơi |
