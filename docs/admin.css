@@ -190,6 +190,8 @@ table.log td:last-child { min-width: 260px; overflow-wrap: anywhere; }
 @media (max-width: 1000px) { .cols3 { grid-template-columns: minmax(0, 1fr); } }
 .app-ver { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 
+.dlg-b .err { scroll-margin-bottom: 96px; } /* hàng nút dính ở đáy hộp thoại che mất dòng báo lỗi */
+
 /* ---------- Hai bên Đài Loan, Châu Âu ---------- */
 .side-list { display: flex; flex-direction: column; gap: 4px; flex: 1; }
 .side-brand small { display: block; font-size: 13px; font-weight: 600; color: #a9c4cb; margin-top: 2px; }
