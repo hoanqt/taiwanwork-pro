@@ -103,7 +103,7 @@ class ZcaSession {
     let index = 0, key = this.tempKey; this.tempKey = "";
     // Người dùng tích "Đồng bộ tin nhắn" lúc quét QR thì Zalo cho một khóa dùng một lần, gửi kèm để điện thoại không hỏi lại.
     const l = this.api.listener, line = { on: l.on.bind(l), off: l.off.bind(l), sendRequest: (cmd, sub, data, ms) => { if (cmd === REQUEST_SYNC && key) { data = { ...data, tempKey: key }; key = ""; } return l.sendRequest(cmd, sub, data, ms); } };
-    const run = (type, priority, queries) => runSyncSession(ctx, line, zproto, identity, { type, priority, queries, index: index++, deviceName: "Chrome - Windows", confirmTimeout: 120000, batchTimeout: 60000, onDeviceStatus: s => { if (steps[s]) onStep(steps[s]); } });
+    const run = (type, priority, queries) => runSyncSession(ctx, line, zproto, identity, { type, priority, queries, index: index++, deviceName: "Chrome - Windows", confirmTimeout: 180000, batchTimeout: 60000, onDeviceStatus: s => { if (steps[s]) onStep(steps[s]); } });
     const real = async ids => { const out = new Map(); for (const part of chunk([...ids], 50)) for (const [k, v] of Object.entries((await this.api.decryptGlobalID(part)).data || {})) if (v) out.set(k, String(v)); return out; };
 
     const list = await run("conversation", SyncTaskPriority.High, [{ partition: "", from, to: Number.MAX_SAFE_INTEGER, limit: LIMIT }]);

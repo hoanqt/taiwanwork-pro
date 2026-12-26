@@ -29,8 +29,13 @@ function faceOf(user, persona) {
   return persona === "ctv" ? "ctv" : "lao_dong";
 }
 
+const escapeRe = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Tên gọi thay cho mã đơn, ví dụ "Gia công may đế giày nhựa". Bỏ ngoặc tròn vì giao diện dùng ngoặc để tách nơi làm. */
+const orderName = o => { const t = String(o.title || "đơn này").replace(/\s*[（(][^）)]*[）)]/g, "").trim(); return `"${t.length > 70 ? `${t.slice(0, 70).replace(/\s+\S*$/, "")}...` : t}"`; };
+
 class Agent {
   constructor({ orders, db, settings, users, model = null, maxCallsPerDay = 500, now = Date.now, log = null }) {
+    this.orders = orders;
     Object.assign(this, { settings, model, now, log });
     this.tools = buildTools({ orders, db, settings, users, now });
     this.budget = new DailyBudget(maxCallsPerDay, now);
@@ -68,7 +73,7 @@ class Agent {
       if (risk.override) return this._done(ctx, `${note}Tôi chỉ hỗ trợ tìm và tư vấn đơn hàng Đài Loan. ${GREET[face]}`, "lan_can", started);
       if (risk.complaint) { this.tools.call("chuyen_can_bo", { ly_do: "khieu_nai" }, ctx); return this._done(ctx, note + HANDOFF.khieu_nai, "lan_can", started); }
       const wantsScript = face === "ctv" && /(khach|ung vien)/.test(fold(text)) && /(tra loi|noi sao|noi the nao)/.test(fold(text));
-      if (risk.promise && !wantsScript) return this._done(ctx, `${note}Không ai hứa trước được kết quả phỏng vấn, visa hay ngày bay; ai hứa chắc chắn thì anh/chị nên cẩn thận. Tôi có thể kiểm tra anh/chị có đủ điều kiện ghi trong đơn không: nhắn mã đơn kèm tuổi, chiều cao, cân nặng.`, "lan_can", started);
+      if (risk.promise && !wantsScript) return this._done(ctx, `${note}Không ai hứa trước được kết quả phỏng vấn, visa hay ngày bay; ai hứa chắc chắn thì anh/chị nên cẩn thận. Tôi có thể kiểm tra anh/chị có đủ điều kiện ghi trong đơn không: cho tôi biết đơn nào kèm tuổi, chiều cao, cân nặng.`, "lan_can", started);
     }
 
     if (this.model && this.budget.take()) {
@@ -119,8 +124,25 @@ class Agent {
     return this._out(ctx, reply, mode);
   }
 
+  /** Khách chưa đăng nhập không được thấy mã đơn: trong câu trả lời và bài soạn, mã được thay bằng tên đơn. */
+  _hideCodes(text, list) {
+    let t = String(text || "");
+    for (const o of [...list].sort((a, b) => b.code.length - a.code.length)) {
+      if (!o.code || !t.includes(o.code)) continue;
+      const g = this.orders.guestView(o), name = orderName(g), code = escapeRe(o.code), end = "(?![\\p{L}\\p{N}])";
+      if (o.title !== g.title) t = t.split(o.title).join(g.title); // tên đơn có lẫn mã
+      t = t.replace(new RegExp(` – ${code}${end}`, "gu"), "").replace(new RegExp(`${code}: ${escapeRe(g.title)}`, "gu"), () => name).replace(new RegExp(`${code}${end}`, "gu"), () => name);
+    }
+    return t;
+  }
+
   _out(ctx, reply, mode) {
-    const shown = ctx.orders || [];
+    let shown = ctx.orders || [];
+    if (!ctx.user) {
+      const all = this.orders.queryPublic({}); reply = this._hideCodes(reply, all);
+      if (ctx.draft) ctx.draft = { ...ctx.draft, text: this._hideCodes(ctx.draft.text, all) };
+      shown = shown.map(o => this.orders.guestView(o)).map(o => ({ ...o, ref: orderName(o) }));
+    } else shown = shown.map(o => ({ ...o, ref: o.code }));
     return {
       face: ctx.face, reply, mode, orders: shown, draft: ctx.draft || null, proposals: ctx.proposals || [], staff_orders: ctx.staff_orders || [], handoff: ctx.handoff || null,
       sources: (ctx.sources || []).filter((s, i, a) => a.findIndex(x => x.url === s.url) === i),

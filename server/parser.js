@@ -106,11 +106,11 @@ const cm = s => { const m = s.match(/^1m(\d{2})$/); const n = m ? 100 + Number(m
 const WHO = "(?:lao dong|cong nhan|nguoi|ban|be|em|ld|cn|suat|form|chi tieu|chi|anh|co)";
 const COUNT = new RegExp(`(\\d{1,3})\\s*[.,:;x*+)/(\\-–—\\s]{0,5}(?:${WHO}\\s*[.,:(\\-–—\\s]{0,3})?(nam|nu)(?![a-z])`, "g");
 /** Con số đứng ngay sau những chữ này là tuổi, cao, nặng, lương, mã đơn, ngày tháng, thời hạn... chứ không phải số người. */
-const NOT_PEOPLE = /(?:tuoi|cao|nang|kg|cm|luong|phi|thuong|ms|ma so|ma don|ma|don|stt|so nha|duong|khu|lo|ngay|thang|quy|gio|hop dong|hd|thoi han|gia han|kinh nghiem|dang co|hien co|da co|co san|phong|o chung|tren|duoi|tu|den|toi|chi tren|toi thieu|toi da)\s*[:.\-–(]?\s*(?:tu\s*)?$/;
+const NOT_PEOPLE = /(?:tuoi|cao|nang|kg|cm|luong|phi|thuong|ms|ma so|ma don|ma|don|stt|so nha|duong|khu|lo|ngay|thang|quy|gio|hop dong|hd|thoi han|gia han|kinh nghiem|dang co|hien co|da co|co san|xuong co|cty co|cong ty co|xuong dang co|phong|o chung|tren|duoi|tu|den|toi|chi tren|toi thieu|toi da)\s*[:.\-–(]?\s*(?:tu\s*)?$/;
 /** Chữ đứng sau "nam" cho biết đó không phải giới tính, chủ yếu là tin viết không dấu ("3 nam kinh nghiem") hoặc tên riêng. */
 const NOT_GENDER = /^\s*(?:kinh nghiem|tro len|lam viec|\/(?!\s*(?:\d{1,3}\s*)?nu)|\d{1,2} thang|dinh\b|phi\b|dau\b|bo\b|thanh\b|viet nam)/;
 
-function countPeople(text) {
+function countPeople(text, sum = false) {
   const found = {}, near = {};
   // "1. Nam cao 1m65 / 2. Sức khỏe tốt": đang đánh số thứ tự các gạch đầu dòng, không phải số người.
   const heads = text.split("\n").map(l => l.match(/^\W*(\d{1,2})\s*[.)/\-:]\s*(.*)$/)).filter(Boolean), numbered = new Set();
@@ -122,7 +122,7 @@ function countPeople(text) {
     const range = before.match(/(\d{1,3})\s*(?:-|–|~|den|toi)\s*$/); // "3-5 nam" là số người, "20-35, nam" là tuổi
     if (range ? Number(range[1]) >= 16 : /[\d.,/]$/.test(before) || (/[a-z]$/.test(before) && !/(?:^|[^a-z])(?:nam|nu)$/.test(before)) || NOT_PEOPLE.test(before)) continue;
     if (n < 1 || n > 500 || (m[2] === "nam" && NOT_GENDER.test(after)) || /^\s*(?:tuoi|\d{2}\s*(?:-|–|den|tuoi))/.test(after) && n >= 16) continue;
-    if (!(m[2] in found)) found[m[2]] = n;
+    if (!(m[2] in found)) found[m[2]] = n; else if (sum) found[m[2]] += n;
     // "5 nam nữ", "5 nam/nữ", "5 nam hoặc nữ": một con số cho cả hai.
     const pair = after.match(/^\s*(?:[,/&+\-]|va|hoac|hay)?\s*(nam|nu)(?![a-z])/); if (pair && pair[1] !== m[2]) near[pair[1]] = true;
   }
@@ -139,15 +139,19 @@ function countReversed(text) {
 
 function parseGenderSlots(slotLine, norm) {
   const scope = normalizeVi(String(slotLine || "").replace(/năm/giu, "nien"));
-  let rev = countReversed(scope), r = countPeople(scope);
+  // Trong dòng Số lượng thì cộng các nhóm lại: "1 nam hàn, 1 nam tiện" là 2 nam. Phần trong ngoặc thường chỉ nhắc lại nên để riêng.
+  const open = scope.replace(/\([^)]*\)/g, " "), outer = countPeople(open, true);
+  let rev = countReversed(scope), r = Object.keys(outer.found).length ? outer : countPeople(scope, true);
   if (!rev && !Object.keys(r.found).length && !/\d/.test(scope)) { rev = countReversed(norm); r = countPeople(norm); } // không có dòng Số lượng thì tìm trong cả tin
   const counts = rev || r.found, near = rev ? {} : r.near, src = scope || norm;
   const couples = src.match(/(\d{1,2})\s*(?:cap|doi)\b(?:\s*(?:vo chong|vc|nam nu))?/), both = "nam" in counts && "nu" in counts;
 
   let slots = null;
-  if (both) slots = counts.nam + counts.nu;
-  else if (couples) slots = Number(couples[1]) * 2 + (counts.nam || counts.nu || 0);
-  else if ("nam" in counts || "nu" in counts) slots = counts.nam || counts.nu;
+  // "02 nam hàn xì, 02 lđ kho": nhóm sau không ghi giới tính nhưng vẫn là người cần tuyển.
+  const extra = !rev && r === outer ? [...open.matchAll(new RegExp(`(?:,|;|\\+|\\bva\\b)\\s*(\\d{1,3})\\s*${WHO}(?![a-z])(?!\\s*[.,\\-]?\\s*(?:nam|nu)(?![a-z]))`, "g"))].filter(m => /\d\s*[^,;+]*(?:nam|nu)(?![a-z])/.test(open.slice(0, m.index))).reduce((t, m) => t + Number(m[1]), 0) : 0;
+  if (both) slots = counts.nam + counts.nu + extra;
+  else if (couples) slots = Number(couples[1]) * 2 + (counts.nam || counts.nu || 0) + extra;
+  else if ("nam" in counts || "nu" in counts) slots = (counts.nam || counts.nu) + extra;
   else {
     const m = scope.match(/(\d{1,3})(?!\s*(?:tuoi|-|–|cm|kg|%))/)
       || norm.match(new RegExp(`(?:can(?: tuyen| gap)?|tuyen(?: gap| dung)?|so luong|sl)\\s*[:\\-]?\\s*(\\d{1,3})\\s*(?:${WHO}|nam|nu)(?![a-z])`));
@@ -161,7 +165,7 @@ function parseGenderSlots(slotLine, norm) {
     const g = /(?:^|[^a-z])(nam|nu)(?![a-z])/.test(scope) ? scope : norm.replace(/\b\d+\s*nam\s*(?:kinh nghiem|\/)|(?:hop dong|hd|thoi han)[^\n]{0,12}\d\s*nam\b/g, " ").replace(/(viet|dai|mien|nhieu|ba|hai|ha|quang)\s+nam\b|\bnam\s+(?:dinh|dau|phi)\b/g, " ");
     male = /\bnam\b/.test(g); female = /\bnu\b/.test(g);
   }
-  return { slots, gender: male && female ? "Nam / Nữ" : male ? "Nam" : female ? "Nữ" : null };
+  return { slots, gender: male && female ? "Nam / Nữ" : male ? "Nam" : female ? "Nữ" : null, mixed: extra > 0 };
 }
 
 function parseOrder(rawText, { refTs = Date.now() } = {}) {
@@ -175,16 +179,19 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   const codeM = raw.match(/(?:^|[^\p{L}\p{N}])(MS|Mã(?:\s*số|\s*đơn)?)\s*[-:.]?\s*([A-Z]{0,4}[-.]?\d{1,6}[A-Z]?)(?![\p{L}\p{N}])/iu);
   const code = codeM ? `MS ${codeM[2].toUpperCase()}` : null;
 
-  const company = cut(labeled(lines, "tên\\s*công\\s*ty|công\\s*ty|cty|nhà\\s*máy|công\\s*xưởng|xưởng|chủ\\s*sử\\s*dụng") || companyInText(lines), 120);
+  const company = cut(labeled(lines, "tên\\s*công\\s*ty|công\\s*ty|cty|nhà\\s*máy|công\\s*xưởng|xưởng|chủ(?:\\s*sử\\s*dụng|\\s*thuê)?") || companyInText(lines), 120);
   const location = cut(labeled(lines, "địa\\s*điểm(?:\\s*làm\\s*việc)?|nơi\\s*làm\\s*việc|khu\\s*vực|địa\\s*chỉ|làm\\s*việc\\s*tại"), 160);
-  const work = cut(labeled(lines, "nội\\s*dung(?:\\s*công\\s*việc)?|công\\s*việc|mô\\s*tả(?:\\s*công\\s*việc)?|ngành\\s*nghề|ngành"), 400);
+  const trade = cut(labeled(lines, "ngành\\s*nghề|ngành"), 200), duty = cut(labeled(lines, "nội\\s*dung(?:\\s*công\\s*việc)?|(?:nd\\s*)?công\\s*việc|mô\\s*tả(?:\\s*công\\s*việc)?"), 400);
+  const product = cut(labeled(lines, "sản\\s*phẩm"), 120), vague = /^(cac |lam |theo |cong viec |nhung )*(cong viec )?(khac )?(do|theo|nghe|lam theo)( su)? (chu|sap xep|cong ty|xuong)[^,.;]{0,40}$/.test(normalizeVi(duty));
+  // "Các công việc do chủ sắp xếp" không nói gì cho người đọc, nên lấy sản phẩm làm ra khi có.
+  const work = vague && product ? cut(`Sản xuất ${product.charAt(0).toLowerCase()}${product.slice(1)}. ${duty.charAt(0).toUpperCase()}${duty.slice(1)}`, 400) : duty || trade;
   const slotLine = labeled(lines, "số\\s*lượng(?:\\s*tuyển)?|sl|cần\\s*tuyển|tuyển(?:\\s*dụng)?|chỉ\\s*tiêu");
   const otLine = labeled(lines, "tăng\\s*ca|làm\\s*thêm");
   const housing = labeled(lines, "phí\\s*ăn\\s*ở|ăn\\s*ở|ký\\s*túc\\s*xá|ktx|chế\\s*độ\\s*ăn\\s*ở|ăn\\s*uống");
   const fee = labeled(lines, "phí\\s*xuất\\s*cảnh|tổng\\s*(?:chi\\s*)?phí|chi\\s*phí|phí\\s*đi|phí");
   const interview = labeled(lines, "hình\\s*thức\\s*tuyển(?:\\s*dụng|\\s*chọn)?|hình\\s*thức(?:\\s*phỏng\\s*vấn)?|phỏng\\s*vấn");
   const require = labeled(lines, "yêu\\s*cầu(?:\\s*khác)?");
-  const contract = labeled(lines, "(?:thời\\s*hạn\\s*)?hợp\\s*đồng");
+  const contract = labeled(lines, "(?:thời\\s*hạn\\s*)?hợp\\s*đồng|thời\\s*hạn");
 
   // --- Khu vực ---
   let county = null;
@@ -198,13 +205,13 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
 
   // --- Ngành nghề: ưu tiên dòng công việc, sau đó cả tin ---
   let industry = null;
-  for (const t of [normalizeVi(work), noParens]) {
+  for (const t of [normalizeVi(trade), normalizeVi(work), noParens]) {
     const hit = t && INDUSTRY_KEYS.find(([, keys]) => keys.some(k => hasWord(t, k)));
     if (hit) { industry = hit[0]; break; }
   }
 
   const couple = /(cap vo chong|cap vc|vo chong|nhan vc)/.test(norm) ? !/(khong nhan|khong lay|ko nhan|ko lay) (cap )?(vo chong|vc)/.test(norm) : null;
-  let { slots, gender } = parseGenderSlots(slotLine, norm);
+  let { slots, gender, mixed } = parseGenderSlots(slotLine, norm);
   if (!gender && couple) gender = "Nam / Nữ";
 
   // --- Tuổi ---
@@ -226,6 +233,10 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   const pick = (re, f) => { const m = norm.match(re); return m ? f(m[1]) : null; };
   let height_male = pick(new RegExp(`\\bnam\\b[^\\n\\d]{0,20}${H}\\b`), cm);
   let height_female = pick(new RegExp(`\\bnu\\b[^\\n\\d]{0,20}${H}\\b`), cm);
+  // "Cao: 165/153, Nặng: 55/42" với đơn nhận cả hai giới: số trước là nam, số sau là nữ.
+  const duo = (label, lo, hi) => { const m = norm.match(new RegExp(`(?:${label})\\s*[:\\-]?\\s*(1m\\d{2}|\\d{2,3})\\s*(?:cm|kg)?\\s*/\\s*(1m\\d{2}|\\d{2,3})(?!\\d)`)), v = m && [m[1], m[2]].map(x => (x.startsWith("1m") ? cm(x) : Number(x))); return v && v[0] > v[1] && v.every(x => x >= lo && x <= hi) ? v : null; };
+  const tall = duo("chieu cao|cao", 135, 200), heavy = duo("can nang|nang", 35, 120);
+  if (tall) [height_male, height_female] = [gender === "Nữ" ? null : tall[0], gender === "Nam" ? null : tall[1]];
   if (height_male === null && height_female === null) {
     const h = pick(new RegExp(`(?:chieu cao|cao)\\s*[:\\-]?\\s*(?:tu|tren|toi thieu|>=?|≥)?\\s*${H}\\b`), cm);
     if (gender !== "Nữ") height_male = h;
@@ -233,6 +244,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   }
   let weight_male = pick(new RegExp(`\\bnam\\b[^\\n]{0,40}?\\b${W}`), Number);
   let weight_female = pick(new RegExp(`\\bnu\\b[^\\n]{0,40}?\\b${W}`), Number);
+  if (heavy) [weight_male, weight_female] = [gender === "Nữ" ? null : heavy[0], gender === "Nam" ? null : heavy[1]];
   if (weight_male === null && weight_female === null) {
     const w = pick(new RegExp(`(?:can nang|nang)\\s*[:\\-]?\\s*(?:tu|tren|toi thieu|>=?|≥)?\\s*${W}`), Number);
     if (gender !== "Nữ") weight_male = w;
@@ -248,7 +260,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   const accepts_tattoo = tri(new RegExp(`${neg}(?:co )?(?:hinh )?[xs]am\\b`), /(?:nhan|lay|chap nhan|duoc)\s*(?:ca |nguoi )?(?:co )?(?:hinh )?[xs]am\b|xam (?:kin|lo|tu do|ok|nho)/);
   const accepts_short = tri(new RegExp(`${neg}(?:nguoi )?thap`), /thap be|(?:nhan|lay) (?:nguoi )?thap|khong (?:yeu cau|quan trong) (?:chieu cao|ngoai hinh)/);
   const accepts_returnee = tri(/chi (?:nhan|lay) (?:lao dong )?di moi|(?:khong|ko) (?:nhan|lay) (?:nguoi )?(?:di ve roi|dvr|tai xuat)/, /di (?:dai loan )?ve roi|\bdvr\b|tai xuat/);
-  const experience_required = tri(/(?:khong|ko|chua) (?:can|yeu cau|bat buoc|co)? ?(?:co )?kinh nghiem|khong can kn/, /(?:bat buoc|yeu cau|can|uu tien|phai) (?:co )?(?:it nhat )?(?:\d+ (?:nam|nien) )?(?:kinh nghiem|kn|tay nghe)|co kinh nghiem/);
+  const experience_required = tri(/(?:khong|ko|chua) (?:can|yeu cau|bat buoc|co)? ?(?:co )?kinh nghiem|khong can kn/, /(?:bat buoc|yeu cau|can|phai) (?:co )?(?:it nhat )?(?:\d+ (?:nam|nien) )?(?:kinh nghiem|kn|tay nghe)|(?<!uu tien )(?<!uu tien nguoi )(?<!uu tien ld )(?<!uu tien lao dong )(?<!neu )co kinh nghiem/);
 
   // --- Lương: chỉ lấy số có ghi trong tin ---
   let base = null;
@@ -269,9 +281,9 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   const otN = normalizeVi(overtime_text);
   let overtime_hours = null;
   const om = otN.match(/(\d{2,3})\s*(?:(?:-|–|~|den)\s*(\d{2,3}))?\s*(?:gio|tieng|h)\b/);
-  const od = otN.match(/(?<!\d)(\d)\s*(?:(?:-|–|~|den)\s*(\d))?\s*(?:gio|tieng|h)\b/);
+  const od = otN.match(/(?<!\d)(\d)\s*(?:(?:-|–|~|den)\s*(\d))?\s*(?:gio|tieng|h)\b/), perMonth = od && /^\s*(?:\/|moi|mot|1)?\s*thang/.test(otN.slice(od.index + od[0].length));
   if (om) overtime_hours = Math.round((Number(om[1]) + Number(om[2] || om[1])) / 2);
-  else if (od) overtime_hours = Math.round((Number(od[1]) + Number(od[2] || od[1])) / 2 * 24);
+  else if (od) overtime_hours = Math.round((Number(od[1]) + Number(od[2] || od[1])) / 2 * (perMonth ? 1 : 24));
 
   const fast_visa = /(dong visa luon|day du giay to|bay ngay|bay nhanh)/.test(norm);
   const urgent = fast_visa || /(tuyen gap|can gap|chot gap|gap gap|don gap|thi ngay)/.test(norm);
@@ -282,7 +294,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
 
   // --- Tiêu đề ---
   let title;
-  const shortWork = cut(work.replace(/[（(][^）)]*[）)]/g, "").replace(/\s+/g, " ").trim(), 60);
+  const shortWork = cut((trade || (vague && product ? `Sản xuất ${product.charAt(0).toLowerCase()}${product.slice(1)}` : work)).replace(/[（(][^）)]*[）)]/g, "").replace(/\s+/g, " ").trim(), 60);
   if (company) title = `${/^(công ty|cty|nhà máy|xưởng|viện|trang trại|gia đình|nông trại)/iu.test(company) ? "" : "Công ty "}${company}${shortWork ? ` — ${shortWork}` : ""}`;
   else if (shortWork) title = `${shortWork}${county || region ? ` — ${county || region}` : ""}`;
   else {
@@ -298,7 +310,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
     overtime_hours: overtime_hours !== null && overtime_hours <= 200 ? overtime_hours : null,
     overtime_text: cut(overtime_text, 200), housing_text: cut(housing, 200), fee_text: cut(fee, 200), contract_text: cut(contract, 100),
     interview_type: cut(interview, 120), interview_date, deadline, approval_no: approval ? approval[0].replace(/\s+/g, "") : "",
-    fast_visa, urgent, requirements: cut(require, 300), summary: cut(work || pub.replace(/\n+/g, " • "), 500),
+    fast_visa, urgent, requirements: cut(require, 300), summary: cut(`${mixed ? `Tuyển ${slotLine}. ` : ""}${work || pub.replace(/\n+/g, " • ")}`, 500),
     closed_notice, other_market: detectOtherMarket(norm, region)
   };
 }
@@ -335,4 +347,7 @@ function splitOrders(rawText) {
   return [text];
 }
 
-module.exports = { parseOrder, splitOrders, stripContacts, normalizeVi, COUNTY_KEYS, INDUSTRY_KEYS, hasWord, orderSignals };
+/** Tăng số này khi sửa cách đọc tin: lúc khởi động, đơn quét từ Zalo mà chưa ai sửa tay sẽ được đọc lại. */
+const PARSER_VERSION = 2;
+
+module.exports = { PARSER_VERSION, parseOrder, splitOrders, stripContacts, normalizeVi, COUNTY_KEYS, INDUSTRY_KEYS, hasWord, orderSignals };

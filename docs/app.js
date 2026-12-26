@@ -27,11 +27,16 @@ const FILTERS = {
 
 const $ = id => document.getElementById(id);
 
+/** Admin, cán bộ đã đăng nhập trên máy này thì máy chủ trả kèm mã đơn. Khách không có mã nên mọi chỗ hiện mã tự ẩn. */
+function staffToken() { try { return localStorage.getItem("tw_phien") || ""; } catch { return ""; } }
+const codeChip = (o, cls = "order-code") => (o.code ? `<span class="${cls}">${esc(o.code)}</span>` : "");
+const shortName = o => { const t = String(o.title || "").replace(/\s*[（(][^）)]*[）)]/g, "").trim(); return t.length > 60 ? `${t.slice(0, 60).replace(/\s+\S*$/, "")}...` : t; };
+
 async function api(url, options = {}) {
   if (NO_SERVER) throw new Error("Web chưa được nối với máy chủ.");
   let res;
   try {
-    res = await fetch(API_BASE + url, { ...options, headers: { ...(options.body ? { "Content-Type": "application/json" } : {}) } });
+    res = await fetch(API_BASE + url, { ...options, headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(url.startsWith("/api/public/orders") && staffToken() ? { Authorization: `Bearer ${staffToken()}` } : {}) } });
   } catch { throw new Error("Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại."); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { const err = new Error(data.error || "Máy chủ đang bận, vui lòng thử lại."); err.status = res.status; throw err; }
@@ -110,7 +115,7 @@ async function openContact(orderId, officerId) {
     const o = orderId ? findOrder(orderId) : null;
     $("call-modal-body").innerHTML = `
       <p style="margin:0;"><strong style="font-size:16px;">${esc(c.name)}</strong></p>
-      ${o ? `<p style="margin:0;color:var(--text-muted);font-size:14px;">Khi liên hệ, đọc mã đơn <strong>${esc(o.code)}</strong>.</p>` : ""}
+      ${o ? `<p style="margin:0;color:var(--text-muted);font-size:14px;">Khi liên hệ, ${o.code ? `đọc mã đơn <strong>${esc(o.code)}</strong>` : `nói tên đơn <strong>${esc(shortName(o))}</strong>`}.</p>` : ""}
       ${[c, ...(c.more || [])].map(phoneBlock).join("")}`;
   } catch (err) { $("call-modal-body").innerHTML = `<p style="margin:0;">${esc(err.message)}</p>`; }
 }
@@ -326,7 +331,7 @@ function renderSpotlight() {
       <div class="spot-row${top3 ? " spot-row-top3" : ""}" onclick="openDetail(${o.id})" role="button" tabindex="0" onkeydown="if(event.key==='Enter')openDetail(${o.id})">
         <span class="rank-num${top3 ? "" : " rank-num-std"}">${idx + 1}</span>
         <div class="spot-info">
-          <div class="spot-line1"><span class="spot-code">${esc(o.code)}</span><span class="spot-name">${esc(o.title)}</span></div>
+          <div class="spot-line1">${codeChip(o, "spot-code")}<span class="spot-name">${esc(o.title)}</span></div>
           <div class="spot-line2"><span>📍 ${esc(o.county || o.region || "Đài Loan")}</span><span>• ${esc(peopleText(o))}</span>${flags.length ? `<span class="spot-flags">• ${esc(flags.join(" · "))}</span>` : ""}</div>
         </div>
         <div class="spot-right">
@@ -587,6 +592,7 @@ async function loadOrders() {
   try {
     const data = await api(`/api/public/orders?${params.toString()}`);
     ALL_ORDERS_CACHE = data.orders || [];
+    if (data.staff) document.querySelectorAll(".login-link span").forEach(e => { e.textContent = "Quản trị"; });
     renderOrders(ALL_ORDERS_CACHE);
     if (!hasFilter) {
       SPOTLIGHT_ORDERS_CACHE = ALL_ORDERS_CACHE.slice();
@@ -632,7 +638,7 @@ function phoneCard(o) {
   const income = known(o.total_income_min_ntd);
   return `
     <article class="card order-card m-card${closed ? " is-closed" : ""}" data-id="${o.id}" onclick="openDetail(${o.id})">
-      <div class="m-top"><span class="order-code">${esc(o.code)}</span><span class="m-place">📍 ${esc([o.county, o.region].filter(Boolean).join(", ") || "Đài Loan")}</span>${o.status === "open" ? "" : statusBadge(o.status)}</div>
+      <div class="m-top">${codeChip(o)}<span class="m-place">📍 ${esc([o.county, o.region].filter(Boolean).join(", ") || "Đài Loan")}</span>${o.status === "open" ? "" : statusBadge(o.status)}</div>
       <h3 class="order-title">${esc(o.title)}</h3>
       <div class="m-pay">
         <div><span>Lương cơ bản</span><b class="tabular">${esc(moneyPrimary(o.base_salary_ntd))}</b><small class="tabular">${known(o.base_salary_ntd) ? esc(CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd)) : "Hỏi cán bộ"}</small></div>
@@ -664,7 +670,7 @@ function renderOrders(list) {
     <article class="card order-card" data-id="${o.id}">
       <div>
         <div class="order-head">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;"><span class="order-loc">📍 ${esc(placeText(o))}</span><span class="order-code">${esc(o.code)}</span></div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;"><span class="order-loc">📍 ${esc(placeText(o))}</span>${codeChip(o)}</div>
           ${statusBadge(o.status)}
         </div>
         <h3 class="order-title" onclick="openDetail(${o.id})">${esc(o.title)}</h3>
@@ -693,7 +699,7 @@ function openDetail(id) {
   const o = findOrder(id);
   if (!o) return;
   $("detail-head").innerHTML = `<div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px;"><span class="order-loc">📍 ${esc(placeText(o))}</span><span class="order-code">${esc(o.code)}</span>${statusBadge(o.status)}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px;"><span class="order-loc">📍 ${esc(placeText(o))}</span>${codeChip(o)}${statusBadge(o.status)}</div>
       <h3 style="margin:0;font-size:18px;line-height:1.35;">${esc(o.title)}</h3>
     </div><button class="close-x" onclick="closeModal('detail-modal')" aria-label="Đóng">×</button>`;
   const rows = [["Nhà máy / chủ sử dụng", o.company_name], ["Địa điểm", o.location_detail || placeText(o)], ["Công việc", o.summary], ["Yêu cầu", o.requirements], ["Tăng ca", o.overtime_text], ["Ăn ở", o.housing_text], ["Chi phí", o.fee_text], ["Hợp đồng", o.contract_text], ["Hình thức tuyển", o.interview_type], ["Ngày phỏng vấn", vnDate(o.interview_date)], ["Hạn nộp hồ sơ", vnDate(o.deadline)], ["Số phiếu chấp thuận", o.approval_no]];
@@ -715,8 +721,8 @@ function copyCTV(id) {
   const o = findOrder(id);
   if (!o) return;
   const line = (k, v) => (v ? `${k}: ${v}` : null);
-  copyText([`${o.code} – ${o.title}`, line("Nơi làm việc", placeText(o)), line("Tuyển", peopleText(o)), known(o.age_min) || known(o.age_max) ? line("Tuổi", rangeText(o.age_min, o.age_max, "tuổi")) : null, known(o.base_salary_ntd) ? line("Lương cơ bản", `${fmtNtd(o.base_salary_ntd)}/tháng, chưa gồm tăng ca`) : null,
-    line("Tăng ca", o.overtime_text), line("Ăn ở", o.housing_text), line("Chi phí", o.fee_text), line("Hình thức tuyển", o.interview_type), line("Hạn nộp hồ sơ", vnDate(o.deadline))].filter(Boolean).join("\n"), `Đã sao chép tin đơn ${o.code}`);
+  copyText([o.code ? `${o.code} – ${o.title}` : o.title, line("Nơi làm việc", placeText(o)), line("Tuyển", peopleText(o)), known(o.age_min) || known(o.age_max) ? line("Tuổi", rangeText(o.age_min, o.age_max, "tuổi")) : null, known(o.base_salary_ntd) ? line("Lương cơ bản", `${fmtNtd(o.base_salary_ntd)}/tháng, chưa gồm tăng ca`) : null,
+    line("Tăng ca", o.overtime_text), line("Ăn ở", o.housing_text), line("Chi phí", o.fee_text), line("Hình thức tuyển", o.interview_type), line("Hạn nộp hồ sơ", vnDate(o.deadline))].filter(Boolean).join("\n"), `Đã sao chép tin đơn${o.code ? ` ${o.code}` : ""}`);
 }
 
 async function loadOfficers() {
@@ -785,7 +791,7 @@ function aboutCard(id) {
   CHAT_ABOUT = id; CHAT_CONTEXT = { ...CHAT_CONTEXT, focus_id: id };
   const asks = [CHAT_PERSONA === "ctv" ? ["Soạn tin đăng đơn này", "post"] : ["Tôi có đủ điều kiện không?", "fit"], ["Ăn ở", "food"], ["Chi phí", "fee"], ["Tăng ca", "ot"]];
   bubble("assistant", `Anh/chị đang xem đơn này, muốn hỏi gì ạ?
-    <div class="chat-order"><div class="co-top"><b>${esc(o.code)}</b><span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div>${known(o.base_salary_ntd) ? `<div class="co-pay tabular">${esc(moneyPrimary(o.base_salary_ntd))} <span>lương cơ bản</span></div>` : ""}</div>
+    <div class="chat-order"><div class="co-top">${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div>${known(o.base_salary_ntd) ? `<div class="co-pay tabular">${esc(moneyPrimary(o.base_salary_ntd))} <span>lương cơ bản</span></div>` : ""}</div>
     <div class="about-asks">${asks.map(([t, k]) => `<button type="button" onclick="askOrder(${id},'${k}')">${esc(t)}</button>`).join("")}</div>`).classList.add("msg-wide");
   suggestions([[CHAT_PERSONA === "ctv" ? "Tìm cho ứng viên khác" : "Tìm đơn hợp với tôi", chatForm], ["Câu hỏi khác", () => setPersona(CHAT_PERSONA)]]);
   return true;
@@ -819,13 +825,13 @@ function chatForm() {
 function chatPickPost() {
   const list = SPOTLIGHT_ORDERS_CACHE.filter(o => o.status !== "closed").slice(0, 6);
   if (!list.length) return bubble("assistant", "Hiện chưa có đơn nào đang tuyển để soạn tin.");
-  bubble("assistant", `Anh/chị chọn đơn cần soạn tin:<div class="chat-pick">${list.map(o => `<button type="button" onclick="askOrder(${o.id},'post')"><b>${esc(o.code)}</b> ${esc(o.title)}</button>`).join("")}</div>`).classList.add("msg-wide");
+  bubble("assistant", `Anh/chị chọn đơn cần soạn tin:<div class="chat-pick">${list.map(o => `<button type="button" onclick="askOrder(${o.id},'post')">${o.code ? `<b>${esc(o.code)}</b> ` : ""}${esc(o.title)}</button>`).join("")}</div>`).classList.add("msg-wide");
 }
-/** Hỏi về một đơn: gửi số thứ tự nội bộ (#id) để trợ lý tìm đúng đơn, màn hình thì hiện mã đơn. */
+/** Hỏi về một đơn: gửi số thứ tự nội bộ (#id) để trợ lý tìm đúng đơn, màn hình thì hiện tên đơn, hoặc mã nếu là cán bộ. */
 function askOrder(id, kind) {
   const o = findOrder(id); if (!o) return;
   const q = { fit: ["Tôi có đủ điều kiện đơn", "không?"], post: ["Soạn tin Zalo đơn", ""], food: ["Ăn ở đơn", "thế nào?"], fee: ["Chi phí đơn", "thế nào?"], ot: ["Tăng ca đơn", "thế nào?"] }[kind];
-  sendChat(`${q[0]} #${id} ${q[1]}`.trim(), `${q[0]} ${o.code} ${q[1]}`.trim());
+  sendChat(`${q[0]} #${id} ${q[1]}`.trim(), `${q[0]} ${o.code || `"${shortName(o)}"`} ${q[1]}`.trim());
 }
 
 function suggestions(list) {
@@ -850,7 +856,7 @@ const textHtml = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").re
 
 /** Thẻ đơn trong khung chat. Lý do phù hợp lấy từ câu trả lời của trợ lý nên không lặp lại hai lần. */
 function chatOrder(o, why) {
-  return `<div class="chat-order"><div class="co-top"><b>${esc(o.code)}</b><span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div><div class="co-pay tabular">${known(o.base_salary_ntd) ? `${esc(moneyPrimary(o.base_salary_ntd))} <span>${esc(CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd))}</span>` : "Lương: hỏi cán bộ"}</div>${why ? `<div class="co-why">${esc(why)}</div>` : ""}
+  return `<div class="chat-order"><div class="co-top">${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(o.county || o.region || "Đài Loan")}</span></div><div class="co-title">${esc(o.title)}</div><div class="co-pay tabular">${known(o.base_salary_ntd) ? `${esc(moneyPrimary(o.base_salary_ntd))} <span>${esc(CURRENCY_MODE === "ntd" ? fmtVnd(o.base_salary_ntd) : fmtNtd(o.base_salary_ntd))}</span>` : "Lương: hỏi cán bộ"}</div>${why ? `<div class="co-why">${esc(why)}</div>` : ""}
     <div class="co-act"><button type="button" class="btn btn-outline" onclick="openDetail(${o.id})">Chi tiết</button><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>`;
 }
 function handoffHtml(h) {
@@ -873,7 +879,7 @@ async function sendChat(text, shown = text) {
     if (round !== CHAT_ROUND) return;
     CHAT_CONTEXT = r.context; CHAT_HISTORY.push({ role: "user", text }, { role: "assistant", text: r.reply });
     for (const o of r.orders) if (!findOrder(o.id)) CHAT_ORDERS.push(o);
-    const why = {}, lines = r.reply.split("\n").filter(l => { const m = /^(\d)\. (.+?) \(.*?\): (.*)$/.exec(l), o = m && r.orders[m[1] - 1]; if (!o || o.code !== m[2]) return true; why[o.id] = m[3].replace(/;?\s*lương cơ bản [\d.]+ NT\$ \((.+?)\)/, ". Lưu ý: $1").replace(/;?\s*lương cơ bản [\d.]+ NT\$/, "").replace(/^đang tuyển(?=\.|$)/, "").replace(/^[.;\s]+/, ""); return false; });
+    const why = {}, lines = r.reply.split("\n").filter(l => { const m = /^(\d)\. (.+?) \(.*?\): (.*)$/.exec(l), o = m && r.orders[m[1] - 1]; if (!o || o.ref !== m[2]) return true; why[o.id] = m[3].replace(/;?\s*lương cơ bản [\d.]+ NT\$ \((.+?)\)/, ". Lưu ý: $1").replace(/;?\s*lương cơ bản [\d.]+ NT\$/, "").replace(/^đang tuyển(?=\.|$)/, "").replace(/^[.;\s]+/, ""); return false; });
     let html = textHtml(lines.join("\n"));
     if (r.draft) { CHAT_DRAFTS.push(r.draft.text); html += `<pre class="chat-draft">${esc(r.draft.text)}</pre><button type="button" class="btn btn-brand chat-copy" onclick="copyText(CHAT_DRAFTS[${CHAT_DRAFTS.length - 1}],'Đã sao chép, anh/chị dán vào Zalo')">Sao chép tin</button>`; }
     else html += r.orders.slice(0, 3).map(o => chatOrder(o, why[o.id])).join("");
@@ -912,7 +918,7 @@ function voiceFail(v, code) { if (VOICE !== v) return; v.failed = true; clearTim
 function listen(about) {
   const rec = new SpeechRec(), v = VOICE = { rec, about, text: "", failed: false }, o = about && findOrder(about);
   rec.lang = "vi-VN"; rec.interimResults = true; rec.maxAlternatives = 1;
-  voiceState("wait", o ? `Đang nghe về đơn ${o.code}` : "Tôi đang nghe", `<p class="vs-help">Anh/chị nói bình thường, ví dụ</p>${(o ? ["Đơn này ăn ở thế nào?", "Tôi 35 tuổi có đi được không?"] : ["Nam 28 tuổi, cao 1 mét 65, muốn đi Đài Trung", "Có đơn nào cho vợ chồng không?"]).map(t => `<p class="vs-eg">${esc(t)}</p>`).join("")}`);
+  voiceState("wait", o ? (o.code ? `Đang nghe về đơn ${o.code}` : "Đang nghe về đơn này") : "Tôi đang nghe", `<p class="vs-help">Anh/chị nói bình thường, ví dụ</p>${(o ? ["Đơn này ăn ở thế nào?", "Tôi 35 tuổi có đi được không?"] : ["Nam 28 tuổi, cao 1 mét 65, muốn đi Đài Trung", "Có đơn nào cho vợ chồng không?"]).map(t => `<p class="vs-eg">${esc(t)}</p>`).join("")}`);
   rec.onresult = e => { if (VOICE !== v) return; v.text = Array.from(e.results, r => r[0].transcript).join(" ").replace(/\s+/g, " ").trim(); if (v.text) voiceState("hear", $("vs-state").textContent, `<p class="vs-said">${esc(v.text)}</p>`); };
   rec.onstart = () => clearTimeout(v.timer);
   rec.onerror = e => { if (e.error !== "aborted") voiceFail(v, e.error); };
@@ -938,7 +944,7 @@ async function sendVoice({ text, about }) {
 let AGENT_ON = false, DOCK_ORDER = null;
 function drawDock() {
   const o = DOCK_ORDER && findOrder(DOCK_ORDER), dock = $("dock");
-  $("dock-title").textContent = o ? `Hỏi đơn ${o.code}` : "Trợ lý tìm đơn";
+  $("dock-title").textContent = o ? (o.code ? `Hỏi đơn ${o.code}` : "Hỏi về đơn này") : "Trợ lý tìm đơn";
   $("dock-sub").textContent = o ? o.title : SpeechRec ? "Nói hoặc gõ để hỏi" : "Chọn tuổi, nơi muốn đi";
   if (!SpeechRec) $("dock-mic").innerHTML = `${AGENT_ICONS.find}<span>Tìm giúp</span>`;
   dock.classList.toggle("on-order", !!o);

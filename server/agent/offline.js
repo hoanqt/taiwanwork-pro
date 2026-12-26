@@ -41,7 +41,7 @@ const FIELD_RULES = [
 
 const HANDOFF = {
   khan_cap: "Anh/chị hãy ưu tiên an toàn của mình trước.",
-  khieu_nai: "Việc này cần người có trách nhiệm xử lý, tôi không trả lời thay được. Anh/chị bấm nút liên hệ bên dưới, chuẩn bị sẵn tên, mã đơn, ngày nộp tiền và ảnh phiếu thu nếu có.",
+  khieu_nai: "Việc này cần người có trách nhiệm xử lý, tôi không trả lời thay được. Anh/chị bấm nút liên hệ bên dưới, chuẩn bị sẵn họ tên, tên đơn, ngày nộp tiền và ảnh phiếu thu nếu có.",
   yeu_cau_gap_nguoi: "Anh/chị bấm nút liên hệ bên dưới để nói chuyện trực tiếp với cán bộ.",
   can_thong_tin: "Phần này tôi chưa có nội dung chính thức nên không trả lời thay. Anh/chị bấm nút liên hệ để hỏi cán bộ."
 };
@@ -106,7 +106,7 @@ function answer(message, ctx, tools) {
 
   // ---------- Soạn bài đăng ----------
   if (face !== "lao_dong" && /(viet|soan|lam|tao|lay|xin|cho (?:em|toi|minh)|gui)\b.{0,25}\b(bai|tin|content|noi dung dang|caption)/.test(s)) {
-    if (ref.ambiguous || !ref.order) return "Anh/chị muốn soạn bài cho đơn nào? Gửi mã đơn giúp tôi, ví dụ: soạn tin Zalo đơn MS 0053.";
+    if (ref.ambiguous || !ref.order) return staff ? "Anh/chị muốn soạn bài cho đơn nào? Gửi mã đơn giúp tôi, ví dụ: soạn tin Zalo đơn MS 0053." : "Anh/chị muốn soạn bài cho đơn nào? Mở đơn đó trên web rồi bấm Hỏi về đơn này, hoặc tìm đơn trước rồi nhắn \"soạn tin đơn số 1\".";
     const r = call("soan_tin_dang", { ma_don: ref.order.code, kenh: /(facebook|fb|fanpage)/.test(s) ? "facebook" : "zalo" });
     return `Bài đăng cho đơn ${ref.order.code} ở khung bên dưới, chỉ dùng thông tin có trong đơn.${r.con_thieu.length ? ` Đơn chưa ghi ${list(r.con_thieu)}, nên hỏi cán bộ trước khi khách hỏi tới.` : ""}${r.canh_bao_luong ? ` Lưu ý: ${r.canh_bao_luong}` : ""}`;
   }
@@ -139,7 +139,7 @@ function answer(message, ctx, tools) {
   // ---------- Hỏi về một đơn ----------
   if (/(so sanh|khac nhau|don nao (?:tot|hon|ngon|nen))/.test(s) && ctx.lastOrderIds.length >= 2) return compare(ctx, tools);
   const eligible = /(di duoc (?:khong|ko|don)|du dieu kien|co (?:hop|phu hop|duoc nhan|nhan (?:em|toi|chau|minh)) |nhan (?:em|toi|minh) khong|hop (?:voi )?(?:em|toi|minh) khong|co di duoc|\bdi .{0,25}duoc khong)/.test(s + " ");
-  if (ref.ambiguous) return "Anh/chị muốn hỏi đơn nào trong danh sách vừa rồi? Nhắn giúp tôi mã đơn hoặc \"đơn số 1\".";
+  if (ref.ambiguous) return "Anh/chị muốn hỏi đơn nào trong danh sách vừa rồi? Nhắn giúp tôi \"đơn số 1\", \"đơn số 2\".";
   if (ref.order && (ref.explicit || eligible)) {
     const o = ref.order; ctx.focusId = o.id; ctx.orders = [o];
     if (eligible) { ctx.profile = mergeProfile(ctx.profile, crit); return eligibility(call("kiem_tra_phu_hop", { ma_don: o.code, ho_so: ctx.profile }), o, ctx); }

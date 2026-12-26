@@ -1,6 +1,6 @@
 const { AppError } = require("./errors");
 const { isUniqueError } = require("./db");
-const { splitOrders, parseOrder } = require("./parser");
+const { splitOrders, parseOrder, PARSER_VERSION } = require("./parser");
 const { contentKey } = require("./dedup");
 const { cleanInput, vnToday } = require("./orders");
 const { wageWarning } = require("./agent/knowledge");
@@ -19,6 +19,27 @@ class ScanService {
     // Máy chủ tắt giữa chừng: lần quét đang dở được đánh dấu lại, phần đã xử lý vẫn giữ.
     const n = db.run("UPDATE scans SET status='interrupted', finished_at=?, message='Máy chủ khởi động lại khi đang quét' WHERE status='running'", new Date().toISOString()).changes;
     if (n) db.run("UPDATE scan_groups SET status='cancelled' WHERE status IN ('waiting','fetching','fetched','processing')");
+  }
+
+  /**
+   * Cách đọc tin vừa được sửa thì đọc lại các đơn đã quét. Chỉ đụng tới đơn chưa ai sửa tay (version 1) và chỉ sửa thông tin đọc từ tin;
+   * trạng thái, cán bộ phụ trách, mã đơn giữ nguyên. Ô bắt buộc không bao giờ bị làm trống.
+   */
+  rereadOrders() {
+    if (Number(this.settings.getRaw("parser_version")) === PARSER_VERSION) return 0;
+    let n = 0;
+    for (const o of this.db.all("SELECT * FROM orders WHERE source='zalo' AND version=1 AND status IN ('published','pending') AND raw_text<>''")) {
+      try {
+        const row = cleanInput(parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() })), next = {}, before = {};
+        for (const [k, v] of Object.entries(row)) { const val = typeof v === "boolean" ? Number(v) : v ?? null; if (k === "code" || !(k in o) || val === o[k]) continue; if (["title", "region", "industry", "total_slots", "base_salary_ntd"].includes(k) && !val) continue; before[k] = o[k]; next[k] = val; }
+        if (!Object.keys(next).length) continue;
+        this.db.tx(() => { this.db.update("orders", { ...next, content_key: contentKey({ ...o, ...next }), updated_at: new Date(this.now()).toISOString() }, "id=?", o.id); this.audit.write(null, "Đọc lại đơn theo cách đọc mới", `${o.code} (#${o.id})`, before, next); });
+        n++;
+      } catch (err) { this.onLog(`Đọc lại đơn ${o.code} lỗi:`, err.message); }
+    }
+    this.settings.setRaw("parser_version", String(PARSER_VERSION));
+    if (n) this.onInfo(`Đã đọc lại ${n} đơn theo cách đọc mới`);
+    return n;
   }
 
   _history() {

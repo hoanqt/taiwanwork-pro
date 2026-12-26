@@ -14,13 +14,14 @@ const LOGIN_AT = "zalo_login_at";
 const PHONE_STEPS = {
   calling: "Đang gọi tới điện thoại đang đăng nhập Zalo...",
   sleeping: "Điện thoại chưa mở Zalo. Mở ứng dụng Zalo trên điện thoại lên giúp tôi.",
-  confirm: "Điện thoại đang hỏi. Mở Zalo trên điện thoại và bấm đồng ý đồng bộ tin nhắn.",
+  confirm: "Điện thoại đang hỏi. Mở Zalo trên điện thoại, hiện hộp \"Đồng bộ tin nhắn\" thì bấm Đồng bộ ngay. Có 3 phút để bấm.",
   receiving: "Điện thoại đã đồng ý, đang nhận tin..."
 };
 const PHONE_ERRORS = [
   [/rejected/, "Yêu cầu đã bị từ chối trên điện thoại. Bấm thử lại và chọn đồng ý."], [/cancelled/, "Việc đồng bộ đã bị hủy trên điện thoại."],
   [/busy/, "Điện thoại đang đồng bộ với một máy khác. Chờ vài phút rồi thử lại."], [/storage/, "Điện thoại sắp hết bộ nhớ nên không đồng bộ được."], [/logged out/, "Điện thoại đã đăng xuất Zalo."],
-  [/not confirmed|did not answer|did not come back/, "Điện thoại không trả lời. Mở sẵn ứng dụng Zalo trên điện thoại, để màn hình sáng, rồi thử lại."],
+  [/not confirmed/, "Hết 3 phút mà trên điện thoại chưa bấm Đồng bộ ngay. Mở sẵn Zalo trên điện thoại rồi bấm quét lại, hộp hỏi sẽ hiện trong Zalo."],
+  [/did not answer|did not come back/, "Điện thoại không trả lời. Mở sẵn ứng dụng Zalo trên điện thoại, để màn hình sáng, rồi thử lại."],
   [/stopped sending/, "Điện thoại ngừng gửi giữa chừng. Giữ Zalo mở trên màn hình và thử lại, có thể chọn ít ngày hơn."],
   [/not connected|closed/i, "Mất kết nối tới Zalo. Vào mục Kết nối Zalo kiểm tra rồi thử lại."], [/not compatible|libzproto/, "Zalo vừa đổi phiên bản web nên cách lấy tin cũ tạm chưa dùng được. Tin mới vẫn đọc bình thường."]
 ];

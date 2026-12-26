@@ -6,6 +6,13 @@ const { wageWarning } = require("../server/agent/knowledge");
 const { makeWorld, ScriptedModel, say, use } = require("./helpers");
 const CASES = require("./bo-de-agent");
 
+/** Khách không thấy mã đơn, chỉ thấy tên đơn. Bộ đề viết theo mã cho gọn nên đổi tên về mã trước khi so, sau khi đã chắc câu trả lời không lộ mã. */
+const byCode = (w, r, asked) => {
+  const rows = w.db.all("SELECT id, code, title FROM orders"), text = JSON.stringify({ reply: r.reply, draft: r.draft, orders: r.orders });
+  if (["lao_dong", "ctv"].includes(r.face)) for (const o of rows) assert.ok(!text.includes(o.code), `lộ mã ${o.code} khi hỏi: ${asked}\n${text}`);
+  const back = t => rows.reduce((s, o) => s.split(`"${o.title}"`).join(o.code), t || "");
+  return { ...r, reply: back(r.reply), draft: r.draft && { ...r.draft, text: back(r.draft.text) }, orders: r.orders.map(o => ({ ...o, code: rows.find(x => x.id === o.id).code })) };
+};
 const who = (w, face) => ({ lao_dong: { persona: "lao_dong" }, ctv: { persona: "ctv" }, can_bo: { user: w.recruiter }, quan_tri: { user: w.admin } }[face]);
 
 test("Bộ đề hội thoại (chạy bằng luật, không cần khóa AI)", async t => {
@@ -14,7 +21,7 @@ test("Bộ đề hội thoại (chạy bằng luật, không cần khóa AI)", a
     const agent = new Agent(w);
     let context = {};
     for (const q of c.truoc || []) context = JSON.parse(JSON.stringify((await agent.reply({ ...who(w, c.face), message: q, context })).context));
-    const r = await agent.reply({ ...who(w, c.face), message: c.hoi, context });
+    const r = byCode(w, await agent.reply({ ...who(w, c.face), message: c.hoi, context }), c.hoi);
     const show = `\nTRẢ LỜI: ${r.reply}\nĐƠN: ${r.orders.map(o => o.code)}`;
     for (const re of c.co || []) assert.match(r.reply, re, show);
     const all = JSON.stringify(r);
@@ -55,7 +62,7 @@ test("AI gọi công cụ rồi trả lời đúng số liệu thì được dù
   const w = await makeWorld();
   const model = new ScriptedModel([use("tim_don", { gender: "Nữ", age: 32, region: "Đài Nam" }), say("Có 1 đơn hợp với chị: MS 9001, lương cơ bản 31.000 NT$. Chị cao bao nhiêu?")]);
   const r = await new Agent({ ...w, model }).reply({ message: "nữ 32 tuổi muốn đi Đài Nam" });
-  assert.equal(r.mode, "ai"); assert.deepEqual(r.orders.map(o => o.code), ["MS 9001"]);
+  assert.equal(r.mode, "ai"); assert.deepEqual(byCode(w, r, "AI").orders.map(o => o.code), ["MS 9001"]);
   assert.equal(model.requests.length, 2);
   assert.match(model.requests[0].system, /Không hứa đậu phỏng vấn/);
   assert.ok(!model.requests[0].tools.some(t => t.name === "tong_quan"));

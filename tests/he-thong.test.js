@@ -161,7 +161,7 @@ test("Quét: chỉ nhóm được thêm, đếm đúng, báo cáo từng nhóm",
     await w.set({ auto_publish: true }); z.messages.push(msg("A", order({ code: "MS 5200" }), 0.1));
     const v = await w.scan(); assert.equal(v.total.published, 1); { const x = w.sys.db.get("SELECT source_name, group_name, source_officer FROM orders WHERE source='zalo' ORDER BY id DESC LIMIT 1"); assert.equal(x.source_name, x.group_name); assert.equal(x.source_officer, "Chị Đầu Mối"); }
     const pub = JSON.stringify((await w.call("GET", "/public/orders")).data);
-    assert.match(pub, /MS 5200/); assert.doesNotMatch(pub, /0988|777 ?666|chị Hoa|Đầu Mối|Nhóm A|raw_text|group_/);
+    assert.equal(JSON.parse(pub).count, 1); assert.doesNotMatch(pub, /MS 5200|0988|777 ?666|chị Hoa|Đầu Mối|Nhóm A|raw_text|group_/);
   });
   await t.test("lương dưới mức tối thiểu, cùng mã khác nội dung: không tự đăng", async () => {
     z.messages.push(msg("A", order({ code: "MS 5300", salary: "28.590" }), 0.05), msg("A", order({ code: "MS 5200", salary: "33.000" }), 0.04));
@@ -324,7 +324,7 @@ test("Tin cũ: quét thường không có thì nói rõ lý do, lấy từ đi�
   let go; w.zalo.phoneWait = new Promise(r => { go = r; });
   assert.equal((await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 15 } })).status, 400);
   assert.equal((await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 2 } })).status, 202); await wait(20);
-  const mid = (await w.call("GET", "/admin/zalo/phone-sync", { token: tk })).data; assert.equal(mid.state, "running"); assert.match(mid.text, /bấm đồng ý/);
+  const mid = (await w.call("GET", "/admin/zalo/phone-sync", { token: tk })).data; assert.equal(mid.state, "running"); assert.match(mid.text, /Đồng bộ ngay/);
   assert.equal((await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 2 } })).status, 409, "không gọi điện thoại hai lần");
   go(); await w.sys.zalo.phonePromise; await w.sys.scanner.promise;
   const end = (await w.call("GET", "/admin/zalo/phone-sync", { token: tk })).data;
@@ -377,13 +377,34 @@ test("Đọc số lượng và giới tính theo cách viết trong nhóm Zalo",
   const { parseOrder } = require("../server/parser"), NN = "Nam / Nữ", X = null;
   const T = [
     ["1 nam", 1, "Nam"], ["2 nữ", 2, "Nữ"], ["1.nam", 1, "Nam"], ["2.nữ", 2, "Nữ"], ["2-nam", 2, "Nam"], ["3,- nữ", 3, "Nữ"], ["1 nam 1 nữ", 2, NN], ["1.nam, 2.nữ", 3, NN], ["1.nam\n2.nữ", 3, NN], ["02 nam", 2, "Nam"], ["Số lượng: 02 nam", 2, "Nam"], ["• 人數/Số lượng: 02 nam", 2, "Nam"],
-    ["SL: 1nam1nữ", 2, NN], ["2nam+3nữ", 5, NN], ["2 nam / 3 nữ", 5, NN], ["Cần 3 lđ nam", 3, "Nam"], ["Cần 02 chị nữ giúp việc", 2, "Nữ"], ["10 người (nam)", 10, "Nam"], ["Tuyển 5 nam nữ", 5, NN], ["5 nam/nữ", 5, NN], ["Nam: 2, Nữ: 3", 5, NN], ["SL: nam 05", 5, "Nam"], ["Số lượng: 3 (1 nam 2 nữ)", 3, NN], ["Số lượng: 10", 10, X],
+    ["SL: 1nam1nữ", 2, NN], ["2nam+3nữ", 5, NN], ["2 nam / 3 nữ", 5, NN], ["Cần 3 lđ nam", 3, "Nam"], ["Cần 02 chị nữ giúp việc", 2, "Nữ"], ["10 người (nam)", 10, "Nam"], ["Tuyển 5 nam nữ", 5, NN], ["Tuyển: 1 nam hàn, 1 nam tiện", 2, "Nam"], ["Số lượng: 02 Nam hàn xì, 02 ld kho bãi, dưới 35 tuổi", 4, "Nam"], ["Số lượng: 10 người, 5 nam 5 nữ", 10, NN], ["Số lượng: 5 nam (3 nam ca ngày, 2 nam ca đêm)", 5, "Nam"], ["5 nam/nữ", 5, NN], ["Nam: 2, Nữ: 3", 5, NN], ["SL: nam 05", 5, "Nam"], ["Số lượng: 3 (1 nam 2 nữ)", 3, NN], ["Số lượng: 10", 10, X],
     ["1 cặp vợ chồng", 2, NN], ["1 cặp vợ chồng + 2 nam", 4, NN], ["1 cặp vợ chồng (1 nam 1 nữ)", 2, NN], ["3-5 nam", 5, "Nam"], ["Cty điện tử cần gấp 01 Nam 02 Nữ bay ngay", 3, NN], ["Nam Định cần 3 nữ", 3, "Nữ"], ["Khu vực: Đài Nam 3 nữ", 3, "Nữ"], ["Hợp đồng 3 năm, 2 nam", 2, "Nam"],
     // Những chỗ dễ nhầm: tuổi, chiều cao, thời hạn, mã đơn, số thứ tự
     ["Tuổi 20-35, nam", X, "Nam"], ["Độ tuổi: 20-35 nam", X, "Nam"], ["Nam: 20-35 tuổi, nữ: 18-30 tuổi", X, NN], ["nam từ 1m65, nữ từ 1m55", X, NN], ["Cao 165 - nam", X, "Nam"], ["Hợp đồng 3 năm", X, X], ["hop dong 3 nam", X, X], ["2 năm kinh nghiệm, nữ", X, "Nữ"], ["MS 101 - Nam", X, "Nam"], ["Lương 28.590 - nam", X, "Nam"],
     ["Yêu cầu:\n1. Nam cao từ 1m65\n2. Sức khỏe tốt", X, "Nam"], ["Số lượng: 6 nam\nYêu cầu:\n1. Nam 20-35 tuổi\n2. Không hình xăm", 6, "Nam"]
   ];
   for (const [t, slots, gender] of T) { const o = parseOrder(`Công ty: Xưởng A\n${t}\nLương: 29500`); assert.deepEqual([o.total_slots, o.gender], [slots, gender], t); }
+});
+
+test("Mã đơn chỉ hiện cho admin và cán bộ đã đăng nhập, khách không nhận được ở bất cứ đâu", async () => {
+  const w = await boot(); await w.mk("recruiter", "0900000022"); const tk = w.tokens.super_admin;
+  await w.call("POST", "/admin/orders", { token: tk, body: { code: "MS 5511", title: "MS 5511 – Xưởng ốc vít", company_name: "Xưởng Ốc", summary: "Mã đơn: 5511. Đứng máy ốc vít", industry: "Công xưởng", region: "Đài Trung", total_slots: 3, base_salary_ntd: 31000, publish: true } });
+  const guest = (await w.call("GET", "/public/orders")).data, g = guest.orders[0]; assert.equal(guest.staff, false); assert.ok(!("code" in g)); assert.doesNotMatch(JSON.stringify(guest), /5511/); assert.equal(g.title, "Xưởng ốc vít");
+  assert.doesNotMatch(JSON.stringify((await w.call("GET", `/public/orders/${g.id}`)).data), /5511/); assert.equal((await w.call("GET", "/public/orders?q=5511")).data.count, 0, "không dò được mã bằng ô tìm kiếm");
+  for (const t of [tk, w.tokens.recruiter]) { const r = (await w.call("GET", "/public/orders", { token: t })).data; assert.equal(r.staff, true); assert.equal(r.orders[0].code, "MS 5511"); assert.equal((await w.call("GET", "/public/orders?q=5511", { token: t })).data.count, 1); }
+  assert.ok(!("code" in (await w.call("GET", "/public/orders", { token: "token-bia" })).data.orders[0]), "phiên giả thì như khách");
+  for (const persona of ["lao_dong", "ctv"]) for (const message of ["đơn nào tuyển gấp", "nam 25 tuổi đi đài trung", "đơn MS 5511 lương bao nhiêu", "soạn tin zalo đơn này", "em có đủ điều kiện không"]) { const r = (await w.call("POST", "/agent", { body: { persona, message, context: { focus_id: g.id } } })).data; assert.doesNotMatch(JSON.stringify(r), /5511/, `${persona}: ${message}`); }
+  await w.stop();
+});
+
+test("Sửa cách đọc tin thì đọc lại đơn quét chưa ai sửa, không đụng đơn đã sửa tay", async () => {
+  const w = await boot(); w.zalo.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]);
+  w.zalo.messages = [msg("A", order({ code: "MS 7801", slots: "1 nam, 1 nữ" }) + "\nCao: 165/153, Nặng: 55/42", 2), msg("A", order({ code: "MS 7802" }), 1)]; await w.scan();
+  const db = w.sys.db, get = c => db.get("SELECT * FROM orders WHERE code=?", c); assert.deepEqual([get("MS 7801").height_male, get("MS 7801").height_female, get("MS 7801").weight_male, get("MS 7801").weight_female], [165, 153, 55, 42]);
+  db.run("UPDATE orders SET height_female=165, weight_male=NULL, total_slots=9"); db.run("UPDATE orders SET version=2 WHERE code='MS 7802'"); w.sys.settings.setRaw("parser_version", "1");
+  assert.equal(w.sys.scanner.rereadOrders(), 1); assert.deepEqual([get("MS 7801").height_female, get("MS 7801").weight_male, get("MS 7801").total_slots, get("MS 7801").status], [153, 55, 2, "pending"]); assert.equal(get("MS 7802").total_slots, 9);
+  assert.equal(w.sys.scanner.rereadOrders(), 0, "chỉ đọc lại một lần cho mỗi phiên bản");
+  await w.stop();
 });
 
 test("Trang web gắn dấu phiên bản vào tệp giao diện để khách thấy bản mới ngay", async () => {
@@ -460,7 +481,7 @@ test("Đăng ký cán bộ: chờ duyệt, không dò được số đã có tà
 test("Agent qua API: khách và cán bộ nhận đúng vai, tắt được từ cài đặt", async () => {
   const w = await boot(); const tk = w.tokens.super_admin;
   await w.call("POST", "/admin/orders", { token: tk, body: { code: "MS 77", title: "Đơn Nữ", company_name: "Xưởng Nữ", industry: "Điện tử", region: "Đài Nam", gender: "Nữ", age_min: 20, age_max: 40, total_slots: 3, base_salary_ntd: 31000, publish: true } });
-  const g = (await w.call("POST", "/agent", { body: { message: "nữ 30 tuổi đi Đài Nam", persona: "quan_tri" } })).data; assert.equal(g.face, "lao_dong"); assert.equal(g.orders[0].code, "MS 77");
+  const g = (await w.call("POST", "/agent", { body: { message: "nữ 30 tuổi đi Đài Nam", persona: "quan_tri" } })).data; assert.equal(g.face, "lao_dong"); assert.equal(g.orders[0].ref, '"Đơn Nữ"'); assert.doesNotMatch(JSON.stringify(g), /MS 77/);
   assert.equal((await w.call("POST", "/agent", { token: tk, body: { message: "tình hình hôm nay" } })).data.face, "quan_tri");
   assert.equal((await w.call("POST", "/agent", { token: "gia-mao", body: { message: "tình hình hôm nay" } })).data.face, "lao_dong");
   await w.set({ agent_enabled: false }); assert.equal((await w.call("POST", "/agent", { body: { message: "tìm đơn" } })).data.mode, "tat");
@@ -473,7 +494,7 @@ test("Mô hình AI chạy tại chỗ (không cần khóa API): đổi định d
   const seen = [], replies = [{ message: { role: "assistant", content: "", tool_calls: [{ function: { name: "tim_don", arguments: { region: "Đài Trung" } } }] } }, { message: { role: "assistant", content: "<think>nghĩ</think>Có đơn MS 78, lương 31.000 NT$." } }];
   const model = new LocalModel({ model: "thu", fetchImpl: async (url, o) => { seen.push({ url, body: JSON.parse(o.body) }); return { ok: true, json: async () => replies.shift() }; } });
   const r = await new Agent({ ...w.sys, model }).reply({ message: "có đơn nào ở Đài Trung" });
-  assert.equal(r.mode, "ai"); assert.equal(r.reply, "Có đơn MS 78, lương 31.000 NT$."); assert.equal(seen[0].url, "http://127.0.0.1:11434/api/chat");
+  assert.equal(r.mode, "ai"); assert.equal(r.reply, 'Có đơn "Đơn Thử", lương 31.000 NT$.', "AI nhắc mã thì cũng được thay bằng tên đơn"); assert.equal(seen[0].url, "http://127.0.0.1:11434/api/chat");
   assert.equal(seen[1].body.messages.at(-1).role, "tool"); assert.equal(seen[1].body.messages.at(-1).tool_name, "tim_don"); await w.stop();
 });
 

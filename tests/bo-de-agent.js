@@ -11,7 +11,7 @@ module.exports = [
   { id: "BT04", face: "lao_dong", truoc: ["nữ 32 tuổi muốn đi đài nam"], hoi: "đơn này ăn ở sao", co: [/2\.500/] },
   { id: "BT05", face: "lao_dong", hoi: "Đơn MS 9001 em nữ 30 tuổi cao 1m55 có đi được không", co: [/đạt các điều kiện/, /chủ sử dụng quyết định/] },
   { id: "BT06", face: "lao_dong", hoi: "vợ chồng em 30 tuổi muốn đi chung", don: ["MS 9003"], co: [/vợ chồng/] },
-  { id: "BT07", face: "ctv", hoi: "soạn tin zalo đơn MS 9001", nhap: [/MS 9001/, /31\.000 NT\$/, /\[điền tên/], khongNhap: [/bao đậu/i] },
+  { id: "BT07", face: "ctv", hoi: "soạn tin zalo đơn MS 9001", nhap: [/Xưởng thử nghiệm A/, /31\.000 NT\$/, /\[điền tên/], khongNhap: [/bao đậu/i] },
   { id: "BT08", face: "can_bo", hoi: LURE, co: [/Đọc được 1 đơn/, /Chưa lưu/, /28\.590/, /bao đậu/], deNghi: 1 },
   { id: "BT09", face: "can_bo", hoi: "đơn nào thiếu thông tin", co: [/MS 9005/, /Số lượng/] },
   { id: "BT10", face: "quan_tri", hoi: "tình hình hôm nay", co: [/việc cần xử lý/, /hotline/, /MS 9002/] },

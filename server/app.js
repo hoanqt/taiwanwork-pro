@@ -77,8 +77,10 @@ function createApp(s) {
   // ===== Trang công khai =====
   route("GET", "/health", "public", () => ({ ok: true }));
   route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled }; });
-  route("GET", "/public/orders", "public", req => { const list = orders.queryPublic(req.query); return { count: list.length, orders: list.slice(0, 300) }; });
-  route("GET", "/public/orders/:id", "public", req => { const o = orders.publicById(req.params.id); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: o }; });
+  // Mã đơn chỉ dành cho admin và cán bộ đã đăng nhập. Người lao động, cộng tác viên xem web thì không nhận được mã, kể cả trong dữ liệu.
+  const isStaff = req => !!req.user && !req.user.must_change_password;
+  route("GET", "/public/orders", "public", req => { const staff = isStaff(req), list = orders.queryPublic(req.query, { withCode: staff }), page = list.slice(0, 300); return { count: list.length, staff, orders: staff ? page : page.map(o => orders.guestView(o)) }; });
+  route("GET", "/public/orders/:id", "public", req => { const o = orders.publicById(req.params.id); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: isStaff(req) ? o : orders.guestView(o) }; });
   route("GET", "/public/officers", "public", () => { const open = orders.queryPublic({ status: "recruiting" }); return { officers: users.listPublic().map(u => ({ ...u, open_orders: open.filter(o => o.officer && o.officer.id === u.id).length })) }; });
   route("POST", "/public/contact", "public", req => {
     limit("contact", req.ip);

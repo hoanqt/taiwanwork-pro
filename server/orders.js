@@ -12,6 +12,7 @@ const INTS = {
   weight_male: [35, 120, "Cân nặng nam"], weight_female: [35, 120, "Cân nặng nữ"], base_salary_ntd: [10000, 150000, "Lương cơ bản"],
   total_income_min_ntd: [10000, 250000, "Tổng thu nhập từ"], total_income_max_ntd: [10000, 250000, "Tổng thu nhập đến"], overtime_hours: [0, 200, "Giờ tăng ca/tháng"]
 };
+const CODE_IN_TEXT = /(^|[^\p{L}\p{N}])(?:MS|Mã(?:\s*số|\s*đơn)?)\s*[-:.]?\s*[A-Z]{0,4}[-.]?\d{1,6}[A-Z]?(?![\p{L}\p{N}])/giu;
 /** Chỉ nội bộ thấy nên giữ nguyên số điện thoại, khác với các ô hiện trên web (bị gỡ số lạ). Không thêm vào publicView. */
 const INTERNAL = { source_name: 160, source_officer: 120 };
 const TRI = ["accepts_tattoo", "accepts_short", "couple_friendly", "accepts_returnee", "experience_required"];
@@ -238,6 +239,13 @@ class OrderService {
   }
 
   // ---------- Trang công khai ----------
+  /** Bản cho người chưa đăng nhập: không có mã đơn, kể cả khi mã nằm lẫn trong tên hay mô tả. */
+  guestView(o) {
+    const { code, ...rest } = o, own = code && code.length >= 4 ? new RegExp(code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu") : null;
+    const clean = t => { let s = String(t || ""); if (own) s = s.replace(own, " "); s = s.replace(CODE_IN_TEXT, "$1"); return s === t ? s : s.replace(/\s{2,}/g, " ").replace(/^[\s–\-:.,•]+/, "").trim(); };
+    return { ...rest, title: clean(o.title) || "Đơn hàng Đài Loan", summary: clean(o.summary), requirements: clean(o.requirements) };
+  }
+
   publicView(o, officers) {
     const text = normalizeVi(`${o.fee_text} ${o.housing_text}`);
     const expired = o.deadline && o.deadline < vnToday(this.now());
@@ -253,7 +261,8 @@ class OrderService {
     };
   }
 
-  queryPublic(f = {}) {
+  /** withCode: tìm được theo mã đơn, chỉ dành cho người đã đăng nhập và cho xử lý bên trong. */
+  queryPublic(f = {}, { withCode = true } = {}) {
     const officers = this.users.officersForOrders();
     const since = new Date(this.now() - 30 * 86400e3).toISOString();
     let list = this.db.all("SELECT * FROM orders WHERE status='published' OR (status='closed' AND updated_at>=?) ORDER BY published_at DESC, id DESC", since).map(o => this.publicView(o, officers));
@@ -277,7 +286,7 @@ class OrderService {
     const base = num("minBaseSalary"); if (base) list = list.filter(o => o.base_salary_ntd && o.base_salary_ntd >= base);
     const tot = num("minTotalIncome"); if (tot) list = list.filter(o => o.total_income_max_ntd && o.total_income_max_ntd >= tot);
     const q = normalizeVi(f.q || "").trim();
-    if (q) list = list.filter(o => normalizeVi(`${o.code} ${o.company_name} ${o.title} ${o.region} ${o.county} ${o.location_detail} ${o.industry} ${o.summary} ${o.housing_text}`).includes(q));
+    if (q) list = list.filter(x => { const o = withCode ? x : { ...this.guestView(x), code: "" }; return normalizeVi(`${o.code} ${o.company_name} ${o.title} ${o.region} ${o.county} ${o.location_detail} ${o.industry} ${o.summary} ${o.housing_text}`).includes(q); });
     const rank = { urgent: 0, open: 1, closed: 2 };
     const by = { total_desc: "total_income_max_ntd", base_desc: "base_salary_ntd", ot_desc: "overtime_hours" }[f.sort];
     list.sort((a, b) => (by ? (b[by] || 0) - (a[by] || 0) : rank[a.status] - rank[b.status]) || String(b.published_at).localeCompare(String(a.published_at)));
