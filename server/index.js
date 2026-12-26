@@ -24,6 +24,7 @@ server.on("error", err => { console.error(err.code === "EADDRINUSE" ? `Cổng ${
 let stopping = false;
 async function stop() { if (stopping) return; stopping = true; console.log("Đang tắt an toàn..."); server.close(); server.closeIdleConnections(); try { await system.stop(); } catch (err) { console.error(err); } process.exit(0); }
 for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, stop);
+system.move.onMoved = stop;
 // Windows không gửi được SIGTERM tử tế cho tiến trình con nên tiến trình cha báo dừng bằng tin nhắn.
 if (process.send) { process.on("message", m => { if (m === "dung") stop(); }); process.on("disconnect", stop); }
 process.on("unhandledRejection", err => console.error("Lỗi chưa xử lý:", err));

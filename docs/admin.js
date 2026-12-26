@@ -54,6 +54,12 @@
   const confirmBox = (title, text, label, run, extra = "") => dialog({ title, small: true, body: `<p style="margin:0;">${esc(text)}</p>${extra}`, foot: `<button type="button" class="btn btn-outline" data-close>Không</button><button class="btn btn-brand">${esc(label)}</button>`, onSubmit: run });
   const val = (f, n) => { const e = f.elements[n]; return e ? (e.type === "checkbox" ? e.checked : e.value.trim()) : undefined; };
 
+  /** Hộp có sẵn nội dung để chép. Trình duyệt chặn chép tự động thì người dùng vẫn bôi đen được. */
+  function copyBox(title, hint, text, after = "") {
+    const d = dialog({ title, body: `<p class="muted" style="margin:0 0 8px;">${esc(hint)}</p><textarea class="textarea" rows="6" readonly style="font-family:monospace;font-size:13px;">${esc(text)}</textarea><p><button type="button" class="btn btn-brand" id="cp">Chép</button></p>${after}` });
+    $("#cp", d).onclick = async () => { const t = $("textarea", d); t.focus(); t.select(); try { await navigator.clipboard.writeText(text); } catch { document.execCommand("copy"); } toast("Đã chép."); };
+  }
+
   // ---------- Đăng nhập ----------
   const field = (name, label, type = "text", extra = "") => `<div class="f"><label for="i-${name}">${label}</label><input class="input" id="i-${name}" name="${name}" type="${type}" ${extra}></div>`;
   function authForm({ title, sub, fields, button, submit, after = "", note = "" }) {
@@ -158,6 +164,19 @@
     for (const k of ["industry", "region", "county", "gender", "deadline", "interview_date", "officer_id"]) o[k] = o[k] || null;
     return o;
   }
+  const machinePanel = s => `<div class="panel"><h2>Máy đang chạy web</h2><p style="margin:0 0 6px;"><strong>${esc(s.machine)}</strong>, chạy từ ${when(s.started_at)}${s.version ? `, bản <code>${esc(s.version)}</code>` : ""}.</p>
+    <p class="muted">${s.auto_update ? "Bản sửa trên GitHub tự lên web sau vài phút." : "Máy này chưa tự lấy bản sửa từ GitHub."}${s.free_disk_mb !== null ? ` Ổ đĩa còn ${nf(s.free_disk_mb)} MB.` : ""}</p>${s.updates.length ? `<p class="muted">${s.updates.map(esc).join("<br>")}</p>` : ""}
+    <div class="row"><button class="btn btn-outline" data-act="slog">Chép nhật ký gửi Claude</button>${s.can_move ? '<button class="btn btn-outline" data-act="move">Chuyển web sang điện thoại Android</button>' : ""}</div></div>`;
+  function moveBox() {
+    dialog({ title: "Chuyển web sang điện thoại Android", small: true, foot: '<button class="btn btn-brand">Tạo lệnh chuyển</button>',
+      body: `<p style="margin:0;">Mở trang này <strong>trên chính điện thoại sẽ giữ web</strong>. Điện thoại đã cài ứng dụng Termux.</p>${field("password", "Nhập lại mật khẩu của anh/chị", "password", 'autocomplete="current-password" required')}<p class="muted" style="margin:0;">Web ở máy cũ chỉ dừng khi điện thoại đã mở thử được. Điện thoại không lên được web thì máy cũ tự chạy lại sau khoảng 10 phút.</p>`,
+      onSubmit: async f => {
+        const r = await api("POST", "/admin/move", { password: f.elements.password.value }), web = r.origin || location.origin;
+        copyBox("Lệnh chuyển web", "Chép dòng này, mở Termux, giữ ngón tay trên màn hình đen, chọn Paste rồi bấm Enter. Dùng được 30 phút. Không gửi cho ai: ai có dòng này lấy được toàn bộ dữ liệu.", `curl -fsSL https://raw.githubusercontent.com/hoanqt/taiwanwork-pro/claude/he-thong-that/scripts/dien-thoai/cai-dat.sh | bash -s -- ${web} ${r.code}`, '<p class="muted">Không đóng Termux cho đến khi hiện chữ XONG.</p>');
+        return false;
+      } });
+  }
+
   const NAMES = { title: "Tên đơn", company_name: "Nhà máy", region: "Khu vực", county: "Huyện", industry: "Ngành", gender: "Giới tính", total_slots: "Số lượng", age_min: "Tuổi từ", age_max: "Tuổi đến", base_salary_ntd: "Lương cơ bản", fee_text: "Chi phí", housing_text: "Ăn ở", overtime_text: "Tăng ca", deadline: "Hạn nộp", summary: "Công việc" };
   function compare(o) {
     if (!o.similar || !o.similar.order) return "";
@@ -351,7 +370,7 @@
     },
 
     async settings(m, _a, ok) {
-      const [r, b] = await Promise.all([api("GET", "/admin/settings"), api("GET", "/admin/backups")]); if (!ok()) return; const c = r.settings, topics = r.agent.topics;
+      const [r, b, sys] = await Promise.all([api("GET", "/admin/settings"), api("GET", "/admin/backups"), api("GET", "/admin/system").catch(() => null)]); if (!ok()) return; const c = r.settings, topics = r.agent.topics;
       m.innerHTML = `<div class="head"><h1>Cài đặt</h1></div><form class="panel" id="sf"><h2>Liên hệ trên web</h2><div class="form">${field("site_name", "Tên web", "text", `value="${esc(c.site_name)}"`)}${field("hotline_phone", "Số hotline 1 (có Zalo)", "tel", `value="${esc(c.hotline_phone)}"`)}${"hotline_phone_2" in c ? field("hotline_phone_2", "Số hotline 2 (có Zalo)", "tel", `value="${esc(c.hotline_phone_2)}"`) : ""}${field("hotline_name", "Tên hiển thị của hotline", "text", `value="${esc(c.hotline_name)}"`)}${field("ntd_to_vnd", "1 Đài tệ = bao nhiêu đồng", "number", `value="${c.ntd_to_vnd}"`)}</div>
         <h2 style="margin-top:22px;">Quét và đăng đơn</h2><label class="check"><input type="checkbox" name="auto_publish" ${c.auto_publish ? "checked" : ""}> <span><strong>Tự động đăng đơn đủ thông tin và không trùng</strong><br><span class="muted">Nên để tắt trong 2 tuần đầu để có người kiểm tra từng đơn.</span></span></label>
         <div class="form"><div class="f"><label for="asm">Tự quét định kỳ</label><select class="select" name="auto_scan_minutes" id="asm">${[[0, "Tắt"], [15, "Mỗi 15 phút"], [30, "Mỗi 30 phút"], [60, "Mỗi giờ"], [120, "Mỗi 2 giờ"], [240, "Mỗi 4 giờ"]].map(x => opt(x[0], x[1], c.auto_scan_minutes)).join("")}</select></div>${field("first_scan_days", "Lần quét đầu của nhóm đọc lại mấy ngày", "number", `value="${c.first_scan_days}"`)}${field("near_duplicate_percent", "Giống từ bao nhiêu % thì chờ duyệt", "number", `value="${c.near_duplicate_percent}"`)}</div>
@@ -362,10 +381,11 @@
         ${topics ? `<form class="panel" id="kt"><h2>Kiến thức trợ lý</h2><p class="muted">Trợ lý chỉ nói đúng nội dung anh/chị nhập ở đây. Mục để trống thì trợ lý mời khách gọi cán bộ, không tự đoán. Chỉ nhập nội dung công ty đã chốt.</p>
           ${topics.map(t => `<details class="kt"><summary><strong>${esc(t.title)}</strong> ${t.text ? st("published", "Đã có câu trả lời") : st("pending", "Chưa có")}</summary><label class="muted" for="kt-${t.id}">Nên ghi: ${esc(t.need)}</label><textarea class="textarea" id="kt-${t.id}" name="${t.id}" rows="5" maxlength="1500" placeholder="${esc(t.draft ? `Bản nháp chưa xác nhận: ${t.draft}` : "Viết như đang nói với người lao động, ngắn và rõ.")}">${esc(t.text)}</textarea></details>`).join("")}
           <div class="err" role="alert" hidden></div><p><button class="btn btn-brand" style="padding:11px 22px;">Lưu cho trợ lý dùng</button></p></form>` : ""}
-        <div class="panel"><div class="head" style="margin-bottom:4px;"><h2 style="margin:0;">Sao lưu dữ liệu</h2><button class="btn btn-outline btn-sm" data-act="bk">Sao lưu ngay</button></div><p class="muted">Tự sao lưu mỗi ngày, giữ 14 bản gần nhất. Bản tải về chứa số điện thoại của mọi người, hãy cất ở nơi an toàn.</p>${b.backups.map(x => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--border);padding:8px 0;"><span>${when(x.created_at)} <span class="muted">${nf(Math.round(x.size / 1024))} KB</span></span><button class="link" data-act="dl" data-n="${esc(x.name)}">Tải về</button></div>`).join("") || '<p class="muted">Chưa có bản sao lưu.</p>'}</div>`;
+        <div class="panel"><div class="head" style="margin-bottom:4px;"><h2 style="margin:0;">Sao lưu dữ liệu</h2><button class="btn btn-outline btn-sm" data-act="bk">Sao lưu ngay</button></div><p class="muted">Tự sao lưu mỗi ngày, giữ 14 bản gần nhất. Bản tải về chứa số điện thoại của mọi người, hãy cất ở nơi an toàn.</p>${b.backups.map(x => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--border);padding:8px 0;"><span>${when(x.created_at)} <span class="muted">${nf(Math.round(x.size / 1024))} KB</span></span><button class="link" data-act="dl" data-n="${esc(x.name)}">Tải về</button></div>`).join("") || '<p class="muted">Chưa có bản sao lưu.</p>'}</div>
+        ${sys ? machinePanel(sys) : ""}`;
       if (topics) $("#kt").onsubmit = async e => { e.preventDefault(); const f = e.target, x = $(".err", f); x.hidden = true; try { await api("PATCH", "/admin/settings", { agent_topics: Object.fromEntries(topics.map(t => [t.id, val(f, t.id)])) }); toast("Đã lưu. Trợ lý dùng ngay từ câu hỏi tiếp theo."); go("settings"); } catch (err) { x.textContent = err.message; x.hidden = false; } };
       $("#sf").onsubmit = async e => { e.preventDefault(); const f = e.target, x = $(".err", f); x.hidden = true; try { await api("PATCH", "/admin/settings", { site_name: val(f, "site_name"), hotline_phone: val(f, "hotline_phone"), ...("hotline_phone_2" in c ? { hotline_phone_2: val(f, "hotline_phone_2") } : {}), hotline_name: val(f, "hotline_name"), ntd_to_vnd: Number(val(f, "ntd_to_vnd")), auto_publish: val(f, "auto_publish"), auto_scan_minutes: Number(val(f, "auto_scan_minutes")), first_scan_days: Number(val(f, "first_scan_days")), near_duplicate_percent: Number(val(f, "near_duplicate_percent")), agent_enabled: val(f, "agent_enabled"), required_fields: $$(".rq", f).filter(i => i.checked).map(i => i.value) }); toast("Đã lưu cài đặt."); } catch (err) { x.textContent = err.message; x.hidden = false; } };
-      act(m, { bk: async () => { await api("POST", "/admin/backups"); toast("Đã sao lưu."); go("settings"); }, dl: d => download(`/admin/backups/${d.n}`, d.n) });
+      act(m, { bk: async () => { await api("POST", "/admin/backups"); toast("Đã sao lưu."); go("settings"); }, dl: d => download(`/admin/backups/${d.n}`, d.n), slog: async () => { const { text } = await api("GET", "/admin/system/log"); copyBox("Nhật ký để gửi người sửa lỗi", "Dán vào khung chat với Claude. Số điện thoại và khóa đã được che.", text); }, move: moveBox });
     },
 
     async audit(m, arg, ok) {

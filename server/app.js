@@ -12,6 +12,7 @@ const { splitOrders } = require("./parser");
 const { WINDOWS } = require("./scanner");
 const { scansToXlsx } = require("./export");
 const { missingTopics, companyTopics } = require("./agent");
+const { machineInfo, supportLog } = require("./machine");
 
 const page = (v, max = 100000) => Math.min(max, Math.max(1, parseInt(v, 10) || 1));
 const str = v => (typeof v === "string" ? v : "");
@@ -21,7 +22,7 @@ const str = v => (typeof v === "string" ? v : "");
  * Thiếu hoặc sai khai báo thì máy chủ không khởi động.
  */
 function createApp(s) {
-  const { config, users, orders, groups, zalo, scanner, settings, audit, backup, agent, setup } = s;
+  const { config, users, orders, groups, zalo, scanner, settings, audit, backup, agent, move, setup } = s;
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", "loopback, linklocal, uniquelocal");
@@ -31,7 +32,7 @@ function createApp(s) {
   // Tính theo địa chỉ mạng: cả văn phòng dùng chung một địa chỉ nên không đặt quá thấp.
   const limits = {
     chat: new RateLimiter({ max: 40, windowMs: 60e3 }), staffChat: new RateLimiter({ max: 60, windowMs: 60e3 }), contact: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }),
-    apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 })
+    apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 })
   };
   const limit = (name, key) => { const l = limits[name]; if (l.blocked(key)) throw new AppError(429, "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMIT"); l.hit(key); };
 
@@ -75,7 +76,7 @@ function createApp(s) {
   }
 
   // ===== Trang công khai =====
-  route("GET", "/health", "public", () => ({ ok: true }));
+  route("GET", "/health", "public", () => ({ ok: true, version: config.version }));
   route("GET", "/public/meta", "public", () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled }; });
   // Mã đơn chỉ dành cho admin và cán bộ đã đăng nhập. Người lao động, cộng tác viên xem web thì không nhận được mã, kể cả trong dữ liệu.
   const isStaff = req => !!req.user && !req.user.must_change_password;
@@ -208,6 +209,15 @@ function createApp(s) {
   route("GET", "/admin/backups", "backup.manage", () => ({ backups: backup.list() }));
   route("POST", "/admin/backups", "backup.manage", req => { const b = backup.create(); audit.write(req.user, "Tạo bản sao lưu", b.name); return b; });
   route("GET", "/admin/backups/:name", "backup.manage", (req, res) => new Promise((ok, fail) => { const f = backup.path(req.params.name); audit.write(req.user, "Tải bản sao lưu", req.params.name); res.download(f, req.params.name, err => (err && !res.headersSent ? fail(err) : ok())); }));
+
+  // ===== Máy đang chạy web, chuyển sang máy khác =====
+  route("GET", "/admin/system", "system.manage", () => ({ ...machineInfo(config), can_move: !!move.domain }));
+  route("GET", "/admin/system/log", "system.manage", () => ({ text: supportLog(config, zalo.status()) }));
+  route("POST", "/admin/move", "system.manage", async req => { await users.confirmPassword(req.user, str(req.body?.password)); return { ...move.create(req.user), origin: move.domain ? `https://${move.domain}` : "" }; });
+  route("DELETE", "/admin/move", "system.manage", req => { move.cancel(req.user); return { ok: true }; });
+  // Máy mới không đăng nhập mà chứng minh bằng mã dùng một lần. Gói trả về đã mã hóa bằng chính mã đó.
+  route("POST", "/public/move/package", "public", (req, res) => { limit("move", req.ip); res.type("application/octet-stream").send(move.package(str(req.body?.proof), req.ip)); });
+  route("POST", "/public/move/done", "public", req => { limit("move", req.ip); return move.done(str(req.body?.proof), req.ip); });
 
   api.use((_req, _res, next) => next(new AppError(404, "Không có chức năng này.", "NOT_FOUND")));
 

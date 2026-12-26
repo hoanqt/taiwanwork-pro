@@ -134,12 +134,17 @@ class UserService {
   logout(token) { this.db.run("DELETE FROM sessions WHERE token_hash=?", hashToken(token)); }
   purgeSessions() { this.db.run("DELETE FROM sessions WHERE expires_at < ?", new Date(this.now()).toISOString()); }
 
-  async changePassword(user, { current, next }, keepToken) {
+  /** Hỏi lại mật khẩu trước việc quan trọng, kể cả khi đang đăng nhập. */
+  async confirmPassword(user, password, wrong = "Mật khẩu không đúng.") {
     const key = "pw:" + user.id;
     if (this.loginByPhone.blocked(key)) throw new AppError(429, `Nhập sai nhiều lần. Thử lại sau ${this.loginByPhone.retryMinutes(key)} phút.`);
     this.loginByPhone.hit(key);
-    if (!(await verifyPassword(current, user.password_hash))) throw new AppError(400, "Mật khẩu hiện tại không đúng.");
+    if (!(await verifyPassword(password, user.password_hash))) throw new AppError(400, wrong);
     this.loginByPhone.reset(key);
+  }
+
+  async changePassword(user, { current, next }, keepToken) {
+    await this.confirmPassword(user, current, "Mật khẩu hiện tại không đúng.");
     if (current === next) throw new AppError(400, "Mật khẩu mới phải khác mật khẩu hiện tại.");
     assertStrongPassword(next, user.phone);
     const hash = await hashPassword(next);

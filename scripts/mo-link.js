@@ -12,6 +12,7 @@ const crypto = require("crypto");
 const { Resolver } = require("dns").promises;
 const { spawn } = require("child_process");
 const { loadConfig, ROOT } = require("../server/config");
+const { MOVED, HANDOVER } = require("../server/move");
 
 const VERSION = "2026.10.4";
 // Mã SHA-256 do Cloudflare công bố cùng bản phát hành. Tệp tải về sai mã thì không được chạy.
@@ -34,6 +35,8 @@ function findLink(text) {
 }
 
 async function getTool(dir = path.join(ROOT, "cong-cu"), fetchImpl = fetch, key = `${process.platform}-${process.arch}`) {
+  // Trên điện thoại (Termux) dùng bản cloudflared của kho Termux: bản cho Linux không phân giải được tên miền trên Android.
+  if (key.startsWith("android-")) { const f = path.join(process.env.PREFIX || "", "bin", "cloudflared"); if (fs.existsSync(f)) return f; throw new Error("Thiếu công cụ mở link. Trong Termux gõ: pkg install cloudflared"); }
   const t = TOOLS[key];
   if (!t) throw new Error("Máy này chưa được hỗ trợ mở link tự động (cần Windows hoặc Linux 64-bit).");
   const [name, hash] = t, file = path.join(dir, `${VERSION}-${name}`);
@@ -64,6 +67,18 @@ async function reachable(link) {
   return false;
 }
 
+/**
+ * Máy này vừa nhường chỗ cho máy mới. Máy mới lên web thật thì nghỉ hẳn (true); hết giờ mà web vẫn chết thì tự chạy lại ở đây (false).
+ * Chỉ đếm giờ khi mạng của máy này còn sống, để rút dây mạng không bị hiểu nhầm là máy mới hỏng.
+ */
+async function yieldTo(url, { check = reachable, online = async () => (await get("https://www.cloudflare.com/cdn-cgi/trace")).status === 200, minutes = 10, every = 10000 } = {}) {
+  for (let good = 0, dead = 0; ;) {
+    if (url && (await check(url))) { if (++good >= 3) return true; }
+    else { good = 0; if (!url || (await online())) dead += every; if (dead >= minutes * 60e3) return false; }
+    await wait(every);
+  }
+}
+
 const messageFor = (link, fixed = false) => `Mời mọi người dùng thử web tuyển dụng Đài Loan (bản thử nghiệm):
 
 Trang cho người lao động, cộng tác viên:
@@ -81,7 +96,17 @@ async function main() {
   const { port, dataDir } = loadConfig(), local = `http://127.0.0.1:${port}`;
   const tunnelConfig = path.join(dataDir, "cloudflare", "config.yml"), fixed = process.env.TEN_MIEN && fs.existsSync(tunnelConfig) ? `https://${process.env.TEN_MIEN}` : "";
   let server = null, tunnel = null, stopping = false;
-  if (fs.existsSync(path.join(dataDir, "DA-CHUYEN-MAY-CHU.txt"))) { console.log("Web đã được chuyển lên máy chủ nên không chạy ở máy này nữa, để dữ liệu không bị tách làm hai.\nMuốn chạy lại ở đây: tắt máy chủ trước, rồi xóa tệp data\\DA-CHUYEN-MAY-CHU.txt"); process.exit(3); }
+  const handover = path.join(dataDir, HANDOVER);
+  if (fs.existsSync(handover)) {
+    let url = ""; try { url = JSON.parse(fs.readFileSync(handover, "utf8")).url; } catch { /* tệp hỏng thì coi như không có địa chỉ */ }
+    console.log("Đã nhường cho máy mới, đang chờ máy mới lên web...");
+    if (process.send) process.on("message", m => { if (m === "dung") process.exit(0); });
+    const moved = await yieldTo(url);
+    if (moved) fs.writeFileSync(path.join(dataDir, MOVED), "Web đã được chuyển sang máy khác và đang chạy ở đó. Muốn chạy lại trên máy này thì tắt web ở máy kia trước rồi xóa tệp này.\r\n");
+    else console.log("Máy mới không lên được web sau 10 phút. Chạy lại web ở máy này.");
+    fs.rmSync(handover, { force: true });
+  }
+  if (fs.existsSync(path.join(dataDir, MOVED))) { console.log("Web đã được chuyển lên máy chủ nên không chạy ở máy này nữa, để dữ liệu không bị tách làm hai.\nMuốn chạy lại ở đây: tắt máy chủ trước, rồi xóa tệp data\\DA-CHUYEN-MAY-CHU.txt"); process.exit(3); }
   fs.rmSync(LINK_FILE, { force: true });
   const stop = code => {
     if (stopping) return; stopping = true; fs.rmSync(LINK_FILE, { force: true });
@@ -132,4 +157,4 @@ async function main() {
 }
 
 if (require.main === module) main();
-module.exports = { findLink, getTool, messageFor, TOOLS };
+module.exports = { findLink, getTool, messageFor, reachable, yieldTo, TOOLS };

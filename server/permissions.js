@@ -12,6 +12,7 @@ const PERMISSIONS = {
   "zalo.connect": ["super_admin"],
   "settings.manage": ["super_admin"],
   "backup.manage": ["super_admin"],
+  "system.manage": ["super_admin"],
   "groups.manage": ["super_admin", "manager"],
   "scan.run": ["super_admin", "manager", "recruiter"],
   "scan.view": ["super_admin", "manager", "recruiter", "editor", "viewer"],

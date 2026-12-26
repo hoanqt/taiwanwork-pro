@@ -6,7 +6,10 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const { spawn } = require("child_process");
+const crypto = require("crypto");
 const { loadConfig, ROOT } = require("../server/config");
+const { MOVED } = require("../server/move");
+const { FLAG } = require("../server/machine");
 
 if (fs.existsSync(path.join(ROOT, ".env"))) process.loadEnvFile(path.join(ROOT, ".env"));
 const { port, dataDir } = loadConfig();
@@ -25,6 +28,7 @@ function rotate() { if (fs.existsSync(LOG) && fs.statSync(LOG).size > 2e6) fs.re
 
 async function start({ autostart = true } = {}) {
   fs.mkdirSync(dataDir, { recursive: true });
+  if (fs.existsSync(path.join(dataDir, MOVED))) return `Web đã chuyển sang máy khác nên không chạy ở máy này nữa. Muốn chạy lại ở đây: tắt web ở máy kia trước, rồi xóa tệp ${path.join(dataDir, MOVED)}`;
   const f = startupFile();
   if (autostart && process.platform === "win32" && f && fs.existsSync(path.dirname(f))) fs.writeFileSync(f, startupText());
   if (readPid()) return "Web đang chạy ngầm sẵn rồi.";
@@ -34,23 +38,38 @@ async function start({ autostart = true } = {}) {
   return "";
 }
 
-/** Giữ web luôn chạy: lỗi hay mất mạng thì chờ rồi mở lại. Tệp PID bị xóa là lệnh dừng. */
+const ownHash = () => { try { return crypto.createHash("sha1").update(fs.readFileSync(__filename)).digest("hex"); } catch { return ""; } };
+
+/** Giữ web luôn chạy: lỗi hay mất mạng thì chờ rồi mở lại. Tệp PID bị xóa là lệnh dừng. Có tệp cờ tự cập nhật thì 2 phút hỏi GitHub một lần. */
 async function supervise() {
-  let child = null, fails = 0;
+  let child = null, fails = 0, updater = null, nextCheck = Date.now() + 60e3, renew = false;
+  const mine = ownHash(), every = Number(process.env.CAP_NHAT_MOI_GIAY || 120) * 1000;
+  if (process.env.CAP_NHAT_MOI_GIAY) nextCheck = Date.now() + every;
+  const tick = () => {
+    if (updater || Date.now() < nextCheck) return;
+    // Bản mới có đổi chính tệp giám sát này: nhường cho tiến trình giám sát mới.
+    if (ownHash() && ownHash() !== mine) { renew = true; return; }
+    nextCheck = Date.now() + every; if (!fs.existsSync(path.join(dataDir, FLAG))) return;
+    updater = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(__dirname, "tu-cap-nhat.js")], { cwd: ROOT, windowsHide: true, stdio: "ignore" });
+    const end = () => { updater = null; nextCheck = Date.now() + every; }; updater.once("exit", end); updater.once("error", end);
+  };
   const wanted = () => { try { if (Number(fs.readFileSync(PID, "utf8")) !== process.pid) return false; const t = new Date(); fs.utimesSync(PID, t, t); return true; } catch { return false; } };
   await wait(500);
-  while (wanted()) {
+  while (wanted() && !renew) {
+    if (fs.existsSync(path.join(dataDir, MOVED))) { fs.rmSync(PID, { force: true }); return; }
     rotate();
     const out = fs.openSync(LOG, "a"), began = Date.now();
     fs.writeSync(out, `\n--- ${new Date().toLocaleString("vi-VN")} khởi động ---\n`);
     child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(__dirname, "mo-link.js"), "khong-mo-trinh-duyet"], { cwd: ROOT, windowsHide: true, stdio: ["ignore", out, out, "ipc"] });
     fs.closeSync(out);
-    let done = false; child.once("exit", () => { done = true; }); child.once("error", () => { done = true; });
-    while (!done && wanted()) await wait(1000);
-    if (!done) { if (child.connected) child.send("dung"); for (let i = 0; i < 20 && !done; i++) await wait(500); if (!done) child.kill(); break; }
-    fails = Date.now() - began > 10 * 60e3 ? 0 : fails + 1;
-    for (let i = 0; i < Math.min(120, 5 * fails) && wanted(); i++) await wait(1000);
+    let done = false, code = 1; child.once("exit", c => { code = c; done = true; }); child.once("error", () => { done = true; });
+    while (!done && wanted() && !renew) { tick(); await wait(1000); }
+    if (!done) { if (updater) updater.kill(); if (child.connected) child.send("dung"); for (let i = 0; i < 20 && !done; i++) await wait(500); if (!done) child.kill(); break; }
+    // Mã 0 là dừng theo yêu cầu (có bản mới), không phải lỗi.
+    fails = code === 0 || Date.now() - began > 10 * 60e3 ? 0 : fails + 1;
+    for (let i = 0; i < Math.min(120, 5 * fails) && wanted() && !renew; i++) { tick(); await wait(1000); }
   }
+  if (renew && wanted()) { fs.rmSync(PID, { force: true }); await start({ autostart: false }); }
 }
 
 async function stop() {
@@ -64,11 +83,11 @@ async function stop() {
 
 async function main(cmd) {
   if (cmd === "giam-sat") return supervise();
-  if (cmd === "tu-dong") return start();
+  if (cmd === "tu-dong") { const note = await start(); if (note && process.stdout.isTTY) console.log(note); return; }
   if (cmd === "dung") return console.log("Đang tắt an toàn..."), console.log(await stop());
   if (cmd !== "bat") throw new Error("Lệnh có: bat | dung");
   if (readPid()) { console.log("Web đang chạy, khởi động lại để dùng bản mới nhất..."); await stop(); }
-  const note = await start(); if (note) console.log(note);
+  const note = await start(); if (note) { console.log(note); if (!readPid()) return; }
   console.log("Đang khởi động, chờ khoảng nửa phút...");
   for (let i = 0; i < 90 && !fs.existsSync(LINK); i++) await wait(1000);
   if (!fs.existsSync(LINK)) { console.log(`Chưa vào được từ internet. Web vẫn tự thử lại trong nền. Xem chi tiết: ${LOG}`); process.exitCode = 1; return; }
