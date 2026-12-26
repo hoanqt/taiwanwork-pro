@@ -13,8 +13,8 @@ const zero = () => ({ messages: 0, ignored: 0, images: 0, found: 0, published: 0
 const tick = () => new Promise(r => setImmediate(r));
 
 class ScanService {
-  constructor({ db, audit, settings, orders, groups, zalo, now = Date.now, onLog = () => {} }) {
-    Object.assign(this, { db, audit, settings, orders, groups, zalo, now, onLog });
+  constructor({ db, audit, settings, orders, groups, zalo, now = Date.now, onLog = () => {}, onInfo = () => {} }) {
+    Object.assign(this, { db, audit, settings, orders, groups, zalo, now, onLog, onInfo });
     this.live = null; this.promise = null;
     // Máy chủ tắt giữa chừng: lần quét đang dở được đánh dấu lại, phần đã xử lý vẫn giữ.
     const n = db.run("UPDATE scans SET status='interrupted', finished_at=?, message='Máy chủ khởi động lại khi đang quét' WHERE status='running'", new Date().toISOString()).changes;
@@ -78,7 +78,7 @@ class ScanService {
     const L = this.live, setG = (g, row) => this.db.update("scan_groups", row, "scan_id=? AND group_id=?", id, g.id);
     const now = this.now();
     // Bước 1: tải tin từ Zalo cho từng nhóm.
-    const ready = [];
+    const seen = [], quiet = new Set(), ready = [];
     for (const [i, g] of groups.entries()) {
       if (L.cancel) break;
       L.index = i; L.groupName = g.name;
@@ -88,16 +88,19 @@ class ScanService {
       const base = L.fetched; let note = "", failed = false, read = 0;
       try {
         const r = await this.zalo.fetchHistory(g.id, since, { onPage: n => { L.fetched = base + n; }, cancelled: () => L.cancel });
-        read = r.read;
+        read = r.read; seen.push(`${g.name}: Zalo trả ${r.raw} tin, đọc được ${r.read}, mới ${r.saved}`);
+        if (r.raw && !r.read && !r.saved) note = `Zalo trả ${r.raw} tin nhưng không có tin nào trong khoảng thời gian đã chọn.`;
         if (r.stop === "limit") note = "Nhóm có nhiều tin, chỉ đọc được phần mới nhất. Hãy quét thường xuyên hơn.";
       } catch (err) {
         this.onLog(`Tải tin nhóm ${g.name} lỗi:`, err.message); failed = true;
         note = err.status ? err.message : "Zalo không trả tin cũ của nhóm này. Chỉ xử lý được tin nhận trực tiếp từ lúc kết nối.";
       }
       await this.zalo.fillNames(g.id);
+      if (note) quiet.add(g.id);
       setG(g, { status: "fetched", note });
       ready.push({ g, since, failed, read });
     }
+    const h = this.zalo.status().heard; this.onInfo(`Quét #${id}: ${seen.join("; ") || "không tải được nhóm nào"}.${h ? ` Từ lúc kết nối nghe được ${h.group} tin nhóm, ${h.kept} tin thuộc nhóm đang dùng.` : ""}`);
     const fetchMs = Date.now() - L.phaseStarted;
     this.db.update("scans", { fetch_ms: fetchMs }, "id=?", id);
 
@@ -120,7 +123,7 @@ class ScanService {
       }
       setG(g, { status: stopped ? "cancelled" : failed ? (rows.length ? "partial" : "error") : "done" });
       // Quét mà không có tin nào thì phải nói rõ vì sao, đừng để người dùng tưởng là nhóm không có đơn.
-      if (!stopped && !failed && !rows.length && !read) setG(g, { note: NO_MESSAGES });
+      if (!stopped && !failed && !rows.length && !read && !quiet.has(g.id)) setG(g, { note: NO_MESSAGES });
       if (!stopped && !failed) this.db.update("zalo_groups", { last_scan_at: new Date(now).toISOString() }, "id=?", g.id);
     }
     this.db.run("UPDATE scan_groups SET status='cancelled' WHERE scan_id=? AND status IN ('waiting','fetching','fetched','processing')", id);

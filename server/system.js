@@ -36,7 +36,7 @@ function applyPending(file, settings, audit, log) {
 }
 
 /** Ghép các phần của hệ thống. adapter và model có thể thay khi kiểm thử. */
-function createSystem(config, { adapter, model, log = console.error, env = process.env, zaloOptions = {} } = {}) {
+function createSystem(config, { adapter, model, log = console.error, info = log === console.error ? console.log : () => {}, env = process.env, zaloOptions = {} } = {}) {
   fs.mkdirSync(config.dataDir, { recursive: true });
   const db = new Database(path.join(config.dataDir, "taiwanwork.sqlite"));
   const secretKey = loadSecretKey(config);
@@ -46,9 +46,9 @@ function createSystem(config, { adapter, model, log = console.error, env = proce
   const orders = new OrderService({ db, audit, settings, users });
   const groups = new GroupService({ db, audit, orders, users });
   if (!adapter) { const { ZcaAdapter } = require("./zalo/zca-adapter"); adapter = new ZcaAdapter(); }
-  const zalo = new ZaloService({ db, settings, audit, groups, adapter, secretKey, onLog: log, ...zaloOptions });
+  const zalo = new ZaloService({ db, settings, audit, groups, adapter, secretKey, onLog: log, onInfo: info, ...zaloOptions });
   groups.zalo = zalo;
-  const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, onLog: log });
+  const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, onLog: log, onInfo: info });
   zalo.onPhoneDone = (actor, job) => { try { scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Bắt đầu quét để đọc các tin này.`; } };
   const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
   if (model === undefined) model = modelFromEnv(env);

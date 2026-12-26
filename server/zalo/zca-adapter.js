@@ -3,12 +3,15 @@
  * Chỉ dùng các lệnh ĐỌC: đăng nhập QR, danh sách nhóm, tin trong nhóm. Không có lệnh gửi tin nào ở đây.
  */
 const path = require("path");
+const decoder = require("./zproto");
 const { Zalo, LoginQRCallbackEventType: QR, ThreadType, CloseReason } = require("zca-js");
 
 /** Phần đồng bộ từ điện thoại của zca-js. Dùng thẳng từng bước thay cho api.syncMessages, vì lệnh đó tải MỌI cuộc trò chuyện, kể cả chat riêng. */
 const syncLib = f => require(path.join(path.dirname(require.resolve("zca-js")), "sync", f));
 const chunk = (a, n) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
+const bare = id => String(id || "").replace(/^g/, ""); // Zalo có chỗ ghi mã nhóm kèm chữ g ở đầu
+const REQUEST_SYNC = 590, DEAF_MS = 10 * 60e3;
 const QUIET = { logging: false, checkUpdate: false, selfListen: true };
 
 /** Đưa tin nhắn của zca-js về dạng chung của hệ thống. Trả null nếu không phải tin nhóm. */
@@ -25,7 +28,7 @@ function mapMessage(m) {
   }
   const ts = Number(d.ts);
   if (!d.msgId || !Number.isFinite(ts) || ts <= 0) return null;
-  return { group_id: String(m.threadId), msg_id: String(d.msgId), ts, sender_uid: String(d.uidFrom || ""), sender_name: String(d.dName || ""), kind, text: text.slice(0, 20000) };
+  return { group_id: bare(m.threadId), msg_id: String(d.msgId), ts, sender_uid: String(d.uidFrom || ""), sender_name: String(d.dName || ""), kind, text: text.slice(0, 20000) };
 }
 
 const PHOTO_TYPES = new Set([32, 37, 49]);
@@ -41,7 +44,7 @@ function mapSynced(m, groupId, uid, name) {
 }
 
 class ZcaSession {
-  constructor(api, credentials) { this.api = api; this.credentials = credentials; }
+  constructor(api, credentials) { this.api = api; this.credentials = credentials; this.heard = { since: Date.now(), group: 0, unreadable: 0, last_at: null }; this.tempKey = ""; }
 
   async account() {
     const uid = String(this.api.getOwnId());
@@ -71,11 +74,11 @@ class ZcaSession {
   async fetchPage(groupId, cursor) {
     try {
       const r = await this.api.getCloudMessage(groupId, cursor ? cursor.last : undefined, { isOld: cursor ? cursor.isOld : false });
-      const messages = r.groupMsgs.map(mapMessage).filter(Boolean).filter(m => m.group_id === String(groupId).replace(/^g/, ""));
+      const messages = r.groupMsgs.map(mapMessage).filter(Boolean).filter(m => m.group_id === bare(groupId));
       const stuck = !r.groupMsgs.length && (r.isFiltered || (cursor && r.lastMsgId === cursor.last));
-      return { messages, next: r.hasMore && !stuck ? { last: r.lastMsgId, isOld: r.isOld } : null };
+      return { messages, raw: r.groupMsgs.length, next: r.hasMore && !stuck ? { last: r.lastMsgId, isOld: r.isOld } : null };
     } catch (err) {
-      if (err && Number(err.code) === -69) return { messages: [], next: null };
+      if (err && Number(err.code) === -69) return { messages: [], raw: 0, next: null };
       throw err;
     }
   }
@@ -94,18 +97,20 @@ class ZcaSession {
    * Chỉ xin nội dung của các nhóm trong groupIds; các cuộc trò chuyện khác chỉ biết có tồn tại, không tải nội dung.
    */
   async phoneHistory(groupIds, from, onStep = () => {}) {
-    const { runSyncSession, SyncTaskPriority, SyncDeviceStatus: S } = syncLib("session.cjs"), { decodeConversationChunk, decodeMessageChunk, SyncConversationType } = syncLib("proto.cjs"), { loadZProto } = syncLib("zproto.cjs");
+    const { runSyncSession, SyncTaskPriority, SyncDeviceStatus: S } = syncLib("session.cjs"), { decodeConversationChunk, decodeMessageChunk, SyncConversationType } = syncLib("proto.cjs");
     const steps = { [S.Idle]: "sleeping", [S.WaitingConfirm]: "confirm", [S.Active]: "receiving", [S.Confirmed]: "receiving", [S.BypassConfirmed]: "receiving" };
-    const ctx = this.api.getContext(), zproto = await loadZProto(ctx), identity = zproto.generateKeyPair(), LIMIT = 2147483647;
-    let index = 0;
-    const run = (type, priority, queries) => runSyncSession(ctx, this.api.listener, zproto, identity, { type, priority, queries, index: index++, deviceName: "Chrome - Windows", confirmTimeout: 120000, batchTimeout: 60000, onDeviceStatus: s => { if (steps[s]) onStep(steps[s]); } });
+    const ctx = this.api.getContext(), zproto = await decoder.loadZProto(ctx), identity = zproto.generateKeyPair(), LIMIT = 2147483647;
+    let index = 0, key = this.tempKey; this.tempKey = "";
+    // Người dùng tích "Đồng bộ tin nhắn" lúc quét QR thì Zalo cho một khóa dùng một lần, gửi kèm để điện thoại không hỏi lại.
+    const l = this.api.listener, line = { on: l.on.bind(l), off: l.off.bind(l), sendRequest: (cmd, sub, data, ms) => { if (cmd === REQUEST_SYNC && key) { data = { ...data, tempKey: key }; key = ""; } return l.sendRequest(cmd, sub, data, ms); } };
+    const run = (type, priority, queries) => runSyncSession(ctx, line, zproto, identity, { type, priority, queries, index: index++, deviceName: "Chrome - Windows", confirmTimeout: 120000, batchTimeout: 60000, onDeviceStatus: s => { if (steps[s]) onStep(steps[s]); } });
     const real = async ids => { const out = new Map(); for (const part of chunk([...ids], 50)) for (const [k, v] of Object.entries((await this.api.decryptGlobalID(part)).data || {})) if (v) out.set(k, String(v)); return out; };
 
     const list = await run("conversation", SyncTaskPriority.High, [{ partition: "", from, to: Number.MAX_SAFE_INTEGER, limit: LIMIT }]);
     onStep("receiving");
     const groups = list.chunks.flatMap(c => decodeConversationChunk(c).conversations).filter(c => c.convType === SyncConversationType.Group);
-    const ids = await real(new Set(groups.map(c => c.convId))), want = new Set(groupIds.map(String)), wanted = new Map();
-    for (const c of groups) { const id = ids.get(c.convId); if (want.has(id)) wanted.set(`group/${c.convId}`, { id, to: c.lastTs }); }
+    const ids = await real(new Set(groups.map(c => c.convId))), want = new Map(groupIds.map(g => [bare(g), String(g)])), wanted = new Map();
+    for (const c of groups) { const id = want.get(bare(ids.get(c.convId))); if (id) wanted.set(`group/${c.convId}`, { id, to: c.lastTs }); }
 
     const raw = new Map();
     for (const part of chunk([...wanted], 30)) {
@@ -113,18 +118,31 @@ class ZcaSession {
       for (const c of r.chunks) for (const p of decodeMessageChunk(c).partitions) for (const m of p.messages) if (wanted.has(p.id)) raw.set(`${p.id}|${m.globalId !== "0" ? m.globalId : `c${m.clientId}`}`, { m, group: wanted.get(p.id).id });
     }
     const rows = [...raw.values()], senders = await real(new Set(rows.map(r => r.m.senderId).filter(Boolean))), names = await this.memberNames([...new Set(senders.values())]);
-    return { groups_found: [...new Set([...wanted.values()].map(g => g.id))], messages: rows.map(({ m, group }) => { const uid = senders.get(m.senderId) || ""; return mapSynced(m, group, uid, names.get(uid)); }).filter(Boolean) };
+    return { info: `điện thoại có ${groups.length} nhóm, dịch được ${ids.size} mã, khớp ${wanted.size} nhóm, ${rows.length} tin`, groups_found: [...new Set([...wanted.values()].map(g => g.id))], messages: rows.map(({ m, group }) => { const uid = senders.get(m.senderId) || ""; return mapSynced(m, group, uid, names.get(uid)); }).filter(Boolean) };
   }
 
-  listen({ onMessage, onConnected, onClosed }) {
-    const l = this.api.listener;
-    l.on("connected", () => onConnected());
-    l.on("message", m => { const x = mapMessage(m); if (x) onMessage(x); });
+  /** Nạp sẵn bộ giải mã tin cũ và thử, để biết hỏng trước khi người dùng cần tới. */
+  async checkPhoneSync() { return (await decoder.loadZProto(this.api.getContext())).name; }
+
+  listen({ onMessage, onConnected, onClosed, onSyncOffer = () => {} }) {
+    const l = this.api.listener; let beat = Date.now();
+    l.on("connected", () => {
+      const ws = l.ws; beat = Date.now(); if (ws && ws.on) { ws.on("message", () => { beat = Date.now(); }); ws.on("pong", () => { beat = Date.now(); }); }
+      onConnected();
+    });
+    // Máy ngủ dậy hoặc đổi mạng có thể để lại kết nối chết mà không báo. Quá lâu không nghe thấy gì thì ngắt để nối lại.
+    this.watch = setInterval(() => { const ws = l.ws; if (!ws || ws.readyState !== 1) return; if (Date.now() - beat > DEAF_MS) ws.terminate(); else try { ws.ping(); } catch { /* đang đóng */ } }, 60e3); this.watch.unref();
+    l.on("sync_event", e => { const d = e.data || {}, k = d.temp_key || d.tempKey; if (e.act === "transfer_after_login" && k) { this.tempKey = String(k); onSyncOffer(); } });
+    l.on("message", m => {
+      const x = mapMessage(m), group = m && m.type === ThreadType.Group;
+      if (group) { this.heard.group++; this.heard.last_at = Date.now(); if (!x) this.heard.unreadable++; }
+      if (x) onMessage(x);
+    });
     l.on("error", () => { /* "closed" sẽ đến sau */ });
     l.on("closed", code => onClosed(code === CloseReason.DuplicateConnection ? "duplicate" : code === CloseReason.KickConnection ? "kicked" : code === CloseReason.ManualClosure ? "manual" : "network"));
     l.start({ retryOnClose: true });
   }
-  stop() { try { this.api.listener.stop(); } catch { /* đã dừng */ } }
+  stop() { clearInterval(this.watch); try { this.api.listener.stop(); } catch { /* đã dừng */ } }
 }
 
 class ZcaAdapter {

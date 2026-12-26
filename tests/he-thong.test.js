@@ -344,17 +344,46 @@ test("Cầu nối Zalo: chỉ xin điện thoại nội dung nhóm đã chọn, 
   const conv = [{ convId: "gA", convType: 2, lastTs: 900 }, { convId: "gB", convType: 2, lastTs: 900 }, { convId: "ban", convType: 1, lastTs: 900 }];
   const m = (globalId, content, extra = {}) => ({ senderId: "s1", clientId: `9${globalId}`, globalId, timestamp: 500, msgType: 1, content, meta: { attachs: [], mentions: [] }, ...extra });
   const messages = [m("1", "Đơn CNC"), m("1", "Đơn CNC"), m("0", "{ngoặc thường"), m("3", JSON.stringify({ title: "", description: "Tuyển 5 nam" }), { msgType: 32 }), m("4", "", { msgType: 32, meta: { attachs: [{ title: "Chú thích ảnh" }], mentions: [] } })];
-  const fakes = { "session.cjs": { SyncDeviceStatus: { Active: 1, Idle: 2, WaitingConfirm: 3, Confirmed: 4, BypassConfirmed: 5 }, SyncTaskPriority: { High: 0, Low: 2 }, runSyncSession: async (_c, _l, _z, _k, o) => { asked.push(o); o.onDeviceStatus(3); return { errors: [], chunks: [o.type] }; } }, "proto.cjs": { SyncConversationType: { Group: 2 }, decodeConversationChunk: () => ({ conversations: conv }), decodeMessageChunk: () => ({ partitions: [{ id: "group/gA", messages }, { id: "oneone/ban", messages }] }) }, "zproto.cjs": { loadZProto: async () => ({ generateKeyPair: () => ({}) }) } };
+  const fakes = { "session.cjs": { SyncDeviceStatus: { Active: 1, Idle: 2, WaitingConfirm: 3, Confirmed: 4, BypassConfirmed: 5 }, SyncTaskPriority: { High: 0, Low: 2 }, runSyncSession: async (_c, _l, _z, _k, o) => { asked.push(o); o.onDeviceStatus(3); return { errors: [], chunks: [o.type] }; } }, "proto.cjs": { SyncConversationType: { Group: 2 }, decodeConversationChunk: () => ({ conversations: conv }), decodeMessageChunk: () => ({ partitions: [{ id: "group/gA", messages }, { id: "oneone/ban", messages }] }) }};
+  const decoder = require("../server/zalo/zproto"), realLoad = decoder.loadZProto; decoder.loadZProto = async () => ({ generateKeyPair: () => ({}) });
   const old = {}; for (const [f, exports] of Object.entries(fakes)) { const id = path.join(dir, f); old[id] = require.cache[id]; require.cache[id] = { id, filename: id, loaded: true, exports }; }
   try {
     const { ZcaAdapter } = require("../server/zalo/zca-adapter"); const zca = require("zca-js"), login = zca.Zalo.prototype.login;
-    zca.Zalo.prototype.login = async () => ({ getContext: () => ({}), listener: {}, decryptGlobalID: async ids => ({ data: Object.fromEntries(ids.map(i => [i, { gA: "A", gB: "B", s1: "u77" }[i]])) }), getGroupMembersInfo: async () => ({ profiles: { u77: { displayName: "Chị Lan" } } }) });
+    zca.Zalo.prototype.login = async () => ({ getContext: () => ({}), listener: { on() {}, off() {}, sendRequest() {} }, decryptGlobalID: async ids => ({ data: Object.fromEntries(ids.map(i => [i, { gA: "gA", gB: "B", s1: "u77" }[i]])) }), getGroupMembersInfo: async () => ({ profiles: { u77: { displayName: "Chị Lan" } } }) });
     const steps = [], s = await new ZcaAdapter().restore({}); zca.Zalo.prototype.login = login;
     const r = await s.phoneHistory(["A"], 100, x => steps.push(x));
     assert.deepEqual(asked.map(a => a.queries.map(q => q.partition)), [[""], ["group/gA"]], "không xin nhóm khác hay chat riêng"); assert.ok(steps.includes("confirm"));
     assert.deepEqual(r.groups_found, ["A"]); assert.ok(r.messages.every(x => x.group_id === "A" && x.sender_name === "Chị Lan"));
     assert.deepEqual(r.messages.map(x => [x.msg_id, x.kind, x.text]), [["1", "text", "Đơn CNC"], ["c90", "text", "{ngoặc thường"], ["3", "image", "Tuyển 5 nam"], ["4", "image", "Chú thích ảnh"]]);
-  } finally { for (const [id, v] of Object.entries(old)) { if (v) require.cache[id] = v; else delete require.cache[id]; } }
+  } finally { decoder.loadZProto = realLoad; for (const [id, v] of Object.entries(old)) { if (v) require.cache[id] = v; else delete require.cache[id]; } }
+});
+
+test("Bộ giải mã tin cũ: tệp lạ thì báo không tương thích, không làm sập web; hỏng thì trang Quét đơn biết trước", async () => {
+  const { instantiate } = require("../server/zalo/zproto"); assert.throws(() => instantiate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]), null), e => e.code === "ZPROTO" && /missing export/.test(e.message));
+  const w = await boot(); w.zalo.checkFails = "libzproto is not compatible: thử"; await w.connect(); await new Promise(r => setTimeout(r, 30));
+  const z = (await w.call("GET", "/admin/groups", { token: w.tokens.super_admin })).data.zalo; assert.equal(z.phone_reader, "error"); assert.match(w.errors.join(), /Bộ giải mã tin cũ: hỏng/);
+  await w.stop();
+});
+
+test("Đã tích đồng bộ khi quét QR: tự lấy tin 3 ngày của nhóm đang dùng rồi quét ra đơn", async () => {
+  const w = await boot(); w.zalo.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]);
+  w.zalo.phoneMessages = [msg("A", order({ code: "MS 8901", slots: "1.nam, 2.nữ" }), 30)];
+  w.zalo.session.h.onSyncOffer(); await w.sys.zalo.phonePromise; await w.sys.scanner.promise;
+  const o = (await w.call("GET", "/admin/orders?status=all", { token: w.tokens.super_admin })).data.orders; assert.deepEqual(o.map(x => [x.code, x.total_slots, x.gender]), [["MS 8901", 3, "Nam / Nữ"]]);
+  await w.stop();
+});
+
+test("Đọc số lượng và giới tính theo cách viết trong nhóm Zalo", () => {
+  const { parseOrder } = require("../server/parser"), NN = "Nam / Nữ", X = null;
+  const T = [
+    ["1 nam", 1, "Nam"], ["2 nữ", 2, "Nữ"], ["1.nam", 1, "Nam"], ["2.nữ", 2, "Nữ"], ["2-nam", 2, "Nam"], ["3,- nữ", 3, "Nữ"], ["1 nam 1 nữ", 2, NN], ["1.nam, 2.nữ", 3, NN], ["1.nam\n2.nữ", 3, NN], ["02 nam", 2, "Nam"], ["Số lượng: 02 nam", 2, "Nam"], ["• 人數/Số lượng: 02 nam", 2, "Nam"],
+    ["SL: 1nam1nữ", 2, NN], ["2nam+3nữ", 5, NN], ["2 nam / 3 nữ", 5, NN], ["Cần 3 lđ nam", 3, "Nam"], ["Cần 02 chị nữ giúp việc", 2, "Nữ"], ["10 người (nam)", 10, "Nam"], ["Tuyển 5 nam nữ", 5, NN], ["5 nam/nữ", 5, NN], ["Nam: 2, Nữ: 3", 5, NN], ["SL: nam 05", 5, "Nam"], ["Số lượng: 3 (1 nam 2 nữ)", 3, NN], ["Số lượng: 10", 10, X],
+    ["1 cặp vợ chồng", 2, NN], ["1 cặp vợ chồng + 2 nam", 4, NN], ["1 cặp vợ chồng (1 nam 1 nữ)", 2, NN], ["3-5 nam", 5, "Nam"], ["Cty điện tử cần gấp 01 Nam 02 Nữ bay ngay", 3, NN], ["Nam Định cần 3 nữ", 3, "Nữ"], ["Khu vực: Đài Nam 3 nữ", 3, "Nữ"], ["Hợp đồng 3 năm, 2 nam", 2, "Nam"],
+    // Những chỗ dễ nhầm: tuổi, chiều cao, thời hạn, mã đơn, số thứ tự
+    ["Tuổi 20-35, nam", X, "Nam"], ["Độ tuổi: 20-35 nam", X, "Nam"], ["Nam: 20-35 tuổi, nữ: 18-30 tuổi", X, NN], ["nam từ 1m65, nữ từ 1m55", X, NN], ["Cao 165 - nam", X, "Nam"], ["Hợp đồng 3 năm", X, X], ["hop dong 3 nam", X, X], ["2 năm kinh nghiệm, nữ", X, "Nữ"], ["MS 101 - Nam", X, "Nam"], ["Lương 28.590 - nam", X, "Nam"],
+    ["Yêu cầu:\n1. Nam cao từ 1m65\n2. Sức khỏe tốt", X, "Nam"], ["Số lượng: 6 nam\nYêu cầu:\n1. Nam 20-35 tuổi\n2. Không hình xăm", 6, "Nam"]
+  ];
+  for (const [t, slots, gender] of T) { const o = parseOrder(`Công ty: Xưởng A\n${t}\nLương: 29500`); assert.deepEqual([o.total_slots, o.gender], [slots, gender], t); }
 });
 
 test("Trang web gắn dấu phiên bản vào tệp giao diện để khách thấy bản mới ngay", async () => {

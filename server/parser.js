@@ -61,7 +61,7 @@ const stripDecor = s => String(s || "").replace(/^[^\p{L}\p{N}(]+/u, "").replace
 const cut = (s, n) => (s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, "").replace(/[,\s–-]+$/, "") + "…");
 
 function labeled(lines, names) {
-  const re = new RegExp(`^[^\\p{L}\\p{N}]*(?:\\d{1,2}\\s*[.)/]\\s*)?(?:${names})\\s*[:：\\-–]\\s*(.+)$`, "iu");
+  const re = new RegExp(`^[^\\p{L}\\p{N}]*(?:\\d{1,2}\\s*[.)/]\\s*)?(?:\\p{Script=Han}+[^\\p{L}\\p{N}]*)?(?:${names})\\s*[:：\\-–]\\s*(.+)$`, "iu");
   for (const l of lines) {
     const m = l.normalize("NFC").match(re);
     if (m) { const v = stripDecor(m[1]); if (v) return v; }
@@ -99,26 +99,69 @@ function findDate(norm, label, refTs) {
 function money(m1, m2) { return Number(m1 + m2); }
 const cm = s => { const m = s.match(/^1m(\d{2})$/); const n = m ? 100 + Number(m[1]) : Number(s); return n >= 135 && n <= 200 ? n : null; };
 
+/**
+ * Số lượng và giới tính. Trong nhóm Zalo người ta viết rất nhiều kiểu: "1 nam", "2 nữ", "1.nam", "2-nam", "3,- nữ", "1 nam 1 nữ", "02nam+3nữ", "nam: 2, nữ: 3", "2 lđ nam".
+ * Chữ đã bỏ dấu và "năm" đã đổi thành "nien" trước khi vào đây, nên "nam" ở đây là giới tính hoặc địa danh.
+ */
+const WHO = "(?:lao dong|cong nhan|nguoi|ban|be|em|ld|cn|suat|form|chi tieu|chi|anh|co)";
+const COUNT = new RegExp(`(\\d{1,3})\\s*[.,:;x*+)/(\\-–—\\s]{0,5}(?:${WHO}\\s*[.,:(\\-–—\\s]{0,3})?(nam|nu)(?![a-z])`, "g");
+/** Con số đứng ngay sau những chữ này là tuổi, cao, nặng, lương, mã đơn, ngày tháng, thời hạn... chứ không phải số người. */
+const NOT_PEOPLE = /(?:tuoi|cao|nang|kg|cm|luong|phi|thuong|ms|ma so|ma don|ma|don|stt|so nha|duong|khu|lo|ngay|thang|quy|gio|hop dong|hd|thoi han|gia han|kinh nghiem|dang co|hien co|da co|co san|phong|o chung|tren|duoi|tu|den|toi|chi tren|toi thieu|toi da)\s*[:.\-–(]?\s*(?:tu\s*)?$/;
+/** Chữ đứng sau "nam" cho biết đó không phải giới tính, chủ yếu là tin viết không dấu ("3 nam kinh nghiem") hoặc tên riêng. */
+const NOT_GENDER = /^\s*(?:kinh nghiem|tro len|lam viec|\/(?!\s*(?:\d{1,3}\s*)?nu)|\d{1,2} thang|dinh\b|phi\b|dau\b|bo\b|thanh\b|viet nam)/;
+
+function countPeople(text) {
+  const found = {}, near = {};
+  // "1. Nam cao 1m65 / 2. Sức khỏe tốt": đang đánh số thứ tự các gạch đầu dòng, không phải số người.
+  const heads = text.split("\n").map(l => l.match(/^\W*(\d{1,2})\s*[.)/\-:]\s*(.*)$/)).filter(Boolean), numbered = new Set();
+  for (const [k, h] of heads.entries()) if (heads.some((o, n) => n !== k && Math.abs(Number(o[1]) - Number(h[1])) === 1 && Math.abs(n - k) === 1 && !/^\W*(nam|nu)(?![a-z])/.test(o[2]))) numbered.add(h[0]);
+  for (const l of text.split("\n")) for (const m of l.matchAll(COUNT)) {
+    const before = l.slice(0, m.index), after = l.slice(m.index + m[0].length), n = Number(m[1]);
+    if (numbered.has(l) && !/\d/.test(before)) continue;
+    if (m[1].startsWith("0") && Number(m[1]) === 0) continue;
+    const range = before.match(/(\d{1,3})\s*(?:-|–|~|den|toi)\s*$/); // "3-5 nam" là số người, "20-35, nam" là tuổi
+    if (range ? Number(range[1]) >= 16 : /[\d.,/]$/.test(before) || (/[a-z]$/.test(before) && !/(?:^|[^a-z])(?:nam|nu)$/.test(before)) || NOT_PEOPLE.test(before)) continue;
+    if (n < 1 || n > 500 || (m[2] === "nam" && NOT_GENDER.test(after)) || /^\s*(?:tuoi|\d{2}\s*(?:-|–|den|tuoi))/.test(after) && n >= 16) continue;
+    if (!(m[2] in found)) found[m[2]] = n;
+    // "5 nam nữ", "5 nam/nữ", "5 nam hoặc nữ": một con số cho cả hai.
+    const pair = after.match(/^\s*(?:[,/&+\-]|va|hoac|hay)?\s*(nam|nu)(?![a-z])/); if (pair && pair[1] !== m[2]) near[pair[1]] = true;
+  }
+  return { found, near };
+}
+/** Dòng chỉ gồm số người viết ngược: "Nam: 2, nữ: 3", "nam 02 - nữ 01". */
+function countReversed(text) {
+  for (const l of text.split("\n")) {
+    const t = l.replace(/^.*?(?:so luong|sl|can tuyen|tuyen)\s*[:\-]?\s*/, "").trim(), parts = [...t.matchAll(/(nam|nu)\s*[:x\-–(]?\s*(\d{1,2})(?![\d.,]*\s*(?:tuoi|cm|kg|t\b|-|–|m\d))/g)];
+    if (parts.length && !t.replace(/(?:nam|nu)\s*[:x\-–(]?\s*\d{1,2}/g, "").replace(new RegExp(WHO, "g"), "").replace(/\b(?:va|tong|cong)\b/g, "").replace(/[\s,.;:/+&)(\-–]/g, "")) return Object.fromEntries(parts.map(m => [m[1], Number(m[2])]));
+  }
+  return null;
+}
+
 function parseGenderSlots(slotLine, norm) {
-  const scope = normalizeVi(slotLine);
-  const counts = {};
-  const src = scope || norm;
-  for (const m of src.matchAll(/(\d{1,3})\s*(nam|nu)\b(?!\s*(?:tuoi|kinh nghiem|cao|nang))/g)) if (!(m[2] in counts)) counts[m[2]] = Number(m[1]);
+  const scope = normalizeVi(String(slotLine || "").replace(/năm/giu, "nien"));
+  let rev = countReversed(scope), r = countPeople(scope);
+  if (!rev && !Object.keys(r.found).length && !/\d/.test(scope)) { rev = countReversed(norm); r = countPeople(norm); } // không có dòng Số lượng thì tìm trong cả tin
+  const counts = rev || r.found, near = rev ? {} : r.near, src = scope || norm;
+  const couples = src.match(/(\d{1,2})\s*(?:cap|doi)\b(?:\s*(?:vo chong|vc|nam nu))?/), both = "nam" in counts && "nu" in counts;
+
   let slots = null;
-  if (counts.nam && counts.nu) slots = counts.nam + counts.nu;
+  if (both) slots = counts.nam + counts.nu;
+  else if (couples) slots = Number(couples[1]) * 2 + (counts.nam || counts.nu || 0);
+  else if ("nam" in counts || "nu" in counts) slots = counts.nam || counts.nu;
   else {
     const m = scope.match(/(\d{1,3})(?!\s*(?:tuoi|-|–|cm|kg|%))/)
-      || norm.match(/(?:can(?: tuyen| gap)?|tuyen(?: gap| dung)?|so luong|sl)\s*[:\-]?\s*(\d{1,3})\s*(?:nam|nu|lao dong|ld|nguoi|cap|ban|suat|chi tieu|form)\b/);
+      || norm.match(new RegExp(`(?:can(?: tuyen| gap)?|tuyen(?: gap| dung)?|so luong|sl)\\s*[:\\-]?\\s*(\\d{1,3})\\s*(?:${WHO}|nam|nu)(?![a-z])`));
     if (m) slots = Number(m[1]);
-    const couples = src.match(/(\d{1,2})\s*cap/);
-    if (couples) slots = Number(couples[1]) * 2;
   }
   if (slots !== null && (slots < 1 || slots > 500)) slots = null;
 
-  const gScope = scope && /\b(nam|nu)\b/.test(scope) ? scope : norm.replace(/\b\d+\s*nam\s*(?:kinh nghiem|\/)|(?:hop dong|hd|thoi han)[^\n]{0,12}\d\s*nam\b/g, " ").replace(/(viet|dai|mien|nhieu|ba|hai|1|2|3)\s+nam\b/g, " ");
-  const male = /\bnam\b/.test(gScope), female = /\bnu\b/.test(gScope);
-  const gender = male && female ? "Nam / Nữ" : male ? "Nam" : female ? "Nữ" : null;
-  return { slots, gender };
+  let male = "nam" in counts || !!near.nam, female = "nu" in counts || !!near.nu;
+  if (couples) male = female = true;
+  if (!male && !female) {
+    const g = /(?:^|[^a-z])(nam|nu)(?![a-z])/.test(scope) ? scope : norm.replace(/\b\d+\s*nam\s*(?:kinh nghiem|\/)|(?:hop dong|hd|thoi han)[^\n]{0,12}\d\s*nam\b/g, " ").replace(/(viet|dai|mien|nhieu|ba|hai|ha|quang)\s+nam\b|\bnam\s+(?:dinh|dau|phi)\b/g, " ");
+    male = /\bnam\b/.test(g); female = /\bnu\b/.test(g);
+  }
+  return { slots, gender: male && female ? "Nam / Nữ" : male ? "Nam" : female ? "Nữ" : null };
 }
 
 function parseOrder(rawText, { refTs = Date.now() } = {}) {

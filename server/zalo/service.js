@@ -27,17 +27,17 @@ const PHONE_ERRORS = [
 
 /** Giữ MỘT kết nối Zalo cho cả hệ thống. Chỉ lưu tin của nhóm đang được chọn. */
 class ZaloService {
-  constructor({ db, settings, audit, groups, adapter, secretKey, sleep = ms => new Promise(r => setTimeout(r, ms)), pageDelayMs = 1200, maxPages = 20, retryMs = RETRY_MS, onLog = () => {} }) {
-    Object.assign(this, { db, settings, audit, groups, adapter, secretKey, sleep, pageDelayMs, maxPages, retryMs, onLog });
+  constructor({ db, settings, audit, groups, adapter, secretKey, sleep = ms => new Promise(r => setTimeout(r, ms)), pageDelayMs = 1200, maxPages = 20, retryMs = RETRY_MS, onLog = () => {}, onInfo = () => {} }) {
+    Object.assign(this, { db, settings, audit, groups, adapter, secretKey, sleep, pageDelayMs, maxPages, retryMs, onLog, onInfo });
     this.state = "disconnected"; this.message = ""; this.account = null; this.session = null; this.qr = null; this.groupCache = null; this.attempt = 0; this.timer = null; this.epoch = 0;
-    this.phone = { state: "idle" }; this.onPhoneDone = null;
+    this.phone = { state: "idle" }; this.onPhoneDone = null; this.kept = 0; this.reader = { state: "unknown" };
   }
 
   get connected() { return this.state === "connected" && !!this.session; }
   hasSavedSession() { return !!this.settings.getRaw(KEY); }
 
   status({ withQr = false } = {}) {
-    return { state: this.state, message: this.message, account: this.account, has_saved_session: this.hasSavedSession(), login_at: this.settings.getRaw(LOGIN_AT), qr: withQr ? this.qr : null };
+    return { state: this.state, message: this.message, account: this.account, has_saved_session: this.hasSavedSession(), login_at: this.settings.getRaw(LOGIN_AT), qr: withQr ? this.qr : null, heard: this.connected && this.session.heard ? { ...this.session.heard, kept: this.kept } : null, phone_reader: this.reader.state };
   }
 
   _save() { if (this.session) this.settings.setRaw(KEY, encrypt(this.secretKey, JSON.stringify({ credentials: this.session.currentCredentials(), account: this.account }))); }
@@ -55,7 +55,7 @@ class ZaloService {
       onDeclined: () => { if (mine()) { this.state = "error"; this.qr = null; this.message = "Bạn đã từ chối đăng nhập trên điện thoại."; } }
     }).then(async session => {
       if (!mine()) { session.stop(); return; }
-      await this._attach(session, epoch);
+      await this._attach(session, epoch, actor);
       this.settings.setRaw(LOGIN_AT, new Date().toISOString());
       this.audit.write(actor, "Kết nối Zalo", this.account.name);
     }).catch(err => {
@@ -69,20 +69,31 @@ class ZaloService {
 
   cancelQr() { this.epoch++; this.adapter.cancelQr(); this.state = "disconnected"; this.qr = null; this.message = ""; }
 
-  async _attach(session, epoch) {
-    this.session = session; this.qr = null; this.groupCache = null;
+  async _attach(session, epoch, actor = null) {
+    this.session = session; this.qr = null; this.groupCache = null; this.kept = 0;
     this.account = await session.account();
     this._save();
-    this.state = "connected"; this.message = "";
+    this.state = "connected"; this.message = ""; this.onInfo("Đã kết nối Zalo, đang nghe tin nhóm");
     session.listen({
       onConnected: () => { if (epoch === this.epoch) { this.attempt = 0; this.state = "connected"; this.message = ""; } },
-      onMessage: m => { if (epoch === this.epoch) this.receive(m, "truc_tiep"); },
+      onMessage: m => { if (epoch === this.epoch && this.receive(m, "truc_tiep")) this.kept++; },
+      // Đã tích đồng bộ ngay lúc quét QR: lấy luôn tin 3 ngày của các nhóm đang dùng, khỏi hỏi điện thoại lần nữa.
+      onSyncOffer: () => { if (epoch === this.epoch && this.connected && this.phone.state !== "running" && this.groups.active().length) { try { this.syncPhone(actor, 3); } catch (err) { this.onLog("Tự lấy tin cũ lỗi:", err.message); } } },
       onClosed: why => { if (epoch === this.epoch) this._closed(why); }
     });
+    this.checkReader(epoch);
+  }
+
+  /** Thử bộ giải mã tin cũ ngay khi kết nối. Kết quả ghi vào nhật ký và hiện ở trang Quét đơn. */
+  async checkReader(epoch = this.epoch) {
+    if (!this.session || !this.session.checkPhoneSync) return;
+    try { const name = await this.session.checkPhoneSync(); if (epoch === this.epoch) { this.reader = { state: "ok" }; this.onInfo("Bộ giải mã tin cũ: dùng được", name); } }
+    catch (err) { if (epoch === this.epoch) { this.reader = { state: "error" }; this.onLog("Bộ giải mã tin cũ: hỏng,", err.message); } }
   }
 
   _closed(why) {
     if (why === "manual") return;
+    const h = this.session && this.session.heard; this.onInfo(`Zalo ngắt kết nối (${why}).${h ? ` Đã nghe ${h.group} tin nhóm, giữ ${this.kept} tin của nhóm đang dùng.` : ""}`);
     this.session = null; this.state = "error"; this.message = REASONS[why] || REASONS.network;
     if (why === "kicked") { this.settings.removeRaw(KEY); return; }
     if (why === "network") this._retryLater();
@@ -163,8 +174,9 @@ class ZaloService {
     const session = this._need(), active = this.groups.active();
     if (!active.length) throw new AppError(409, "Chưa có nhóm Zalo nào đang dùng. Hãy thêm nhóm trước.", "NO_GROUPS");
     const from = Date.now() - n * 86400e3, job = this.phone = { state: "running", step: "calling", days: n, started_at: new Date().toISOString() };
-    this.audit.write(actor, "Lấy tin cũ từ điện thoại", `${n} ngày, ${active.length} nhóm`);
+    if (actor) this.audit.write(actor, "Lấy tin cũ từ điện thoại", `${n} ngày, ${active.length} nhóm`);
     this.phonePromise = session.phoneHistory(active.map(g => g.id), from, step => { if (this.phone === job) job.step = step; }).then(r => {
+      this.onInfo("Lấy tin cũ từ điện thoại xong:", r.info || `${r.messages.length} tin`);
       let saved = 0; const groups = new Set();
       for (const m of r.messages) if (m.ts >= from) { groups.add(m.group_id); if (this.receive(m, "dien_thoai")) saved++; }
       const lost = active.filter(g => !r.groups_found.includes(g.id)).map(g => g.name);
@@ -180,22 +192,22 @@ class ZaloService {
 
   /** Đọc lùi tin cũ tới mốc sinceTs. Trả về số tin mới lưu và lý do dừng. */
   async fetchHistory(groupId, sinceTs, { onPage = () => {}, cancelled = () => false } = {}) {
-    let cursor = null, read = 0, saved = 0, oldest = null;
+    let cursor = null, read = 0, saved = 0, oldest = null, raw = 0;
     for (let page = 0; page < this.maxPages; page++) {
-      if (cancelled()) return { read, saved, stop: "cancelled", oldest };
+      if (cancelled()) return { read, saved, raw, stop: "cancelled", oldest };
       const r = await this._need().fetchPage(groupId, cursor);
-      let reached = false;
+      let reached = false; raw += r.raw ?? r.messages.length;
       for (const m of r.messages) {
         if (m.ts < sinceTs) { reached = true; continue; }
         read++; oldest = oldest === null ? m.ts : Math.min(oldest, m.ts);
         if (this.receive(m, "lich_su")) saved++;
       }
       onPage(read);
-      if (reached || !r.next) return { read, saved, stop: "done", oldest };
+      if (reached || !r.next) return { read, saved, raw, stop: "done", oldest };
       cursor = r.next;
       await this.sleep(this.pageDelayMs);
     }
-    return { read, saved, stop: "limit", oldest };
+    return { read, saved, raw, stop: "limit", oldest };
   }
 }
 
