@@ -17,7 +17,7 @@ const LIMIT = 32000;
 
 function buildScript(files) {
   const put = Object.entries(files).map(([n, b]) => `base64 -d <<'X' | gunzip > "$R/${n}"\n${zlib.gzipSync(b, { level: 9 }).toString("base64").replace(/.{1,120}/g, "$&\n").trim()}\nX`).join("\n");
-  return `#!/bin/bash\n# TaiwanWork - khoi tao may chu. TEP NAY CHUA KHOA BI MAT, KHONG GUI CHO AI.\nset -e\numask 077\nR=$(mktemp -d); mkdir -p "$R/cloudflare"\n${put}\nexport RESTORE="$R"\nfor i in 1 2 3 4 5 6; do curl -fsSL -m 60 https://raw.githubusercontent.com/hoanqt/taiwanwork-pro/claude/he-thong-that/scripts/may-chu/cai-dat.sh -o "$R.sh" && break; sleep 10; done\nbash "$R.sh" 2>&1 | tee /var/log/taiwanwork-cai-dat.log\nrm -rf "$R" "$R.sh"\n`;
+  return `#!/bin/bash\n# TaiwanWork - khoi tao may chu. TEP NAY CHUA KHOA BI MAT, KHONG GUI CHO AI.\nset -e\numask 077\nR=$(mktemp -d); mkdir -p "$R/cloudflare" "$R/hai-ben"\n${put}\nexport RESTORE="$R"\nfor i in 1 2 3 4 5 6; do curl -fsSL -m 60 https://raw.githubusercontent.com/hoanqt/taiwanwork-pro/claude/he-thong-that/scripts/may-chu/cai-dat.sh -o "$R.sh" && break; sleep 10; done\nbash "$R.sh" 2>&1 | tee /var/log/taiwanwork-cai-dat.log\nrm -rf "$R" "$R.sh"\n`;
 }
 
 async function main() {

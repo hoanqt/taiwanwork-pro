@@ -1,0 +1,2 @@
+/* Trang quản trị web hai tab dùng màu xanh tím, để nhìn là biết không phải trang quản trị web chính (xanh lục). */
+:root { --brand: #2c3c8c; --brand-dark: #1f2a63; --brand-light: #eceffb; }

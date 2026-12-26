@@ -1,5 +1,6 @@
 /**
  * Chuyển web sang máy khác qua mạng: Super Admin tạo mã dùng một lần, máy mới dùng mã để tải gói dữ liệu đã mã hóa.
+ * Gói có dữ liệu của cả hai web (xem webs.js), chuyển một lần là đủ.
  * Máy cũ chỉ nhường chỗ khi máy mới đã thử mở được dữ liệu, và tự chạy lại nếu máy mới không lên được web (xem scripts/mo-link.js).
  */
 const fs = require("fs");
@@ -9,28 +10,33 @@ const zlib = require("zlib");
 const crypto = require("crypto");
 const { AppError } = require("./errors");
 const { Database } = require("./db");
+const { twoDir } = require("./webs");
 
 /** Đã chuyển hẳn: máy này không chạy web nữa. */
 const MOVED = "DA-CHUYEN-MAY-CHU.txt";
 /** Vừa nhường chỗ: chờ xem máy mới có lên web không. */
 const HANDOVER = "CHO-MAY-MOI.json";
+/** Tên tệp dữ liệu của web hai tab trong gói, cũng là chỗ của nó trong thư mục dữ liệu. */
+const TWO_DB = "hai-ben/taiwanwork.sqlite";
 const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", CODE_MS = 30 * 60e3, MAX_WRONG = 10, MAX_PACKS = 6;
 /** Những dòng trong .env đi theo web. TEN_MIEN nằm trong tệp ten-mien.txt. */
 const ENV_KEYS = ["SECRET_KEY", "ALLOWED_ORIGINS", "ANTHROPIC_API_KEY", "AI_MODEL", "AI_MAX_CALLS_PER_DAY"];
 
 /** Bản sao gọn, nhất quán của dữ liệu, lấy được cả khi web đang chạy. Mặc định bỏ phiên đăng nhập. */
 function collect(dataDir, domain, { keepSessions = false } = {}) {
-  const src = path.join(dataDir, "taiwanwork.sqlite"), files = {};
-  if (!fs.existsSync(src)) throw new Error("Chưa có dữ liệu trên máy này.");
+  const files = {}; if (!fs.existsSync(path.join(dataDir, "taiwanwork.sqlite"))) throw new Error("Chưa có dữ liệu trên máy này.");
+  for (const [name, dir] of [["taiwanwork.sqlite", dataDir], [TWO_DB, twoDir(dataDir)]]) if (fs.existsSync(path.join(dir, "taiwanwork.sqlite"))) files[name] = snapshot(path.join(dir, "taiwanwork.sqlite"), keepSessions);
+  for (const f of ["secret.key", "cloudflare/duong-ham.json"]) if (fs.existsSync(path.join(dataDir, f))) files[f] = fs.readFileSync(path.join(dataDir, f));
+  if (domain && files["cloudflare/duong-ham.json"]) files["ten-mien.txt"] = Buffer.from(domain);
+  return files;
+}
+function snapshot(src, keepSessions) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tw-chuyen-")), copy = path.join(tmp, "a.sqlite"), small = path.join(tmp, "b.sqlite"), q = f => f.replace(/'/g, "''");
   try {
     let db = new Database(src); db.raw.exec(`VACUUM INTO '${q(copy)}'`); db.close();
     if (!keepSessions) { db = new Database(copy); db.run("DELETE FROM sessions"); db.raw.exec(`VACUUM INTO '${q(small)}'`); db.close(); }
-    files["taiwanwork.sqlite"] = fs.readFileSync(keepSessions ? copy : small);
+    return fs.readFileSync(keepSessions ? copy : small);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-  for (const f of ["secret.key", "cloudflare/duong-ham.json"]) if (fs.existsSync(path.join(dataDir, f))) files[f] = fs.readFileSync(path.join(dataDir, f));
-  if (domain && files["cloudflare/duong-ham.json"]) files["ten-mien.txt"] = Buffer.from(domain);
-  return files;
 }
 
 const clean = code => String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -90,4 +96,4 @@ class MoveService {
   }
 }
 
-module.exports = { MoveService, collect, pack, unpack, proof, MOVED, HANDOVER, ENV_KEYS };
+module.exports = { MoveService, collect, pack, unpack, proof, MOVED, HANDOVER, ENV_KEYS, TWO_DB };

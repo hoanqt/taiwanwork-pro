@@ -16,11 +16,11 @@ const HO_CHIEU = "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nHỘ CHIẾU / 
 
 async function boot(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-ql-")), errors = [], zalo = new FakeZalo();
-  const sys = createSystem({ ...loadConfig({}), dataDir: dir }, { adapter: zalo, model: null, ocr, env: {}, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
+  const sys = createSystem({ ...loadConfig({ WEB: "hai-ben" }), dataDir: dir }, { adapter: zalo, model: null, ocr, env: {}, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
   const server = createApp(sys).listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
   const w = { sys, dir, zalo, tk: {}, u: {} };
   w.call = async (method, url, { as, body, raw } = {}) => {
-    const r = await fetch(`http://127.0.0.1:${server.address().port}/api${url}`, { method, headers: { ...(as ? { authorization: `Bearer ${w.tk[as]}` } : {}), ...(raw ? { "content-type": "application/octet-stream" } : body ? { "content-type": "application/json" } : {}) }, body: raw || (body ? JSON.stringify(body) : undefined) }), type = r.headers.get("content-type") || "";
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/hai-ben/api${url}`, { method, headers: { ...(as ? { authorization: `Bearer ${w.tk[as]}` } : {}), ...(raw ? { "content-type": "application/octet-stream" } : body ? { "content-type": "application/json" } : {}) }, body: raw || (body ? JSON.stringify(body) : undefined) }), type = r.headers.get("content-type") || "";
     return { status: r.status, headers: r.headers, data: type.includes("json") ? await r.json() : Buffer.from(await r.arrayBuffer()) };
   };
   w.tk.sa = (await w.call("POST", "/auth/setup", { body: { code: sys.setup.code, name: "Giám Đốc Thử", phone: "0900000001", password: PASS } })).data.token;
@@ -100,7 +100,7 @@ test("Nguồn đơn bên Châu Âu: nhóm Zalo, người đăng, người lấy 
 });
 
 test("Màn hình sửa đơn: ô nào cũng là ô máy chủ nhận, không ô nào của máy chủ bị bỏ quên", async () => {
-  const read = f => fs.readFileSync(path.join(__dirname, "../public", f), "utf8"), box = { window: {} }; for (const f of ["don-dai-loan.js", "quan-ly-au.js"]) require("vm").runInNewContext(read(f), box);
+  const read = f => fs.readFileSync(path.join(__dirname, "../public-hai-ben", f), "utf8"), box = { window: {} }; for (const f of ["don-dai-loan.js", "quan-ly-au.js"]) require("vm").runInNewContext(read(f), box);
   const cfg = {}, T = { api: async () => ({ plans: [] }), may: () => true, mine: () => null, esc: String, opt: String, nf: String, meta: () => ({ regions: { "Miền Bắc": ["Đào Viên"] }, industries: ["Công xưởng"], required_choices: { region: "Khu vực", total_slots: "Số lượng" }, eu: { COUNTRIES: ["Hy Lạp"], INDUSTRIES: ["Nông nghiệp"], CURRENCIES: ["EUR"] } }), DON: { add: c => { cfg[c.side] = c; } } };
   box.window.TWDonDaiLoan(T, T.DON); box.window.TWQuanLyAu(T);
   const SHARED = ["source_name", "source_officer", "officer_id", "supplier", "fee_internal", "fee_text"], seen = c => { const list = [...SHARED], one = n => list.push(n) && "", K = { t: one, num: one, date: one, area: one, sel: one, seg: one, tri: one, check: one, pair: (_l, a, b) => one(a) + one(b) }, o = { salary_assumed: 1 }; if (c.manage) c.manage(o, K, {}); c.parts(o, K, {}); assert.equal(new Set(list).size, list.length, "không ô nào hiện hai lần"); return list; };

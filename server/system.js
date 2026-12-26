@@ -23,6 +23,7 @@ const { FileReader } = require("./europe/reader");
 const { Agent } = require("./agent");
 const { modelFromEnv } = require("./agent/llm");
 const { loadSecretKey } = require("./security");
+const { zaloGuard, twoDir } = require("./webs");
 
 /** Mã thiết lập một lần, để người lạ không tạo được Super Admin đầu tiên. */
 class SetupCode {
@@ -52,15 +53,16 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const secretKey = loadSecretKey(config);
   const audit = new AuditLog(db), settings = new Settings(db);
   applyPending(path.join(config.dataDir, "cai-dat-cho.json"), settings, audit, log);
-  const users = new UserService({ db, audit });
+  const web = config.web, two = web.markets.includes("chau_au"), users = new UserService({ db, audit, markets: web.markets });
   const orders = new OrderService({ db, audit, settings, users });
   const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
   const euOrders = new EuOrderService({ db, audit, settings, users }), euFees = new EuFeeService({ db, audit, users }), euAgent = new EuAgent({ orders: euOrders, fees: euFees, settings });
   const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup });
   const groups = new GroupService({ db, audit, orders, users }), euGroups = new GroupService({ db, audit, orders: euOrders, users, side: "chau_au" });
-  groups.other = euGroups; euGroups.other = groups;
+  if (two) { groups.other = euGroups; euGroups.other = groups; }
   if (!adapter) { const { ZcaAdapter } = require("./zalo/zca-adapter"); adapter = new ZcaAdapter(); }
-  const zalo = new ZaloService({ db, settings, audit, groups, euGroups, adapter, secretKey, onLog: log, onInfo: info, ...zaloOptions });
+  const guard = zaloGuard(config.dataDir, web.base ? config.hostDir : twoDir(config.dataDir), web.base ? "web chính" : "web hai tab");
+  const zalo = new ZaloService({ db, settings, audit, groups, euGroups: two ? euGroups : null, adapter, secretKey, guard, onLog: log, onInfo: info, ...zaloOptions });
   groups.zalo = euGroups.zalo = zalo;
   const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, onLog: log, onInfo: info });
   scanner.rereadOrders();
@@ -83,7 +85,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
       const due = last => { const m = settings.get("auto_scan_minutes"); return !!m && Date.now() - last >= m * 60e3 && zalo.connected; };
       safe("tự quét", () => { if (!due(lastAuto) || scanner.live || !groups.active().length) return; lastAuto = Date.now(); scanner.start(null, { window: "new", trigger: "auto" }); });
       // Bên Châu Âu quét sau, khi bên Đài Loan đã xong, để không hỏi Zalo dồn dập cùng lúc.
-      safe("tự quét châu Âu", () => { if (!due(lastAutoEu) || scanner.live || euIntake.live || !euGroups.active().length) return; lastAutoEu = Date.now(); euIntake.scan(null); });
+      safe("tự quét châu Âu", () => { if (!two || !due(lastAutoEu) || scanner.live || euIntake.live || !euGroups.active().length) return; lastAutoEu = Date.now(); euIntake.scan(null); });
     }
   };
   return {

@@ -3,7 +3,7 @@
 Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là hiện trạng và việc còn dở. Xong việc nào thì sửa lại tệp này.
 
 ## Hiện trạng
-- Web thật: https://donhangxkld.dpdns.org, trang quản trị thêm `/admin.html`.
+- Web thật có hai web tách riêng: web chính https://donhangxkld.dpdns.org và web hai tab https://donhangxkld.dpdns.org/hai-ben, trang quản trị của mỗi web thêm `/admin.html`. Xem mục Bên Châu Âu và link web hai tab.
 - Web chạy trên **điện thoại Android cũ của chủ dự án** (Xiaomi Mi 9T Pro, MIUI 12.5.2, ứng dụng Termux) từ 12:12 ngày 26/12/2026, ra internet qua Cloudflare Tunnel. Điện thoại mất điện, mất Wi-Fi hoặc MIUI tắt Termux là web tắt (Error 1033 hoặc 530). Cách bật lại: mở Termux trên điện thoại đó.
 - Máy Windows đã nghỉ: `data/DA-CHUYEN-MAY-CHU.txt` chặn không cho web chạy lại ở đó. Dữ liệu trên máy Windows là bản cũ từ lúc chuyển. **Không xóa tệp chặn khi điện thoại còn chạy web.**
 - Nhánh đang dùng: `claude/he-thong-that`. Nhánh `main` là bản cũ chạy GitHub Pages; chủ dự án chưa đồng ý gộp hay thay.
@@ -13,7 +13,7 @@ Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là 
 **Đẩy lên nhánh `claude/he-thong-that` là lên web thật.** Điện thoại hỏi GitHub 2 phút một lần, chỉ lấy commit đạt cả hai mục kiểm thử (Ubuntu và Windows), sao lưu trước, bản mới không chạy được thì tự quay về bản cũ. Phiên trên mây làm được trọn vẹn, chủ dự án chỉ cần nhắn từ điện thoại.
 1. Lấy bản mới: `node scripts/dong-bo.js lay`. Sửa, thêm ca kiểm thử. Chưa chắc thì sửa trên nhánh khác.
 2. Đổi phần chạy trên điện thoại (`scripts/`, `server/move.js`) thì đẩy nhánh thử trước, chờ mục "Thử điện thoại Android" đạt.
-3. `node scripts/dong-bo.js len-web "mô tả bản sửa"`: tự chép `docs/`, chặn số điện thoại và khóa, ghép với bản sửa từ máy khác, kiểm thử, đẩy lên rồi chờ web thật chạy đúng bản đó. Xem thêm https://donhangxkld.dpdns.org/api/health: `zalo` phải là `true`.
+3. `node scripts/dong-bo.js len-web "mô tả bản sửa"`: tự chép `docs/`, chặn số điện thoại và khóa, ghép với bản sửa từ máy khác, kiểm thử, đẩy lên rồi chờ web thật chạy đúng bản đó. Xem thêm https://donhangxkld.dpdns.org/api/health: `zalo` và `hai_ben` phải là `true`.
 4. `version` không đổi: bản đó chưa đạt kiểm thử, hoặc đã bị quay về. Nhờ chủ dự án vào Cài đặt → Máy đang chạy web → **Chép nhật ký gửi Claude**.
 
 - Sửa ở máy Windows (Claude Code, Antigravity) hay từ điện thoại (Claude) đều dùng đúng các bước trên. GitHub là nơi hai bên gặp nhau, web thật chỉ lấy từ GitHub. Hai bên cùng sửa một chỗ thì lệnh dừng lại, giữ nguyên cả hai và báo tên tệp.
@@ -29,7 +29,7 @@ Bản lưu là nhánh `claude/ban-luu-NĂM-THÁNG-NGÀY` trên GitHub, giữ ngu
 - Quay về: `node scripts/dong-bo.js quay-ve TÊN`, TÊN là tên bản lưu hoặc 7 ký tự của một bản gần đây. Bản có trước phần tự đồng bộ thì lệnh từ chối. Lệnh tạo một bản sửa mới có nội dung như bản lưu nên không mất lịch sử, dữ liệu trên web giữ nguyên. Từ lúc lưu mà `MIGRATIONS` trong `server/db.js` đã đổi thì lệnh từ chối, vì bản cũ không mở được dữ liệu mới.
 
 ## Điện thoại giữ web bị hỏng hoặc mất
-Bản dữ liệu mới nhất nằm trong `data/sao-luu` trên máy Windows. Chắc chắn điện thoại không còn chạy web rồi mới làm: chạy `CUU-HO.bat`, chọn khôi phục bản mới nhất; xóa `data/DA-CHUYEN-MAY-CHU.txt`; bấm đúp `CHAY-NGAM.bat`. Tên miền, tài khoản giữ nguyên. Cách này chưa thử trên máy thật.
+Bản dữ liệu mới nhất nằm trong `data/sao-luu` trên máy Windows. Chắc chắn điện thoại không còn chạy web rồi mới làm: chạy `CUU-HO.bat`, chọn khôi phục bản mới nhất; xóa `data/DA-CHUYEN-MAY-CHU.txt`; bấm đúp `CHAY-NGAM.bat`. Web hai tab tự lấy lại dữ liệu từ `data/hai-ben/sao-luu`. Tên miền, tài khoản giữ nguyên. Cách này chưa thử trên máy thật.
 
 ## Nối thư mục trên máy Windows với GitHub (đã làm)
 Thư mục đó được chép bằng tệp nén nên có thể chưa có `.git`. Kiểm tra bằng `git status`; nếu chưa có thì chạy lần lượt, cách này giữ nguyên mọi tệp đang có, kể cả `data/` và `.env`:
@@ -80,15 +80,21 @@ Muốn về giao diện trước: `node scripts/dong-bo.js quay-ve ban-luu-2026-
 
 ## Bên Châu Âu và link web hai tab (đưa lên web thật tối 26/12/2026)
 Chủ dự án yêu cầu 26/12/2026: đơn châu Âu có tab riêng, phía cán bộ tách hai bên; tối cùng ngày yêu cầu chạy thật ở một link khác, "riêng 2 links 2 bản web lưu ở 2 thư mục khác nhau".
-- **Link chính** https://donhangxkld.dpdns.org, thư mục `public/`: chỉ đơn Đài Loan, tệp trang khách giống hệt bản 8715460.
-- **Link hai tab** https://donhangxkld.dpdns.org/hai-ben, thư mục `public-hai-ben/`: tab Đài Loan và tab Châu Âu. Bật tắt ở Cài đặt → Link web hai tab, đang bật.
-- Hai bản chung một kho đơn hàng, một trang quản trị, một lần nối Zalo, chung phần máy chủ. Claude chọn vậy vì tách dữ liệu thì phải nhập đơn hai nơi và một Zalo chỉ nối được một web; đã hỏi lại chủ dự án bằng thẻ chọn.
+- 23:27 ngày 26/12/2026 chủ dự án chọn trên thẻ: **tách hẳn thành hai web**, chấp nhận nhập đơn hai nơi và cần thêm một tài khoản Zalo, để bản này lỗi thì bản kia vẫn chạy.
+- **Web chính** https://donhangxkld.dpdns.org, quản trị `/admin.html`, giao diện `public/`, dữ liệu `data/`: chỉ đơn Đài Loan.
+- **Web hai tab** https://donhangxkld.dpdns.org/hai-ben, quản trị `/hai-ben/admin.html` (màu xanh tím), giao diện `public-hai-ben/`, dữ liệu `data/hai-ben/`: đơn Đài Loan và Châu Âu.
+- Cả hai chạy trên cùng điện thoại, không tốn thêm tiền. Web chính mở web hai tab như chương trình con; web hai tab tắt thì khách thấy trang "Web đang mở lại" và nó tự bật lại sau 2, 5, 15 rồi 60 giây, web chính không bị ảnh hưởng. Web chính tắt hoặc điện thoại tắt thì cả hai link đều tắt, vì chung một điện thoại và một đường ra internet.
+- Lúc tách, web hai tab chép một lần từ web chính: đơn hàng, tài khoản kèm mật khẩu, nhóm Zalo, cài đặt, nhật ký, tệp đơn. Không chép: khách để lại số, phiên đăng nhập, phiên Zalo, tin Zalo, câu hỏi, số lượt xem. Từ đó đơn, tài khoản, mật khẩu, cài đặt của hai web đi riêng; đơn mới nhập ở web nào chỉ hiện ở web đó, hai đơn khác nhau ở hai web có thể trùng mã tự đánh.
+- Khách hỏi đơn châu Âu trước lúc tách vẫn nằm ở web chính, Super Admin thấy. Cán bộ bên Châu Âu chỉ đăng nhập được ở web hai tab.
+- Web hai tab chưa nối Zalo: chờ chủ dự án có tài khoản Zalo thứ hai rồi quét ở `/hai-ben/admin.html` → Kết nối Zalo. Chưa nối thì vẫn nạp đơn bằng ảnh, tệp, dán tin. Quét nhầm Zalo của web chính thì web hai tab từ chối và web chính tự nối lại (mới thử với Zalo giả).
+- Chép về máy Windows, chuyển sang máy khác và sao lưu trước khi cập nhật đều làm cho cả hai web. Bản sao của web hai tab trên máy Windows nằm ở `data/hai-ben/sao-luu`. Báo cáo Khách hỏi gì mà Claude đọc hằng ngày mới chỉ có web chính.
+- Kiểm tra từ xa: `/api/health` có thêm `hai_ben` (web hai tab đang chạy hay không); `/hai-ben/api/health` là của web hai tab. Quay về bản trước khi tách: `node scripts/dong-bo.js quay-ve 88d49f4`; link `/hai-ben` khi đó lại dùng chung dữ liệu với web chính, dữ liệu riêng vẫn còn trong `data/hai-ben` để dùng khi tách lại.
 - Khách: hai tab Đài Loan, Châu Âu; bản đồ châu Âu, lọc theo nước, trang đơn `/hai-ben/chau-au/don/SỐ`, trợ lý trả lời theo ghi chú của đơn.
 - Cán bộ: đơn, khách, nhật ký của hai bên tách riêng; mục Đơn hàng có ghi chú gửi cộng tác viên và nút soạn tin; mục Quy trình đóng phí phải bấm Tôi đã đọc.
 - Nạp đơn (yêu cầu tối 26/12/2026): mục **Nạp đơn** nhận ảnh, PDF, Word, Excel bằng cách kéo thả, chọn tệp, dán ảnh hoặc dán chữ; khung Trợ lý AI cũng đính kèm được. Nhóm Zalo riêng của bên Châu Âu: quét chữ và tải ảnh, tệp trong nhóm về đọc. Trợ lý tách từng đơn, xếp nước, ngành, số lượng, độ tuổi, lương, giấy tờ hồ sơ; đơn nào cũng chờ người duyệt. Đơn có mục **Giấy tờ hồ sơ yêu cầu**, hiện cho khách, cộng tác viên và trợ lý dùng để trả lời.
   Đã thử với tệp mẫu tự làm và Zalo giả. Chưa thử: ảnh, tệp trong nhóm Zalo thật; ảnh thông báo thật của công ty; thời gian đọc ảnh trên Mi 9T Pro; iPhone.
   Chưa đọc được: bảng nhiều cột, mỗi hàng một đơn, nằm trong ảnh hay PDF (dùng Excel hoặc Word), tệp `.xls` cũ (lưu lại thành `.xlsx`).
-- Lúc mới lên chưa có đơn châu Âu nào. Mọi tài khoản đang có đều thuộc bên Đài Loan; Super Admin chọn bên cho cán bộ châu Âu và chọn một Quản lý web ở mục Tài khoản.
+- Lúc mới lên chưa có đơn châu Âu nào. Mọi tài khoản đang có đều thuộc bên Đài Loan; Super Admin chọn bên cho cán bộ châu Âu và chọn một Quản lý web ở mục Tài khoản của web hai tab.
 - Quay về bản cũ sau khi đã có cán bộ châu Âu: bản cũ không biết hai bên nên các tài khoản đó sẽ thấy đơn Đài Loan. Khóa các tài khoản đó trước khi quay về.
 - Lần lên web đầu tiên điện thoại phải tải thêm thư viện đọc ảnh, PDF (khoảng 70 MB trên đĩa), nên chờ lâu hơn thường lệ. Đẩy nhánh thử trước để mục "Thử điện thoại Android" chạy.
 - Chưa có: thống kê câu hỏi bên châu Âu trong mục Khách hỏi gì, thông báo đẩy về điện thoại khi có quy trình phí mới. Tên cán bộ phụ trách vẫn hiện trên trang khách như bên Đài Loan, nên người bên kia mở trang khách vẫn đọc được tên đó.

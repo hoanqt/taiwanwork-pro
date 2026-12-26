@@ -15,7 +15,8 @@ const sync = require("./dong-bo");
 const { startupFile } = require("./chay-ngam");
 const { loadConfig, ROOT } = require("../server/config");
 const { MOVED } = require("../server/move");
-const { ask, openPack } = require("../server/offsite");
+const { ask, openPack, DB, TWO_DB } = require("../server/offsite");
+const { twoDir } = require("../server/webs");
 const { loadSecretKey } = require("../server/security");
 const { BackupService } = require("../server/backup");
 
@@ -65,21 +66,25 @@ class AutoSync {
   }
 }
 
-/** Lấy bản sao dữ liệu từ web thật, và xóa theo những khách mà web thật đã xóa. Chỉ chạy ở máy đã nhường web và còn giữ khóa bí mật. */
+/** Lấy bản sao dữ liệu của cả hai web từ web thật, và xóa theo những khách mà web thật đã xóa. Chỉ chạy ở máy đã nhường web và còn giữ khóa bí mật. */
 async function copyData({ dataDir, web = sync.WEB, secretKey = "", keep = 30 }) {
   if (!fs.existsSync(path.join(dataDir, MOVED)) || (!secretKey && !fs.existsSync(path.join(dataDir, "secret.key")))) return "";
   const key = loadSecretKey({ dataDir, secretKey }), h = await fetch(`${web}/api/health`, { signal: AbortSignal.timeout(15000) });
   // Lấy giờ của web thật, vì đồng hồ máy tính có thể sai vài phút.
   const q = ask(key, Date.parse(h.headers.get("date")) || Date.now()), r = await fetch(`${web}/api/public/offsite`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(q), signal: AbortSignal.timeout(120000) });
   if (!r.ok) throw new Error(`web thật trả lỗi ${r.status}`);
-  const body = openPack(key, q.nonce, Buffer.from(await r.arrayBuffer())), dir = path.join(dataDir, "sao-luu"), tmp = path.join(dir, "dang-chep.tmp");
+  const files = openPack(key, q.nonce, Buffer.from(await r.arrayBuffer())), name = `taiwanwork-${new Date(Date.now() + 7 * HOUR).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15)}.sqlite`;
+  keepCopy(path.join(dataDir, "sao-luu"), name, files[DB], keep); if (files[TWO_DB]) keepCopy(path.join(twoDir(dataDir), "sao-luu"), name, files[TWO_DB], keep);
+  return name;
+}
+function keepCopy(dir, name, body, keep) {
+  const tmp = path.join(dir, "dang-chep.tmp");
   fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(tmp, body, { mode: 0o600 });
   try { BackupService.verify(tmp); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
   // Khách mà web thật đã xóa thì xóa theo trong các bản cũ ở máy này.
   new BackupService({ db: null, dir }).forget(BackupService.gone(tmp));
-  const name = `taiwanwork-${new Date(Date.now() + 7 * HOUR).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15)}.sqlite`; fs.renameSync(tmp, path.join(dir, name));
+  fs.renameSync(tmp, path.join(dir, name));
   for (const f of new BackupService({ db: null, dir }).list().slice(keep)) fs.rmSync(path.join(dir, f.name), { force: true });
-  return name;
 }
 /** Mỗi 20 giờ một bản, hoặc khi web vừa đổi sang bản mới. */
 class DataCopy {

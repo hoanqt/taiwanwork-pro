@@ -43,7 +43,7 @@ window.TWQuanLyAu = T => {
     keep: ["title", "country", "city", "industry", "total_slots", "salary_min", "salary_max", "currency", "salary_note", "hours_text", "overtime_text", "gender", "age_min", "age_max", "height_male", "height_female", "weight_male", "weight_female", "experience_required", "couple_friendly", "language_text", "requirements", "housing_text", "meal_text", "flight_text", "contract_text", "summary", "docs_text", "interview_type", "depart_text", "fee_text", "fee_internal", "fee_plan_id", "ctv_note", "internal_note", "officer_id", "supplier", "source_name", "source_officer"],
     required: () => ({ "Nước làm việc": "country", "Ngành nghề": "industry", "Số lượng": "total_slots", "Lương": "salary_min" }),
     advised: o => [["ctv_note", "Ghi chú gửi cộng tác viên"], ["contract_text", "Hợp đồng"], ["housing_text", "Chỗ ở"], ["docs_text", "Giấy tờ hồ sơ"], ["approval_no", "Số phiếu của Cục"], ["fee_plan_id", "Quy trình đóng phí"]].filter(([k]) => !o[k]),
-    guest: o => `./hai-ben/chau-au/don/${o.id}`,
+    guest: o => `./chau-au/don/${o.id}`,
     facts: o => [[o.city, o.country].filter(Boolean).join(", ") || "Chưa rõ nơi làm", o.employer, o.total_slots ? `${nf(o.total_slots)} người` : "Chưa ghi số lượng", o.pay || "Chưa có lương", o.ctv_note ? "" : "Chưa có ghi chú CTV"],
     filters: () => [["country", "Mọi nước", T.meta().eu.COUNTRIES.map(c => [c, c])]],
     more: o => (o.status === "archived" ? [] : [["send", "Soạn tin gửi cộng tác viên"]]), runs: { send: o => sendBox(o.id) },

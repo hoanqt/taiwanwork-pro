@@ -3,14 +3,14 @@ let COUNTRIES = [], EUR_TO_VND = 0;
 
 // ===== Tiền, nơi làm =====
 /** Tỷ giá do công ty nhập ở Cài đặt. Chưa nhập thì chỉ hiện euro, web không tự lấy tỷ giá. */
-let CURRENCY_MODE = store.get("tw_tien_eu", "eur");
+let CURRENCY_MODE = store.get("hb_tien_eu", "eur");
 const inVnd = o => EUR_TO_VND > 0 && o.currency === "EUR", num = v => Number(v).toLocaleString("vi-VN"), unit = o => (o.currency === "EUR" ? "euro" : o.currency);
 const range = (o, f) => { const a = o.salary_min, b = o.salary_max || a; return a === b ? f(a) : `${f(a)}–${f(b)}`; };
 const payEur = o => (known(o.salary_min) ? `${range(o, num)} ${unit(o)}` : UNKNOWN), payVnd = o => `~${range(o, v => ((v * EUR_TO_VND) / 1e6).toFixed(1).replace(".", ","))} triệu`;
 const showVnd = o => CURRENCY_MODE === "vnd" && inVnd(o) && known(o.salary_min), payMain = o => (showVnd(o) ? payVnd(o) : payEur(o));
 const payShort = o => (known(o.salary_min) ? payMain(o) : "lương đang cập nhật"), miniPay = o => esc(payMain(o)), miniPlace = o => [tidy(o.employer), cityOf(o), o.country].filter(Boolean).join(", ");
 function payHtml(o) { return `<div class="luong"><b>${esc(payMain(o))}</b><span>${known(o.salary_min) ? `một tháng${inVnd(o) ? `, ${esc(showVnd(o) ? payEur(o) : payVnd(o))}` : ""}` : "Hỏi cán bộ"}</span></div>${o.salary_note ? `<p class="luong-phu">${esc(cap(tidy(o.salary_note)))}</p>` : ""}`; }
-function setCurrency(m) { CURRENCY_MODE = m; store.set("tw_tien_eu", m); drawCurrency(); draw(); if (VIEW === "toi") drawMine(); if (DETAIL.length) drawDetail(); }
+function setCurrency(m) { CURRENCY_MODE = m; store.set("hb_tien_eu", m); drawCurrency(); draw(); if (VIEW === "toi") drawMine(); if (DETAIL.length) drawDetail(); }
 const drawCurrency = () => { document.querySelectorAll("[data-tien]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tien === CURRENCY_MODE)); document.querySelector(".tien-doi").classList.toggle("hidden", !EUR_TO_VND); };
 
 /** Bốn vùng của châu Âu, mỗi vùng một màu dùng thống nhất ở bản đồ, thẻ đơn và trang đơn. */
