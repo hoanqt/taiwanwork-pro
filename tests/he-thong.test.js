@@ -353,6 +353,10 @@ test("Cầu nối Zalo: chỉ xin điện thoại nội dung nhóm đã chọn, 
     const steps = [], s = await new ZcaAdapter().restore({}); zca.Zalo.prototype.login = login;
     const r = await s.phoneHistory(["A"], 100, x => steps.push(x));
     assert.deepEqual(asked.map(a => a.queries.map(q => q.partition)), [[""], ["group/gA"]], "không xin nhóm khác hay chat riêng"); assert.ok(steps.includes("confirm"));
+    // Zalo im lặng ở lần gọi đầu thì thử lại; im cả hai lần thì ngắt đường truyền để nối lại.
+    const lib = require.cache[path.join(dir, "session.cjs")].exports, normal = lib.runSyncSession; let calls = 0, cutOff = 0; s.retryWait = 0; s.api.listener.ws = { terminate: () => cutOff++ };
+    lib.runSyncSession = async (...x) => { if (!calls++) throw new Error("Request timed out (cmd 590)"); return normal(...x); }; assert.equal((await s.phoneHistory(["A"], 100)).messages.length, 4); assert.equal(cutOff, 0);
+    lib.runSyncSession = async () => { throw new Error("Request timed out (cmd 590)"); }; await assert.rejects(s.phoneHistory(["A"], 100), /timed out/); assert.equal(cutOff, 1);
     assert.deepEqual(r.groups_found, ["A"]); assert.ok(r.messages.every(x => x.group_id === "A" && x.sender_name === "Chị Lan"));
     assert.deepEqual(r.messages.map(x => [x.msg_id, x.kind, x.text]), [["1", "text", "Đơn CNC"], ["c90", "text", "{ngoặc thường"], ["3", "image", "Tuyển 5 nam"], ["4", "image", "Chú thích ảnh"]]);
   } finally { decoder.loadZProto = realLoad; for (const [id, v] of Object.entries(old)) { if (v) require.cache[id] = v; else delete require.cache[id]; } }

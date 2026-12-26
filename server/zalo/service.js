@@ -20,6 +20,7 @@ const PHONE_STEPS = {
 const PHONE_ERRORS = [
   [/rejected/, "Yêu cầu đã bị từ chối trên điện thoại. Bấm thử lại và chọn đồng ý."], [/cancelled/, "Việc đồng bộ đã bị hủy trên điện thoại."],
   [/busy/, "Điện thoại đang đồng bộ với một máy khác. Chờ vài phút rồi thử lại."], [/storage/, "Điện thoại sắp hết bộ nhớ nên không đồng bộ được."], [/logged out/, "Điện thoại đã đăng xuất Zalo."],
+  [/Request timed out/, "Đường truyền tới Zalo bị kẹt, web đang tự nối lại. Chờ khoảng 1 phút rồi bấm quét lại."],
   [/not confirmed/, "Hết 3 phút mà trên điện thoại chưa bấm Đồng bộ ngay. Mở sẵn Zalo trên điện thoại rồi bấm quét lại, hộp hỏi sẽ hiện trong Zalo."],
   [/did not answer|did not come back/, "Điện thoại không trả lời. Mở sẵn ứng dụng Zalo trên điện thoại, để màn hình sáng, rồi thử lại."],
   [/stopped sending/, "Điện thoại ngừng gửi giữa chừng. Giữ Zalo mở trên màn hình và thử lại, có thể chọn ít ngày hơn."],

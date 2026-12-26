@@ -102,8 +102,15 @@ class ZcaSession {
     const ctx = this.api.getContext(), zproto = await decoder.loadZProto(ctx), identity = zproto.generateKeyPair(), LIMIT = 2147483647;
     let index = 0, key = this.tempKey; this.tempKey = "";
     // Người dùng tích "Đồng bộ tin nhắn" lúc quét QR thì Zalo cho một khóa dùng một lần, gửi kèm để điện thoại không hỏi lại.
-    const l = this.api.listener, line = { on: l.on.bind(l), off: l.off.bind(l), sendRequest: (cmd, sub, data, ms) => { if (cmd === REQUEST_SYNC && key) { data = { ...data, tempKey: key }; key = ""; } return l.sendRequest(cmd, sub, data, ms); } };
-    const run = (type, priority, queries) => runSyncSession(ctx, line, zproto, identity, { type, priority, queries, index: index++, deviceName: "Chrome - Windows", confirmTimeout: 180000, batchTimeout: 60000, onDeviceStatus: s => { if (steps[s]) onStep(steps[s]); } });
+    const l = this.api.listener, line = { on: l.on.bind(l), off: l.off.bind(l), sendRequest: (cmd, sub, data, ms) => { if (cmd === REQUEST_SYNC && key) { data = { ...data, tempKey: key }; key = ""; } return l.sendRequest(cmd, sub, data, cmd === REQUEST_SYNC ? 20000 : ms); } };
+    const ask = (type, priority, queries) => runSyncSession(ctx, line, zproto, identity, { type, priority, queries, index: index++, deviceName: "Chrome - Windows", confirmTimeout: 180000, batchTimeout: 60000, onDeviceStatus: s => { if (steps[s]) onStep(steps[s]); } });
+    // Zalo có lúc không đáp yêu cầu đầu tiên. Thử lại một lần; vẫn im thì đường truyền đã kẹt, ngắt để web tự nối lại.
+    const run = async (...a) => {
+      for (let turn = 0; ; turn++) {
+        try { return await ask(...a); }
+        catch (err) { if (!/Request timed out/.test(err.message)) throw err; if (turn) { if (l.ws) l.ws.terminate(); throw err; } await new Promise(r => setTimeout(r, this.retryWait ?? 3000)); }
+      }
+    };
     const real = async ids => { const out = new Map(); for (const part of chunk([...ids], 50)) for (const [k, v] of Object.entries((await this.api.decryptGlobalID(part)).data || {})) if (v) out.set(k, String(v)); return out; };
 
     const list = await run("conversation", SyncTaskPriority.High, [{ partition: "", from, to: Number.MAX_SAFE_INTEGER, limit: LIMIT }]);
