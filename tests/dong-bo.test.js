@@ -101,6 +101,16 @@ test("Bản sửa bị kẹt: gửi sang nhánh riêng, Claude nơi khác ghép 
   w.write(w.pc, "server/a.js", `${"09" + "12345678"}\n`); git(w.pc, "commit", "-qam", "lỡ"); assert.equal(park(w.o), ""); w.end();
 });
 
+test("Tệp riêng lỡ lưu bằng git: không lên kho công khai, kể cả đã xóa ở lần lưu sau; gỡ ra thì vẫn còn trên máy", async () => {
+  const w = world(), top = w.top(), stuck = e => e.code === "bi-mat" && /git reset --soft/.test(e.message);
+  for (const f of ["khách hàng.xlsx", "data - Copy/secret.key", ".env.bak"]) w.write(w.pc, f, "riêng"); w.write(w.pc, "server/a.js", "mới"); git(w.pc, "add", "-A"); git(w.pc, "commit", "-qm", "lưu hết");
+  await assert.rejects(deploy(w.o), e => stuck(e) && ["khách hàng.xlsx", "secret.key", ".env.bak"].every(f => e.message.includes(f))); assert.equal(park(w.o), "");
+  git(w.pc, "rm", "-rq", "--cached", "khách hàng.xlsx", "data - Copy", ".env.bak"); git(w.pc, "commit", "-qm", "bỏ ra"); await assert.rejects(deploy(w.o), stuck, "vẫn còn trong lịch sử"); assert.equal(w.top(), top);
+  git(w.pc, "reset", "-q", "--soft", top); assert.match(await deploy(w.o), /XONG/); assert.equal(git(w.far, "show", "n:server/a.js"), "mới"); assert.doesNotMatch(git(w.far, "log", "--name-only", "--format=", "n"), /xlsx|secret|env/); assert.equal(w.read(w.pc, "khách hàng.xlsx"), "riêng");
+  // Khóa thêm rồi xóa ở hai lần lưu cũng vậy.
+  const before = w.top(); w.write(w.pc, "server/a.js", "sk-" + "a".repeat(30)); git(w.pc, "commit", "-qam", "lỡ"); w.write(w.pc, "server/a.js", "sạch"); git(w.pc, "commit", "-qam", "xóa"); await assert.rejects(deploy(w.o), stuck); assert.equal(w.top(), before); w.end();
+});
+
 test("Khóa thư mục: hai lệnh không chạy chồng nhau, khóa của chương trình đã chết thì bỏ qua", async () => {
   const w = world(), log = [], job = n => withLock(w.pc, async () => { log.push(`vào ${n}`); await new Promise(r => setTimeout(r, 60)); log.push(`ra ${n}`); }, { every: 5 });
   await Promise.all([job(1), job(2)]); assert.deepEqual(log.map(x => x.slice(0, 3).trim()), ["vào", "ra", "vào", "ra"]);

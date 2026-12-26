@@ -53,14 +53,19 @@ function pull({ root = ROOT, branch = BRANCH } = {}) {
 }
 
 /** Tìm số điện thoại, khóa trong những dòng sắp thêm. Chỉ báo tệp và số dòng, không in ra nội dung. */
-function findSecrets(g, range) {
+function findSecrets(g, cmd, ...range) {
   const out = []; let file = "", n = 0;
-  for (const l of g.git("diff", "--no-color", "--no-ext-diff", "-U0", ...range).split("\n")) {
+  for (const l of g.git(cmd, "--no-color", "--no-ext-diff", "-U0", ...range).split("\n")) {
     if (l.startsWith("+++ ")) file = l.slice(4).replace(/^b\//, "").trim();
     else if (l.startsWith("@@")) n = Number(/\+(\d+)/.exec(l)[1]);
     else if (l.startsWith("+")) { const t = l.replace(FAKE_PHONE, ""); for (const [re, what] of SECRETS) if (re.test(t)) out.push(`${file} dòng ${n} (${what})`); n++; }
   }
   return out;
+}
+/** Soi lần cuối mọi thứ sắp đẩy. Bản sửa có thể đã được lưu bằng lệnh git thường, không qua save(). Soi cả lịch sử, vì tệp thêm rồi xóa vẫn đọc lại được trên kho công khai. */
+function leaks(g, next) {
+  const added = g.lines("log", "--no-renames", "--diff-filter=A", "--name-only", "--format=", `${next}..HEAD`).filter(f => !NEW_OK.test(f) && !g.git("log", "-1", "--format=%h", next, "--", f));
+  return [...new Set([...added.map(f => `${f} (loại tệp chỉ để trên máy)`), ...findSecrets(g, "diff", `${next}...HEAD`), ...findSecrets(g, "log", "-p", "--format=", `${next}..HEAD`)])];
 }
 
 const NAME = ["-c", "user.name=TaiwanWork", "-c", "user.email=taiwanwork@users.noreply.github.com"];
@@ -77,7 +82,7 @@ function save(g, root, message, say) {
   g.git("add", "-u"); if (add.length) g.git("add", "--", ...add);
   if (left.length) say(`Để lại trên máy, không đưa lên GitHub: ${left.join(", ")}`);
   if (g.ok("diff", "--cached", "--quiet")) return;
-  const bad = findSecrets(g, ["--cached"]);
+  const bad = findSecrets(g, "diff", "--cached");
   if (bad.length) { g.git("reset", "-q"); throw new Stop(`Dừng lại, chưa đưa gì lên. Kho GitHub ai cũng xem được, mà trong bản sửa có: ${bad.slice(0, 5).join("; ")}.`, "bi-mat"); }
   commit(g, root, message);
 }
@@ -95,8 +100,7 @@ async function send({ g, root, branch, test, say, before = async () => {} }) {
       say("Đã ghép với bản mới trên GitHub.");
     }
     if (!g.count(`${next}..HEAD`)) return null;
-    // Bản sửa có thể đã được lưu bằng lệnh git thường, không qua save(), nên phải soi lại toàn bộ phần sắp đẩy.
-    const bad = findSecrets(g, [`${next}..HEAD`]); if (bad.length) throw new Stop(`Dừng lại, chưa đưa gì lên. Trong bản sửa có: ${bad.slice(0, 5).join("; ")}.`, "bi-mat");
+    const bad = leaks(g, next); if (bad.length) throw new Stop(`Dừng lại, chưa đưa gì lên. Trong bản sửa đã lưu có: ${bad.slice(0, 5).join("; ")}. Cách gỡ, không mất tệp nào: git reset --soft ${short(next)}, bỏ số điện thoại hay khóa nếu có, rồi len-web lại.`, "bi-mat");
     say("Đang kiểm thử, khoảng một phút..."); if (!(await test())) throw new Stop("Bản sửa chưa đạt kiểm thử nên chưa đưa lên. Web thật không bị ảnh hưởng.", "kiem-thu");
     await before();
     const p = g.raw(["push", "-q", "origin", `HEAD:refs/heads/${branch}`], { timeout: 180000 }); if (p.status === 0) return g.git("rev-parse", "HEAD");
@@ -192,7 +196,7 @@ const STUCK = "claude/cho-xu-ly-";
 /** Bản sửa bị kẹt (không đạt kiểm thử, hai bên cùng sửa một chỗ) được gửi sang nhánh riêng để Claude ở nơi khác xử lý tiếp, không cần mở máy này. */
 function park({ root = ROOT, branch = BRANCH } = {}) {
   const g = open(root, branch), next = fetchNew(g, branch); if (!g.count(`${next}..HEAD`)) return "";
-  if (findSecrets(g, [`${next}...HEAD`]).length) return "";
+  if (leaks(g, next).length) return "";
   const name = `${STUCK}${short(g.git("rev-parse", "HEAD"))}`; return g.ok("push", "-q", "origin", `HEAD:refs/heads/${name}`) ? name : "";
 }
 /** Việc còn kẹt: nhánh chờ xử lý chưa được ghép, và bản mới nhất chưa lên web thật. */
