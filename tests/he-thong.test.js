@@ -835,7 +835,8 @@ test("Agent qua API: khách và cán bộ nhận đúng vai, tắt được từ
   assert.equal((await w.call("POST", "/agent", { token: tk, body: { message: "tình hình hôm nay" } })).data.face, "quan_tri");
   assert.equal((await w.call("POST", "/agent", { token: "gia-mao", body: { message: "tình hình hôm nay" } })).data.face, "lao_dong");
   await w.set({ agent_enabled: false }); assert.equal((await w.call("POST", "/agent", { body: { message: "tìm đơn" } })).data.mode, "tat");
-  const many = await Promise.all(Array.from({ length: 45 }, () => w.call("POST", "/agent", { body: { message: "a" } }))); assert.ok(many.some(r => r.status === 429));
+  // Nhiều khách dùng 4G có thể chung một địa chỉ mạng: 45 câu một lúc vẫn được, quá 150 câu một phút thì chặn.
+  const ask = n => Promise.all(Array.from({ length: n }, () => w.call("POST", "/agent", { body: { message: "a" } }))); assert.ok((await ask(45)).every(r => r.status === 200)); assert.ok((await ask(120)).some(r => r.status === 429));
   await w.stop();
 });
 
