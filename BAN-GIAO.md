@@ -22,8 +22,8 @@ Cập nhật 26/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là 
 - Không vào thẳng được điện thoại từ xa. Việc cần gõ trong Termux thì phải nhờ chủ dự án.
 
 ## Bản lưu để quay về
-Bản lưu là nhãn `ban-luu-NĂM-THÁNG-NGÀY` trên GitHub, trỏ vào bản web thật đã chạy tốt. Chỉ có code, không có dữ liệu.
-- Lưu thêm: `node scripts/dong-bo.js luu "mô tả"`. Xem danh sách: `node scripts/dong-bo.js ds`.
+Bản lưu là nhánh `claude/ban-luu-NĂM-THÁNG-NGÀY` trên GitHub, giữ nguyên bản web thật đã chạy tốt. Chỉ có code, không có dữ liệu. Không sửa, không đẩy thêm vào các nhánh này. (Dùng nhánh chứ không dùng nhãn vì phiên Claude trên mây không đẩy được nhãn.)
+- Lưu thêm: `node scripts/dong-bo.js luu`. Xem danh sách: `node scripts/dong-bo.js ds`.
 - Quay về: `node scripts/dong-bo.js quay-ve TÊN`. Lệnh tạo một bản sửa mới có nội dung như bản lưu nên không mất lịch sử, dữ liệu trên web giữ nguyên. Từ lúc lưu mà `MIGRATIONS` trong `server/db.js` đã đổi thì lệnh từ chối, vì bản cũ không mở được dữ liệu mới.
 
 ## Nối thư mục trên máy Windows với GitHub (đã làm)
