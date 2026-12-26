@@ -47,9 +47,9 @@ async function supervise() {
   if (process.env.CAP_NHAT_MOI_GIAY) nextCheck = Date.now() + every;
   const tick = () => {
     if (updater || Date.now() < nextCheck) return;
-    // Bản mới có đổi chính tệp giám sát này: nhường cho tiến trình giám sát mới.
-    if (ownHash() && ownHash() !== mine) { renew = true; return; }
     nextCheck = Date.now() + every; if (!fs.existsSync(path.join(dataDir, FLAG))) return;
+    // Bản mới có đổi chính tệp giám sát này: nhường cho tiến trình giám sát mới. Máy đang sửa tay (không có cờ) thì không tự làm.
+    if (ownHash() && ownHash() !== mine) { renew = true; return; }
     updater = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(__dirname, "tu-cap-nhat.js")], { cwd: ROOT, windowsHide: true, stdio: "ignore" });
     const end = () => { updater = null; nextCheck = Date.now() + every; }; updater.once("exit", end); updater.once("error", end);
   };

@@ -109,7 +109,7 @@ async function main() {
   if (fs.existsSync(handover)) {
     let url = ""; try { url = JSON.parse(fs.readFileSync(handover, "utf8")).url; } catch { /* tệp hỏng thì coi như không có địa chỉ */ }
     console.log("Đã nhường cho máy mới, đang chờ máy mới lên web...");
-    if (process.send) process.on("message", m => { if (m === "dung") process.exit(0); });
+    if (process.send) { process.on("message", m => { if (m === "dung") process.exit(0); }); process.on("disconnect", () => process.exit(0)); }
     const moved = await yieldTo(url);
     if (moved) fs.writeFileSync(path.join(dataDir, MOVED), "Web đã được chuyển sang máy khác và đang chạy ở đó. Muốn chạy lại trên máy này thì tắt web ở máy kia trước rồi xóa tệp này.\r\n");
     else console.log("Máy mới không lên được web sau 10 phút. Chạy lại web ở máy này.");
