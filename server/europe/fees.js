@@ -4,7 +4,7 @@
  */
 const { AppError } = require("../errors");
 const { can } = require("../permissions");
-const { COUNTRIES } = require("./constants");
+const { countryName } = require("./constants");
 const SIDE = "chau_au", STEP = { name: 100, when: 200, amount: 120, how: 200, refund: 300 };
 const line = (v, max) => String(v ?? "").replace(/[ \t]+/g, " ").trim().slice(0, max);
 
@@ -27,10 +27,10 @@ class EuFeeService {
     const cur = id ? this._need(id) : null, now = new Date().toISOString();
     if (cur && data.version !== undefined && Number(data.version) !== cur.version) throw new AppError(409, "Quy trình này vừa được người khác sửa. Hãy mở lại để xem bản mới nhất.", "STALE");
     const name = line(data.name, 120); if (name.length < 2) throw new AppError(400, "Hãy đặt tên cho quy trình, ví dụ: Hy Lạp, nông nghiệp.");
-    if (data.country && !COUNTRIES.includes(data.country)) throw new AppError(400, "Nước không hợp lệ.");
+    const country = countryName(data.country); if (data.country && !country) throw new AppError(400, "Nước không hợp lệ.");
     const steps = (Array.isArray(data.steps) ? data.steps : []).slice(0, 12).map(s => Object.fromEntries(Object.entries(STEP).map(([k, max]) => [k, line(s && s[k], max)]))).filter(s => Object.values(s).some(Boolean));
     if (!steps.length) throw new AppError(400, "Quy trình cần ít nhất một đợt."); const bad = steps.findIndex(s => !s.name); if (bad >= 0) throw new AppError(400, `Đợt ${bad + 1} chưa có tên.`);
-    const row = { name, country: data.country || null, notice: String(data.notice || "").trim().slice(0, 1500), steps_json: JSON.stringify(steps), updated_by: actor.name, updated_at: now };
+    const row = { name, country: country || null, notice: String(data.notice || "").trim().slice(0, 1500), steps_json: JSON.stringify(steps), updated_by: actor.name, updated_at: now };
     return this.db.tx(() => {
       let pid = cur && cur.id;
       if (cur) this.db.update("eu_fee_plans", { ...row, version: cur.version + 1 }, "id=?", cur.id); else pid = this.db.insert("eu_fee_plans", { ...row, created_at: now });

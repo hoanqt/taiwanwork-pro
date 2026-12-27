@@ -7,7 +7,7 @@ const { AppError } = require("../errors");
 const { SIDE, FIELDS, INTS } = require("./orders");
 const { FileIntake, cleanName, shaOf, NOT_JOB, PAPER, nothing, known, MAX_BYTES, KEEP_DAYS, DAY } = require("../file-intake");
 const { kindOf } = require("./reader");
-const { splitEu, parseEu, otherMarket, personalPaper } = require("./parser");
+const { splitEu, parseEu, isTaiwan, personalPaper } = require("./parser");
 const { GuestFiles, SHOWS } = require("./guest-files");
 
 const WINDOWS = { new: "Từ lần quét trước", "24h": "24 giờ qua", "7d": "7 ngày qua", "30d": "30 ngày qua" }, DAYS = { "24h": 1, "7d": 7, "30d": 30 };
@@ -57,7 +57,7 @@ class EuIntake extends FileIntake {
   /** from: xem EuOrderService.createRead. */
   read(actor, text, from, { ocr = false } = {}) {
     const stop = note => ({ ...nothing(note), final: true }), raw = String(text || "").slice(0, 200000); if (personalPaper(raw)) return stop(PAPER);
-    const { orders, common } = splitEu(raw); if (!orders.length) return nothing(NOT_JOB); if (otherMarket(raw)) return stop(NOT_EU);
+    const { orders, common } = splitEu(raw); if (!orders.length) return nothing(NOT_JOB); if (isTaiwan(raw)) return stop(NOT_EU);
     const items = [], together = [], refTs = from.posted_at ? Date.parse(from.posted_at) : this.now();
     for (const part of orders.slice(0, MAX_ORDERS)) {
       const parsed = parseEu(part, { refTs, common, ocr });

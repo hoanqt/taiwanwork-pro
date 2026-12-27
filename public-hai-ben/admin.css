@@ -334,7 +334,8 @@ details.panel[open] > summary { margin-bottom: 12px; }
   .dr-d { grid-area: d; display: block; text-align: right; } .dr-d span + span { display: none; }
   .dr-w, .dr-f { grid-area: w; align-self: stretch; } .dr-f { grid-area: f; }
   .dr-e { min-height: 40px; align-items: center; font-size: 13.5px; } .dr-e svg { margin-top: 0; } .dr-e.khoa { padding-left: 0; }
-  .dr-a { grid-area: a; } .dr-a .btn { min-height: 38px; padding: 0 14px; font-size: 14px; } .dr-n { width: 40px; height: 40px; }
+  /* Nút việc nằm hàng dưới cùng để tên đơn đủ chỗ; đơn không có nút thì không có hàng này. */
+  .dr-a { display: contents; } .dr-n { grid-area: a; justify-self: end; width: 40px; height: 40px; } .dr-a .btn { grid-row: 4; grid-column: 1 / -1; min-height: 42px; font-size: 14px; }
   .dl-bulk { left: 0; bottom: calc(59px + env(safe-area-inset-bottom, 0px)); padding: 10px 12px; }
   .dl-bulk > div { flex-wrap: nowrap; width: 100%; overflow-x: auto; scrollbar-width: none; } .dl-bulk > div > * { flex: none; } .dl-bulk .btn { min-height: 40px; font-size: 14px; }
   .main.has-bulk { padding-bottom: 190px; }

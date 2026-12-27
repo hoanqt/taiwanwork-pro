@@ -21,8 +21,10 @@ const PERMISSIONS = {
   "orders.edit_unpublished": ["super_admin", "manager", "recruiter", "editor"],
   "orders.edit_published": ["super_admin", "manager", "editor"],
   "orders.publish": ["super_admin", "manager", "editor"],
+  /** Đánh dấu "Đã tuyển xong" để gỡ đơn khỏi web khách, chỉ có ở bên Châu Âu. Nhân viên tuyển dụng chỉ làm được với đơn mình phụ trách, xem canFill ở server/europe/orders.js. */
+  "orders.fill": ["super_admin", "manager", "recruiter", "editor"],
   "orders.archive": ["super_admin", "manager"],
-  /** Sửa đơn đang đăng mà mình phụ trách. Đổi người phụ trách, đăng, đóng, lưu trữ vẫn là việc của quản lý và biên tập. */
+  /** Sửa đơn đang đăng mà mình phụ trách. Đổi người phụ trách, đăng, lưu trữ vẫn là việc của quản lý và biên tập. */
   "orders.edit_own": ["recruiter"],
   /** leads.own: thấy và chăm sóc khách của mình. leads.all: thấy mọi khách, chia khách, xóa theo yêu cầu, xuất Excel. */
   "leads.own": ["super_admin", "manager", "recruiter"],

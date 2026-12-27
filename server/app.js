@@ -134,7 +134,7 @@ function createApp(s, { other = null } = {}) {
   });
   // ===== Bên Châu Âu, chỉ có ở web hai tab. eu_enabled tắt thì khách mở link /hai-ben được đưa về web chính =====
   const euOn = () => settings.get("eu_enabled") === true;
-  const euMeta = () => { const c = settings.all(); return { site_name: c.site_name, countries: EU.COUNTRIES, industries: EU.INDUSTRIES, eur_to_vnd: c.eur_to_vnd, hotlines: hotlines(c), agent_enabled: c.agent_enabled, company: companyInfo(c), lead_form: leads.formInfo() }; };
+  const euMeta = () => { const c = settings.all(); return { site_name: c.site_name, countries: EU.EUROPE, money: EU.MONEY_NAMES, industries: EU.INDUSTRIES, eur_to_vnd: c.eur_to_vnd, hotlines: hotlines(c), agent_enabled: c.agent_enabled, company: companyInfo(c), lead_form: leads.formInfo() }; };
   const euList = staff => ({ staff, orders: euOrders.queryPublic({ staff }).slice(0, 600) });
   const needEu = () => { if (!euOn()) throw new AppError(404, "Mục châu Âu chưa mở.", "NOT_FOUND"); };
   route("GET", "/public/eu/meta", "public", () => { needEu(); return euMeta(); }, { side: "chau_au" });
@@ -199,9 +199,11 @@ function createApp(s, { other = null } = {}) {
    * Hai bên cùng một cách làm việc, mỗi bên một kho đơn và một kho tệp: sửa nhiều đơn một lúc, nạp đơn từ tệp và tin dán.
    * Bên nào là do địa chỉ (base) quyết định, xem route(). Đọc tệp chạy nền, trình duyệt hỏi lại kết quả qua ids.
    */
-  const workRoutes = (base, service, files) => {
-    route("POST", `${base}/orders/bulk`, "orders.publish", req => {
-      const { ids, action } = req.body || {}; if (!["publish", "archive"].includes(action)) throw new AppError(400, "Thao tác không hợp lệ.");
+  const workRoutes = (base, service, files, { fill = false } = {}) => {
+    // fill: có thao tác "Đã tuyển xong" (close). Từng đơn còn kiểm lại quyền theo người phụ trách trong setStatus.
+    route("POST", `${base}/orders/bulk`, fill ? "orders.fill" : "orders.publish", req => {
+      const { ids, action } = req.body || {}; if (!["publish", "archive", ...(fill ? ["close"] : [])].includes(action)) throw new AppError(400, "Thao tác không hợp lệ.");
+      if (action === "publish" && !can(req.user.role, "orders.publish")) throw new AppError(403, "Vai trò của bạn không được đăng đơn.", "FORBIDDEN");
       if (action === "archive" && !can(req.user.role, "orders.archive")) throw new AppError(403, "Vai trò của bạn không được lưu trữ đơn.", "FORBIDDEN");
       return eachOrder(service, ids, id => service.setStatus(req.user, id, action));
     });
@@ -247,7 +249,7 @@ function createApp(s, { other = null } = {}) {
     if (!euOn()) warnings.push({ text: "Link web hai tab đang tắt, khách chưa thấy đơn châu Âu. Super Admin bật ở Cài đặt.", page: can(req.user.role, "settings.manage") ? "settings" : "euorders" });
     return { sides: bothSides(req.user), orders: euOrders.counts(), leads: guests, fees_unread: unread, warnings };
   });
-  workRoutes("/admin/eu", euOrders, euIntake); duplicateRoutes(route, "/admin/eu", new DuplicateService({ orders: euOrders }));
+  workRoutes("/admin/eu", euOrders, euIntake, { fill: true }); duplicateRoutes(route, "/admin/eu", new DuplicateService({ orders: euOrders }));
   route("GET", "/admin/eu/orders", "orders.view", req => ({ ...euOrders.list({ ...listQuery(req.query), country: str(req.query.country) }), counts: euOrders.counts() }));
   route("GET", "/admin/eu/sources", "orders.view", req => euOrders.sources.list({ by: str(req.query.by), q: str(req.query.q) }));
   route("GET", "/admin/eu/orders/:id", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); const g = o.group_id ? euGroups.byId(o.group_id) : null; return { order: { ...euOrders.detail(o), group_name: g ? g.name : "", files: euIntake.filesOf(o.id) }, fee_plan: o.fee_plan_id && can(req.user.role, "fees.view") ? euFees.list(req.user).find(p => p.id === o.fee_plan_id) || null : null }; });
@@ -261,7 +263,7 @@ function createApp(s, { other = null } = {}) {
   route("POST", "/admin/eu/orders", "orders.create", (req, res) => { res.status(201); return { order: euOrders.create(req.user, req.body || {}) }; });
   route("PATCH", "/admin/eu/orders/:id", "orders.edit_unpublished", req => ({ order: euOrders.update(req.user, req.params.id, req.body || {}) }));
   route("POST", "/admin/eu/orders/:id/publish", "orders.publish", req => ({ order: euOrders.setStatus(req.user, req.params.id, "publish", { compared: req.body?.compared === true }) }));
-  route("POST", "/admin/eu/orders/:id/close", "orders.publish", req => ({ order: euOrders.setStatus(req.user, req.params.id, "close") }));
+  route("POST", "/admin/eu/orders/:id/close", "orders.fill", req => ({ order: euOrders.setStatus(req.user, req.params.id, "close") }));
   route("POST", "/admin/eu/orders/:id/archive", "orders.archive", req => ({ order: euOrders.setStatus(req.user, req.params.id, "archive") }));
   route("POST", "/admin/eu/orders/:id/restore", "orders.archive", req => ({ order: euOrders.setStatus(req.user, req.params.id, "restore") }));
   // Nhóm Zalo và quét của bên Châu Âu. Kết nối Zalo dùng chung với bên Đài Loan, Super Admin nối.
@@ -394,8 +396,8 @@ function createApp(s, { other = null } = {}) {
   /** Đổi ./tệp thành địa chỉ đầy đủ, để trang nằm sâu như /don/12 vẫn tìm thấy tệp. */
   const linked = html => html.replace(/((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g, (_all, head, f) => `${head}${site.base}/${f}?v=${stamp(f)}"`).replace(/((?:src|href)=")\.\//g, (_all, head) => `${head}${site.base}/`);
   const sendPage = (res, html) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(true) }).type("html").send(html);
-  /** Hai tab ở đầu trang, máy chủ chèn sẵn nên trang không bị giật. */
-  const withTabs = (html, eu) => html.replace("<!-- hai-ben -->", () => `<nav class="hai-ben" aria-label="Chọn nơi đi làm"><a href="${HAI_BEN}"${eu ? "" : ' aria-current="page"'}>Đài Loan</a><a href="${HAI_BEN}/chau-au"${eu ? ' aria-current="page"' : ""}>Châu Âu</a></nav>`);
+  /** Hai tab ở đầu trang, máy chủ chèn sẵn nên trang không bị giật. Tab châu Âu đang có đơn nước khác thì ghi thêm vào tên tab cho khách biết. */
+  const withTabs = (html, eu) => { const more = euOrders.wider(); return (eu && more ? html.replace('<small id="brand-sub">Đơn hàng đi châu Âu</small>', '<small id="brand-sub">Đơn hàng đi châu Âu, nước khác</small>') : html).replace("<!-- hai-ben -->", () => `<nav class="hai-ben" aria-label="Chọn nơi đi làm"><a href="${HAI_BEN}"${eu ? "" : ' aria-current="page"'}>Đài Loan</a><a href="${HAI_BEN}/chau-au"${eu ? ' aria-current="page"' : ""}>${more ? "Châu Âu, nước khác" : "Châu Âu"}</a></nav>`); };
   /**
    * Trang khách mang sẵn danh sách đơn, máy khách đỡ một lượt hỏi máy chủ nên thấy đơn sớm hơn. Luôn là bản dành cho khách, không có mã đơn;
    * cán bộ đã đăng nhập thì khach.js tự lấy lại kèm mã. Dấu < viết thành \u003c để chữ trong tin không thể thành thẻ HTML.
@@ -430,7 +432,7 @@ function createApp(s, { other = null } = {}) {
     html = linked(html); sendPage(res, withData(two ? withTabs(html, false) : html));
   });
   if (two) app.get(["/chau-au", "/chau-au/don/:id"], (req, res) => {
-    const id = req.params.id, o = id && /^\d{1,9}$/.test(id) ? euOrders.publicById(id) : null; if (id && !o) return res.redirect(302, `${web.base}/chau-au`);
+    const id = req.params.id, o = id && /^\d{1,9}$/.test(id) ? euOrders.publicById(id) : null; if (id && !o) return res.redirect(302, `${web.base}/chau-au${/^\d{1,9}$/.test(id) && euOrders.filledById(id) ? "?tuyen-xong=1" : ""}`);
     opened(req); let html = euPage(pageFile("index.html")); if (o) html = orderPage(html, o, { ...siteOf(req), path: `${web.base}/chau-au/don/`, line: euLine(o) });
     sendPage(res, withData(withTabs(linked(html), true), true));
   });

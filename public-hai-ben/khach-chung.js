@@ -48,7 +48,7 @@ function showNotice(title, text, retry) {
   $("site-notice").classList.remove("hidden");
 }
 let toastTimer = null;
-function showToast(msg) { const el = $("toast"); el.textContent = msg; el.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add("hidden"), 3000); }
+function showToast(msg, ms = 3000) { const el = $("toast"); el.textContent = msg; el.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add("hidden"), ms); }
 
 // ===== Chữ trong đơn =====
 /** Tin tuyển dụng không ghi thì nói thẳng là đang cập nhật, không đoán. */

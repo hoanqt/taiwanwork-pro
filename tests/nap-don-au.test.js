@@ -6,7 +6,7 @@ const { createSystem } = require("../server/system");
 const { createApp } = require("../server/app");
 const { loadConfig } = require("../server/config");
 const { FileReader, kindOf } = require("../server/europe/reader");
-const { parseEu, splitEu, fixOcr, personalPaper, otherMarket } = require("../server/europe/parser");
+const { parseEu, splitEu, fixOcr, personalPaper, isTaiwan } = require("../server/europe/parser");
 const { attachmentOf, download } = require("../server/zalo/files");
 const { mapMessage } = require("../server/zalo/zca-adapter");
 const { FakeZalo, msg } = require("./zalo-gia");
@@ -68,7 +68,23 @@ test("Đọc tin tuyển dụng châu Âu: nước, ngành, số lượng, độ
   // Tin không ghi thì để trống, không đoán.
   const bare = parseEu("Tuyển gấp lao động đi Hungary\nLương 320.000 HUF/tháng\nBao ăn ở").order; assert.deepEqual([bare.country, bare.total_slots, bare.age_min, bare.docs_text], ["Hungary", null, null, ""]); assert.equal(bare.salary_min, 320000);
   assert.equal(splitEu("Chào cả nhà, mai họp lúc 9 giờ nhé, ai đi Ba Lan nhớ mang áo ấm").orders.length, 0);
-  assert.ok(personalPaper(HO_CHIEU)); assert.ok(!personalPaper(HY_LAP())); assert.ok(otherMarket("MS 7101 Đài Loan\nCông ty: Xưởng Thử\nĐịa điểm: Đào Viên\nSố lượng: 8 nam\nLương cơ bản 30.900 đài tệ")); assert.ok(!otherMarket(HY_LAP()));
+  assert.ok(personalPaper(HO_CHIEU)); assert.ok(!personalPaper(HY_LAP())); assert.ok(isTaiwan("MS 7101 Đài Loan\nCông ty: Xưởng Thử\nĐịa điểm: Đào Viên\nSố lượng: 8 nam\nLương cơ bản 30.900 đài tệ")); assert.ok(!isTaiwan(HY_LAP()));
+});
+
+test("Tin tuyển đi nước ngoài châu Âu: đúng nước, thành phố, lương và loại tiền; không nhầm nước chỉ nhắc tới", () => {
+  const read = t => { const s = splitEu(t); assert.equal(s.orders.length, 1, t); const r = parseEu(s.orders[0], { common: s.common }), o = r.order; return [o.country, o.city, o.title, o.total_slots, o.salary_min, o.currency, r]; }, is = (t, want) => assert.deepEqual(read(t).slice(0, 6), want);
+  is("ĐƠN HÀNG NHẬT BẢN - CHẾ BIẾN THỦY SẢN\nĐịa điểm: Hokkaido\nSố lượng: 12 nữ, tuổi 19-32\nLương: 18 man/tháng, chưa trừ bảo hiểm\nHợp đồng 3 năm", ["Nhật Bản", "Hokkaido", "Chế biến thủy sản", 12, 180000, "JPY"]);
+  is("Đơn hàng Hàn Quốc: thợ hàn CO2\nSL: 5 nam, 22-39 tuổi\nLương 2,5 triệu won/tháng\nBao ăn ở. Làm tại Ulsan", ["Hàn Quốc", "Ulsan", "Thợ hàn CO2", 5, 2500000, "KRW"]);
+  is("Đơn đi Dubai làm khách sạn\nNhân viên buồng phòng 8 nữ, dưới 35 tuổi\nLương 2.500 AED/tháng, bao ăn ở", ["UAE", "Dubai", "Làm khách sạn", 8, 2500, "AED"]);
+  is("Đơn hàng Anh Quốc: hái dâu, 20 người, lương 1.900 bảng Anh/tháng, bao ở, hợp đồng 6 tháng", ["Anh", "", "Hái dâu", 20, 1900, "GBP"]);
+  // "đô" đi Úc là đô Úc, nhưng phải nhắc cán bộ xem lại.
+  const uc = read("ĐI ÚC – NÔNG TRẠI HÁI CHERRY\n- Tuyển 10 nam nữ, 20-45 tuổi\n- Lương 4.200 đô/tháng, làm 8 giờ/ngày\n- Chỗ ở miễn phí"); assert.deepEqual([uc[0], uc[4], uc[5]], ["Úc", 4200, "AUD"]); assert.match(uc[6].warnings.join(" "), /xem lại ô Loại tiền/);
+  // Nước chỉ nhắc tới (từng đi làm, chủ người nước nào) không phải nơi làm việc.
+  is("Đơn hàng Ba Lan: chế biến thịt gà\nLương 900 euro/tháng, 20 nam nữ\nƯu tiên người từng đi Hàn Quốc, Nhật Bản, Đài Loan về\nBao ở", ["Ba Lan", "", "Chế biến thịt gà", 20, 900, "EUR"]);
+  assert.equal(read("Công ty Nhật Bản tại Hungary tuyển công nhân điện tử\nSố lượng 30 nữ, 18-38 tuổi, lương 1.050 EUR/tháng, bao ở")[0], "Hungary");
+  assert.equal(read("Tuyển thợ hàn, lao động phổ thông làm Chủ Nhật có tăng ca\nSố lượng 10 nam, lương 1.200 euro, nhà ở miễn phí, nhà máy may mỹ phẩm")[0], null, "không đoán nước");
+  // Đơn Đài Loan vẫn thuộc bên kia; đơn nước khác mà chỉ nhắc tới Đài Loan thì không.
+  assert.ok(isTaiwan("DON HANG DAI LOAN - NHA MAY LINH KIEN\nCong ty Nhat Ban, so luong 8 nam\nLuong 30.900 dai te, tang ca nhieu")); assert.ok(!isTaiwan("Đơn hàng Singapore: thợ xây 15 nam\nLương 1.800 SGD/tháng\nƯu tiên lao động đã đi Đài Loan về"));
 });
 
 test("Tin chữ liệt kê nhiều nghề: một đơn, đúng thứ tự từ trên xuống; mỗi dòng một nước thì vẫn tách đơn", () => {

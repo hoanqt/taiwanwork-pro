@@ -128,6 +128,13 @@ Chủ dự án yêu cầu 07:24 ngày 27/12/2026: "hiện cả thông tin đơn 
 - Sửa kèm: bảng có cột số thứ tự (đơn Slovakia) trước đây đọc ra tên "4 Nội dung công việc"; nay đọc đúng, đơn cũ phải mở ra bấm Đọc lại từ tệp gốc.
 - Đã thử bằng trình duyệt khổ 320, 390, 768, 1366, 1500 với ảnh đơn thật. Chưa thử: điện thoại thật, iPhone.
 
+## Đã tuyển xong và đơn nước khác, bên Châu Âu (27/12/2026)
+Chủ dự án yêu cầu 08:43 ngày 27/12/2026: "bổ sung thêm phần đơn đã tuyển xong để cán bộ có thể loại đơn đó trên website. Mở rộng để đăng đơn hàng Châu Âu và các nước khác. nhưng bản đồ chọn trên web vẫn chỉ để châu âu". Chỉ làm ở bên Châu Âu của web hai tab; web chính và bên Đài Loan giữ nguyên, trừ trang quản trị trên điện thoại: nút của từng đơn nay nằm hàng dưới để tên đơn đủ chỗ.
+- **Đã tuyển xong:** nút Tuyển xong ở từng dòng đơn, trong màn hình sửa đơn, và khi chọn nhiều đơn. Đơn rời web khách ngay, nằm ở mục Đã tuyển xong, ghi ai gỡ, lúc nào. Khách mở link cũ thì được báo đơn đã đủ người và thấy các đơn đang tuyển. Nhân viên tuyển dụng gỡ được đơn mình phụ trách (chủ dự án chọn 08:47 cùng ngày); quản lý, biên tập gỡ và đăng lại được mọi đơn.
+- **Nước khác:** chọn trong danh sách 40 nước châu Âu, 24 nước khác, hoặc tự gõ tên nước. Loại tiền đổi theo nước (yên, won, đô la Úc...). Web đọc được tin và tệp tuyển đi các nước này, vẫn vào Chờ duyệt; tin Đài Loan trong nhóm bên Châu Âu vẫn bỏ qua.
+- **Khách:** bản đồ vẫn chỉ có châu Âu; dưới bản đồ có mục Nước khác khi có đơn. Khi đó tên tab là "Châu Âu, nước khác".
+- Đã thử bằng trình duyệt khổ 320, 390, 1366 và tin tự đặt. Chưa thử: điện thoại thật, tin tuyển nước khác thật.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **TaiwanWork** (khách, cài từ trang chủ) và **TW Quản lý** (cán bộ, cài từ `/admin.html`). Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
 Từ 26/12/2026 app tự nhận bản mới khi mở lại. App đang mở từ trước ngày đó phải đóng hẳn rồi mở lại một lần. Cán bộ xem được bản đang dùng ở Tài khoản của tôi. Tên và biểu tượng app trên iPhone chỉ đổi khi cài lại. Chưa thử phần tự nhận bản mới trên iPhone, Android thật.

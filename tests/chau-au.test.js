@@ -134,6 +134,48 @@ test("Đơn châu Âu: trùng nội dung bị chặn, quá hạn nộp hồ sơ 
   w.sys.db.run("UPDATE eu_orders SET deadline='2020-01-01' WHERE id=?", a.id); w.sys.jobs.hourly(); assert.equal(w.sys.euOrders.byId(a.id).status, "closed");
 });
 
+test("Đã tuyển xong: đơn rời web khách ngay, nhân viên chỉ gỡ đơn mình phụ trách, đăng lại là việc của quản lý", async t => {
+  const w = await boot(t), add = async (more = {}) => (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true, ...more } })).data.order;
+  const mine = await add({ officer_id: w.u.au.id }), other = await add({ title: "Đóng gói rau", city: "Athens", employer: "Trang trại Thử B" }), third = await add({ title: "Chế biến thịt gà", country: "Ba Lan", city: "Lublin", employer: "Nhà máy Thử C", industry: "Chế biến thực phẩm", officer_id: w.u.au.id });
+  const close = (id, as) => w.call("POST", `/admin/eu/orders/${id}/close`, { as }), seen = async () => (await w.call("GET", "/public/eu/orders")).data.orders.map(o => o.id).sort(), page = p => fetch(`${w.site}/hai-ben${p}`, { redirect: "manual" });
+  assert.equal((await close(other.id, "au")).status, 403, "đơn chưa giao cho mình thì không gỡ được"); assert.equal((await close(mine.id, "dlQL")).status, 403);
+  const done = await close(mine.id, "au"); assert.equal(done.status, 200); assert.equal(done.data.order.is_filled, true); assert.equal((await close(mine.id, "auQL")).status, 409, "đánh dấu rồi thì thôi");
+  assert.deepEqual(await seen(), [other.id, third.id].sort());
+  const link = await page(`/chau-au/don/${mine.id}`); assert.equal(link.status, 302); assert.match(link.headers.get("location"), /\/hai-ben\/chau-au\?tuyen-xong=1$/); assert.doesNotMatch((await page("/chau-au/don/9999")).headers.get("location"), /tuyen-xong/); assert.doesNotMatch(await (await page("/chau-au")).text(), /Trang trại Thử A/);
+  // Quản trị: mục riêng, có tên người gỡ và giờ; không lẫn vào Hết hạn.
+  const list = async (status, as = "auQL") => (await w.call("GET", `/admin/eu/orders?status=${status}`, { as })).data, box = await list("filled");
+  assert.deepEqual(box.orders.map(o => o.id), [mine.id]); assert.equal(box.orders[0].filled.by, "Cán Bộ Âu"); assert.ok(Date.parse(box.orders[0].filled.at)); assert.equal(box.counts.filled, 1); assert.equal(box.counts.closed, 0); assert.equal((await list("closed")).total, 0);
+  assert.equal((await w.call("GET", "/admin/eu/overview", { as: "auQL" })).data.orders.filled, 1);
+  // Nhiều đơn một lúc: đơn nào không phải của mình thì bị từ chối riêng đơn đó; nhân viên không đăng, không lưu trữ được.
+  const many = await w.call("POST", "/admin/eu/orders/bulk", { as: "au", body: { ids: [other.id, third.id], action: "close" } }); assert.equal(many.status, 200); assert.deepEqual(await seen(), [other.id]);
+  for (const action of ["publish", "archive"]) assert.equal((await w.call("POST", "/admin/eu/orders/bulk", { as: "au", body: { ids: [third.id], action } })).status, 403, action);
+  assert.equal((await w.call("POST", "/admin/orders/bulk", { as: "dlQL", body: { ids: [1], action: "close" } })).status, 400, "bên Đài Loan chưa có thao tác này");
+  // Trợ lý: nói rõ đơn đã đủ người, đưa đơn đang tuyển gần giống, không đưa đơn đã xong.
+  const ask = async (message, as, body = {}) => (await w.call("POST", "/agent", { as, body: { market: "chau_au", message, ...body } })).data;
+  const r = await ask("Lương bao nhiêu", null, { context: { focus_id: mine.id } }); assert.match(r.reply, /đã tuyển đủ người/); assert.deepEqual(r.orders.map(o => o.id), [other.id]);
+  assert.ok(!(await ask("Đơn nào đang tuyển?")).orders.some(o => o.id !== other.id));
+  // Đăng lại: nhân viên không được, quản lý được.
+  assert.equal((await w.call("POST", `/admin/eu/orders/${mine.id}/publish`, { as: "au" })).status, 403); assert.equal((await w.call("POST", `/admin/eu/orders/${mine.id}/publish`, { as: "auQL" })).status, 200); assert.deepEqual(await seen(), [mine.id, other.id].sort());
+});
+
+test("Đơn nước ngoài châu Âu: chọn hoặc tự gõ tên nước, đúng loại tiền; bản đồ vẫn chỉ có châu Âu", async t => {
+  const w = await boot(t), EU = require("../server/europe/constants"), add = body => w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true, ...body } }), html = async p => (await fetch(`${w.site}/hai-ben${p}`)).text();
+  await add({}); assert.match(await html("/chau-au"), />Châu Âu<\/a><\/nav>/); assert.doesNotMatch(await html("/chau-au"), /nước khác<\/a>/);
+  const jp = await add({ title: "Chế biến thủy sản", country: "Nhật Bản", city: "Hokkaido", employer: "Xưởng Thử N", industry: "Chế biến thực phẩm", salary_min: 180000, currency: "JPY" }); assert.equal(jp.status, 201);
+  const own = await add({ title: "Trồng rau", country: "  fiji ", city: "Suva", employer: "Trang trại Thử F", salary_min: 900, currency: "USD" }); assert.equal(own.data.order.country, "Fiji", "nước chưa có trong danh sách thì tự gõ");
+  const dl = await add({ title: "Công xưởng", country: "Đài Loan", employer: "Xưởng Thử D" }); assert.equal(dl.status, 400); assert.match(dl.data.error.message || JSON.stringify(dl.data), /bên Đài Loan/); assert.equal((await add({ country: "12", employer: "E" })).status, 400);
+  const shown = (await w.call("GET", "/public/eu/orders")).data.orders.find(o => o.id === jp.data.order.id); assert.deepEqual([shown.country, shown.currency, shown.salary_min], ["Nhật Bản", "JPY", 180000]); assert.match(jp.data.order.pay, /180\.000 yên/);
+  for (const p of ["/chau-au", ""]) assert.match(await html(p), />Châu Âu, nước khác<\/a>/, "có đơn nước khác thì tên tab nói rõ");
+  assert.deepEqual((await w.call("GET", "/admin/eu/orders", { as: "auQL" })).data.countries.map(c => c.name).sort(), ["Fiji", "Hy Lạp", "Nhật Bản"].sort());
+  // Bản đồ: đúng các nước châu Âu, không có nước nào khác; tên phải trùng danh sách của máy chủ thì đơn mới tô được màu.
+  const box = { window: {} }; require("vm").runInNewContext(`${fs.readFileSync(path.join(__dirname, "../public-hai-ben/ban-do-au.js"), "utf8")}\n;window.names = Object.keys(BAN_DO);`, box); assert.deepEqual([...box.window.names].sort(), [...EU.EUROPE].sort()); assert.ok(!EU.OTHERS.some(c => box.window.names.includes(c)));
+  assert.deepEqual((await w.call("GET", "/public/eu/meta")).data.countries, EU.EUROPE);
+  // Trợ lý tìm được theo tên nước, kể cả nước tự gõ, và không nhận nhầm chữ thường gặp.
+  const ask = async message => (await w.call("POST", "/agent", { body: { market: "chau_au", message } })).data;
+  assert.deepEqual((await ask("có đơn đi Nhật không")).orders.map(o => o.country), ["Nhật Bản"]); assert.deepEqual((await ask("đơn đi fiji")).orders.map(o => o.country), ["Fiji"]); assert.match((await ask("có đơn đi Hàn Quốc không")).reply, /Hàn Quốc/);
+  for (const m of ["anh muốn tìm đơn lao động phổ thông", "mỹ phẩm có mang theo được không"]) assert.equal((await ask(m)).context.profile.country, undefined, m);
+});
+
 test("Trang Châu Âu dựng từ trang Đài Loan của bản hai tab: đủ mọi đoạn cần đổi, không còn chữ của bên Đài Loan", () => {
   const { euPage, SWAP } = require("../server/europe/page"), html = fs.readFileSync(path.join(__dirname, "../public-hai-ben/index.html"), "utf8");
   for (const [from] of SWAP) assert.equal(html.split(from).length, 2, `index.html phải có đúng một lần: ${from.slice(0, 60)}`);

@@ -20,7 +20,7 @@ window.TWSoDon = T => {
   const card = (v, head) => `<div class="sd-c"><span class="sd-h">${esc(head)}</span><strong>${v.code ? `${esc(v.code)} – ` : ""}${esc(v.title)}</strong><ul>${from(v).map(x => `<li>${esc(x)}</li>`).join("")}${(v.again || []).length ? `<li>Cũng thấy ở: ${v.again.slice(0, 3).map(a => esc(a.group_name)).join(", ")}</li>` : ""}</ul></div>`;
   const raw = (v, head) => (v.order && v.order.raw_text ? `<details><summary>${esc(head)}: tin gốc</summary><pre class="raw">${esc(v.order.raw_text)}</pre></details>` : "");
   /** p: { score, mine, old }, mỗi bên có thông tin nguồn và order là nội dung đơn. */
-  const pair = (p, first) => { const l = LIVE[p.old.status] || "Đơn đã có"; return `<div class="sd-2">${card(p.mine, first)}${card(p.old, l)}</div>${table(cfg(), p.mine.order, p.old.order, [first, l])}${raw(p.mine, first)}${raw(p.old, l)}`; };
+  const pair = (p, first) => { const l = p.old.order && p.old.order.is_filled ? "Đơn đã tuyển xong" : LIVE[p.old.status] || "Đơn đã có"; return `<div class="sd-2">${card(p.mine, first)}${card(p.old, l)}</div>${table(cfg(), p.mine.order, p.old.order, [first, l])}${raw(p.mine, first)}${raw(p.old, l)}`; };
   const side = o => { const s = o.origin || {}; return { id: o.id, code: o.code, title: o.title, status: o.status, source_name: s.source_name, poster: s.poster, posted_at: s.posted_at || o.created_at, published_at: o.published_at, officer_name: o.officer_name, again: s.again || [], order: o }; };
 
   // ---------- Hộp so sánh, bấm là quyết định luôn ----------

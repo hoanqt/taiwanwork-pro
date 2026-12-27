@@ -1,10 +1,10 @@
-/** Trang khách bên Châu Âu: tiền euro, bản đồ các nước, thẻ và trang đơn. Phần giống bên Đài Loan nằm ở khach-chung.js. Không chứa chức năng quản trị. */
-let COUNTRIES = [], EUR_TO_VND = 0;
+/** Trang khách bên Châu Âu: tiền euro, bản đồ các nước, thẻ và trang đơn. Đơn nước ngoài châu Âu cũng nằm ở trang này nhưng không có trên bản đồ, khách chọn ở mục "Nước khác" dưới bản đồ. Phần giống bên Đài Loan nằm ở khach-chung.js. Không chứa chức năng quản trị. */
+let COUNTRIES = [], EUR_TO_VND = 0, MONEY = {};
 
 // ===== Tiền, nơi làm =====
 /** Tỷ giá do công ty nhập ở Cài đặt. Chưa nhập thì chỉ hiện euro, web không tự lấy tỷ giá. */
 let CURRENCY_MODE = store.get("hb_tien_eu", "eur");
-const inVnd = o => EUR_TO_VND > 0 && o.currency === "EUR", num = v => Number(v).toLocaleString("vi-VN"), unit = o => (o.currency === "EUR" ? "euro" : o.currency);
+const inVnd = o => EUR_TO_VND > 0 && o.currency === "EUR", num = v => Number(v).toLocaleString("vi-VN"), unit = o => MONEY[o.currency] || o.currency;
 const range = (o, f) => { const a = o.salary_min, b = o.salary_max || a; return a === b ? f(a) : `${f(a)}–${f(b)}`; };
 /** Tin chỉ ghi lương theo giờ ("6 euro/giờ"): mức đó nằm ở đầu ô nói thêm về lương. */
 const hourPay = o => (!known(o.salary_min) && /\d[^;,]{0,24}\/\s*giờ/iu.test(o.salary_note || "") ? tidy((/^[^;(]+/.exec(o.salary_note) || [""])[0]) : "");
@@ -38,8 +38,10 @@ const ME_FLAGS = [["noExp", "Chưa có kinh nghiệm", "Kinh nghiệm", "experie
 const S = { country: "", city: "", industry: "", lens: "all", q: "", needs: {}, base: 0, closed: false, sort: "" };
 const NEEDS = [["noExp", "Không cần kinh nghiệm", o => o.experience_required === false], ["couple", "Nhận vợ chồng", o => o.couple_friendly === true], ["home", "Miễn phí chỗ ở", o => /mien phi/.test(plain(o.housing_text))], ["extend", "Được gia hạn hợp đồng", o => /gia han/.test(plain(o.contract_text))]];
 const LENS = { all: ["Tất cả", () => true], fit: ["Hợp với tôi", o => hasMe() && fits(o)], new: ["Mới đăng", isNew], urgent: ["Tuyển gấp", o => o.status === "urgent"] };
-const hayText = o => [o.code, o.title, o.country, o.city, BAN_DO[o.country] && BAN_DO[o.country].r, o.industry, o.employer, o.summary, o.jobs_text, o.requirements, o.housing_text];
-const searchUnits = () => [...COUNTRIES, ...Object.keys(VUNG)], hintWords = top => [...top("country", 5), ...top("industry", 5)];
+const hayText = o => [o.code, o.title, o.country, o.city, BAN_DO[o.country] ? `${BAN_DO[o.country].r} châu Âu` : "nước khác", o.industry, o.employer, o.summary, o.jobs_text, o.requirements, o.housing_text];
+/** Các nước ngoài bản đồ đang có đơn tuyển. */
+const farCountries = () => [...new Set(ORDERS.filter(o => o.status !== "closed" && o.country && !BAN_DO[o.country]).map(o => o.country))];
+const searchUnits = () => [...COUNTRIES, ...farCountries(), ...Object.keys(VUNG)], hintWords = top => [...top("country", 5), ...top("industry", 5)];
 const whereText = () => (S.city ? ` ở ${S.city}` : S.country ? ` đi ${S.country}` : "");
 /** skip: bỏ qua một điều kiện, để đếm số đơn nếu khách đổi điều kiện đó. */
 function pick(skip = "") {
@@ -62,7 +64,7 @@ function resetFilters() { $("f-q").value = ""; $("f-sort").value = ""; set({ cou
 const ALL_EU = [4, 34, 352, 290], WIDE_EU = [4, 2, 416, 343], landPaths = cls => `<path class="nen" d="${NEN}"/>${Object.entries(BAN_DO).map(([n, v]) => `<path d="${v.d}" data-c="${esc(n)}" class="${toneOf(n)} ${cls(n)}"/>`).join("")}`;
 let ALL_ROWS = false;
 function drawMap() {
-  const list = pick("country"), count = countBy(list, "country"), el = $("map"), withJobs = COUNTRIES.filter(c => count[c]).sort((a, b) => count[b] - count[a]);
+  const list = pick("country"), count = countBy(list, "country"), el = $("map"), most = (a, b) => count[b] - count[a], withJobs = COUNTRIES.filter(c => count[c]).sort(most), far = farCountries().filter(c => count[c]).sort(most), others = farCountries().length > 0;
   if (!el.firstChild) { el.innerHTML = `<g class="dat">${landPaths(() => "")}</g><g class="ten"></g>`; el.onclick = e => { const n = e.target.dataset && e.target.dataset.c; if (!n) return; if (ORDERS.some(o => o.country === n && o.status !== "closed")) setCountry(n); else showToast(`Chưa có đơn đi ${n}`); }; }
   el.querySelectorAll("[data-c]").forEach(p => { const n = p.dataset.c; p.classList.toggle("vang", !count[n]); p.classList.toggle("mo", !!S.country && S.country !== n); });
   const on = S.country && BAN_DO[S.country]; el.parentNode.classList.toggle("phong", !!on);
@@ -71,12 +73,12 @@ function drawMap() {
   const size = Math.max(MAP_VIEW[2] / (el.clientWidth || 350), MAP_VIEW[3] / (el.clientHeight || 280)) * 14, put = [], free = n => { const [x, y] = BAN_DO[n].c, w = n.length * size * 0.27; if (put.some(([a, b, c]) => Math.abs(a - x) < c + w && Math.abs(b - y) < size)) return false; put.push([x, y, w]); return true; };
   el.querySelector(".ten").innerHTML = (on ? [S.country] : withJobs.filter(c => BAN_DO[c]).filter(free)).map(n => `<text x="${BAN_DO[n].c[0]}" y="${BAN_DO[n].c[1]}" font-size="${size.toFixed(1)}" stroke-width="${(size / 4.5).toFixed(1)}">${esc(n)}</text>`).join("");
   const fresh = ORDERS.filter(o => o.status !== "closed" && isNew(o)).length;
-  $("bien-dau").innerHTML = on ? `<button type="button" class="ve-dao" onclick="setCountry('${esc(S.country)}')">${icon("i-trai", 17)}Cả châu Âu</button><h1 class="${toneOf(S.country)}">${esc(S.country)}</h1>` : `<h1>Đi nước nào?</h1>${fresh && S.lens !== "new" ? `<button type="button" class="co-moi" onclick="set({lens:'new'});toResults()">${fresh} đơn mới${icon("i-phai", 14)}</button>` : ""}`;
+  $("bien-dau").innerHTML = S.country ? `<button type="button" class="ve-dao" onclick="setCountry(S.country)">${icon("i-trai", 17)}${others ? "Tất cả các nước" : "Cả châu Âu"}</button><h1 class="${toneOf(S.country)}">${esc(S.country)}</h1>` : `<h1>Đi nước nào?</h1>${fresh && S.lens !== "new" ? `<button type="button" class="co-moi" onclick="set({lens:'new'});toResults()">${fresh} đơn mới${icon("i-phai", 14)}</button>` : ""}`;
   const row = (cls, name, sub, n, i, on_) => `<button type="button" class="${cls}${on_ ? " chon" : ""}" aria-pressed="${!!on_}" data-i="${i}"><span><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span><i>${n}</i></button>`;
-  if (!on) {
-    const show = ALL_ROWS ? withJobs : withJobs.slice(0, 6);
-    $("mien").innerHTML = show.map((c, i) => row(toneOf(c), c, [...new Set(list.filter(o => o.country === c).map(o => cityOf(o) || o.industry).filter(Boolean))].slice(0, 2).join(", "), count[c], i)).join("") + (withJobs.length > show.length ? `<button type="button" class="m-khac" data-i="all"><span><b>Xem thêm ${withJobs.length - show.length} nước</b></span></button>` : "") || (ORDERS.length ? "<p>Chưa có đơn khớp.</p>" : "");
-    $("mien").onclick = e => { const b = e.target.closest("[data-i]"); if (!b) return; if (b.dataset.i === "all") { ALL_ROWS = true; drawMap(); } else setCountry(withJobs[b.dataset.i]); }; return;
+  if (!S.country) {
+    const show = ALL_ROWS ? withJobs : withJobs.slice(0, 6), all = [...withJobs, ...far], line = c => row(toneOf(c), c, [...new Set(list.filter(o => o.country === c).map(o => cityOf(o) || o.industry).filter(Boolean))].slice(0, 2).join(", "), count[c], all.indexOf(c));
+    $("mien").innerHTML = (show.map(line).join("") + (withJobs.length > show.length ? `<button type="button" class="m-khac" data-i="all"><span><b>Xem thêm ${withJobs.length - show.length} nước</b></span></button>` : "") + (far.length ? `<h2>Nước khác</h2>${far.map(line).join("")}` : "")) || (ORDERS.length ? "<p>Chưa có đơn khớp.</p>" : "");
+    $("mien").onclick = e => { const b = e.target.closest("[data-i]"); if (!b) return; if (b.dataset.i === "all") { ALL_ROWS = true; drawMap(); } else setCountry(all[b.dataset.i]); }; return;
   }
   const here = list.filter(o => o.country === S.country), by = {}; for (const o of here) { const c = cityOf(o); if (c) by[c] = (by[c] || 0) + 1; }
   const cities = Object.keys(by).sort((a, b) => by[b] - by[a]), blank = here.filter(o => !cityOf(o)).length;
@@ -126,7 +128,7 @@ const headEu = (o, map) => `<header class="ct-dau ct-gon ${tone(o)}">${map}<div 
 function drawDetail() {
   const o = findOrder(last(DETAIL)); if (!o) return; const body = $("ct-body"), keep = body.dataset.don === String(o.id) ? paneState() : null, all = picsOf(o);
   const jobs = jobsOf(o), say = v => v && cap(tidy(v)), facts = shortFacts(o), up = new Set(facts.map(f => f[3])), late = [], row = (k, v, always, name) => { if (!v && always) late.push([k, name]); return v && !up.has(name) ? infoRow(k, v, 0, name) : ""; }, part = (name, html) => (html ? `<section><h3>${name}</h3><dl class="hang">${html}</dl></section>` : "");
-  const [x, y] = BAN_DO[o.country] ? BAN_DO[o.country].c : [180, 180], left = Math.min(Math.max(x - 60, 0), 270), top = Math.min(Math.max(y - 34, 6), 250), map = `<svg viewBox="${left.toFixed(1)} ${top.toFixed(1)} 150 68" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><g class="dat">${landPaths(n => (n === o.country ? "" : "mo"))}</g></svg>`;
+  const place = BAN_DO[o.country], [x, y] = place ? place.c : [180, 180], left = Math.min(Math.max(x - 60, 0), 270), top = Math.min(Math.max(y - 34, 6), 250), map = !place ? "" : `<svg viewBox="${left.toFixed(1)} ${top.toFixed(1)} 150 68" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><g class="dat">${landPaths(n => (n === o.country ? "" : "mo"))}</g></svg>`;
   const work = part("Công việc, yêu cầu", `${row("Số lượng", known(o.total_slots) ? `${o.total_slots} người` : "", 1, "total_slots")}${row("Việc làm", say(o.summary) || (jobs.length ? "" : jobName(o)), !jobs.length, "summary")}${rowList("Yêu cầu", o.requirements, 0, "requirements")}${row("Ngoại ngữ", say(o.language_text), 0, "language_text")}`);
   const good = part("Hợp đồng, quyền lợi", `${rowList("Cách tính lương", payNotes(o).rest.join("\n"), 0, "salary_note")}${row("Hợp đồng", say(o.contract_text), 1, "contract_text")}${row("Giờ làm", say(o.hours_text), 1, "hours_text")}${row("Làm thêm", say(o.overtime_text), 0, "overtime_text")}${row("Chỗ ở", say(o.housing_text), 1, "housing_text")}${row("Ăn uống", say(o.meal_text), 0, "meal_text")}${row("Vé máy bay", say(o.flight_text), 1, "flight_text")}${rowList("Quyền lợi khác", o.welfare_text, 0, "welfare_text")}${row("Chi phí đi", say(o.fee_text), 1, "fee_text")}`);
   const when = part("Cách tuyển và thời gian", `${row("Cách tuyển", say(o.interview_type), 1, "interview_type")}${row("Phỏng vấn", vnDate(o.interview_date), 0, "interview_date")}${row("Dự kiến bay", say(o.depart_text), 1, "depart_text")}${row("Hạn nộp hồ sơ", vnDate(o.deadline), 1, "deadline")}`);
@@ -155,7 +157,11 @@ function copyCTV(id) {
 }
 
 // ===== Trợ lý =====
-const CHAT_HI = { lao_dong: "Chào anh/chị. Tôi giúp tìm đơn đi châu Âu hợp tuổi, chiều cao và trả lời câu hỏi về từng đơn. Anh/chị cần gì ạ?", ctv: "Chào anh/chị cộng tác viên. Tôi tìm đơn cho ứng viên, soạn tin đăng và trả lời chi tiết từng đơn châu Âu. Anh/chị cần gì ạ?" };
+const euAndMore = () => `châu Âu${farCountries().length ? " và nước khác" : ""}`;
+const CHAT_HI = {
+  get lao_dong() { return `Chào anh/chị. Tôi giúp tìm đơn đi ${euAndMore()} hợp tuổi, chiều cao và trả lời câu hỏi về từng đơn. Anh/chị cần gì ạ?`; },
+  get ctv() { return `Chào anh/chị cộng tác viên. Tôi tìm đơn cho ứng viên, soạn tin đăng và trả lời chi tiết từng đơn ${euAndMore()}. Anh/chị cần gì ạ?`; }
+};
 const CHAT_MENU = {
   lao_dong: [["find", "Tìm đơn hợp với tôi", "form"], ["pay", "Lương các đơn", "Lương các đơn bao nhiêu?"], ["file", "Hồ sơ cần gì", "Hồ sơ cần giấy tờ gì?"], ["safe", "Đơn có thật không", "Số phiếu của đơn, đơn có thật không?"], ["fee", "Chi phí đi", "Chi phí đi bao nhiêu?"], ["call", "Gặp cán bộ", "contact"]],
   ctv: [["find", "Tìm đơn cho ứng viên", "form"], ["post", "Soạn tin đăng Zalo", "post"], ["file", "Hồ sơ cần gì", "Hồ sơ cần giấy tờ gì?"], ["pay", "Lương các đơn", "Lương các đơn bao nhiêu?"], ["safe", "Khách sợ bị lừa", "Số phiếu của đơn, đơn có thật không?"], ["call", "Gặp cán bộ", "contact"]]
@@ -177,5 +183,7 @@ function chatOrder(o) {
     <div class="co-act"><button type="button" class="btn btn-vien" onclick="openDetail(${o.id})">Chi tiết</button><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>`;
 }
 
-function useMeta(m) { COUNTRIES = m.countries; EUR_TO_VND = m.eur_to_vnd || 0; $("rate-note").textContent = EUR_TO_VND ? `Quy đổi: 1 euro khoảng ${num(EUR_TO_VND)} đồng.` : ""; }
+function useMeta(m) { COUNTRIES = m.countries; MONEY = m.money || {}; EUR_TO_VND = m.eur_to_vnd || 0; $("rate-note").textContent = EUR_TO_VND ? `Quy đổi: 1 euro khoảng ${num(EUR_TO_VND)} đồng.` : ""; }
 start();
+// Mở link của một đơn đã tuyển xong: máy chủ đưa về đây, nói rõ vì sao không thấy đơn đó.
+if (new URLSearchParams(location.search).has("tuyen-xong")) { history.replaceState(history.state, "", location.pathname); showToast("Đơn anh/chị vừa mở đã tuyển đủ người. Mời xem các đơn đang tuyển bên dưới.", 8000); }

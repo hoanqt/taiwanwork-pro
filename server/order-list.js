@@ -7,16 +7,20 @@ const GAPS = { missing: "Thiếu thông tin", officer: "Chưa có người phụ
 const BULK_FIELDS = ["officer_id", "supplier", "fee_text", "fee_internal", "source_name", "source_officer", "fee_plan_id"];
 const MAX_BULK = 100;
 
+/** Người bấm "Đã tuyển xong" thì đơn ở trạng thái closed mà không có closed_reason; tự hết hạn thì có. */
+const isFilled = o => o.status === "closed" && !o.closed_reason;
+
 /**
  * rows: [[đơn, nguồn], ...] đã sắp thứ tự. lacks(đơn): các khóa GAPS của đơn đó.
+ * split: tách đơn đã tuyển xong ("filled") khỏi đơn hết hạn ("closed"), hiện chỉ bên Châu Âu dùng.
  * found: số đơn theo trạng thái; gaps: số đơn cần bổ sung trong trạng thái đang xem; ids: mọi đơn đang lọc, để màn hình sửa đơn chuyển trước, sau.
  */
-function listPage(rows, { status = "all", officer = "", gap = "", page = 1, size = 20 }, lacks) {
-  const found = { published: 0, pending: 0, closed: 0, archived: 0 }, gaps = Object.fromEntries(Object.keys(GAPS).map(k => [k, 0]));
+function listPage(rows, { status = "all", officer = "", gap = "", page = 1, size = 20 }, lacks, { split = false } = {}) {
+  const found = { published: 0, pending: 0, ...(split ? { filled: 0 } : {}), closed: 0, archived: 0 }, at = o => (split && isFilled(o) ? "filled" : o.status), gaps = Object.fromEntries(Object.keys(GAPS).map(k => [k, 0]));
   if (officer) rows = rows.filter(([o]) => (officer === "none" ? !o.officer_id : o.officer_id === officer));
-  for (const [o] of rows) found[o.status]++;
-  if (status !== "all") rows = rows.filter(([o]) => o.status === status);
-  const need = new Map(rows.map(([o]) => [o.id, o.status === "archived" ? [] : lacks(o)])); for (const list of need.values()) for (const k of list) gaps[k]++;
+  for (const [o] of rows) found[at(o)]++;
+  if (status !== "all") rows = rows.filter(([o]) => at(o) === status);
+  const need = new Map(rows.map(([o]) => [o.id, o.status === "archived" || at(o) === "filled" ? [] : lacks(o)])); for (const list of need.values()) for (const k of list) gaps[k]++;
   if (GAPS[gap]) rows = rows.filter(([o]) => need.get(o.id).includes(gap));
   return { total: rows.length, page, size, found, gaps, ids: rows.slice(0, 1000).map(([o]) => o.id), rows: rows.slice((page - 1) * size, page * size) };
 }
@@ -33,4 +37,4 @@ function bulkEdit(service, actor, ids, patch) {
   if (!Object.keys(next).length) throw new AppError(400, "Chưa chọn ô nào để sửa."); return eachOrder(service, ids, id => service.update(actor, id, { ...next }));
 }
 
-module.exports = { GAPS, listPage, eachOrder, bulkEdit };
+module.exports = { GAPS, isFilled, listPage, eachOrder, bulkEdit };

@@ -4,12 +4,12 @@
  * Tin mục có thể viết "Nhãn: nội dung", nằm trong bảng (hai cột cách nhau bằng tab), hoặc không có dấu gì ("Độ tuổi Từ 20 đến 50 tuổi").
  */
 const { parseOrder, stripContacts, stripStickers, jobName, normalizeVi, hasWord } = require("../parser");
-const { COUNTRY_KEYS, CITY_KEYS, INDUSTRY_KEYS } = require("./constants");
+const { COUNTRIES, COUNTRY_KEYS, CITY_KEYS, INDUSTRY_KEYS, countryName } = require("./constants");
+const { flat, countryIn, whereOf, citiesIn, dropPlace, isTaiwan } = require("./where");
+const { CUR, payIn, spellMoney, localMoney } = require("./money");
 const { tradesOf, tradeHead, headless, tradeLine, shortName, thousands, people } = require("./trades");
 const say = require("../wording");
 
-/** Bỏ dấu mà giữ nguyên độ dài, để vị trí tìm được trong bản không dấu cũng là vị trí trong tin gốc. "3 năm" không được đọc thành "3 nam". */
-const flat = s => String(s).replace(/(?<!\p{L})năm(?!\p{L})/giu, "nxm").replace(/[\s\S]/g, c => { const n = normalizeVi(c); return n.length === 1 ? n : " "; });
 /** Bỏ gạch đầu dòng, biểu tượng ở hai đầu, dấu ngoặc mở mà không đóng. */
 const tidy = s => { const t = String(s || "").replace(/^[^\p{L}\p{N}(≥≤><€$]+/u, "").replace(/[^\p{L}\p{N})%€$!?.…]+$/u, "").replace(/[ \t]+/g, " ").trim(); return t.startsWith("(") && !t.includes(")") ? t.slice(1).trim() : t; };
 const cut = (s, n) => (s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, "")}…`);
@@ -98,7 +98,7 @@ const DOC_WORD = /ho chieu|passport|ly lich tu phap|\blltp\b|kham suc khoe|so ye
 /** Dòng không có tên mục thì xếp theo từ khóa có trong dòng. */
 const GUESS = [
   ["fee", /hoa hong|\bhh\b|\bctv\b|\bcoc\b|ky quy|(?:tong |chi )phi\b|(?<!mien )(?<!le )\bphi\b(?! (?:nha|an|ve))/], ["people", /\d{1,3}\s*(?:nam|nu|nguoi|lao dong|ld|cn|cong nhan|tho)(?![a-z])(?! kinh)|\d{2}\s*(?:-|–|den|toi)\s*\d{2}\s*(?:tuoi|t)\b|tuoi\s*:?\s*(?:tu |duoi |tren |toi da )?\d{2}|\d{2}\s*tuoi|\b1m\d|\d{2}\s*kg|^\W*(?:nam|nu)(?:\s*(?:,|\/|va|&)?\s*(?:nam|nu))?\W*$/],
-  ["income", /thu nhap|thuc (?:linh|nhan)/], ["salary", /(?<!(?:tang|phieu|co|tra|bang) )\bluong\b|(?:\d|€)\s*(?:eur|euro|€|pln|zloty|huf|ron|lei|czk|usd)(?![a-z])/], ["hours", /\d\s*(?:h|tieng|gio)\s*(?:\/|moi|mot|1)\s*(?:1 )?ngay|\d\s*(?:ngay|buoi)\s*\/\s*tuan/], ["overtime", /tang ca|lam them/],
+  ["income", /thu nhap|thuc (?:linh|nhan)/], ["salary", new RegExp(`(?<!(?:tang|phieu|co|tra|bang) )\\bluong\\b|(?:\\d|€)\\s*(?:${CUR})(?![a-z])`)], ["hours", /\d\s*(?:h|tieng|gio)\s*(?:\/|moi|mot|1)\s*(?:1 )?ngay|\d\s*(?:ngay|buoi)\s*\/\s*tuan/], ["overtime", /tang ca|lam them/],
   ["meal", /(?:tu tuc|tu lo|ho tro|bao) (?:tien )?an(?! o)(?![a-z])|an (?:trua|uong|tu tuc|tu lo)|tien an/], ["housing", /(?:bao|cho|noi|nha|lo) (?:an )?(?:o|nha o)\b|ky tuc xa|\bktx\b|bao an o|mien phi (?:nha )?o\b|\bo mien phi/], ["flight", /ve may bay|luot (?:di|ve)/], ["depart", /(?<!cam )(?<!truoc khi )xuat canh|bay (?:sau|du kien)|du kien bay|thoi gian bay/],
   ["interview", /phong van|xet (?:duyet |tuyen )?ho so|thi tay nghe|khong (?:can )?thi\b/], ["language", /ngoai ngu|tieng anh|biet tieng/], ["contract", /hop dong|\bhd \d|\bthe cu tru|gia han/], ["require", /suc khoe|kinh nghiem|tien an|hinh xam|deo kinh|cham chi|tay nghe|uu tien|vo chong|bang lai/], ["welfare", /bao hiem|nghi (?:le|phep)|theo luat lao dong/]
 ];
@@ -147,10 +147,11 @@ function pagesOf(text) {
 }
 
 // ---------- Một tin có mấy đơn ----------
-const SIGNALS = [/\bluong\b|thu nhap|\d\s*(?:eur|euro|€|pln|huf|ron|czk)(?![a-z])|€/, /so luong|\bsl\b|can tuyen|\btuyen\b|\d+\s*(?:nam|nu|nguoi|lao dong)\b/, /chu su dung|cong ty|nha may|trang trai|dia diem|noi lam/, /tuoi|chieu cao|can nang|1m\d/, /cong viec|nganh nghe|hop dong|lam viec|gio lam|don hang/, /cho o|an o|nha o|ve may bay|xuat canh|visa|ho so/];
+const SIGNALS = [new RegExp(`\\bluong\\b|thu nhap|\\d\\s*(?:${CUR})(?![a-z])|€`), /so luong|\bsl\b|can tuyen|\btuyen\b|\d+\s*(?:nam|nu|nguoi|lao dong)\b/, /chu su dung|cong ty|nha may|trang trai|dia diem|noi lam/, /tuoi|chieu cao|can nang|1m\d/, /cong viec|nganh nghe|hop dong|lam viec|gio lam|don hang/, /cho o|an o|nha o|ve may bay|xuat canh|visa|ho so/];
 const signals = t => { const n = normalizeVi(t); return SIGNALS.filter(r => r.test(n)).length; };
 const nameWord = c => normalizeVi(c).replace(/\s+/g, "\\s+");
-const COUNTRY_LINE = new RegExp(`^[^a-z0-9]*(?:\\d{1,2}\\s*[.)/:-]\\s*)?(?:don(?: hang)?\\s*|di\\s*|nuoc\\s*|thi truong\\s*)?(${Object.keys(COUNTRY_KEYS).map(nameWord).join("|")})(?![a-z])`);
+/** "Lao động", "Anh em", "Mỹ phẩm" ở đầu dòng không phải tên nước, nên các tên này phải có chữ "nước", "đi", "thị trường" đứng trước. */
+const VAGUE = ["Anh", "Mỹ", "Lào", "Úc"], COUNTRY_LINE = new RegExp(`^[^a-z0-9]*(?:\\d{1,2}\\s*[.)/:-]\\s*)?(?:(?:don(?: hang)?\\s*|di\\s*|nuoc\\s*|thi truong\\s*)?(?:${Object.keys(COUNTRY_KEYS).filter(c => !VAGUE.includes(c)).map(nameWord).join("|")})|(?:di|nuoc|thi truong)\\s+(?:${VAGUE.map(nameWord).join("|")})(?! (?:dong|em|chi|pham)))(?![a-z])`);
 const STARTERS = [
   l => /^[^a-z0-9]*(?:ms|ma(?: so| don)?)\s*[-:.]?\s*[a-z]{0,4}[-.]?\d{1,6}(?![a-z0-9])/.test(l), l => /^[^a-z0-9]*don\s*(?:hang\s*)?(?:so\s*)?\d{1,2}\s*[:.)\-–]/.test(l),
   l => /^[^a-z0-9]*(?:\d{1,2}\s*[.)|]?\s*)?(?:ten )?chu su dung/.test(l), l => COUNTRY_LINE.test(l) && l.length < 90, l => /^[^a-z0-9]*(?:\d{1,2}\s*[.)]\s*)?(?:ten don(?: hang)?|don hang|nganh nghe|vi tri(?: tuyen dung)?|cong viec)\s*[:\t]/.test(l)
@@ -209,14 +210,16 @@ function ideas(part) {
 const SPREAD = ["hours", "overtime", "housing", "meal", "flight", "contract", "depart", "interview", "language", "people"];
 function spread(list) {
   return list.flatMap(s => {
-    if (!["salary", "contract", "hours"].includes(s.key) || !s.value) return [s]; const [first, ...more] = s.value.split(/,\s+|;\s*/), out = [{ ...s, value: first }]; let last = out[0];
-    for (const part of more) { const g = GUESS.find(([, re]) => re.test(flat(part))); if (g && g[0] !== s.key && SPREAD.includes(g[0])) out.push(last = { key: g[0], name: "", value: tidy(part), items: [], guessed: true }); else last.value += `, ${part}`; }
+    // "Số lượng: 30 nữ, 18-38 tuổi, lương 1.050 EUR/tháng, bao ở", "Đơn hàng Ba Lan: hái dâu, 20 người, lương...": tin viết liền một dòng, chỉ tách khi trong dòng có nói lương.
+    const run = ["slots", "trade"].includes(s.key) && !s.table && !s.items.length && /,[^,]*\bluong\b[^,]*\d/.test(flat(s.value)), to = run ? [...SPREAD.filter(k => s.key === "trade" || k !== "people"), "salary", "income"] : SPREAD;
+    if (!(run || ["salary", "contract", "hours"].includes(s.key)) || !s.value) return [s]; const [first, ...more] = s.value.split(/,\s+|;\s*/), out = [{ ...s, value: first }]; let last = out[0];
+    for (const part of more) { const g = GUESS.find(([, re]) => re.test(flat(part))); if (g && g[0] !== s.key && to.includes(g[0])) out.push(last = { key: g[0], name: "", value: tidy(part), items: [], guessed: true }); else last.value += `, ${part}`; }
     return out;
   });
 }
 /** Mục "Quyền lợi" gộp nhiều ý: chỗ ở, ăn uống, vé máy bay, làm thêm có ô riêng thì chuyển sang ô đó, còn lại là quyền lợi khác. */
 const PERK_CUT = /\.\s+(?=\p{Lu})|;\s*|,\s+(?=(?:hỗ trợ|chủ (?:hỗ|cung|sử)|người lao động|được cấp|công nhân)(?!\p{L}))|\s+và\s+(?=(?:phiếu ăn|tiền ăn|bữa ăn))/iu;
-const PERKS = [["welfare", /xe dap|phuong tien/], ["salary", /^(?!.*(?:phu cap|\bphi\b|phieu|tien an|thuong|\ban\b)).*\d\s*(?:euros?|eur|usd|pln)\s*\/\s*(?:thang|gio)/], ["flight", /ve may bay|ve (?:chieu|luot) ve/], ["overtime", /^\W*(?:lam them|tang ca)/], ["housing", /(?:cho|noi|nha) (?:an,? ?(?:va )?)?o(?![a-z])|\ban,? ?(?:\+|va)? ?o(?![a-z])|ky tuc|\bktx\b|\bo mien phi|dien,? ?nuoc/], ["meal", /(?:tu tuc|tu lo|ho tro|bao|phieu|tien|bua|cac bua|chi phi) (?:tien |chi phi |bua |phi )?an(?![a-z])|\ban (?:trua|uong|tu tuc|giua ca)/]];
+const PERKS = [["welfare", /xe dap|phuong tien/], ["salary", new RegExp(`^(?!.*(?:phu cap|\\bphi\\b|phieu|tien an|thuong|\\ban\\b)).*\\d\\s*(?:${CUR})\\s*/\\s*(?:thang|gio)`)], ["flight", /ve may bay|ve (?:chieu|luot) ve/], ["overtime", /^\W*(?:lam them|tang ca)/], ["housing", /(?:cho|noi|nha) (?:an,? ?(?:va )?)?o(?![a-z])|\ban,? ?(?:\+|va)? ?o(?![a-z])|ky tuc|\bktx\b|\bo mien phi|dien,? ?nuoc/], ["meal", /(?:tu tuc|tu lo|ho tro|bao|phieu|tien|bua|cac bua|chi phi) (?:tien |chi phi |bua |phi )?an(?![a-z])|\ban (?:trua|uong|tu tuc|giua ca)/]];
 /** Trong một mục đang mở, câu bắt đầu bằng tên mục nào thì được tách sang ô riêng. */
 const OWN = { require: ["overtime", "interview", "language", "age", "body"], welfare: ["overtime", "meal", "housing", "flight", "income", "salary", "hours"], hours: ["overtime"], contract: ["overtime", "hours"], fee: [] };
 function perks(s) {
@@ -229,6 +232,7 @@ function perks(s) {
 /** "Thị lực: tốt", "Trình độ học vấn: cấp 2", "Bảo hiểm: theo luật": bỏ tên mục đi thì câu mất nghĩa, nên giữ lại. */
 const NAMED_ITEM = /^(?:suc khoe|thi luc|the luc|kinh nghiem|trinh do|hoc van|bang cap|bao hiem|thue)/;
 const withLabel = l => (l.value && l.label && NAMED_ITEM.test(flat(l.label)) ? `${l.label}: ${l.value.charAt(0).toLowerCase()}${l.value.slice(1)}` : l.value);
+const PAYS = new RegExp(`\\d\\s*(?:${CUR})(?![a-z])`, "g"), ONE_PAY = new RegExp(`^[^:]{4,60}:[^:]*\\d\\s*(?:${CUR})\\s*/\\s*thang\\W*$`);
 function sections(text) {
   const out = [], left = []; let cur = null, docs = false, group = null, dotted = false, tail = ""; // group: mục đang mở, nội dung nằm ở các gạch đầu dòng bên dưới
   const lines = text.split("\n").flatMap(l => { const f = flat(l), at = []; for (const m of f.matchAll(INLINE)) at.push(m.index + m[0].length); return at.length ? [0, ...at].map((s, k) => l.slice(s, at[k] ?? l.length)) : [l]; });
@@ -259,7 +263,7 @@ function sections(text) {
   for (const line of left.splice(0)) {
     // Dòng không có tên mục thường gộp nhiều ý: "15 nam, 22-48 tuổi, lương 1.400 EUR, bao ở". Tách theo dấu phẩy rồi xếp từng ý.
     // Một dòng nhiều mức lương ("6 tháng đầu 1.100 euro, sau 1 năm 1.300 euro") thì để nguyên cả câu.
-    if ((flat(line).match(/\d\s*(?:euros?|eur|usd|pln|czk|huf|ron)(?![a-z])/g) || []).length >= 2 || /^[^:]{4,60}:[^:]*\d\s*(?:euros?|eur|usd|pln)\s*\/\s*thang\W*$/.test(flat(line))) { out.push({ key: "salary", name: "", value: tidy(line), items: [], guessed: true, note: true }); continue; }
+    if ((flat(line).match(PAYS) || []).length >= 2 || ONE_PAY.test(flat(line))) { out.push({ key: "salary", name: "", value: tidy(line), items: [], guessed: true, note: true }); continue; }
     let last = null; const rest = [];
     for (const part of line.split(/\s*[;•|]\s*|\.\s+(?=\p{Lu})|\s[-–]\s(?=\p{Lu}|\p{L}+ )|,\s+|:\s+(?=\d)/u).flatMap(ideas).filter(x => tidy(x))) {
       const g = GUESS.find(([, re]) => re.test(flat(part)));
@@ -271,15 +275,6 @@ function sections(text) {
 }
 const textOf = s => [s.value, ...s.items].filter(Boolean).join("; ");
 
-function countryIn(text) {
-  const t = String(text || "").normalize("NFC"), n = normalizeVi(t), found = [];
-  const accented = { "Đức": /(?<!đạo |\p{L})(?:ĐỨC|Đức)(?!\p{L})/u, "Séc": /(?<!\p{L})(?:SÉC|Séc)(?!\p{L})/u, "Ý": /(?<!\p{L})(?:nước|đi|tại|sang|ở)\s+Ý(?!\p{L})/iu, "Pháp": /(?<!(?:tư|hợp|luật|biện|phương|giải) |\p{L})(?:PHÁP|Pháp)(?!\p{L}| lý| luật)/u, "Bỉ": /(?<!\p{L})(?:BỈ|Bỉ)(?!\p{L})/u, "Nga": /(?<!\p{L})(?:nước|đi|tại|sang|ở|thị trường|liên bang|LB)\s+Nga(?!\p{L})|^[^\p{L}]*NGA(?!\p{L})/imu, "Áo": /(?<!\p{L})(?:nước|đi|tại|sang|ở)\s+Áo(?!\p{L})/iu };
-  for (const [name, keys] of Object.entries(COUNTRY_KEYS)) { const at = accented[name] ? Math.min(...[t.search(accented[name]), ...keys.filter(k => k.length > 4 || k.includes(" ")).map(k => (hasWord(n, k) ? n.indexOf(k) : -1))].filter(i => i >= 0), 1e9) : Math.min(...keys.filter(k => hasWord(n, k)).map(k => n.indexOf(k)), 1e9); if (at < 1e9) found.push([name, at]); }
-  if (!found.length) for (const [name, keys] of Object.entries(CITY_KEYS)) if (keys.some(k => hasWord(n, k))) found.push([name, 0]);
-  return found.sort((a, b) => a[1] - b[1]).map(x => x[0]);
-}
-/** Tên thành phố có trong tin, giữ cách viết của người đăng. */
-function citiesIn(text) { const f = flat(text), out = []; for (const keys of Object.values(CITY_KEYS)) for (const k of keys) { const m = new RegExp(`(?<![a-z0-9])${k}(?![a-z0-9])`).exec(f); if (m) out.push([m.index, text.slice(m.index, m.index + k.length)]); } return out.sort((a, b) => a[0] - b[0]).map(x => x[1]); }
 function cityFrom(place, country) {
   if (!place) return "";
   const keys = country ? [country, ...(COUNTRY_KEYS[country] || [])] : [];
@@ -293,18 +288,6 @@ function industryOf(...texts) {
 }
 
 // ---------- Lương ----------
-const MONEY = [["EUR", "eur|euros?|€|e(?= ?/ ?(?:thang|gio|h))"], ["PLN", "pln|zloty|zl|zt"], ["HUF", "huf|forints?|ft"], ["RON", "ron|leu|lei"], ["CZK", "czk|koruna|kc"], ["RSD", "rsd|dinar"], ["USD", "usd|\\$|do la|dollar"]];
-const NUM = "\\d{1,3}(?:[.,\\s]\\d{3})+(?!\\d)|\\d{2,7}(?:[.,]\\d{1,2})?(?![\\d])|\\d{1,2}[.,]\\d{1,2}(?!\\d)", toNum = s => (/^\d{1,3}(?:[.,\s]\d{3})+$/.test(s.trim()) ? Number(s.replace(/\D/g, "")) : Number(s.replace(",", ".")));
-function payIn(text) {
-  const f = flat(text); let best = null;
-  for (const [currency, word] of MONEY) {
-    const m = new RegExp(`(${NUM})\\s*(?:${word})?\\s*(?:-|–|~|den|toi)\\s*(?:€\\s*)?(${NUM})\\s*(?:${word})(?![a-z])`).exec(f) || new RegExp(`(${NUM})()\\s*(?:${word})(?![a-z])`).exec(f) || (currency === "EUR" && new RegExp(`€\\s*(${NUM})(?:\\s*(?:-|–|~|den|toi)\\s*€\\s*(${NUM}))?`).exec(f)); if (!m) continue;
-    const min = Math.round(toNum(m[1])), max = m[2] ? Math.round(toNum(m[2])) : null, after = f.slice(m.index + m[0].length, m.index + m[0].length + 14);
-    if (best && best.from <= m.index) continue;
-    best = { currency, min, max: max && max > min ? max : null, hourly: /^\W*(?:\/|mot|1|moi)?\W*(?:gio|h)\b/.test(after) || min < 60, from: m.index, end: m.index + m[0].length };
-  }
-  return best;
-}
 const bold = p => p && !p.hourly && p.min >= 100;
 function readPay(list, trades = []) {
   const pays = [], incomes = list.filter(s => s.key === "income").map(textOf), out = { salary_min: null, salary_max: null, currency: "EUR", salary_note: "" }, notes = [], warn = [], levels = [];
@@ -385,7 +368,7 @@ function listedTrades(text) {
 const FACTS = ["hours", "overtime", "housing", "meal", "flight", "contract", "language", "interview", "depart"];
 /** Chữ của một đơn thành các ô. common: phần chung của tin gộp, chỉ dùng cho ô đơn này chưa ghi. */
 function parseEu(raw, { refTs = Date.now(), common = "", ocr = false } = {}) {
-  const whole = dropRowNo(stripStickers(String(raw || "").normalize("NFC").replace(/\u00a0/g, " ").replace(/[—―]/g, "–"))), pages = pagesOf(whole), said = pages.map(p => p.text).join("\n"), inline = pages.some(p => p.trades.length) ? null : listedTrades(said), own = sections(inline ? inline.text : said), shared = common ? sections(common) : { list: [], left: [] }, warn = []; let trades = inline ? inline.jobs : pages.flatMap(p => p.trades), many = [];
+  const clean = dropRowNo(stripStickers(String(raw || "").normalize("NFC").replace(/\u00a0/g, " ").replace(/[—―]/g, "–"))), whole = spellMoney(clean), pages = pagesOf(whole), said = pages.map(p => p.text).join("\n"), inline = pages.some(p => p.trades.length) ? null : listedTrades(said), own = sections(inline ? inline.text : said), shared = common ? sections(common) : { list: [], left: [] }, warn = []; let trades = inline ? inline.jobs : pages.flatMap(p => p.trades), many = [];
   // Bảng nghề: một nghề thì đưa vào các ô như thường, nhiều nghề thì ghi thành danh sách đúng thứ tự.
   if (trades.length === 1) {
     const j = trades[0], add = (key, value) => { if (value) own.list.unshift({ key, name: "", value, items: [], table: true }); }, steps = j.pay.map(x => x.text.split(/;\s*(?=[-–•+*]?\s*\p{L})/u).map(tidy)).find(x => x.filter(y => /^[^:]{3,40}:.*\d/u.test(y)).length >= 2);
@@ -403,18 +386,20 @@ function parseEu(raw, { refTs = Date.now(), common = "", ocr = false } = {}) {
 
   // --- Nước, nơi làm, chủ, việc ---
   const heading = [...own.left, ...shared.left], placeText = one("place") || citiesIn(own.left.join("\n") || whole)[0] || citiesIn(whole)[0] || "", places = citiesIn(whole), codes = whole.match(/\d{4}\s*[-–]\s*\d{3,6}\s*\/\s*QLL[ĐD]NN(?:\s*[-–]\s*[A-ZĐ]{2,6})*/iu) || common.match(/\d{4}\s*[-–]\s*\d{3,6}\s*\/\s*QLL[ĐD]NN(?:\s*[-–]\s*[A-ZĐ]{2,6})*/iu);
-  const named = [one("country"), placeText, own.left.join("\n"), own.list.filter(s => ["trade", "job", "employer"].includes(s.key)).map(textOf).join("\n"), whole, common].map(countryIn), countries = named.find(x => x.length) || [], country = countries[0] || null;
+  const euro = /chau au|(?<![a-z])eu(?![a-z])|€|\d\s*(?:euros?|eur|pln|zloty|huf|ron|lei|czk)(?![a-z])/.test(flat(`${whole}\n${common}`)), { countries, guess } = whereOf({ country: one("country"), place: placeText, texts: [own.left.join("\n"), own.list.filter(s => ["trade", "job", "employer"].includes(s.key)).map(textOf).join("\n"), whole, common], euro }), country = countries[0] || null;
+  if (guess) warn.push(`Nước đoán theo chữ trong tin: ${country}. Hãy xem lại ô Nước.`);
   if (countries.length > 1) warn.push(`Tin nhắc tới nhiều nước: ${countries.join(", ")}. Hãy kiểm tra lại ô Nước.`);
-  const plain = s => tidy(String(s).replace(new RegExp(`(?:đi|tại|ở|sang)?\\s*(?:CHLB|cộng hòa(?: liên bang)?|liên bang|nước)?\\s*(?<!\\p{L})(?:${[country, ...places].filter(Boolean).join("|") || "\u0000"})(?!\\p{L})`, "giu"), " ").replace(/^(?:(?:tuyển(?: dụng| gấp)?|cần(?: tuyển| gấp)?|đơn(?: hàng)?|gấp)\s+)+/iu, ""));
+  const plain = s => tidy(dropPlace(s, country, places).replace(/^(?:(?:tuyển(?: dụng| gấp)?|cần(?: tuyển| gấp)?|đơn(?: hàng)?|gấp)\s+)+/iu, ""));
   const listed = trades.length > 1 && trades[0].name ? trades.map(j => shortName(j.name)) : null, joined = listed && listed.reduce((t, x, k) => (t === null ? x : t.length + x.length < 70 && !/ và \d+ nghề/.test(t) ? `${t}, ${x.charAt(0).toLowerCase()}${x.slice(1)}` : / và \d+ nghề/.test(t) ? t : `${t} và ${listed.length - k} nghề khác`), null);
-  const both = /^([^:：]{4,60})[:：]\s*(.{10,})$/u.exec(one("trade")), trade = both ? tidy(both[1]) : one("trade"), job = one("job") || (both ? tidy(both[2]) : ""), crowd = tidy(plain(one("people").replace(/\d{1,3}\s*(?:nam|nữ|người|lao động|lđ)(?!\p{L})/giu, " ").replace(/(?:tuổi|từ)\s*\d.*$/iu, "")).replace(/^\d{1,3}\s+/, "")), headline = heading.find(l => industryOf(l)) || heading.find(l => plain(l).length > 5 && !PROMO.test(flat(l)) && !/^\W*(?:tong hop|danh sach|don hang|cap nhat)/.test(flat(l))) || (industryOf(crowd) ? crowd : ""), work = job || trade || headline, votes = {}, industry = (listed && (trades.forEach(j => { const k = industryOf(j.name); if (k) votes[k] = (votes[k] || 0) + 1; }), Object.entries(votes).sort((a, b) => b[1] - a[1])[0] || [])[0]) || industryOf(trade, job, heading.join("\n"), one("employer")) || null;
+  // "Đơn hàng Ba Lan: chế biến thịt gà": trước dấu hai chấm chỉ có tên nước thì phần sau mới là việc.
+  const said1 = one("trade"), only = /^([^:：]{3,40})[:：]\s*(.{4,})$/u.exec(said1), after = only && (COUNTRIES.includes(countryName(only[1])) || (countryIn(only[1]).length && plain(only[1]).replace(/[^\p{L}]/gu, "").length < 3)) ? tidy(only[2]) : "", both = after ? null : /^([^:：]{4,60})[:：]\s*(.{10,})$/u.exec(said1), trade = (after || (both ? tidy(both[1]) : said1)).replace(/\s+\(?\d{1,3}\s*(?:nam|nữ|người|lao động)(?!\p{L}).*$/iu, ""), job = one("job") || (both ? tidy(both[2]) : ""), crowd = tidy(plain(one("people").replace(/\d{1,3}\s*(?:nam|nữ|người|lao động|lđ)(?!\p{L})/giu, " ").replace(/(?:tuổi|từ)\s*\d.*$/iu, "")).replace(/^\d{1,3}\s+/, "")), headline = heading.find(l => industryOf(l)) || heading.find(l => plain(l).length > 5 && !PROMO.test(flat(l)) && !/^\W*(?:tong hop|danh sach|don hang|cap nhat)/.test(flat(l))) || (industryOf(crowd) ? crowd : ""), work = job || trade || headline, votes = {}, industry = (listed && (trades.forEach(j => { const k = industryOf(j.name); if (k) votes[k] = (votes[k] || 0) + 1; }), Object.entries(votes).sort((a, b) => b[1] - a[1])[0] || [])[0]) || industryOf(trade, job, heading.join("\n"), one("employer")) || null;
   const name = (jobName(plain(trade && flat(trade).length >= 6 ? trade : work)) || "").replace(/^(Nhà máy|Xưởng|Công xưởng|Trang trại)(?!\p{L})/u, m => `Công nhân ${m.toLowerCase()}`), title = cut((joined || (name && say.phrase(name)) || industry || "").replace(/(?<=\p{L}\s)(?:Nhà hàng|Nhà máy|Khách sạn|Trang trại|Xưởng|Công xưởng)(?!\p{L}|\s+\p{Lu})/gu, m => m.toLowerCase()), 140);
   // "Chế biến thực phẩm (làm trong nhà máy pha lọc thịt gà)": phần trong ngoặc là việc cụ thể, tên đơn không chứa thì đưa vào nội dung.
   const inside = !listed && trade ? tidy((/\(([^()]{14,})\)?/.exec(trade) || [])[1] || "") : "", detail = [inside && !countryIn(inside).length && inside, job || (!listed && trade && normalizeVi(plain(trade.replace(/\([^()]*\)?/g, " "))) !== normalizeVi(title) ? trade : "")].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i && !a.some((y, j) => j !== i && y.includes(x))).join(". ");
 
   // --- Số lượng, giới tính, tuổi, ngoại hình: dùng chung bộ đọc với bên Đài Loan, đưa vào phần đã xếp mục ---
   const people = ["slots", "people", "gender", "age", "body", "require"].flatMap(k => all(k).map(s => `${{ slots: "Số lượng", people: "Số lượng", gender: "Giới tính", age: "Tuổi", body: "Ngoại hình", require: "Yêu cầu" }[k]}: ${textOf(s)}`)), days = [["deadline", "Hạn nộp hồ sơ"], ["interviewDate", "Ngày phỏng vấn"]].flatMap(([k, l]) => (one(k) ? [`${l}: ${one(k)}`] : []));
-  const total = (own.list.find(x => x.total) || {}).total || null, p = parseOrder([...people, ...(has.has("slots") || has.has("people") ? [] : own.left), ...days].join("\n").replace(/(?<!\d)(\d{1,2})\s*(?:và|,|&|-)\s*\d{1,2}([./]\d{1,2}[./]\d{4})/gu, "$1$2"), { refTs }), interviewText = one("interview"), later = !p.interview_date && interviewText ? parseOrder(`Phỏng vấn: ${interviewText.replace(/(?<!\d)(\d{1,2})\s*(?:và|,|&|-)\s*\d{1,2}([./]\d{1,2}[./]\d{4})/gu, "$1$2")}`, { refTs }).interview_date : p.interview_date;
+  const total = (own.list.find(x => x.total) || {}).total || null, p = parseOrder([...people, ...(has.has("slots") || has.has("people") ? [] : [...own.left, .../\d\s*(?:nam|nữ|người|lao động)(?!\p{L})/iu.test(one("trade")) ? [`Số lượng: ${one("trade")}`] : []]), ...days].join("\n").replace(/(?<!\d)(\d{1,2})\s*(?:và|,|&|-)\s*\d{1,2}([./]\d{1,2}[./]\d{4})/gu, "$1$2"), { refTs }), interviewText = one("interview"), later = !p.interview_date && interviewText ? parseOrder(`Phỏng vấn: ${interviewText.replace(/(?<!\d)(\d{1,2})\s*(?:và|,|&|-)\s*\d{1,2}([./]\d{1,2}[./]\d{4})/gu, "$1$2")}`, { refTs }).interview_date : p.interview_date;
 
   if (total) p.total_slots = total;
   if (!p.age_max) { const m = /tuoi (?:den|toi)(?: het)? (\d{2})(?!\d)/.exec(flat(people.join("\n"))); if (m && Number(m[1]) >= 20 && Number(m[1]) <= 65) p.age_max = Number(m[1]); }
@@ -423,6 +408,7 @@ function parseEu(raw, { refTs = Date.now(), common = "", ocr = false } = {}) {
   if (skill.length && skill.every(x => /uu tien|loi the|chua co|khong (?:yeu cau|can)|dao tao/.test(flat(x)))) p.experience_required = skill.some(x => /chua co|khong (?:yeu cau|can)/.test(flat(x))) ? false : null;
   // "Ăn ở miễn phí", "cung cấp chỗ ăn, ở miễn phí": bữa ăn cũng nằm trong câu đó.
   if (!facts.meal && /(?:bao|mien phi).{0,12}\ban,? ?(?:va |\+ ?)?o\b|\ban,? ?(?:va |\+ ?)?o\b.{0,24}mien phi/.test(flat(facts.housing))) facts.meal = "Miễn phí cùng chỗ ở";
+  if (pay.salary_min !== null || pay.salary_note) { const m = localMoney(pay.currency, country, list.filter(x => ["salary", "income"].includes(x.key)).map(textOf).join("\n")); pay.currency = m.currency; if (m.warn) warn.push(m.warn); }
   warn.push(...pay.warn);
   const months = /(\d{1,3})\s*thang/.exec(flat(facts.contract)); if (months && Number(months[1]) > 60) warn.push(`Hợp đồng ghi ${months[1]} tháng, có thể máy đọc sai số.`);
   if (/tien an/.test(flat(facts.housing)) && !facts.meal) { const m = /[^.;]*tiền ăn[^.;]*/iu.exec(facts.housing); if (m && m[0].length < facts.housing.length - 3) { facts.meal = up(tidy(m[0])); facts.housing = tidy(facts.housing.replace(m[0], "").replace(/[.;,]\s*$/, "")); } }
@@ -448,9 +434,7 @@ function parseEu(raw, { refTs = Date.now(), common = "", ocr = false } = {}) {
   };
 }
 
-/** Thị trường khác lọt vào nhóm châu Âu. */
-const otherMarket = text => { const n = normalizeVi(text); if (countryIn(text).length || /chau au|\beuro?\b|€/.test(n)) return ""; const m = /(dai loan|nhat ban|han quoc|singapore|malaysia|trung dong|dubai|canada|dai te|\byen\b)/.exec(n); return m ? m[1] : ""; };
 /** Giấy tờ cá nhân của người lao động gửi trong nhóm: không được giữ. */
 const personalPaper = text => { const n = normalizeVi(text); return /can cuoc cong dan|citizen identity|identity card|p<vnm|passport no|so ho chieu|ngay sinh|date of birth|place of birth|que quan/.test(n) && signals(text) < 4; };
 
-module.exports = { parseEu, splitEu, fixOcr, signals, otherMarket, personalPaper, countryIn, industryOf, DOC_WORD, flat };
+module.exports = { parseEu, splitEu, fixOcr, signals, isTaiwan, personalPaper, countryIn, industryOf, DOC_WORD, flat };
