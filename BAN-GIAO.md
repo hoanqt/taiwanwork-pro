@@ -154,6 +154,13 @@ Chủ dự án báo 14:02 ngày 27/12/2026: thoát Zalo cũ rồi không đăng 
 - Chưa làm được: nick Zalo có "thiết bị tin cậy" thì Zalo đòi quét thêm mã thứ hai, `zca-js` 2.4.0 không có bước này. Web báo rõ và mời dùng nick khác.
 - Đã thử bằng trình duyệt khổ 320, 360, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** quét bằng Zalo thật, điện thoại thật.
 
+## Nối Zalo chỉ bằng một điện thoại (chiều 27/12/2026)
+Chủ dự án yêu cầu 14:46 ngày 27/12/2026: "Tìm mọi cách để Tôi kết nối zalo vào tài khoản quản lý trên web và app này ở trên chính điện thoại của tôi mà không phải nhờ máy khác". Làm cho cả hai web.
+- **Cách làm:** Lấy đơn → khung Zalo → Nối Zalo → **Chỉ dùng điện thoại này**. Năm bước: cài Firefox và tiện ích Cookie-Editor, bật trang cho máy tính, vào `chat.zalo.me` đăng nhập bằng mật khẩu, bấm Export dạng JSON, quay lại bấm Dán và nối Zalo. Mỗi nick làm một lần. Web nhớ đang làm dở trong 2 giờ, phòng khi máy tắt app giữa chừng. Chỉ có trên Android; iPhone không gắn được tiện ích này nên vẫn phải quét mã bằng máy thứ hai.
+- **Đã tra và loại:** nút "Gửi yêu cầu đăng nhập" (Zalo đã bỏ); bot chính thức của Zalo (trong nhóm chỉ thấy tin nhắc tên bot); nhập mật khẩu Zalo ngay trên web này (Zalo bắt giải câu đố trên trang của họ, và web phải cầm mật khẩu); mở thẳng mã QR trong app hay mượn nút đăng nhập qua app của trang Zalo khác (đi vòng lớp bảo vệ của Zalo, dễ mất nick).
+- Không nối được nick nào thì vẫn lấy đơn bằng tab Dán tin và Ảnh, tệp.
+- Đã thử bằng trình duyệt khổ 320, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** Zalo thật, Firefox trên điện thoại thật. Zalo từ chối phiên thì nghi trước tiên mã máy (`imei` trong `pasted.js`): web tự tạo mã mới, còn trình duyệt đã đăng nhập có mã riêng `z_uuid` mà Cookie-Editor không xuất ra.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **TaiwanWork** (khách, cài từ trang chủ) và **TW Quản lý** (cán bộ, cài từ `/admin.html`). Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
 Từ 26/12/2026 app tự nhận bản mới khi mở lại. App đang mở từ trước ngày đó phải đóng hẳn rồi mở lại một lần. Cán bộ xem được bản đang dùng ở Tài khoản của tôi. Tên và biểu tượng app trên iPhone chỉ đổi khi cài lại. Chưa thử phần tự nhận bản mới trên iPhone, Android thật.

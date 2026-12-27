@@ -75,6 +75,33 @@ test("Số hiện mã hết hạn, sai nhiều lần thì bỏ; lấy lại mã 
   s.start(); const code = s.info().code; for (let i = 0; i < 40; i++) assert.throws(() => s.enter(code === "123456" ? "654321" : "123456"), /không đúng/); assert.throws(() => s.enter(code), /không đúng/);
 });
 
+/** Cookie giả, đúng kiểu tiện ích Cookie-Editor xuất ra. */
+const KHOA = "khoa-thu-khong-lo-ra", COOKIE = [{ domain: ".zalo.me", hostOnly: false, httpOnly: true, name: "zpsid", path: "/", sameSite: "no_restriction", secure: true, session: false, expirationDate: 1893456000, storeId: null, value: `${KHOA}.1` }, { domain: "chat.zalo.me", hostOnly: true, httpOnly: true, name: "zpw_sek", path: "/", secure: true, session: true, value: `${KHOA}.2` }, { domain: ".trang-khac.test", name: "sid", path: "/", secure: true, value: "x" }];
+
+test("Phiên Zalo chép từ Firefox: nhận cả ba kiểu Cookie-Editor xuất ra, bỏ phần của trang khác, sai thì nói rõ mà không nhắc lại nội dung", () => {
+  const { readPasted } = require("../server/zalo/pasted"), names = x => x.cookie.map(c => `${c.domain} ${c.name}`), both = ["zalo.me zpsid", "chat.zalo.me zpw_sek"];
+  const j = readPasted(`\n${JSON.stringify(COOKIE, null, 4)}\n`); assert.deepEqual(names(j), both); assert.match(j.imei, /^[0-9a-f-]{36}-[0-9a-f]{32}$/); assert.match(j.userAgent, /Firefox/); assert.notEqual(readPasted(JSON.stringify(COOKIE)).imei, j.imei); assert.deepEqual(names(readPasted(JSON.stringify({ cookies: COOKIE }))), both);
+  assert.deepEqual(names(readPasted(`# Netscape HTTP Cookie File\n#HttpOnly_.zalo.me\tTRUE\t/\tTRUE\t1893456000\tzpsid\t${KHOA}\n#HttpOnly_chat.zalo.me\tFALSE\t/\tTRUE\t0\tzpw_sek\t${KHOA}\n.trang-khac.test\tTRUE\t/\tTRUE\t0\tsid\tx`)), both); assert.deepEqual(names(readPasted(`_zlang=vn; zpsid=${KHOA}; zpw_sek=${KHOA}==`)), ["zalo.me _zlang", "zalo.me zpsid", "zalo.me zpw_sek"]);
+  const no = (text, re) => assert.throws(() => readPasted(text), e => e.status === 400 && re.test(e.message) && !e.message.includes(KHOA));
+  for (const x of ["", "chat.zalo.me", "xin chào", "{", "[]", "[1,null]", '{"cookies":5}', null]) no(x, /không phải phiên đăng nhập Zalo/);
+  no(JSON.stringify([COOKIE[2], { ...COOKIE[0], domain: "zalo.me.trang-khac.test" }, { ...COOKIE[0], domain: "giazalo.me" }]), /trang khác/); no(JSON.stringify([{ ...COOKIE[0], name: "_zlang" }]), /chưa đăng nhập xong/); no(JSON.stringify([{ ...COOKIE[0], value: "" }]), /chưa đăng nhập xong/);
+  // Thư viện thật nhận được và gửi kèm khi hỏi máy chủ Zalo.
+  const jar = new (require("zca-js").Zalo)({ logging: false }).parseCookies(j.cookie), sent = u => jar.getCookieStringSync(u); assert.match(sent("https://wpa.chat.zalo.me/api"), /zpsid=.*zpw_sek=|zpw_sek=.*zpsid=/); assert.equal(sent("https://trang-khac.test/"), "");
+});
+
+test("Nối Zalo bằng một điện thoại: chỉ Super Admin dán được phiên, nick cũ chạy tới khi nick mới vào xong, phiên không lộ ra đâu", async t => {
+  const w = await boot(t, { allow: [/^Đăng nhập Zalo lỗi: hết phiên$/] }), got = [], real = w.zalo.restore.bind(w.zalo); w.zalo.restore = c => { got.push(c); return real(c); }; const text = JSON.stringify(COOKIE), paste = (session, as = "sa") => w.call("POST", "/admin/zalo/pasted", { as, body: { session } }), st = async () => (await w.call("GET", "/admin/zalo", { as: "sa" })).data;
+  for (const as of ["ql", "cb", null]) assert.ok([401, 403].includes((await paste(text, as)).status)); assert.equal(got.length, 0); let r = await paste("linh tinh"); assert.equal(r.status, 400); assert.equal((await st()).state, "connected"); assert.equal((await st()).account.name, "Nick Một");
+  // Phiên hỏng: nick đang chạy không bị đụng tới, câu báo nói phải làm gì.
+  w.zalo.restoreFails = true; r = await paste(text); assert.equal(r.status, 200); await doi("báo phiên hỏng", () => w.sys.zalo.swap && w.sys.zalo.swap.state === "error"); let z = await st(); assert.equal(z.state, "connected"); assert.equal(z.account.uid, "z1"); assert.match(z.swap.message, /không nhận phiên vừa dán/); w.zalo.restoreFails = false;
+  // Đang chờ quét mã QR mà chuyển sang dán phiên thì thôi chờ mã.
+  w.zalo.autoLogin = false; await w.call("POST", "/admin/zalo/qr", { as: "sa" }); await doi("có mã", async () => (await st()).swap.state === "waiting_qr"); w.zalo.account = { uid: "z2", name: "Nick Hai", phone_tail: "222" }; r = await paste(text); assert.equal(r.status, 200); assert.ok(!JSON.stringify(r.data).includes(KHOA));
+  await doi("vào nick mới", () => w.sys.zalo.account && w.sys.zalo.account.uid === "z2" && w.sys.zalo.groupCache); await w.sys.zalo.checking; z = await st(); assert.deepEqual([z.state, z.swap, z.past.map(x => x.uid)], ["connected", null, ["z1"]]); assert.deepEqual(got.at(-1).cookie.map(c => c.name), ["zpsid", "zpw_sek"]);
+  assert.equal((await w.groups()).groups.length, 3); assert.ok(!JSON.stringify(z).includes(KHOA)); assert.ok(!JSON.stringify(w.sys.db.all("SELECT * FROM settings")).includes(KHOA)); assert.ok(!JSON.stringify(w.sys.db.all("SELECT * FROM audit_logs")).includes(KHOA));
+  // Dán đi dán lại quá nhiều thì phải nghỉ.
+  let last; for (let i = 0; i < 12; i++) last = await paste("linh tinh"); assert.equal(last.status, 429);
+});
+
 test("Mã QR Zalo hết hạn hay đứt mạng thì web tự lấy mã khác; nick đòi quét mã thứ hai thì báo rõ, không treo", async () => {
   const zca = require("zca-js"), { ZcaAdapter } = require("../server/zalo/zca-adapter"), E = zca.LoginQRCallbackEventType, real = zca.Zalo.prototype.loginQR; let play;
   // Giống thư viện: retry() bắt đầu lượt mới, abort() làm hỏng lượt đang chờ.

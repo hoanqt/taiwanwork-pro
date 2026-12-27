@@ -48,7 +48,7 @@ function createApp(s, { other = null } = {}) {
   const limits = {
     chat: new RateLimiter({ max: 150, windowMs: 60e3 }), staffChat: new RateLimiter({ max: 60, windowMs: 60e3 }), files: new RateLimiter({ max: 120, windowMs: 10 * 60e3 }), contact: new RateLimiter({ max: 150, windowMs: 10 * 60e3 }),
     lead: new RateLimiter({ max: 40, windowMs: 60 * 60e3 }), leadPhone: new RateLimiter({ max: 6, windowMs: 24 * 60 * 60e3 }), leadAll: new RateLimiter({ max: 400, windowMs: 60 * 60e3 }),
-    apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), screen: new RateLimiter({ max: 12, windowMs: 15 * 60e3 }), claude: new RateLimiter({ max: 20, windowMs: 15 * 60e3 })
+    apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), screen: new RateLimiter({ max: 12, windowMs: 15 * 60e3 }), pasted: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), claude: new RateLimiter({ max: 20, windowMs: 15 * 60e3 })
   };
   const limit = (name, key) => { const l = limits[name]; if (l.blocked(key)) throw new AppError(429, "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMIT"); l.hit(key); };
 
@@ -330,6 +330,7 @@ function createApp(s, { other = null } = {}) {
   route("POST", "/public/zalo-screen", "public", req => { limit("screen", req.ip); return { key: zalo.screen.enter(str(req.body?.code)) }; });
   route("POST", "/public/zalo-screen/view", "public", req => zalo.screenView(str(req.body?.key)));
   // Zalo đã dùng trước đây: nối lại không phải quét mã, hoặc bảo web quên hẳn.
+  route("POST", "/admin/zalo/pasted", "zalo.connect", req => { limit("pasted", req.user.id); return zalo.usePasted(req.user, str(req.body?.session)); });
   route("POST", "/admin/zalo/past", "zalo.connect", req => zalo.usePast(req.user, str(req.body?.uid)));
   route("DELETE", "/admin/zalo/past/:uid", "zalo.connect", req => { zalo.forgetPast(req.user, req.params.uid); return zalo.status({ withQr: true }); });
   route("POST", "/admin/zalo/reconnect", "zalo.connect", () => zalo.reconnect());

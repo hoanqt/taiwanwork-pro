@@ -2,6 +2,7 @@ const { AppError } = require("../errors");
 const { encrypt, decrypt } = require("../security");
 const { zaloIdOf, bare } = require("../groups");
 const { QrScreen } = require("./screen");
+const { readPasted } = require("./pasted");
 
 const KEY = "zalo_session";
 /** Các tài khoản Zalo đã nối trước đó, để đổi qua đổi lại không phải quét mã. Mã hóa như phiên đang dùng. Thoát thì nick nằm lại đây, Quên mới xóa hẳn. */
@@ -95,6 +96,12 @@ class ZaloService {
     return this._login(actor, `Đang nối lại Zalo "${one.name}"...`, () => this.adapter.restore(one.credentials), `Phiên của Zalo "${one.name}" đã hết hạn hoặc mạng đang chậm. Thử lại, hoặc quét mã QR.`);
   }
   forgetPast(actor, uid) { const list = this._past(), one = list.find(x => x.uid === String(uid)); if (one) { this._setPast(list.filter(x => x !== one)); this.audit.write(actor, "Quên tài khoản Zalo", one.name); } }
+
+  /** Nối bằng phiên đăng nhập người dùng tự chép từ chat.zalo.me, xem pasted.js. Đang chờ quét mã QR thì thôi chờ. */
+  usePasted(actor, text) {
+    const credentials = readPasted(text), now = this.swap || this; if (now.state === "waiting_qr") this.cancelQr();
+    return this._login(actor, "Đang vào Zalo bằng phiên vừa dán...", () => this.adapter.restore(credentials), "Zalo không nhận phiên vừa dán. Mở lại chat.zalo.me trong Firefox xem còn đang đăng nhập không, rồi chép và dán lại.");
+  }
 
   /** Lấy mã QR để nối hoặc đổi tài khoản. */
   startQr(actor) {
