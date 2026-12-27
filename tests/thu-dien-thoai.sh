@@ -43,7 +43,7 @@ curl -fsS -m 5 -H 'content-type: application/json' -H "authorization: Bearer $K"
 don /hai-ben "Đơn chỉ ở web hai tab" && ! don "" "Đơn chỉ ở web hai tab"; bao $? "đơn của hai web tách riêng"
 dt "pkill -9 -f 'server/index.js hai-ben'"; for i in 1 2 3 4 5; do curl -fsS -m 3 http://127.0.0.1:3000/ >/dev/null || bao 1 "web chính vẫn chạy khi web hai tab chết"; sleep 0.3; done; bao 0 "web chính vẫn chạy khi web hai tab chết"
 hai && don /hai-ben "Đơn chỉ ở web hai tab"; bao $? "web hai tab tự mở lại, dữ liệu còn nguyên"
-dt "cd $APP && node --disable-warning=ExperimentalWarning tests/thu-doc-tep.js"; bao $? "đọc được chữ trong PDF và trong ảnh trên Android"
+dt "cd $APP && node --disable-warning=ExperimentalWarning tests/thu-doc-tep.js"; bao $? "đọc được chữ trong PDF và trong ảnh, làm được bản ảnh cho khách xem trên Android"
 L=$(dt "cat $APP/LINK-NHAN-VIEN.txt" | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | head -1); V=1; for i in $(seq 1 20); do curl -fsS -m 10 "$L/api/health" 2>/dev/null | grep -q true && V=0 && break; sleep 5; done; bao $V "vào được từ internet"
 
 dt "cp -r $APP/.git $P/home/xa.git && git -C $P/home/xa.git config core.bare true && git -C $P/home/xa.git checkout -q $NHANH 2>/dev/null; cd $APP && git remote set-url origin $P/home/xa.git"; bao $? "dựng kho thử"

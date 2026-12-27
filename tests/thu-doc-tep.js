@@ -1,5 +1,7 @@
-/** Chạy bằng tay hoặc từ tests/thu-dien-thoai.sh: máy này có đọc được chữ trong PDF và trong ảnh không, mất bao lâu. Tệp mẫu tự vẽ, không có dữ liệu thật. */
+/** Chạy bằng tay hoặc từ tests/thu-dien-thoai.sh: máy này có đọc được chữ trong PDF và trong ảnh, làm được bản ảnh cho khách xem không, mất bao lâu. Tệp mẫu tự vẽ, không có dữ liệu thật. */
+const jpeg = require("jpeg-js");
 const { FileReader } = require("../server/europe/reader");
+const { makePics } = require("../server/europe/guest-pic");
 
 /** PDF một trang, chữ to. Ít hơn 40 chữ cái thì phần đọc PDF coi là trang ảnh và phải đọc bằng mắt, nên thử được cả bộ đọc ảnh. */
 function pdf(lines) {
@@ -17,4 +19,7 @@ function pdf(lines) {
   await run("Chữ trong PDF", pdf(["Tuyen 4 nam nu di Hy Lap", "Luong co ban 920 EUR mot thang", "Nong nghiep, 20 den 50 tuoi"]), /920 EUR/, false);
   await run("Chữ trong ảnh", pdf(["Hy Lap 920 EUR", "20 - 50"]), /920 EUR/, true);
   await r.stop();
+  // Ảnh cỡ chụp từ điện thoại, 3000 x 4000: làm bản thu gọn cho khách xem ở luồng phụ.
+  const t = Date.now(), W = 3000, H = 4000, buf = jpeg.encode({ data: Buffer.alloc(W * H * 4, 210), width: W, height: H }, 70).data, p = await makePics({ kind: "jpg", buf, small: true }); if (!(p.w <= 1600 && p.h <= 4000 && p.data.length && p.small)) throw new Error(`Ảnh cho khách: ra ${p.w}x${p.h}`);
+  console.log(`Ảnh cho khách: ${p.w}x${p.h}, ${((Date.now() - t) / 1000).toFixed(1)} giây`);
 })().catch(e => { console.error(e); process.exit(1); });
