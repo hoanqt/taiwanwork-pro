@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "TaiwanWork: đơn hàng đi Đài Loan",
-  "short_name": "TaiwanWork",
+  "name": "Đơn Hàng XKLĐ",
+  "short_name": "Đơn Hàng XKLĐ",
   "description": "Tìm đơn hàng đi làm việc tại Đài Loan, hỏi trợ lý bằng giọng nói.",
   "lang": "vi",
   "start_url": "./index.html",

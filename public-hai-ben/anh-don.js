@@ -110,4 +110,4 @@ function picHands(day) {
   document.addEventListener("keydown", e => { if (!PIC) return; if (e.key === "ArrowRight") picStep(1); if (e.key === "ArrowLeft") picStep(-1); if (e.key === "Tab") { const f = [...$("anh-xem").querySelectorAll("a, button:not([hidden])")], k = f.indexOf(document.activeElement); e.preventDefault(); f[(k + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus(); } });
   addEventListener("resize", () => { if (!PIC) return; picFit(); if (PIC.z <= 1.02) day.scrollTo({ left: PIC.i * day.clientWidth, behavior: "instant" }); });
 }
-addEventListener("resize", () => { if ($("ct-truot") && isOpen("detail")) paneMoved(); });
+addEventListener("load", () => addEventListener("resize", () => { if ($("ct-truot") && isOpen("detail")) paneMoved(); })); // chờ các tệp sau nạp xong: xoay máy lúc trang đang mở thì chưa có $
