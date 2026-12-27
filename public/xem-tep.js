@@ -26,5 +26,5 @@ window.TWXemTep = T => {
     const d = dialog({ title: f.name, body: '<div class="tep tep-to"></div>', foot: '<button type="button" class="btn btn-outline" data-tai>Tải về máy</button><button type="button" class="btn btn-brand" data-close>Đóng</button>' }), el = d.querySelector(".tep-to"); d.classList.add("rong"); d.addEventListener("close", () => d.classList.remove("rong"), { once: true });
     d.querySelector("[data-tai]").onclick = () => T.saveFile(at, f.id, f.name).catch(err => T.toast(err.message)); el.addEventListener("click", e => { if (e.target.matches(".ndimg")) el.classList.toggle("phong"); }); return put(el, at, f);
   }
-  return { put, open };
+  return { put, open, load };
 };

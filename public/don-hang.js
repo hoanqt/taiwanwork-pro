@@ -167,17 +167,24 @@ window.TWDonHang = T => {
 
   // ---------- Cột tin gốc, tệp gốc, đơn giống ----------
   const digits = raw => String(raw).split(/(\d[\d.,:/-]*\d|\d)/).map((x, i) => (i % 2 ? `<b>${esc(x)}</b>` : esc(x))).join("");
+  /** Khách có xem được tệp này không, vì sao, và nút để cán bộ quyết. Chỉ bên có ảnh cho khách (cfg.pics) mới có f.guest. */
+  function guestBox(f, sua) {
+    const g = f.guest; if (!g) return ""; const live = cur.order.status === "published", many = g.pages > 1 ? `, ${g.pages} trang` : "", b = (v, t, k = "outline") => `<button type="button" class="btn btn-${k} btn-sm" data-od="khach" data-id="${f.id}" data-v="${v}">${t}</button>`;
+    const say = { cho: "Đang làm bản ảnh cho khách. Lát nữa tự hiện kết quả ở đây.", hien: `${live ? "Khách đang xem được tệp này" : "Khách sẽ xem được tệp này khi đơn đăng"}${many}.`, giu: `Khách chưa thấy tệp này vì tệp ${g.why.join("; ")}. Xem kỹ rồi chọn.`, an: "Đã ẩn, khách không thấy tệp này.", khong: "Khách không xem được tệp này." }[g.state];
+    return `<div class="tepk ${g.state}" data-khach="${f.id}"><p>${esc(say)}${g.state === "hien" && g.why.length ? ` <span class="muted">Lưu ý: tệp ${esc(g.why.join("; "))}.</span>` : ""}${g.note ? ` <span class="muted">${esc(g.note)}</span>` : ""}</p>${sua ? `${g.state === "hien" ? b(0, "Ẩn với khách") : ["giu", "an"].includes(g.state) ? b(1, "Cho khách xem", "brand") : ""}<button type="button" class="link" data-od="botep" data-id="${f.id}" data-n="${esc(f.name)}">Bỏ khỏi đơn</button>` : ""}</div>`;
+  }
   function sourcePane(o) {
-    const files = o.files || [], here = files.filter(f => f.on_disk), sim = o.similar; if (!o.raw_text && !files.length && !sim) return ""; const again = canEdit(o) && may("orders.create") && (here.length || (o.raw_text && o.source !== "manual") || (o.raw_text && o.intake));
+    const files = o.files || [], here = files.filter(f => f.on_disk), sim = o.similar, sua = canEdit(o); if (!o.raw_text && !files.length && !sim && !cur.cfg.pics) return ""; const again = canEdit(o) && may("orders.create") && (here.length || (o.raw_text && o.source !== "manual") || (o.raw_text && o.intake));
     const raw = o.raw_text ? `<pre class="raw">${digits(o.raw_text)}</pre>` : "";
-    return `${sim ? `<section class="card giong"><h3>Giống đơn ${esc(sim.code)}${sim.score ? ` (${sim.score}%)` : ""}</h3><p class="muted">${esc(sim.title)} ${st(sim.status)}</p><div id="od-cmp"><button type="button" class="btn btn-outline btn-sm" data-od="compare">So hai đơn</button></div></section>` : ""}
+    return `${cur.cfg.pics ? `<section class="card dinhk"><h3>Ảnh, PDF cho khách xem</h3><p class="muted">Khách xem ngay trên trang đơn, cạnh phần chữ. Tệp có phí, số điện thoại lạ hay tên công ty khác thì web giữ lại, chờ anh/chị xem. Web không nhận ra logo, nên xem kỹ ảnh trước khi đăng đơn.</p>${sua ? `<button type="button" class="btn btn-outline btn-sm" data-od="dinh">Đính kèm ảnh, PDF</button>` : ""}</section>` : ""}
+      ${sim ? `<section class="card giong"><h3>Giống đơn ${esc(sim.code)}${sim.score ? ` (${sim.score}%)` : ""}</h3><p class="muted">${esc(sim.title)} ${st(sim.status)}</p><div id="od-cmp"><button type="button" class="btn btn-outline btn-sm" data-od="compare">So hai đơn</button></div></section>` : ""}
       ${again ? `<div class="od-lai"><button type="button" class="btn btn-outline btn-sm" data-od="reread">${here.length ? "Đọc lại từ tệp gốc" : "Đọc lại từ tin gốc"}</button><span class="muted">Web điền lại các ô để anh/chị xem, bấm Lưu mới lưu.</span></div>` : ""}
-      ${here.map(f => `<section class="card tepg"><div class="tep-h"><h3>Tệp gốc</h3><span class="muted">${esc(f.name)}</span><button type="button" class="btn btn-outline btn-sm" data-od="file" data-id="${f.id}" data-k="${esc(f.kind)}" data-n="${esc(f.name)}">Mở to</button></div><div class="tep" data-tep="${f.id}" data-k="${esc(f.kind)}" data-n="${esc(f.name)}"></div></section>`).join("")}
+      ${here.map(f => `<section class="card tepg"><div class="tep-h"><h3>Tệp gốc</h3><span class="muted">${esc(f.name)}</span><button type="button" class="btn btn-outline btn-sm" data-od="file" data-id="${f.id}" data-k="${esc(f.kind)}" data-n="${esc(f.name)}">Mở to</button></div>${guestBox(f, sua)}<div class="tep" data-tep="${f.id}" data-k="${esc(f.kind)}" data-n="${esc(f.name)}"></div></section>`).join("")}
       ${files.length > here.length ? `<section class="card"><h3>Tệp gốc</h3>${files.filter(f => !f.on_disk).map(f => `<p class="muted">${esc(f.name)}: đã hết hạn giữ, không còn trên máy.</p>`).join("")}</section>` : ""}
       ${o.leftover && o.leftover.length ? `<section class="card"><h3>Chưa xếp vào ô nào</h3><p class="muted">Xem có cần ghi thêm vào đơn không.</p><ul class="sot">${o.leftover.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>` : ""}
       ${raw ? (here.length ? `<details class="card"><summary>Chữ web đọc được từ tệp</summary>${raw}</details>` : `<section class="card"><h3>${files.length ? "Chữ web đọc được" : "Tin gốc"}</h3>${raw}</section>`) : ""}`;
   }
-  const GUEST = `<div class="od-kd"><div class="chon2" role="group" aria-label="Xem trang nào"><button type="button" data-od="card" data-c="" aria-pressed="true">Trang đơn</button><button type="button" data-od="card" data-c="1" aria-pressed="false">Thẻ trong danh sách</button></div><p class="muted">Bấm vào dòng nào để sửa dòng đó.</p></div><p class="od-ke" role="status" hidden></p><iframe title="Đơn như khách xem trên web"></iframe>`;
+  const GUEST = `<p class="od-giu" hidden></p><div class="od-kd"><div class="chon2" role="group" aria-label="Xem trang nào"><button type="button" data-od="card" data-c="" aria-pressed="true">Trang đơn</button><button type="button" data-od="card" data-c="1" aria-pressed="false">Thẻ trong danh sách</button></div><p class="muted">Bấm vào dòng nào để sửa dòng đó.</p></div><p class="od-ke" role="status" hidden></p><iframe title="Đơn như khách xem trên web"></iframe>`;
   async function compare() {
     const c = cur.cfg, my = cur, a = (await api("GET", `${c.api}/orders/${cur.order.similar.id}`)).order, el = $("#od-cmp"); if (cur !== my || !el) return; const s = a.origin || {};
     el.innerHTML = `<p class="muted">${esc([s.source_name && `Nguồn: ${s.source_name}`, s.poster && `${s.poster} đăng tin`, s.posted_at && when(s.posted_at), a.officer_name ? `${a.officer_name} phụ trách` : "chưa giao ai"].filter(Boolean).join(" • "))}</p>${T.SO.table(c, { ...cur.order, ...read() }, a, ["Đơn này", `Đơn ${a.code}`])}<div class="row" style="margin-top:10px;"><button type="button" class="btn btn-outline btn-sm" data-od="other" data-id="${a.id}">Mở đơn ${esc(a.code)}</button>${may("orders.archive") && cur.order.status !== "archived" ? '<button type="button" class="btn btn-outline btn-sm" data-od="twin">Đơn này trùng, lưu trữ</button>' : ""}</div>`;
@@ -200,18 +207,18 @@ window.TWDonHang = T => {
 
   function draw() {
     const { cfg: c, order: o, isNew, x } = cur, editable = isNew || canEdit(o), L = lack(o), K = kit(o, new Set(L.must.map(y => y[0]))), parts = c.parts(o, K, x), src = isNew ? "" : sourcePane(o), saw = o.status !== "archived", pub = may("orders.publish") && editable && ["pending", "closed"].includes(isNew ? "pending" : o.status), at = cur.ids ? cur.ids.indexOf(o.id) : -1;
-    const why = [...(o.pending_reasons || []), ...(o.warnings || [])].filter(t => !/^(Thiếu:|Giống \d|Đủ thông tin)/.test(t)); cur.locked = !editable; if (cur.view === "src" && !src) cur.view = ""; if (!cur.side) cur.side = cur.view || pane || "src"; if (cur.side === "src" && !src) cur.side = "guest"; if (cur.side === "guest" && !saw) cur.side = "src"; const two = src || saw;
+    const why = [...(o.pending_reasons || []), ...(o.warnings || [])].filter(t => !/^(Thiếu:|Giống \d|Đủ thông tin)/.test(t)); cur.locked = !editable; if (cur.view === "src" && !src) cur.view = ""; if (!cur.side) cur.side = cur.view || pane || (o.raw_text || (o.files || []).length || o.similar ? "src" : "guest"); const goc = c.pics ? "Tin gốc, ảnh" : "Tin gốc"; if (cur.side === "src" && !src) cur.side = "guest"; if (cur.side === "guest" && !saw) cur.side = "src"; const two = src || saw;
     const btns = `${editable ? `<button class="btn btn-outline" value="save">${isNew ? "Lưu, chờ duyệt" : "Lưu"}</button>` : ""}${pub ? `<button class="btn btn-brand" value="publish" data-say="${o.status === "closed" ? "Đăng lại lên web" : "Đăng lên web"}">Xem trước và đăng</button>` : ""}`, chip = ([f, l], k) => `<button type="button" class="chip ${k}" data-od="goto" data-f="${f}">${esc(l)}</button>`;
     box.innerHTML = `<form class="od${two ? "" : " mot"}${src && saw ? " ba" : ""}${pub ? " duoc-dang" : ""}" novalidate aria-label="${isNew ? "Tạo đơn" : `Đơn ${esc(o.code)}`}"><header class="od-h"><button type="button" class="od-i" data-od="close" aria-label="Quay lại danh sách">${I.back}</button>
         <div class="od-tt"><h2 tabindex="-1">${esc(isNew ? cur.title : o.title)}</h2><div>${isNew ? '<span class="muted">Đơn mới, chưa lưu</span>' : `${st(o.status, label(o))}<span class="muted">${esc(o.code)}${o.published_by ? ` • ${esc(o.published_by)} đăng ${esc(ago(o.published_at))}` : ""}</span>`}</div></div>
         ${at >= 0 && cur.ids.length > 1 ? `<div class="od-nav"><button type="button" class="od-i" data-od="step" data-d="-1" aria-label="Đơn trước" ${at ? "" : "disabled"}>${I.back}</button><span>${nf(at + 1)}/${nf(cur.ids.length)}</span><button type="button" class="od-i" data-od="step" data-d="1" aria-label="Đơn sau" ${at < cur.ids.length - 1 ? "" : "disabled"}>${I.next}</button></div>` : ""}
         ${isNew ? "" : `<button type="button" class="od-i" data-od="menu" aria-label="Việc khác với đơn này">${I.more}</button>`}<div class="od-b">${btns}</div></header>
-      <nav class="od-j" aria-label="Các phần của đơn">${src ? '<button type="button" class="od-v" data-od="view" data-v="src">Tin gốc</button>' : ""}${saw ? '<button type="button" class="od-v" data-od="view" data-v="guest">Như khách xem</button>' : ""}<button type="button" data-od="jump" data-p="ql">Quản lý</button>${parts.map(p => `<button type="button" data-od="jump" data-p="${p.id}">${esc(p.short || p.name)}</button>`).join("")}</nav>
+      <nav class="od-j" aria-label="Các phần của đơn">${src ? '<button type="button" class="od-v" data-od="view" data-v="src">' + goc + "</button>" : ""}${saw ? '<button type="button" class="od-v" data-od="view" data-v="guest">Như khách xem</button>' : ""}<button type="button" data-od="jump" data-p="ql">Quản lý</button>${parts.map(p => `<button type="button" data-od="jump" data-p="${p.id}">${esc(p.short || p.name)}</button>`).join("")}</nav>
       <div class="od-w"><div class="od-main">${laiBox()}${isNew ? "" : `<section class="card dai${L.must.length ? " bad" : twin(o) ? " bad" : o.status === "pending" && !why.length ? " xong" : ""}">${o.status === "archived" ? "<p>Đơn đang lưu trữ. Khôi phục rồi mới sửa được.</p>" : !editable ? "<p>Anh/chị chỉ xem được đơn này.</p>" : L.must.length ? `<p><strong>Chưa đăng được, còn thiếu:</strong></p><div class="chips">${L.must.map(y => chip(y, "must")).join("")}</div>` : twin(o) ? `<p><strong>Giống ${o.similar.score}% đơn ${esc(o.similar.code)} đang đăng.</strong> Xem hai đơn khác nhau chỗ nào rồi mới đăng.</p><p><button type="button" class="btn btn-outline btn-sm" data-od="twins">So hai đơn</button></p>` : o.status === "pending" ? '<p><strong>Đủ thông tin để đăng.</strong> So lại với tin gốc, xem đơn như khách xem rồi đăng.</p>' : ""}${editable && L.should.length ? `<p class="muted">Nên bổ sung:</p><div class="chips">${L.should.map(y => chip(y, "")).join("")}</div>` : ""}${why.length ? `<ul class="reasons">${why.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}</section>`}
-        <fieldset class="plainset" ${editable ? "" : "disabled"}>${manage(o, K, c, x)}${parts.map(p => `<section class="card" id="p-${p.id}"><h3>${esc(p.name)}</h3>${p.sub ? `<p class="muted boxsub">${p.sub}</p>` : ""}<div class="form">${p.html}</div></section>`).join("")}</fieldset></div>${two ? `<aside class="od-src" aria-label="Tin gốc và đơn như khách xem">${src && saw ? '<div class="od-tabs" role="group" aria-label="Cột bên phải"><button type="button" data-od="side" data-s="src">Tin gốc</button><button type="button" data-od="side" data-s="guest">Như khách xem</button></div>' : ""}${src ? `<div class="od-goc">${src}</div>` : ""}${saw ? `<div class="od-khach">${GUEST}</div>` : ""}</aside>` : ""}</div>
+        <fieldset class="plainset" ${editable ? "" : "disabled"}>${manage(o, K, c, x)}${parts.map(p => `<section class="card" id="p-${p.id}"><h3>${esc(p.name)}</h3>${p.sub ? `<p class="muted boxsub">${p.sub}</p>` : ""}<div class="form">${p.html}</div></section>`).join("")}</fieldset></div>${two ? `<aside class="od-src" aria-label="Tin gốc và đơn như khách xem">${src && saw ? '<div class="od-tabs" role="group" aria-label="Cột bên phải"><button type="button" data-od="side" data-s="src">' + goc + '</button><button type="button" data-od="side" data-s="guest">Như khách xem</button></div>' : ""}${src ? `<div class="od-goc">${src}</div>` : ""}${saw ? `<div class="od-khach">${GUEST}</div>` : ""}</aside>` : ""}</div>
       <footer class="od-f${btns ? "" : " hidden"}"><div class="err" role="alert" hidden></div><button type="button" class="btn btn-outline od-s" data-od="view" data-v="">Sửa đơn</button>${btns}</footer></form>`;
     if (twin(o)) compare().catch(() => { /* bấm nút So hai đơn để thử lại */ });
-    const strip = $(".card.dai", box); if (strip && !strip.textContent.trim()) strip.remove(); if (c.wire) c.wire(box, o, x); cur.snap = JSON.stringify(read()); cur.card = ""; view();
+    const strip = $(".card.dai", box); if (strip && !strip.textContent.trim()) strip.remove(); if (c.wire) c.wire(box, o, x); cur.snap = JSON.stringify(read()); cur.card = ""; view(); watch();
     $$("[data-num]", box).forEach(e => { e.onblur = () => { const n = plainNum(e.value); e.value = n === null ? "" : nf(n); }; });
   }
 
@@ -225,8 +232,40 @@ window.TWDonHang = T => {
   }));
   async function paint() {
     clearTimeout(soon); if (!cur || !form() || !seen()) return; const my = cur, n = ++shot, note = $(".od-ke", box);
-    try { const [r, w] = await Promise.all([api("POST", `${cur.cfg.api}/orders/preview`, { ...(cur.locked ? {} : read()), id: cur.isNew ? undefined : cur.order.id }), frame($(".od-khach iframe", box))]); if (cur !== my || n !== shot || !w.xemThu) return; note.hidden = true; w.xemThu.show(r.order, cur.card ? "the" : "don"); }
+    try { const [r, w] = await Promise.all([api("POST", `${cur.cfg.api}/orders/preview`, { ...(cur.locked ? {} : read()), id: cur.isNew ? undefined : cur.order.id }), frame($(".od-khach iframe", box))]); if (cur !== my || n !== shot || !w.xemThu) return; note.hidden = true; held(); const show = () => w.xemThu.show(r.order, cur.card ? "the" : "don", Object.fromEntries(PICS)); show(); if (await guestPics(r.order.pics) && cur === my && n === shot) show(); }
     catch (err) { if (cur === my && n === shot) { note.textContent = `Chưa xem được: ${err.message}`; note.hidden = false; } }
+  }
+  // ---------- Ảnh, PDF của đơn như khách thấy ----------
+  /** Ảnh đã tải cho khung xem thử, khóa là "số tệp/trang". Khung không tự gọi máy chủ được nên ảnh phải đưa vào sẵn. */
+  const PICS = new Map();
+  /** Tải những trang chưa có. Trả về true khi có thêm ảnh để vẽ lại. */
+  async function guestPics(list) {
+    const at = cur.cfg.api, want = (list || []).flatMap(f => f.pages.map((_, i) => `${f.id}/${i + 1}`)).filter(k => !PICS.has(k)); if (PICS.size > 60) PICS.clear();
+    const got = await Promise.all(want.map(async k => { const [f, n] = k.split("/"); try { PICS.set(k, await T.TEP.load(`${at}/files/${f}/khach/${n}`)); return true; } catch { return false; } })); return got.some(Boolean);
+  }
+  /** Trên khung như khách xem, nhắc khi còn tệp đang giữ mà khách chưa thấy. */
+  function held() {
+    const e = $(".od-giu", box), n = (cur.order.files || []).filter(f => f.guest && f.guest.state === "giu").length; if (!e) return; e.hidden = !n; e.innerHTML = n ? `Khách chưa thấy ${n} tệp của đơn này, web đang giữ lại chờ anh/chị xem. <button type="button" class="link" data-od="${wide() ? "side" : "view"}" data-s="src" data-v="src">Xem tệp</button>` : "";
+  }
+  /** Danh sách tệp mới từ máy chủ. Cùng các tệp cũ thì chỉ đổi dòng tình trạng, khác thì vẽ lại, giữ nguyên chữ đang gõ. */
+  function files(list) {
+    const was = cur.order.files || [], same = was.length === list.length && list.every((f, i) => f.id === was[i].id), key = l => l.map(f => `${f.id}${f.guest ? f.guest.state : ""}`).join(), moved2 = key(was) !== key(list); cur.order.files = list;
+    if (!same) { const side = $(".od-src", box), at = side ? side.scrollTop : 0; refill({ ...cur.order, ...read(), files: list }); if ($(".od-src", box)) $(".od-src", box).scrollTop = at; return; }
+    for (const f of list) { const e = $(`[data-khach="${f.id}"]`, box); if (e) e.outerHTML = guestBox(f, canEdit(cur.order)); } if (moved2) later(); held(); watch();
+  }
+  /** Máy đang làm bản cho khách của tệp nào thì hỏi lại, thưa dần, tới khi xong hoặc rời đơn. */
+  let ask2 = null;
+  function watch(wait = 1500) {
+    clearTimeout(ask2); const my = cur, id = cur.order.id; if (cur.isNew || !(cur.order.files || []).some(f => f.guest && f.guest.state === "cho")) return;
+    ask2 = setTimeout(async () => { if (cur !== my || cur.order.id !== id) return; try { const r = await api("GET", `${cur.cfg.api}/orders/${id}/files`); if (cur !== my || cur.order.id !== id) return; files(r.files); } catch { /* mất mạng: lần sau hỏi lại */ } if (cur === my && cur.order.id === id) watch(Math.min(10000, wait * 1.4)); }, wait);
+  }
+  /** Chọn ảnh, PDF trong máy rồi gửi lên từng tệp một. */
+  function attach() {
+    const my = cur, id = cur.order.id, url = `${cur.cfg.api}/orders/${id}/files`, inp = Object.assign(document.createElement("input"), { type: "file", accept: "image/jpeg,image/png,image/webp,application/pdf", multiple: true });
+    inp.onchange = async () => { const list = [...inp.files], b = $('[data-od="dinh"]', box); let r = null, bad = ""; if (b) { b.disabled = true; b.textContent = "Đang gửi tệp..."; }
+      for (const f of list) try { r = await api("POST", `${url}?name=${encodeURIComponent(f.name)}`, f, { raw: true }); } catch (err) { bad = `${f.name}: ${err.message}`; }
+      if (cur === my && cur.order.id === id) { if (r) files(r.files); const c = $('[data-od="dinh"]', box); if (c) { c.disabled = false; c.textContent = "Đính kèm ảnh, PDF"; } } toast(bad || `Đã đính kèm ${list.length} tệp. Web đang xem lại trước khi cho khách thấy.`); };
+    inp.click();
   }
   const later = () => { clearTimeout(soon); soon = setTimeout(paint, 450); };
   /** Mở khung xem trước, dùng khi bấm "Xem trước và đăng". */
@@ -295,7 +334,7 @@ window.TWDonHang = T => {
     // Đang nhập một đơn trùng đơn đã có: đặt hai đơn cạnh nhau, cán bộ xem rồi mới lưu thành đơn riêng.
     try { o = await store(how === "publish", compared); } catch (err) { if (compared || !(T.SO.near(err) || T.SO.same(err))) throw err; return T.SO.draft({ ...cur.order, ...read() }, err.data.order_id, err.data.score, how === "publish" ? "Vẫn đăng đơn này" : "Vẫn lưu thành đơn riêng", () => submit(how, true)); }
     if (cur !== my) return;
-    if (wasNew) { hide(); return toast(`Đã ${how === "publish" ? "đăng" : "lưu"} đơn ${o.code}.`); }
+    if (wasNew) { hide(); return toast(`Đã ${how === "publish" ? "đăng" : "lưu"} đơn ${o.code}.${my.cfg.pics ? " Mở đơn đó để đính kèm ảnh, PDF." : ""}`); }
     cur.lai = null; if (how !== "publish") { redraw(); return toast("Đã lưu."); } try { await api("POST", `${cur.cfg.api}/orders/${o.id}/publish`); }
     catch (err) { if (!T.SO.near(err)) throw err; redraw(); return T.SO.open(`o${o.id}`, how2 => (cur !== my || how2 === "edit" ? null : moved(how2 === "keep" ? "Đã bỏ đơn trùng." : "Đã đăng thành đơn riêng."))); }
     await moved("Đã đăng đơn lên web.");
@@ -320,6 +359,8 @@ window.TWDonHang = T => {
     goto: d => { const e = $(`#o-${d.f}`, box); if (!e) return; jump(e.closest(".f") || e); const x = e.matches("input, select, textarea") ? e : $("input", e) || e; x.focus({ preventScroll: true }); if (/^(?:text|)$/.test(x.type || "") || x.matches("textarea")) try { x.setSelectionRange(x.value.length, x.value.length); } catch { /* ô không có con trỏ */ } },
     step: async d => { const to = cur.ids[cur.ids.indexOf(cur.order.id) + Number(d.d)]; if (to && (!dirty() || (await ask()))) await load(to); },
     movefee: () => { const a = $("#o-fee_text", box), b = $("#o-fee_internal", box); b.value = [b.value.trim(), a.value.trim()].filter(Boolean).join("; "); a.value = ""; later(); toast("Đã chuyển. Nhớ bấm Lưu."); },
+    dinh: attach, khach: async d => { const my = cur, r = await api("POST", `${cur.cfg.api}/orders/${cur.order.id}/files/${d.id}/khach`, { show: d.v === "1" }); if (cur !== my) return; files(r.files); toast(d.v === "1" ? "Khách xem được tệp này." : "Đã ẩn với khách."); },
+    botep: d => { const my = cur; confirmBox("Bỏ tệp này khỏi đơn?", `${d.n} sẽ không còn trong đơn, khách cũng không xem được nữa. Tệp không dùng cho đơn khác thì bị xóa khỏi máy giữ web.`, "Bỏ tệp", async () => { const r = await api("DELETE", `${my.cfg.api}/orders/${my.order.id}/files/${d.id}`); if (cur === my) files(r.files); toast("Đã bỏ tệp khỏi đơn."); }); },
     file: d => T.TEP.open(cur.cfg.api, { id: d.id, kind: d.k, name: d.n }), other: d => open(d.id, { done: cur.done }), twin: () => run(cur.order, "archive", () => moved("Đã lưu trữ đơn trùng."))
   };
   box.addEventListener("click", async e => { const b = e.target.closest("[data-od]"); if (!b || b.disabled || !cur) return; b.disabled = true; try { await DO[b.dataset.od](b.dataset); } catch (err) { toast(err.message); } finally { b.disabled = b.dataset.od === "step" && !b.isConnected; } });

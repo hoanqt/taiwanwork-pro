@@ -139,6 +139,9 @@ function createApp(s, { other = null } = {}) {
   const needEu = () => { if (!euOn()) throw new AppError(404, "Mục châu Âu chưa mở.", "NOT_FOUND"); };
   route("GET", "/public/eu/meta", "public", () => { needEu(); return euMeta(); }, { side: "chau_au" });
   route("GET", "/public/eu/orders", "public", req => { needEu(); return euList(isStaff(req, "chau_au")); }, { side: "chau_au" });
+  // Ảnh, trang PDF của đơn. Chỉ có khi đơn đang hiện với khách và tệp được phép xem; không để máy trung gian giữ lại, để ẩn tệp là khách hết xem được.
+  const sendPic = (res, { data, mime }) => { res.set({ "Content-Type": mime, "Cache-Control": "private, max-age=86400", "Content-Security-Policy": "sandbox; default-src 'none'" }); res.send(data); };
+  route("GET", "/public/eu/orders/:id/tep/:file/:n", "public", (req, res) => { needEu(); const id = Number(req.params.id) || 0; if (!euOrders.publicById(id)) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); sendPic(res, euIntake.guest.image(req.params.file, req.params.n, id)); }, { side: "chau_au" });
   route("GET", "/public/eu/orders/:id", "public", req => { needEu(); const o = euOrders.publicById(req.params.id, isStaff(req, "chau_au")); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: o }; }, { side: "chau_au" });
 
   route("POST", "/public/applications", "public", async req => { limit("apply", req.ip); await users.apply(req.body || {}); return { message: "Đã nhận hồ sơ. Quản trị viên sẽ liên hệ sau khi xem xét." }; });
@@ -249,6 +252,11 @@ function createApp(s, { other = null } = {}) {
   route("GET", "/admin/eu/sources", "orders.view", req => euOrders.sources.list({ by: str(req.query.by), q: str(req.query.q) }));
   route("GET", "/admin/eu/orders/:id", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); const g = o.group_id ? euGroups.byId(o.group_id) : null; return { order: { ...euOrders.detail(o), group_name: g ? g.name : "", files: euIntake.filesOf(o.id) }, fee_plan: o.fee_plan_id && can(req.user.role, "fees.view") ? euFees.list(req.user).find(p => p.id === o.fee_plan_id) || null : null }; });
   route("GET", "/admin/eu/orders/:id/ctv", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return { text: euOrders.ctvMessage(o, { link: o.status === "published" && euOn() ? `${req.secure ? "https" : req.protocol}://${req.get("host")}${HAI_BEN}/chau-au/don/${o.id}` : "", sender: `${req.user.name}, ${req.user.phone}` }) }; });
+  route("GET", "/admin/eu/files/:id/khach/:n", "orders.view", (req, res) => sendPic(res, euIntake.guest.image(req.params.id, req.params.n)));
+  route("POST", "/admin/eu/orders/:id/files", "orders.edit_unpublished", (req, res) => { limit("files", req.user.id); res.status(201); return euIntake.attach(req.user, req.params.id, req.body, str(req.query.name)); }, { body: express.raw({ type: "application/octet-stream", limit: "20mb" }) });
+  route("GET", "/admin/eu/orders/:id/files", "orders.view", req => { if (!euOrders.byId(req.params.id)) throw new AppError(404, "Không tìm thấy đơn hàng."); return { files: euIntake.filesOf(Number(req.params.id)) }; });
+  route("POST", "/admin/eu/orders/:id/files/:file/khach", "orders.edit_unpublished", req => euIntake.showFile(req.user, req.params.id, req.params.file, req.body?.show));
+  route("DELETE", "/admin/eu/orders/:id/files/:file", "orders.edit_unpublished", req => euIntake.detach(req.user, req.params.id, req.params.file));
   route("POST", "/admin/eu/orders/preview", "orders.view", req => ({ order: euOrders.asGuest(req.body || {}) }));
   route("POST", "/admin/eu/orders", "orders.create", (req, res) => { res.status(201); return { order: euOrders.create(req.user, req.body || {}) }; });
   route("PATCH", "/admin/eu/orders/:id", "orders.edit_unpublished", req => ({ order: euOrders.update(req.user, req.params.id, req.body || {}) }));

@@ -81,6 +81,12 @@ test("Tin chữ liệt kê nhiều nghề: một đơn, đúng thứ tự từ t
   const [c] = read("THÔNG BÁO TUYỂN DỤNG\nQuốc gia: Hy Lạp\nCông việc: Thu hoạch nông sản\nNơi làm việc: Trang trại ông Nguyễn Ví Dụ, Ierapetra, đảo Crete\nSố lượng: 4 người\nMức lương: 920 EUR/tháng"); assert.deepEqual([c.employer, c.city], ["Trang trại ông Nguyễn Ví Dụ", "Ierapetra, đảo Crete"]);
 });
 
+test("Bảng có cột số thứ tự: số ở đầu dòng không lẫn vào tên đơn và các ô", () => {
+  const t = `CÔNG TY CỔ PHẦN VÍ DỤ\nTHÔNG BÁO TUYỂN DỤNG\nSLOVAKIA\nI. YÊU CẦU\nGiới tính: 10 Nữ\nĐộ tuổi: 19 - 50 tuổi\nII. CÔNG VIỆC VÀ CHẾ ĐỘ\n1 Thời gian làm việc 08h/ngày\n05 ngày/tuần\nLàm theo ca và luân phiên ca\n2 ILương cơ bản (sau thuế) 1.100 EUR/tháng + tăng ca\n2 IHợp đồng 2 năm + gia hạn\n3 lLàm thêm giờ Tiền làm thêm giờ theo quy định của luật lao động Slovakia\n4 Nội dung công việc Lắp ráp linh kiện điện tử cho ô tô\n8 |Thời gian xuất cảnh 3-4 tháng\nNgày 10 tháng 11 năm2026`;
+  const { orders, common } = splitEu(t); assert.equal(orders.length, 1); const o = parseEu(orders[0], { refTs: Date.now(), common, ocr: true }).order;
+  assert.match(o.title, /^Lắp ráp linh kiện điện tử/); assert.deepEqual([o.country, o.total_slots, o.salary_min, o.age_min, o.age_max], ["Slovakia", 10, 1100, 19, 50]); assert.match(o.contract_text, /^2 năm/); assert.match(o.hours_text, /ngày\/tuần/); assert.doesNotMatch(JSON.stringify(o), /"(?:\d [A-ZĐ|]|[Il|](?:Lương|Hợp|Làm))/);
+});
+
 test("Lấy chữ từ Word, Excel, PDF, tệp chữ; tệp lạ báo rõ lý do", async t => {
   const r = new FileReader({ ocr, log: () => {} }); t.after(() => r.stop());
   const table = ["THÔNG BÁO TUYỂN DỤNG ĐI HY LẠP", "Chủ sử dụng\tGeorgiou Maria", "Số lượng\t3 người", "Độ tuổi\t20 - 45", "Lương\t920 EUR/tháng", "Hồ sơ dự tuyển\tHộ chiếu; Giấy khám sức khỏe; Ảnh 4x6"].join("\n"), w = await r.read(docx(table), "a.docx"), o = parseEu(splitEu(w.text).orders[0]);
@@ -120,7 +126,7 @@ test("Kéo thả tệp: tạo đơn chờ duyệt kèm giấy tờ hồ sơ, kh�
 });
 
 test("Tệp không có đơn, giấy tờ cá nhân, nhiều trang và tin dán vào", async t => {
-  const w = await boot(t), disk = () => fs.readdirSync(path.join(w.dir, "tep-chau-au")).length;
+  const w = await boot(t), disk = () => fs.readdirSync(path.join(w.dir, "tep-chau-au")).filter(n => !n.includes(".khach-")).length; // không đếm bản ảnh làm cho khách
   const [chat] = await w.wait((await w.send("au", "phong-canh.png", anh("Chúc mừng năm mới cả nhà"))).data.file.id); assert.equal(chat.status, "none"); assert.match(chat.note, /Không thấy đơn hàng/); assert.equal(disk(), 1);
   const [paper] = await w.wait((await w.send("au", "ho-chieu.png", anh(HO_CHIEU))).data.file.id); assert.deepEqual([paper.status, paper.on_disk], ["none", false]); assert.equal(disk(), 1, "ảnh hộ chiếu phải bị xóa ngay"); assert.doesNotMatch(fs.readFileSync(path.join(w.dir, "taiwanwork.sqlite")).toString("latin1") + JSON.stringify(w.sys.db.all("SELECT * FROM eu_files")), /X0000000/);
   // Hai ảnh là hai trang của một thông báo thì chỉ ra một đơn, có đủ giấy tờ ở trang sau.

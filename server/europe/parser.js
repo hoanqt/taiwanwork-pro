@@ -69,15 +69,29 @@ function labelOf(line) {
   if (sep) return { key: best.key, name: best.name, label: tidy(line.slice(best.at, best.end)), value: tidy(`${(/\([^)]*\)/.exec(sep[0]) || [""])[0]} ${rest.slice(sep[0].length)}`), strong: true };
   if (best.sep) return null;
   if (!tidy(rest)) return { key: best.key, name: best.name, value: "", strong: true };
-  if (/^\s+["“(]?[\p{Lu}\d≥>]/u.test(rest) || /^\s+(?:từ|dưới|trên|khoảng|không|theo|miễn phí|tự túc|bao)(?!\p{L})/iu.test(rest)) return { key: best.key, name: best.name, value: tidy(["interview", "overtime", "flight", "hours"].includes(best.key) ? line : rest), strong: false };
+  if (/^\s+["“(]?[\p{Lu}\d≥>]/u.test(rest) || /^\s+(?:từ|dưới|trên|khoảng|không|theo|miễn phí|tự túc|bao)(?!\p{L})/iu.test(rest)) return { key: best.key, name: best.name, end: best.end, value: tidy(["interview", "overtime", "flight", "hours"].includes(best.key) ? line : rest), strong: false };
   return { key: best.key, name: best.name, value: tidy(line), strong: false, sentence: true };
+}
+
+/**
+ * Bảng có cột số thứ tự mà ảnh đọc dính vào tên mục, kèm vạch kẻ đọc ra chữ I, l: "2 ILương cơ bản", "4 Nội dung công việc", "8 |Thời gian xuất cảnh". Bỏ số và vạch đó.
+ * Chỉ làm khi từ ba dòng như vậy trở lên. "2 Nam", "10 Thợ hàn" không phải tên mục nên giữ nguyên số.
+ */
+const ROW_NO = /^[^\p{L}\d\n]*\d{1,2} +([|¦!\][/][ \t]?|[Il1](?=\p{Lu}))?(?=\p{Lu})/u;
+function dropRowNo(text) {
+  const lines = String(text).split("\n"), keys = new Set(), rows = lines.map(l => {
+    const m = ROW_NO.exec(l); if (!m) return l; const rest = l.slice(m[0].length).replace(/^(\p{Lu}\p{Ll}+ )(\p{Ll}) (?=\2\p{Ll})/u, "$1"), k = labelOf(rest); // "Thời g gian"
+    if (!k || k.key === "gender") return m[1] ? rest : l; keys.add(k.key);
+    return k.strong || !/^\s+[\p{Lu}\d]/u.test(rest.slice(k.end)) ? rest : `${rest.slice(0, k.end)}: ${rest.slice(k.end).trim()}`;
+  });
+  return keys.size < 3 ? text : rows.join("\n");
 }
 
 /** Tiêu đề gộp nhiều mục, không mang nội dung: "1. Ngành nghề, số lượng, mức lương và yêu cầu:", "II. THÔNG TIN LƯƠNG VÀ CÁC CHẾ ĐỘ". */
 const HEADING = new RegExp(`^${LEAD}(?:thong tin\\s+)?(?:${ANY})(?:[\\s,.&+/]*(?:va\\s+)?(?:cac\\s+)?(?:${ANY}))+[^a-z0-9]*(?:\\(?net\\)?)?[^a-z0-9]*$`), WELFARE_HEAD = /che do|quyen loi|phuc loi/;
 
 /** Dòng tiêu đề giấy tờ hành chính, chữ ký, nơi nhận: không mang thông tin đơn. */
-const PAPERWORK = /cong hoa xa hoi|doc lap\s*[-–]?\s*tu do|^\W*giay phep|thong bao tuyen|^\W*thong bao$|can cu (?:phieu|cong van|hop dong|luat)|cuc quan ly lao dong|^\W*(?:stt|tt)\b|noi nhan|tong giam doc|^\W*giam doc|ky ten|dong dau|^\W*lao dong di lam viec|^\W*(?:ha noi|tp|hcm)[^\n]{0,20}ngay\s*\d|^\W*trang \d|kinh gui|tran trong|cam on|^\W*(?:[ivx\d]{1,3}\W+)?(?:noi dung|chi tiet|thong tin)(?: (?:chi tiet|don hang|tuyen dung|tong quan))?\W*$|^\W*phap ly\b|\.(?:pdf|docx?|xlsx?|jpe?g|png)\b|^\W*tb chuong trinh|^\W*ngay \d{1,2} thang \d{1,2} nxm \d{4}|^\W*hang muc\b|^\W*(?:\d\W+)?thong tin t\w{1,3} quan\W*$/;
+const PAPERWORK = /cong hoa xa hoi|doc lap\s*[-–]?\s*tu do|^\W*giay phep|thong bao tuyen|^\W*thong bao$|can cu (?:phieu|cong van|hop dong|luat)|cuc quan ly lao dong|^\W*(?:stt|tt)\b|noi nhan|tong giam doc|^\W*giam doc|ky ten|dong dau|^\W*lao dong di lam viec|^\W*(?:ha noi|tp|hcm)[^\n]{0,20}ngay\s*\d|^\W*trang \d|kinh gui|tran trong|cam on|^\W*(?:[ivx\d]{1,3}\W+)?(?:noi dung|chi tiet|thong tin)(?: (?:chi tiet|don hang|tuyen dung|tong quan))?\W*$|^\W*phap ly\b|\.(?:pdf|docx?|xlsx?|jpe?g|png)\b|^\W*tb chuong trinh|^\W*ngay \d{1,2} thang \d{1,2} nxm ?\d{4}|^\W*(?:phong )?doi ngoai chau au\W*$|^\W*hang muc\b|^\W*(?:\d\W+)?thong tin t\w{1,3} quan\W*$/;
 /** Câu mời gọi, không phải điều kiện của đơn. */
 const PROMO = /^\W*(?:tuyen gap|can gap|hot+|moi|co hoi|dang ky ngay|nhanh tay|inbox|ib|em can|ae|anh em|cac bac|ctv)\W*(?:[^:]{0,60})$/;
 const DOC_WORD = /ho chieu|passport|ly lich tu phap|\blltp\b|kham suc khoe|so yeu ly lich|\bsyll\b|khai sinh|can cuoc|\bcccd\b|\bcmnd\b|(?:anh|hinh)(?: the)?\s*\d\s*[x,.]|anh the|ket hon|so ho khau|\bshk\b|xac nhan (?:thong tin )?cu tru|bang cap|bang lai|giay phep lai xe|chung chi|cong chung|ban sao|don xin|giay uy quyen/;
@@ -171,7 +185,7 @@ function splitText(text) {
 const tradeText = j => [`Ngành nghề: ${j.name}`, j.slots && `Số lượng: ${j.slots} ${j.gender}`, ...j.pay.map(p => `Lương: ${p.text}${p.extra ? ` (${p.extra})` : ""}`), j.income && `Thu nhập: ${j.income}`, j.age && `Độ tuổi: ${j.age}`, ...j.rest.map(x => `Yêu cầu: ${x}`)].filter(Boolean).join("\n");
 /** Tách tin thành từng đơn. Trả về { orders: [chữ của từng đơn], common: phần chung }. Tin không phải đơn tuyển dụng thì orders rỗng. */
 function splitEu(raw) {
-  const text = stripStickers(String(raw || "").normalize("NFC").replace(/\u00a0/g, " ").replace(/\u200b/g, "")), pages = pagesOf(text), rows = pages.flatMap(p => p.orders);
+  const text = dropRowNo(stripStickers(String(raw || "").normalize("NFC").replace(/\u00a0/g, " ").replace(/\u200b/g, ""))), pages = pagesOf(text), rows = pages.flatMap(p => p.orders);
   // Bảng nghề nằm trong một thông báo: cả thông báo là một đơn. Bảng nghề đứng một mình thì mỗi hàng là một đơn.
   if (!rows.length && pages.some(p => p.trades.length)) {
     const alone = pages.every(p => signals(p.text) < 2); if (alone) return { orders: pages.flatMap(p => p.trades.map(j => tradeText(j))), common: pages.map(p => p.text).filter(t => t.trim()).join("\n") };
@@ -233,6 +247,8 @@ function sections(text) {
     // Câu trong mục đang mở chỉ tình cờ bắt đầu bằng một tên mục ("Tay nghề tốt", "Nghỉ phép có lương"): vẫn thuộc mục đó.
     if (group && bullet && l && l.strong && l.value && l.key === group.key && l.key !== "docs") { group.items.push(withLabel(l)); cur = group; cur.last = line.length; continue; }
     if (group && (bullet || loose) && l && !l.strong && (OWN[group.key] ? !OWN[group.key].includes(l.key) : true)) { group.items.push(tidy(line)); cur = group; cur.last = line.length; continue; }
+    // Ô giờ làm có nhiều dòng: "08h/ngày", "05 ngày/tuần", "Làm theo ca".
+    if (cur && cur.key === "hours" && !l && /^\W*\d{1,2} ?(?:h|gio|tieng|ngay|buoi) ?\/|^\W*(?:lam (?:viec )?theo ca|\d ca\b)/.test(f)) { cur.items.push(tidy(line)); cur.last = line.length; continue; }
     if (l && !(PAPERWORK.test(f) && !l.strong)) { cur = { key: l.key, name: l.name, value: withLabel(l), items: [], last: line.length }; docs = l.key === "docs"; if (!l.value || (l.key === "fee" && /:\s*$/.test(line))) group = cur; else if (!bullet && !loose) group = null; out.push(cur); continue; }
     if (PAPERWORK.test(f)) { cur = null; docs = false; group = null; continue; }
     if ((bullet || loose) && group && group.key !== "docs" && !(!["welfare", "require", "fee"].includes(group.key) && GUESS.some(([k, re]) => k !== group.key && ["fee", "interview", "depart"].includes(k) && re.test(f)))) { group.items.push(tidy(unNumber(line))); cur = group; cur.last = line.length; continue; }
@@ -369,7 +385,7 @@ function listedTrades(text) {
 const FACTS = ["hours", "overtime", "housing", "meal", "flight", "contract", "language", "interview", "depart"];
 /** Chữ của một đơn thành các ô. common: phần chung của tin gộp, chỉ dùng cho ô đơn này chưa ghi. */
 function parseEu(raw, { refTs = Date.now(), common = "", ocr = false } = {}) {
-  const whole = stripStickers(String(raw || "").normalize("NFC").replace(/\u00a0/g, " ").replace(/[—―]/g, "–")), pages = pagesOf(whole), said = pages.map(p => p.text).join("\n"), inline = pages.some(p => p.trades.length) ? null : listedTrades(said), own = sections(inline ? inline.text : said), shared = common ? sections(common) : { list: [], left: [] }, warn = []; let trades = inline ? inline.jobs : pages.flatMap(p => p.trades), many = [];
+  const whole = dropRowNo(stripStickers(String(raw || "").normalize("NFC").replace(/\u00a0/g, " ").replace(/[—―]/g, "–"))), pages = pagesOf(whole), said = pages.map(p => p.text).join("\n"), inline = pages.some(p => p.trades.length) ? null : listedTrades(said), own = sections(inline ? inline.text : said), shared = common ? sections(common) : { list: [], left: [] }, warn = []; let trades = inline ? inline.jobs : pages.flatMap(p => p.trades), many = [];
   // Bảng nghề: một nghề thì đưa vào các ô như thường, nhiều nghề thì ghi thành danh sách đúng thứ tự.
   if (trades.length === 1) {
     const j = trades[0], add = (key, value) => { if (value) own.list.unshift({ key, name: "", value, items: [], table: true }); }, steps = j.pay.map(x => x.text.split(/;\s*(?=[-–•+*]?\s*\p{L})/u).map(tidy)).find(x => x.filter(y => /^[^:]{3,40}:.*\d/u.test(y)).length >= 2);

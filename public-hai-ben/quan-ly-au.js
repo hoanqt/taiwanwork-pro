@@ -36,7 +36,7 @@ window.TWQuanLyAu = T => {
     const showPlan = () => { const p = plans.find(x => x.id === Number(plan.value)), e = $("#e-plan", root); e.innerHTML = p ? `<details class="feein"><summary><strong>Xem quy trình: ${esc(p.name)}</strong> ${p.read ? "" : st("pending", "Chưa đọc")}</summary>${planBody(p)}</details>` : ""; }; if (plan) { plan.addEventListener("change", showPlan); showPlan(); }
   }
   T.DON.add({
-    side: "chau_au", api: "/admin/eu", page: "euorders", intake: "euintake", hints: "eu_order_sources", title: "Đơn hàng", start: "published", first: "employer",
+    side: "chau_au", api: "/admin/eu", page: "euorders", intake: "euintake", hints: "eu_order_sources", title: "Đơn hàng", start: "published", first: "employer", pics: true,
     tris: ["experience_required", "couple_friendly"], nulls: ["country", "industry", "gender", "deadline", "interview_date", "officer_id"],
     names: { title: "Tên đơn", country: "Nước", city: "Nơi làm", industry: "Ngành nghề", employer: "Chủ sử dụng", total_slots: "Số lượng", salary_min: "Lương từ", salary_max: "Lương đến", currency: "Loại tiền", salary_note: "Nói thêm về lương", jobs_text: "Các nghề tuyển", gender: "Giới tính", age_min: "Tuổi từ", age_max: "Tuổi đến", contract_text: "Hợp đồng", hours_text: "Giờ làm", housing_text: "Chỗ ở", meal_text: "Ăn uống", requirements: "Yêu cầu khác", welfare_text: "Quyền lợi khác", approval_no: "Số phiếu của Cục", deadline: "Hạn nộp", fee_internal: "Phí nội bộ", fee_text: "Phí báo khách", supplier: "Đơn vị tuyển", officer_id: "Cán bộ phụ trách" },
     /** Cùng loại việc, khác chủ: giữ ô chung, bỏ những ô riêng của từng chủ. */

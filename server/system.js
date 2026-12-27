@@ -82,6 +82,8 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
   const jobs = {
     hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
+    /** Bản ảnh đơn châu Âu cho khách xem. Chờ web chạy ổn rồi mới làm, vì tệp cũ phải đọc chữ lại để soi phí, số điện thoại. */
+    pictures: () => safe("làm ảnh đơn cho khách", () => euIntake.guest.resume()),
     minute: () => {
       const due = last => { const m = settings.get("auto_scan_minutes"); return !!m && Date.now() - last >= m * 60e3 && zalo.connected; };
       safe("tự quét", () => { if (!due(lastAuto) || scanner.live || !groups.active().length) return; lastAuto = Date.now(); scanner.start(null, { window: "new", trigger: "auto" }); });
@@ -91,7 +93,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   };
   return {
     config, db, audit, settings, users, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
-    startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); intake.resume(); euIntake.resume(); },
+    startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); intake.resume(); euIntake.resume(); if (two) timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },
     async stop() { timers.forEach(clearInterval); if (scanner.live) { scanner.live.cancel = true; await scanner.promise; } await intake.stop(); await euIntake.stop(); zalo.shutdown(); db.close(); }
   };
 }

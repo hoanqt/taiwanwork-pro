@@ -31,8 +31,8 @@ function pdf(lines, size = 12, draw = "") {
   let out = "%PDF-1.4\n"; const at = obj.map((o, i) => { const p = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; }), x = out.length;
   return Buffer.from(`${out}xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${at.map(p => `${String(p).padStart(10, "0")} 00000 n \n`).join("")}trailer<</Size ${obj.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`, "latin1");
 }
-/** Ảnh giả: phần đầu là PNG thật, phần sau là chữ mà bộ đọc ảnh giả sẽ trả ra. */
-const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000100000001008020000009091683600000000", "hex"), anh = text => Buffer.concat([PNG, Buffer.from(text)]);
+/** Ảnh giả: phần đầu là PNG thật cỡ 16x16, phần sau là chữ mà bộ đọc ảnh giả sẽ trả ra. */
+const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000100000001008000000003a98a0bd0000000f4944415478da636840030c235b0000050c8001e333598a0000000049454e44ae426082", "hex"), anh = text => Buffer.concat([PNG, Buffer.from(text)]);
 const ocr = async buf => ({ text: buf.subarray(PNG.length).toString(), confidence: 80 });
 
 module.exports = { docx, pdf, pdfBang, anh, ocr, PNG };

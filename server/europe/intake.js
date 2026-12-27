@@ -5,8 +5,10 @@
  */
 const { AppError } = require("../errors");
 const { SIDE, FIELDS, INTS } = require("./orders");
-const { FileIntake, NOT_JOB, PAPER, nothing, known, MAX_BYTES, KEEP_DAYS, DAY } = require("../file-intake");
+const { FileIntake, cleanName, shaOf, NOT_JOB, PAPER, nothing, known, MAX_BYTES, KEEP_DAYS, DAY } = require("../file-intake");
+const { kindOf } = require("./reader");
 const { splitEu, parseEu, otherMarket, personalPaper } = require("./parser");
+const { GuestFiles, SHOWS } = require("./guest-files");
 
 const WINDOWS = { new: "Từ lần quét trước", "24h": "24 giờ qua", "7d": "7 ngày qua", "30d": "30 ngày qua" }, DAYS = { "24h": 1, "7d": 7, "30d": 30 };
 const MAX_ORDERS = 40, MAX_SCAN_FILES = 80, MAX_TRIES = 3, ALBUM_MS = 90e3;
@@ -14,10 +16,41 @@ const NOT_EU = "Đây là đơn Đài Loan nên không nạp vào bên Châu Âu
 const empty = () => ({ messages: 0, texts: 0, files: 0, orders: 0, duplicate: 0, ignored: 0, error: 0 });
 
 class EuIntake extends FileIntake {
-  constructor({ groups, zalo, ...deps }) {
+  constructor({ groups, zalo, pics, ...deps }) {
     super({ ...deps, side: SIDE }); Object.assign(this, { groups, zalo }); this.live = null; this.promise = null;
+    this.guest = this.orders.guest = new GuestFiles({ db: this.db, files: this, reader: this.reader, settings: this.settings, log: this.log, pics });
     this.db.run("UPDATE eu_scans SET status='interrupted', finished_at=?, message='Web khởi động lại khi đang quét. Tin chưa đọc sẽ được đọc ở lần quét sau.' WHERE status='running'", this._iso());
   }
+  _seen(f, text) { this.guest.seen(f, text); }
+  _linked(ids) { for (const id of new Set(ids)) this.guest.ensure(id); }
+  _erase(f) { super._erase(f); this.guest.wipe(f.id); }
+  _set(id, row) { super._set(id, row.status === "waiting" ? { ...row, guest_json: "" } : row); } // đọc lại tệp thì soi lại từ đầu
+
+  // ---------- Ảnh, PDF hiện cho khách ----------
+  /** Tệp của đơn, kèm tình trạng với khách. Chưa có bản cho khách thì bắt đầu làm. */
+  filesOf(orderId) { this.guest.ensure(orderId); const v = this.guest.views(orderId); return super.filesOf(orderId).map(f => ({ ...f, guest: v.get(f.id) })); }
+  _editable(actor, orderId) { const o = this.orders.byId(orderId); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); this.orders.assertCanEdit(actor, o); return o; }
+  /** show: true cho khách xem, false không cho xem, null để web tự quyết. */
+  showFile(actor, orderId, fileId, show) {
+    const o = this._editable(actor, orderId), f = this._file(fileId), was = this.guest.views(o.id).get(f.id); if (!was) throw new AppError(404, "Tệp này không thuộc đơn."); if (![true, false, null].includes(show)) throw new AppError(400, "Lựa chọn không hợp lệ.");
+    if (show && was.state === "khong") throw new AppError(409, was.note || "Tệp này khách không xem được."); this.guest.choose(o.id, f.id, show);
+    this.orders.note(actor, show === false ? "Không cho khách xem tệp" : show ? "Cho khách xem tệp" : "Để web tự chọn tệp cho khách xem", o, f.name); return { files: this.filesOf(o.id) };
+  }
+  /** Đính kèm thêm ảnh, PDF vào một đơn đã có: đơn nhập tay, dán tin. Không đọc ra đơn mới, chỉ soi rồi cho khách xem. */
+  attach(actor, orderId, buf, name) {
+    const o = this._editable(actor, orderId); if (!Buffer.isBuffer(buf) || !buf.length) throw new AppError(400, "Tệp trống."); if (buf.length > MAX_BYTES) throw new AppError(413, `Tệp quá lớn, tối đa ${MAX_BYTES / 1e6} MB.`);
+    const clean = cleanName(name); if (!SHOWS.includes(kindOf(buf, clean))) throw new AppError(400, "Chỉ đính kèm được ảnh hoặc PDF. Tệp Word, Excel thì lưu thành PDF rồi đính kèm."); if (super.filesOf(o.id).length >= 12) throw new AppError(409, "Đơn này đã có 12 tệp. Hãy bỏ bớt tệp cũ.");
+    const old = this.db.get("SELECT f.* FROM eu_files f WHERE sha=? AND on_disk=1 AND status IN ('done','none') ORDER BY id DESC LIMIT 1", shaOf(buf)), f = old || this._store(buf, { name: clean, source: "upload", status: "done", user_id: actor.id, created_by: actor.name });
+    this.db.tx(() => { if (old && old.status === "none") this._set(old.id, { status: "done", note: "" }); this.db.run("INSERT OR IGNORE INTO eu_order_files (file_id,order_id,result) VALUES (?,?,'pending')", f.id, o.id); this.orders.note(actor, "Đính kèm tệp vào đơn", o, f.name); }); return { files: this.filesOf(o.id) };
+  }
+  /** Bỏ tệp khỏi đơn. Tệp không còn đơn nào dùng thì xóa hẳn. */
+  detach(actor, orderId, fileId) {
+    const o = this._editable(actor, orderId), f = this._file(fileId); if (!this.db.run("DELETE FROM eu_order_files WHERE order_id=? AND file_id=?", o.id, f.id).changes) throw new AppError(404, "Tệp này không thuộc đơn.");
+    if (!this.db.get("SELECT 1 AS x FROM eu_order_files WHERE file_id=?", f.id)) { this._erase(f); this.db.run("DELETE FROM eu_files WHERE id=?", f.id); } this.orders.note(actor, "Bỏ tệp khỏi đơn", o, f.name); return { files: this.filesOf(o.id) };
+  }
+  /** Tệp hóa ra là hộ chiếu, căn cước: xóa ngay, gỡ khỏi đơn. */
+  dropPaper(f) { this.db.tx(() => { this.db.run("DELETE FROM eu_order_files WHERE file_id=?", f.id); this._drop(f); this._set(f.id, { status: "none", note: PAPER }); }); }
+
   _groupName(f) { const g = f.group_id ? this.groups.byId(f.group_id) : null; return g ? g.name : ""; }
 
   parts(text, { ocr = false, refTs }) { const { orders, common } = splitEu(String(text || "").slice(0, 200000)); return orders.map(part => ({ raw: common ? `${common}\n\n${part}` : part, values: known(parseEu(part, { refTs, common, ocr }).order, FIELDS, INTS) })); }
@@ -105,7 +138,7 @@ class EuIntake extends FileIntake {
   }
   scans({ size = 10 } = {}) { return this.db.all("SELECT id FROM eu_scans ORDER BY id DESC LIMIT ?", size).map(s => { const { items, ...v } = this.scanView(s.id); return v; }); }
 
-  async stop() { if (this.live) this.live.cancel = true; await super.stop(); await Promise.allSettled([this.promise].filter(Boolean)); }
+  async stop() { if (this.live) this.live.cancel = true; this.guest.closed = true; await super.stop(); await this.guest.stop(); await Promise.allSettled([this.promise].filter(Boolean)); }
 }
 
 /** Mấy ảnh liền nhau của cùng một người trong 90 giây là một thông báo nhiều trang. Tin chữ xen giữa thì ngắt ra. */

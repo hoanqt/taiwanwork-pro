@@ -17,9 +17,11 @@
   window.xemThu = {
     /** Trang quản trị gán vào: bấm dòng nào thì nhận tên ô của dòng đó. */
     pick: null,
+    /** Ảnh của đơn, do trang quản trị tải sẵn: "số tệp/trang" là khóa. Khung này không tự gọi máy chủ được. */
+    pics: {},
     /** kind: "don" là trang chi tiết đơn, "the" là thẻ của đơn trong danh sách. */
-    show(o, kind) {
-      const b = document.body, body = $("ct-body"), at = body.scrollTop;
+    show(o, kind, pics) {
+      const b = document.body, body = $("ct-body"), at = body.scrollTop; this.pics = pics || {};
       if (!b.classList.contains("xt")) { b.classList.add("xt"); const w = document.createElement("div"); w.className = "xt-the"; w.append($("orders-grid")); b.append(w); }
       b.dataset.xem = kind; ORDERS = [o]; hay.clear(); DETAIL.length = 0;
       if (kind === "the") { $("detail").classList.add("hidden"); draw(); return; }
@@ -27,6 +29,7 @@
     }
   };
   // Trong khung này không nút nào chạy: bấm vào dòng nào thì trang quản trị đưa cán bộ tới đúng ô để sửa.
-  addEventListener("click", e => { if (e.target.closest("summary")) return; e.preventDefault(); e.stopImmediatePropagation(); const x = e.target.closest("[data-o]"); if (window.xemThu.pick) window.xemThu.pick(x ? x.dataset.o : ""); }, true);
+  // Riêng hai nút Thông tin, Ảnh đơn của bên Châu Âu thì chuyển qua lại được, để cán bộ xem đủ cả hai phần.
+  addEventListener("click", e => { if (e.target.closest("summary, .ct-doi, .sang-anh")) return; e.preventDefault(); e.stopImmediatePropagation(); const x = e.target.closest("[data-o]"); if (window.xemThu.pick) window.xemThu.pick(x ? x.dataset.o : ""); }, true);
   addEventListener("submit", e => { e.preventDefault(); e.stopImmediatePropagation(); }, true);
 })();

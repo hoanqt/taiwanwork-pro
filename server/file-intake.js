@@ -18,6 +18,7 @@ const TABLES = { dai_loan: { files: "tw_files", links: "tw_order_files", orders:
 const DAY = 86400e3, MAX_WAITING = 40, KEEP_DAYS = 60;
 const NOT_JOB = "Không thấy đơn hàng nào trong nội dung này.", PAPER = "Đây là giấy tờ cá nhân, không phải thông báo tuyển dụng. Web đã xóa, không giữ lại.";
 const nothing = note => ({ status: "none", note, items: [] });
+const cleanName = name => String(name || "").replace(/[\u0000-\u001f\\/:*?"<>|]+/g, " ").trim().slice(-160), shaOf = buf => crypto.createHash("sha256").update(buf).digest("hex");
 const line = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
 class FileIntake {
@@ -53,16 +54,21 @@ class FileIntake {
   // ---------- Tệp ----------
   _store(buf, row) {
     const kind = kindOf(buf, row.name), at = this._iso(); fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const id = this.db.insert(this.T.files, { ...row, name: row.name || `Ảnh.${kind}`, kind, mime: MIME[kind], size: buf.length, sha: crypto.createHash("sha256").update(buf).digest("hex"), created_at: at, updated_at: at }), f = this._file(id);
+    const id = this.db.insert(this.T.files, { ...row, name: row.name || `Ảnh.${kind}`, kind, mime: MIME[kind], size: buf.length, sha: shaOf(buf), created_at: at, updated_at: at }), f = this._file(id);
     try { fs.writeFileSync(this._path(f), buf, { mode: 0o600 }); } catch (err) { this.db.run(`DELETE FROM ${this.T.files} WHERE id=?`, id); this.log("Lưu tệp lỗi:", err.message); throw new AppError(507, "Máy giữ web không lưu được tệp, có thể đã đầy bộ nhớ."); } return f;
   }
-  _drop(f) { fs.rmSync(this._path(f), { force: true }); this._set(f.id, { on_disk: 0 }); }
+  _drop(f) { this._erase(f); this._set(f.id, { on_disk: 0 }); }
+  /** Xóa tệp gốc và mọi bản làm từ nó. */
+  _erase(f) { fs.rmSync(this._path(f), { force: true }); }
+  /** Lớp con dùng nếu cần: chữ vừa đọc được của một tệp, và lúc tệp đã gắn vào đơn. */
+  _seen() {}
+  _linked() {}
 
   /** Nhận tệp rồi trả lời ngay, việc đọc chạy nền: đọc một ảnh mất vài giây tới vài chục giây. hold: chờ các trang còn lại của cùng một thông báo. */
   upload(actor, buf, name, { hold = false, ...meta } = {}) {
     if (!Buffer.isBuffer(buf) || !buf.length) throw new AppError(400, "Tệp trống."); if (buf.length > MAX_BYTES) throw new AppError(413, `Tệp quá lớn, tối đa ${MAX_BYTES / 1e6} MB.`);
     if (this.db.get(`SELECT COUNT(*) AS n FROM ${this.T.files} WHERE status='waiting' AND source='upload'`).n >= MAX_WAITING) throw new AppError(429, "Đang có nhiều tệp chờ đọc. Chờ đọc bớt rồi gửi tiếp.");
-    const clean = String(name || "").replace(/[\u0000-\u001f\\/:*?"<>|]+/g, " ").trim().slice(-160), sha = crypto.createHash("sha256").update(buf).digest("hex"), chosen = this.meta(meta);
+    const clean = cleanName(name), sha = shaOf(buf), chosen = this.meta(meta);
     const old = this.db.get(`SELECT f.* FROM ${this.T.files} f WHERE sha=? AND status IN ('waiting','reading','done') ORDER BY id DESC LIMIT 1`, sha);
     if (old && (old.status !== "done" || this.db.get(`SELECT 1 AS x FROM ${this.T.links} l JOIN ${this.T.orders} o ON o.id=l.order_id WHERE l.file_id=? AND o.status<>'archived'`, old.id))) return { file: this.fileView(old), again: true };
     const f = this._store(buf, { name: clean, source: "upload", user_id: actor.id, created_by: actor.name, meta_json: JSON.stringify(chosen) }); if (!hold) this.start([f.id]); return { file: this.fileView(this._file(f.id)), again: false };
@@ -87,7 +93,7 @@ class FileIntake {
     const texts = [], notes = []; let ocr = false, failed = "";
     for (const f of files) {
       this._set(f.id, { status: "reading" });
-      try { const r = await this.reader.read(fs.readFileSync(this._path(f)), f.name); if (this.closed) return null; if (r.text) texts.push(r.text); if (r.ocr) ocr = true; if (r.note) notes.push(r.note); this._set(f.id, { ocr: r.ocr ? 1 : 0 }); }
+      try { const r = await this.reader.read(fs.readFileSync(this._path(f)), f.name); if (this.closed) return null; if (r.text) texts.push(r.text); if (r.ocr) ocr = true; if (r.note) notes.push(r.note); this._set(f.id, { ocr: r.ocr ? 1 : 0 }); this._seen(f, r.text); }
       catch (err) { if (this.closed) return null; if (!(err instanceof AppError)) this.log(`Đọc tệp #${f.id} lỗi:`, err.message); failed = err.code === "ENOENT" ? "Tệp không còn trên máy giữ web." : err instanceof AppError ? err.message : "Không đọc được tệp này."; this._set(f.id, { status: "error", note: failed }); }
     }
     const good = files.filter(f => this._file(f.id).status === "reading"), text = texts.join("\f"), open = r => r.status === "none" && !r.final; let r = nothing("");
@@ -99,7 +105,7 @@ class FileIntake {
     });
     // Tệp tải lên mà không ra đơn thì giữ lại để người nạp xem và đọc lại, trừ giấy tờ cá nhân. Tệp trong nhóm Zalo thì xóa ngay.
     if (r.status === "none") for (const f of good) if (r.note === PAPER || f.source === "zalo") this._drop(f);
-    if (failed && !good.length) return { status: "error", note: failed, items: [] }; return r;
+    this._linked(r.items.map(i => i.order_id)); if (failed && !good.length) return { status: "error", note: failed, items: [] }; return r;
   }
 
   /** Lớp con viết: tách chữ thành từng đơn và đọc vào các ô, không tạo đơn. Trả về [{ raw, values }]. */
@@ -142,12 +148,12 @@ class FileIntake {
   async page(id, n) { const { file: f, data } = this.content(id); if (f.kind !== "pdf") throw new AppError(404, "Tệp này không chia trang."); return pageOf(this.reader, data, Number(n)); }
   remove(actor, id) {
     const f = this._file(id); if (["waiting", "reading"].includes(f.status) && this.queue.flat().concat(this.working ? [f.id] : []).includes(f.id)) throw new AppError(409, "Tệp đang được đọc. Chờ đọc xong rồi xóa.");
-    fs.rmSync(this._path(f), { force: true }); this.db.run(`DELETE FROM ${this.T.files} WHERE id=?`, f.id); this.audit.write(actor, "Xóa tệp đơn hàng", f.name, null, null, this.side); return { ok: true };
+    this._erase(f); this.db.run(`DELETE FROM ${this.T.files} WHERE id=?`, f.id); this.audit.write(actor, "Xóa tệp đơn hàng", f.name, null, null, this.side); return { ok: true };
   }
   /** Tệp quá hạn giữ mà không còn đơn nào dùng, và tệp mồ côi trên đĩa. */
   purge() {
     const old = this._iso(this.now() - KEEP_DAYS * DAY), week = this._iso(this.now() - 7 * DAY), T = this.T; let n = 0;
-    for (const f of this.db.all(`SELECT * FROM ${T.files} f WHERE status NOT IN ('waiting','reading') AND (created_at<? OR (created_at<? AND status IN ('none','error'))) AND NOT EXISTS (SELECT 1 FROM ${T.links} l JOIN ${T.orders} o ON o.id=l.order_id WHERE l.file_id=f.id AND o.status<>'archived')`, old, week)) { fs.rmSync(this._path(f), { force: true }); this.db.run(`DELETE FROM ${T.files} WHERE id=?`, f.id); n++; }
+    for (const f of this.db.all(`SELECT * FROM ${T.files} f WHERE status NOT IN ('waiting','reading') AND (created_at<? OR (created_at<? AND status IN ('none','error'))) AND NOT EXISTS (SELECT 1 FROM ${T.links} l JOIN ${T.orders} o ON o.id=l.order_id WHERE l.file_id=f.id AND o.status<>'archived')`, old, week)) { this._erase(f); this.db.run(`DELETE FROM ${T.files} WHERE id=?`, f.id); n++; }
     for (const name of fs.existsSync(this.dir) ? fs.readdirSync(this.dir) : []) if (!this.db.get(`SELECT 1 AS x FROM ${T.files} WHERE id=?`, parseInt(name, 10) || 0)) fs.rmSync(path.join(this.dir, name), { force: true });
     return n;
   }
@@ -157,4 +163,4 @@ class FileIntake {
 /** Những ô đọc ra được, để điền lại vào màn hình sửa đơn. Ô không thấy trong tin thì bỏ qua, số ngoài khoảng hợp lý cũng bỏ. */
 const known = (p, fields, ints) => Object.fromEntries(fields.filter(k => { const v = p[k], r = ints[k]; return v !== null && v !== undefined && v !== "" && v !== false && (!r || (Number.isInteger(v) && v >= r[0] && v <= r[1])); }).map(k => [k, p[k]]));
 
-module.exports = { FileIntake, NOT_JOB, PAPER, nothing, known, MAX_BYTES, KEEP_DAYS, DAY };
+module.exports = { FileIntake, cleanName, shaOf, NOT_JOB, PAPER, nothing, known, MAX_BYTES, KEEP_DAYS, DAY };

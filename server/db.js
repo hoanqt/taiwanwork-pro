@@ -535,6 +535,11 @@ const MIGRATIONS = [
   ALTER TABLE eu_orders ADD COLUMN welfare_text TEXT NOT NULL DEFAULT '';
   ALTER TABLE scan_items ADD COLUMN review TEXT NOT NULL DEFAULT '';
   CREATE INDEX idx_scan_items_review ON scan_items(review) WHERE review<>'';
+  `,
+  // Ảnh, PDF đơn châu Âu hiện cho khách. guest_json: kết quả soi tệp và cỡ từng trang của bản ảnh dành cho khách. guest: cán bộ cho xem (1), ẩn (0), để trống là web tự quyết.
+  `
+  ALTER TABLE eu_files ADD COLUMN guest_json TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_order_files ADD COLUMN guest INTEGER;
   `
 ];
 

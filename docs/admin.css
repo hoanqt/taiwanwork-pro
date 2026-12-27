@@ -420,7 +420,9 @@ body.co-don { overflow: hidden; }
 .od-kd { flex: none; margin-bottom: 10px; } .od-kd p { margin: 6px 0 0; font-size: 13.5px; }
 .od-khach iframe { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--border-strong); border-radius: 16px; background: #fff; }
 .od-ke { flex: none; margin: 0 0 10px; padding: 9px 12px; border-radius: 10px; background: #fff7ed; font-size: 14px; }
-.od-ke[hidden] { display: none; }
+.od-ke[hidden], .od-giu[hidden] { display: none; }
+.od-giu { flex: none; margin: 0 0 10px; padding: 9px 12px; border-radius: 10px; background: #fdf1d8; font-size: 14px; } .dinhk .muted { margin: 0 0 10px; }
+.tepk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: #eef2f4; font-size: 14px; } .tepk p { flex: 1 1 200px; margin: 0; line-height: 1.45; } .tepk.hien { background: #e2f4ea; } .tepk.giu { background: #fdf1d8; }
 @media (min-width: 861px) {
   .od-w:has(.od-src[data-side="guest"]) { grid-template-columns: minmax(0, 1fr) 410px; }
   .od-src[data-side="guest"] { display: flex; flex-direction: column; padding: 12px 12px 14px; overflow: hidden; }

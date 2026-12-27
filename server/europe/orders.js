@@ -200,10 +200,17 @@ class EuOrderService {
   /** Gỡ nhóm Zalo thì đơn lấy từ nhóm vào Lưu trữ. */
   archiveGroup(groupId) { return this.db.run("UPDATE eu_orders SET status='archived', closed_reason='', version=version+1, updated_at=? WHERE group_id=? AND source='zalo' AND status<>'archived'", this._iso(), String(groupId)).changes; }
 
+  /** Trả về true khi người này chỉ được sửa vì đơn do chính mình phụ trách. */
+  assertCanEdit(actor, o) {
+    if (o.status === "archived") throw new AppError(409, "Đơn đang lưu trữ. Hãy khôi phục trước khi sửa.");
+    const perm = o.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published", own = !can(actor.role, perm) && o.officer_id === actor.id && can(actor.role, "orders.edit_own");
+    if (!own && !can(actor.role, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng."); return own;
+  }
+  /** Ghi nhật ký một việc làm với đơn mà không đổi ô nào. */
+  note(actor, action, o, detail) { this._log(actor, action, o, null, detail ? { tep: detail } : null); }
+
   update(actor, id, patch) {
-    const cur = this._need(id); if (cur.status === "archived") throw new AppError(409, "Đơn đang lưu trữ. Hãy khôi phục trước khi sửa.");
-    const perm = cur.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published", own = !can(actor.role, perm) && cur.officer_id === actor.id && can(actor.role, "orders.edit_own");
-    if (!own && !can(actor.role, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng.");
+    const cur = this._need(id), own = this.assertCanEdit(actor, cur);
     if (own && patch.officer_id !== undefined && patch.officer_id !== actor.id) throw new AppError(403, "Đổi người phụ trách là việc của quản lý.", "FORBIDDEN");
     if (own && (patch.supplier || "") === (cur.supplier || "")) delete patch.supplier;
     if (own && patch.supplier !== undefined) throw new AppError(403, "Chọn đơn vị tuyển là việc của quản lý.", "FORBIDDEN");
@@ -227,7 +234,7 @@ class EuOrderService {
       if (!step) throw new AppError(400, "Thao tác không hợp lệ."); if (!step[0].includes(o.status)) throw new AppError(409, "Trạng thái đơn đã thay đổi, hãy tải lại trang.");
       if (action === "publish") { this._ready(o); if (o.status === "pending") assertCompared(this._liveTwin(o), compared); } const now = this._iso();
       try { this.db.update("eu_orders", { status: step[1], closed_reason: "", ...(action === "publish" ? { published_by: actor.name, published_at: now } : {}), version: o.version + 1, updated_at: now }, "id=?", o.id); } catch (err) { throw this._dup(err, o); }
-      this._log(actor, step[2], o, { status: o.status }, { status: step[1] }); return this.staffView(this.byId(o.id));
+      this._log(actor, step[2], o, { status: o.status }, { status: step[1] }); if (action === "publish" && this.guest) this.guest.ensure(o.id); return this.staffView(this.byId(o.id));
     });
   }
 
@@ -254,27 +261,28 @@ class EuOrderService {
   detail(o) { return { ...this.staffView(o), raw_text: o.raw_text, leftover: json(o.read_json).leftover || [] }; }
 
   // ---------- Khách, cộng tác viên ----------
-  /** Không có tên người đăng, ghi chú, quy trình phí. staff: kèm mã đơn, chỉ cho cán bộ bên Châu Âu. topics: tên các mục có trong ghi chú, để khách biết hỏi trợ lý được gì. */
-  publicView(o, officers, staff = false) {
+  /** pics: ảnh, PDF khách được xem, xem GuestFiles.open(). Không có tên người đăng, ghi chú, quy trình phí. staff: kèm mã đơn, chỉ cho cán bộ bên Châu Âu. topics: tên các mục có trong ghi chú, để khách biết hỏi trợ lý được gì. */
+  publicView(o, officers, staff = false, pics = this.picsOf([o.id]).get(o.id)) {
     const closed = o.status === "closed" || (o.deadline && o.deadline < vnToday(this.now()));
     return {
       id: o.id, ...(staff ? { code: o.code } : {}), title: o.title, country: o.country, city: o.city, industry: o.industry, employer: o.employer, status: closed ? "closed" : o.urgent ? "urgent" : "open", closed_as: !closed ? "" : o.status === "closed" && !o.closed_reason ? "Đã tuyển xong" : "Hết hạn",
       gender: o.gender, total_slots: o.total_slots, age_min: o.age_min, age_max: o.age_max, height_male: o.height_male, height_female: o.height_female, weight_male: o.weight_male, weight_female: o.weight_female, experience_required: tri(o.experience_required), couple_friendly: tri(o.couple_friendly),
       salary_min: o.salary_min, salary_max: o.salary_max, currency: o.currency, salary_note: o.salary_note, hours_text: o.hours_text, overtime_text: o.overtime_text, housing_text: o.housing_text, meal_text: o.meal_text, flight_text: o.flight_text, contract_text: o.contract_text, language_text: o.language_text,
       interview_type: o.interview_type, depart_text: o.depart_text, docs_text: o.docs_text, jobs_text: o.jobs_text, welfare_text: o.welfare_text, fee_text: o.fee_text, approval_no: o.approval_no, interview_date: o.interview_date, deadline: o.deadline, requirements: o.requirements, summary: o.summary, supplier: o.supplier,
-      officer: officers.get(o.officer_id) || null, published_at: o.published_at, topics: openEntries(o.ctv_note).map(e => e.label).filter(Boolean).slice(0, 8)
+      officer: officers.get(o.officer_id) || null, published_at: o.published_at, topics: openEntries(o.ctv_note).map(e => e.label).filter(Boolean).slice(0, 8), pics: pics || []
     };
   }
+  picsOf(ids) { return this.guest ? this.guest.open(ids) : new Map(); }
   _live() { return this.db.all("SELECT * FROM eu_orders WHERE status='published' OR (status='closed' AND updated_at>=?) ORDER BY published_at DESC, id DESC", new Date(this.now() - 30 * 86400e3).toISOString()); }
   queryPublic({ staff = false } = {}) {
     const officers = this.users.officersForOrders(SIDE), rank = { urgent: 0, open: 1, closed: 2 };
-    return this._live().map(o => this.publicView(o, officers, staff)).sort((a, b) => rank[a.status] - rank[b.status] || String(b.published_at).localeCompare(String(a.published_at)));
+    const live = this._live(), pics = this.picsOf(live.map(o => o.id)); return live.map(o => this.publicView(o, officers, staff, pics.get(o.id) || [])).sort((a, b) => rank[a.status] - rank[b.status] || String(b.published_at).localeCompare(String(a.published_at)));
   }
   publicById(id, staff = false) { const o = this.byId(id); return o && ["published", "closed"].includes(o.status) ? this.publicView(o, this.users.officersForOrders(SIDE), staff) : null; }
   /** Đơn đang sửa sẽ hiện ra thế nào với khách nếu đăng ngay lúc này. Chỉ tính rồi trả về, không ghi gì. */
   asGuest(data) {
     const cur = this.byId(data.id), at = this._iso(), next = cleanInput(Object.fromEntries(FIELDS.filter(k => data[k] !== undefined).map(k => [k, data[k]])), { partial: true });
-    return this.publicView({ ...(cur || { id: 1, currency: "EUR" }), ...next, ...(cur && cur.status === "published" ? {} : { status: "published", closed_reason: "", published_at: at }) }, this.users.officersForOrders(SIDE));
+    return this.publicView({ ...(cur || { id: 1, currency: "EUR" }), ...next, ...(cur && cur.status === "published" ? {} : { status: "published", closed_reason: "", published_at: at }) }, this.users.officersForOrders(SIDE), false, cur ? undefined : []);
   }
   /** Ghi chú gửi cộng tác viên của đơn đang hiện với khách, chỉ trợ lý gọi. */
   noteOf(id) { const o = this.byId(id); return o && ["published", "closed"].includes(o.status) ? openEntries(o.ctv_note) : []; }

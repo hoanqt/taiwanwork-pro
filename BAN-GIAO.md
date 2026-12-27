@@ -118,6 +118,16 @@ Chủ dự án yêu cầu sáng 27/12/2026: đọc tin và tệp vào các ô c�
 - **Zalo:** hướng dẫn từng bước ở Lấy đơn, Nguồn đơn, Kết nối Zalo; bấm Quét là gọi hộp đồng bộ ngay, im 10 giây thì gọi lại, có nút Gọi lại ngay. Hộp này của Zalo chỉ hiện trên điện thoại, không hiện trên Zalo máy tính.
 - Đã thử bằng trình duyệt khổ 390, 1280, 1680 và Zalo giả. Chưa thử: Zalo thật, điện thoại thật, tốc độ đọc ảnh trên Mi 9T Pro. Chữ trong ảnh chụp mờ, nghiêng vẫn có thể đọc nhầm số, nên luôn so với tệp gốc trước khi đăng.
 
+## Khách tab Châu Âu xem cả chữ và ảnh, PDF của đơn (27/12/2026)
+Chủ dự án yêu cầu 07:24 ngày 27/12/2026: "hiện cả thông tin đơn hàng text và file ảnh thông tin đơn hàng trên web Châu Âu cho khách hàng xem... Có hiệu ứng chuyển để xem file ảnh, pdf". Chỉ làm ở tab Châu Âu của web hai tab; web chính và tab Đài Loan giữ nguyên.
+- **Khách, điện thoại:** đầu trang đơn có hai nút Thông tin, Ảnh đơn hàng; bấm hoặc vuốt ngang là chuyển. Thẻ đơn ngoài danh sách có ảnh nhỏ, bấm là vào thẳng phần ảnh. Bấm ảnh thì xem toàn màn hình: vuốt sang trang, chụm hai ngón hay chạm hai lần để phóng to, vuốt xuống để đóng, lưu ảnh về máy. **Máy tính:** chữ bên trái, ảnh bên phải, thấy cùng lúc.
+- Phần chữ gọn lại: ô nào tin chưa nêu thì gom vào một dòng "Đang cập nhật" ở cuối.
+- **Cán bộ:** mở đơn, cột Tin gốc, ảnh: mỗi tệp ghi rõ khách có đang xem được không, có nút Cho khách xem, Ẩn với khách, Bỏ khỏi đơn, và nút Đính kèm ảnh, PDF cho đơn nhập tay. Khung Như khách xem hiện đúng cả phần ảnh.
+- Tệp có phí, tiền cọc, hoa hồng, số điện thoại lạ, tên công ty khác, chữ mờ, hoặc chứa nhiều đơn thì web giữ lại, chờ cán bộ xem. Web không nhận ra logo. Word, Excel thì khách không xem được, phải lưu thành PDF.
+- Đơn đang đăng từ trước: sau khi lên bản mới, web tự làm ảnh lần lượt, phải đọc lại chữ trong từng tệp nên trên Mi 9T Pro có thể mất vài phút mỗi tệp.
+- Sửa kèm: bảng có cột số thứ tự (đơn Slovakia) trước đây đọc ra tên "4 Nội dung công việc"; nay đọc đúng, đơn cũ phải mở ra bấm Đọc lại từ tệp gốc.
+- Đã thử bằng trình duyệt khổ 320, 390, 768, 1366, 1500 với ảnh đơn thật. Chưa thử: điện thoại thật, iPhone.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **TaiwanWork** (khách, cài từ trang chủ) và **TW Quản lý** (cán bộ, cài từ `/admin.html`). Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
 Từ 26/12/2026 app tự nhận bản mới khi mở lại. App đang mở từ trước ngày đó phải đóng hẳn rồi mở lại một lần. Cán bộ xem được bản đang dùng ở Tài khoản của tôi. Tên và biểu tượng app trên iPhone chỉ đổi khi cài lại. Chưa thử phần tự nhận bản mới trên iPhone, Android thật.
