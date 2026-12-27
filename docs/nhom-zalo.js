@@ -24,19 +24,25 @@ window.TWNhomZalo = T => {
    */
   function frame(el, ok, { changed = () => {} } = {}) {
     let z = null, was = null, t = null, pick = false; const can = may("zalo.connect"), here = TWApp.phone(), url = T.side() === "chau_au" ? "/admin/eu/zalo" : "/admin/zalo";
+    // Zalo chỉ nhận mã khi quét bằng camera từ một màn hình khác, không nhận ảnh đã lưu. Chỉ có một điện thoại thì cho máy khác hiện mã, xem trang /ma.
+    const at = `${location.host}${location.pathname.replace(/\/[^/]*$/, "")}/ma`, spaced = c => `${c.slice(0, 3)} ${c.slice(3)}`;
+    const second = () => {
+      const m = z.screen; if (!m) return ""; if (!m.code) return `<p class="ma-on" role="status">${m.open ? "Máy kia đang hiện mã. Mở Zalo trên điện thoại này và quét." : "Máy kia đã đóng trang hiện mã."}</p><button class="btn btn-outline btn-sm" data-act="zscreen">Lấy số mới cho máy khác</button>`;
+      return `<div class="ma-so"><span>Mở trang <strong>${esc(at)}</strong></span><span>rồi nhập số <strong class="so">${spaced(m.code)}</strong></span></div><button class="btn btn-outline btn-sm" data-act="zsend">Gửi link sang máy khác</button>`;
+    };
     const qr = l => {
-      const img = `<img class="qr" src="${esc(l.qr)}" alt="Mã QR đăng nhập Zalo">`, late = '<p class="muted">Mã dùng được khoảng một phút rưỡi, hết hạn thì bấm Lấy mã mới.</p>';
-      return here ? `<div class="same"><strong>Nick Zalo nằm trên chính điện thoại này</strong><ol class="ins-steps"><li><button class="btn btn-brand btn-sm" data-act="saveqr">Lưu ảnh mã QR</button></li><li>${openZalo("Mở Zalo")}</li><li>Trong Zalo bấm biểu tượng quét mã QR, chọn <strong>ảnh có sẵn</strong>, lấy ảnh vừa lưu.</li><li>Bấm <strong>Đăng nhập</strong>, rồi quay lại đây.</li></ol></div><div class="same"><strong>Nick Zalo nằm trên điện thoại khác</strong><p class="muted">Dùng Zalo trên máy đó quét thẳng mã này.</p>${img}</div>${late}`
-        : `<div class="zk-qr">${img}<div><ol class="ins-steps"><li>Mở nick Zalo muốn dùng trên điện thoại.</li><li>Bấm biểu tượng quét mã QR, quét mã này.</li><li>Bấm <strong>Đăng nhập</strong>.</li></ol>${late}</div></div>`;
+      const img = `<img class="qr" src="${esc(l.qr)}" alt="Mã QR đăng nhập Zalo">`, late = '<p class="muted">Mã hết hạn thì web tự đổi mã mới.</p>', scan = "Bấm biểu tượng quét mã QR ở góc trên, đưa camera vào mã";
+      return here ? `<div class="same"><strong>Nick Zalo nằm trên chính điện thoại này</strong><p class="muted">Zalo bắt quét bằng camera từ một màn hình khác, không nhận ảnh đã lưu. Mượn một máy bất kỳ để hiện mã, máy đó không cần đăng nhập.</p><ol class="ins-steps"><li>Trên máy tính hoặc điện thoại khác:${second()}</li><li>Trên điện thoại này, mở Zalo. ${scan} trên máy kia.</li><li>Bấm <strong>Đăng nhập</strong>, rồi quay lại đây.</li></ol></div><div class="same"><strong>Nick Zalo nằm trên điện thoại khác</strong><p class="muted">Dùng Zalo trên máy đó quét thẳng mã này.</p>${img}</div>${late}`
+        : `<div class="zk-qr">${img}<div><ol class="ins-steps"><li>Mở nick Zalo muốn dùng trên điện thoại.</li><li>${scan} này.</li><li>Bấm <strong>Đăng nhập</strong>.</li></ol>${late}</div></div><details class="zk-m"><summary>Hiện mã ở máy khác</summary>${second()}</details>`;
     };
     /** Phần chọn nick, mở ra khi bấm Đổi Zalo hoặc Nối Zalo. */
     const choose = (on, l) => {
       const past = z.past || [], busy = l && BUSY.includes(l.state), err = l && l.state === "error" && (on || pick) ? `<div class="warn bad"><span>${esc(l.message)}</span></div>` : "";
-      return `<div class="zk-l">${on ? `<p class="muted">Zalo ${name(z.account)} vẫn chạy tới khi nick mới vào xong. Nhóm, đơn và lịch sử giữ nguyên.</p>` : ""}${err}${busy ? `<p role="status"><strong>${esc(l.message)}</strong></p>${l.state === "waiting_qr" && l.qr ? qr(l) : ""}` : `${past.length ? `<h3>Nick đã dùng</h3>${past.map(a => `<div class="zk-c"><span>${name(a)}</span><div class="row"><button class="btn btn-brand btn-sm" data-act="zuse" data-id="${esc(a.uid)}">Dùng nick này</button><button class="btn btn-outline btn-sm" data-act="zforget" data-id="${esc(a.uid)}" data-n="${esc(a.name)}">Quên</button></div></div>`).join("")}<h3>Nick khác</h3>` : ""}<p class="muted">${RISK}</p>`}
-        <div class="row">${busy ? "" : `<button class="btn ${past.length ? "btn-outline" : "btn-brand"}" data-act="zqr">${err ? "Lấy mã mới" : "Quét mã QR"}</button>`}<button class="btn btn-outline" data-act="zstop">${on ? "Thôi, giữ nick cũ" : busy ? "Hủy" : "Đóng"}</button></div></div>`;
+      return `<div class="zk-l">${on ? `<p class="muted">Zalo ${name(z.account)} vẫn chạy tới khi nick mới vào xong. Nhóm, đơn và lịch sử giữ nguyên.</p>` : ""}${err}${busy ? `<p role="status"><strong>${esc(l.message)}</strong></p>${l.state === "waiting_qr" && l.qr ? qr(l) : ""}` : `${past.length ? `<h3>Nick đã dùng</h3>${past.map(a => `<div class="zk-c"><span>${name(a)}</span><div class="row"><button class="btn btn-brand btn-sm" data-act="zuse" data-id="${esc(a.uid)}">Dùng nick này</button><button class="btn btn-outline btn-sm" data-act="zforget" data-id="${esc(a.uid)}" data-n="${esc(a.name)}">Quên</button></div></div>`).join("")}<h3>Nick khác</h3>` : ""}<p class="muted">${RISK}</p>${here ? '<p class="muted">Đăng nhập trong app Zalo không tự nối sang web. Lần đầu dùng một nick thì phải quét mã QR.</p>' : ""}`}
+        <div class="row">${busy ? "" : `<button class="btn ${past.length ? "btn-outline" : "btn-brand"}" data-act="zqr">${err ? "Lấy mã mới" : past.length ? "Nối nick mới bằng mã QR" : "Quét mã QR"}</button>`}${on || busy || !past.length ? `<button class="btn btn-outline" data-act="zstop">${on ? "Thôi, giữ nick cũ" : busy ? "Hủy" : "Đóng"}</button>` : ""}</div></div>`;
     };
     const draw = () => {
-      const on = z.state === "connected", shared = z.shared === "on", wait = z.shared === "wait", l = z.swap || (on ? null : z), busy = l && BUSY.includes(l.state), open = can && (pick || busy || !!z.swap) && !(wait && !pick && !busy);
+      const on = z.state === "connected", shared = z.shared === "on", wait = z.shared === "wait", l = z.swap || (on ? null : z), busy = l && BUSY.includes(l.state), idle = !on && !busy && !shared && !wait && !z.has_saved_session && (z.past || []).length > 0, open = can && (pick || busy || !!z.swap || idle) && !(wait && !pick && !busy);
       const who = z.account ? `Zalo ${name(z.account)}` : "Zalo", btn = [], b = (a, t2, c = "btn-outline") => btn.push(`<button class="btn ${c}" data-act="${a}">${t2}</button>`), far = (t2, c) => btn.push(`<a class="btn ${c}" href="${other()}">${t2}</a>`);
       const [cls, head, sub] = on ? ["on", who, `Đang nhận tin nhóm.${z.heard && z.heard.last_at ? ` Tin gần nhất ${ago(z.heard.last_at)}.` : ""}${shared ? ` Dùng chung nick của ${esc(KIA)}.` : z.shared === "lend" ? ` ${esc(KIA[0].toUpperCase() + KIA.slice(1))} cũng dùng nick này.` : ""}`]
         : busy ? ["wait", z.state === "connecting" && z.account ? `Đang nối lại ${who}` : "Đang nối Zalo", esc(z.state === "connecting" ? "Chờ một lát." : "Làm theo các bước dưới.")]
@@ -50,25 +56,24 @@ window.TWNhomZalo = T => {
     };
     const tick = async () => {
       clearTimeout(t); const got = await api("GET", url).catch(() => null); if (!ok() || !el.isConnected) return; clearTimeout(t);
-      if (got) { z = got; const now = `${z.state === "connected"} ${z.state === "connected" ? z.account.uid : ""}`, moved = was !== null && was !== now; if (moved && z.state === "connected") pick = false; was = now; draw(); if (moved) changed(z); }
+      if (got) { const swapped = z && z.swap && !got.swap; z = got; const now = `${z.state === "connected"} ${z.state === "connected" ? z.account.uid : ""}`, moved = was !== null && was !== now; if ((moved || swapped) && z.state === "connected") pick = false; was = now; draw(); if (moved) changed(z); }
       t = setTimeout(tick, got && (z.swap || BUSY.includes(z.state)) ? 1500 : got && z.state === "connected" ? 10000 : 4000);
     };
     const now = async p => { await p; await tick(); };
-    // iPhone lưu ảnh qua bảng Chia sẻ. Android tải thẳng về, ảnh nằm trong thư viện.
-    const saveqr = async () => {
-      const bin = atob(($("img.qr", el)?.src || "").split(",")[1] || ""), file = new File([Uint8Array.from(bin, c => c.charCodeAt(0))], "ma-qr-zalo.png", { type: "image/png" });
-      if (TWApp.ios && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* bấm hủy */ } return; }
-      const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast("Đã lưu ảnh mã QR. Giờ bấm Mở Zalo.");
+    const send = async () => {
+      if (!z.screen || !z.screen.code) return; const url = `${location.protocol}//${at}#${z.screen.code}`;
+      if (navigator.share && here) { try { await navigator.share({ title: "Hiện mã QR để nối Zalo", url }); } catch { /* bấm hủy */ } return; }
+      try { await navigator.clipboard.writeText(url); toast("Đã sao chép link. Mở link này trên máy khác, dùng được một lần."); } catch { toast(`Mở ${at} trên máy kia rồi nhập số ${spaced(z.screen.code)}.`); }
     };
     const getQr = async () => { pick = true; await now(api("POST", "/admin/zalo/qr")); el.scrollIntoView({ block: "nearest" }); }, both = () => (z && z.shared === "lend" ? "Cả hai web" : "Web");
     const acts = {
       // Chưa dùng nick nào khác thì đi thẳng tới mã QR, khỏi bấm thêm lần nữa.
-      saveqr, zqr: getQr, zopen: async () => { if (!(z.past || []).length) return getQr(); pick = true; draw(); }, zagain: () => now(api("POST", "/admin/zalo/reconnect")),
+      zsend: send, zscreen: () => now(api("POST", "/admin/zalo/screen")), zqr: getQr, zopen: async () => { if (!(z.past || []).length) return getQr(); pick = true; draw(); }, zagain: () => now(api("POST", "/admin/zalo/reconnect")),
       zstop: async () => { pick = false; if (z.swap || BUSY.includes(z.state)) return now(api("POST", "/admin/zalo/qr/cancel")); draw(); },
       zuse: d => { pick = true; return now(api("POST", "/admin/zalo/past", { uid: d.id })); },
       zforget: d => { confirmBox(`Quên nick ${d.n}?`, "Web xóa phiên đăng nhập đã lưu của nick này. Muốn dùng lại thì quét mã QR.", "Quên nick", () => now(api("DELETE", `/admin/zalo/past/${encodeURIComponent(d.id)}`))); },
-      zoff: () => { confirmBox(`Thoát Zalo${z.account ? ` ${z.account.name}` : ""}?`, `${both()} ngừng lấy tin mới và quên phiên đăng nhập này. Nhóm, đơn và lịch sử giữ nguyên, nối nick nào vào cũng dùng tiếp được. Muốn đổi sang nick khác thì bấm Đổi Zalo, không cần thoát trước.`, "Thoát Zalo", () => now(api("POST", "/admin/zalo/disconnect"))); },
-      zshare: () => { confirmBox(`Dùng chung Zalo của ${KIA}?`, `Web này quên nick riêng và đọc tin qua nick đang nối ở ${KIA}. Nhóm nào nick đó không tham gia thì không có tin mới. Đơn đã lấy giữ nguyên.`, "Dùng chung", () => now(api("POST", "/admin/zalo/disconnect"))); }
+      zoff: () => { confirmBox(`Thoát Zalo${z.account ? ` ${z.account.name}` : ""}?`, `${both()} ngừng lấy tin mới. Nhóm, đơn và lịch sử giữ nguyên. Web vẫn nhớ nick này, muốn vào lại chỉ cần bấm Dùng nick này. Muốn đổi sang nick khác thì bấm Đổi Zalo, không cần thoát trước.`, "Thoát Zalo", f => now(api("POST", "/admin/zalo/disconnect", { forget: !!val(f, "quen") })), '<label class="check"><input type="checkbox" name="quen"> <span>Quên luôn nick này, lần sau phải quét mã QR</span></label>'); },
+      zshare: () => { confirmBox(`Dùng chung Zalo của ${KIA}?`, `Web này thôi dùng nick riêng và đọc tin qua nick đang nối ở ${KIA}. Nhóm nào nick đó không tham gia thì không có tin mới. Đơn đã lấy giữ nguyên.`, "Dùng chung", () => now(api("POST", "/admin/zalo/disconnect"))); }
     };
     return { acts, tick };
   }

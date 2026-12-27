@@ -48,7 +48,7 @@ function createApp(s, { other = null } = {}) {
   const limits = {
     chat: new RateLimiter({ max: 150, windowMs: 60e3 }), staffChat: new RateLimiter({ max: 60, windowMs: 60e3 }), files: new RateLimiter({ max: 120, windowMs: 10 * 60e3 }), contact: new RateLimiter({ max: 150, windowMs: 10 * 60e3 }),
     lead: new RateLimiter({ max: 40, windowMs: 60 * 60e3 }), leadPhone: new RateLimiter({ max: 6, windowMs: 24 * 60 * 60e3 }), leadAll: new RateLimiter({ max: 400, windowMs: 60 * 60e3 }),
-    apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), claude: new RateLimiter({ max: 20, windowMs: 15 * 60e3 })
+    apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), screen: new RateLimiter({ max: 12, windowMs: 15 * 60e3 }), claude: new RateLimiter({ max: 20, windowMs: 15 * 60e3 })
   };
   const limit = (name, key) => { const l = limits[name]; if (l.blocked(key)) throw new AppError(429, "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMIT"); l.hit(key); };
 
@@ -325,6 +325,10 @@ function createApp(s, { other = null } = {}) {
   route("GET", "/admin/zalo", "scan.view", req => zalo.status({ withQr: can(req.user.role, "zalo.connect") }));
   route("POST", "/admin/zalo/qr", "zalo.connect", req => zalo.startQr(req.user));
   route("POST", "/admin/zalo/qr/cancel", "zalo.connect", () => { zalo.cancelQr(); return zalo.status(); });
+  // Máy thứ hai hiện mã QR (trang /ma): nhập số do Super Admin lấy thì được xem mã của đúng lượt nối đó, không xem được gì khác.
+  route("POST", "/admin/zalo/screen", "zalo.connect", () => { zalo.screen.renew(); return zalo.status({ withQr: true }); });
+  route("POST", "/public/zalo-screen", "public", req => { limit("screen", req.ip); return { key: zalo.screen.enter(str(req.body?.code)) }; });
+  route("POST", "/public/zalo-screen/view", "public", req => zalo.screenView(str(req.body?.key)));
   // Zalo đã dùng trước đây: nối lại không phải quét mã, hoặc bảo web quên hẳn.
   route("POST", "/admin/zalo/past", "zalo.connect", req => zalo.usePast(req.user, str(req.body?.uid)));
   route("DELETE", "/admin/zalo/past/:uid", "zalo.connect", req => { zalo.forgetPast(req.user, req.params.uid); return zalo.status({ withQr: true }); });
@@ -332,7 +336,7 @@ function createApp(s, { other = null } = {}) {
   route("GET", "/admin/zalo/phone-sync", "scan.view", () => zalo.phoneStatus());
   route("POST", "/admin/zalo/phone-sync", "groups.manage", (req, res) => { const r = zalo.syncPhone(req.user, req.body?.days); res.status(202); return r; });
   route("POST", "/admin/zalo/phone-sync/again", "groups.manage", req => zalo.callAgain("dai_loan", { opening: req.body?.opening === true }));
-  route("POST", "/admin/zalo/disconnect", "zalo.connect", req => { zalo.disconnect(req.user); return zalo.status(); });
+  route("POST", "/admin/zalo/disconnect", "zalo.connect", req => { zalo.disconnect(req.user, { forget: req.body?.forget === true }); return zalo.status({ withQr: true }); });
 
   // ===== Quét đơn =====
   route("POST", "/admin/scans/estimate", "scan.run", req => scanner.estimate(req.body?.group_ids));
@@ -437,6 +441,7 @@ function createApp(s, { other = null } = {}) {
   // Tin chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở ô dán tin, máy chủ không đọc nội dung.
   app.post("/admin.html", (_req, res) => res.redirect(303, `${web.base}/admin.html#dan-tin`));
   app.get("/admin.html", (_req, res) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(false) }).type("html").send(linked(pageFile("admin.html"))));
+  app.get("/ma", (_req, res) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(false), "X-Robots-Tag": "noindex" }).type("html").send(linked(pageFile("ma.html"))));
   app.get("/quan-tri", (_req, res) => res.redirect(`${web.base}/admin.html`));
   // Web hai tab đang tắt với khách thì về web chính. Cán bộ vẫn vào trang quản trị được.
   if (two) app.get(["/", "/index.html", "/don/:id", "/chau-au", "/chau-au/don/:id"], (_req, res, next) => (euOn() ? next() : res.redirect(302, "/")));

@@ -205,22 +205,38 @@ class ZcaSession {
   stop() { clearInterval(this.watch); try { this.api.listener.stop(); } catch { /* đã dừng */ } }
 }
 
-class ZcaAdapter {
-  constructor() { this.abortQr = null; }
+/** Mỗi mã chỉ sống 100 giây. Người quét đang cầm điện thoại khác nên không bấm lấy mã mới được: web tự đổi mã trong 10 phút. */
+const LOGIN_MS = 10 * 60e3, RETRY_MS = 2000, DROPS = 5;
+/** Đường truyền đứt lúc chờ quét. Thư viện coi đó là hỏng cả lượt đăng nhập, ở đây thì lấy mã khác rồi chờ tiếp. */
+const DROPPED = /Cannot get (scan|confirm) result|Cannot get API login version|Unable to generate QRCode|fetch failed|terminated|socket|network/i;
+/** Zalo trả mã này sau lần quét đầu khi nick đòi quét thêm mã thứ hai. */
+const NEED_SECOND = 4;
 
-  async loginQr({ onQr, onScanned, onExpired, onDeclined }) {
-    let credentials = null;
-    const api = await new Zalo(QUIET).loginQR({}, ev => {
-      if (ev.type === QR.QRCodeGenerated) { this.abortQr = ev.actions.abort; onQr(`data:image/png;base64,${ev.data.image}`); }
-      else if (ev.type === QR.QRCodeScanned) onScanned(ev.data.display_name);
-      else if (ev.type === QR.QRCodeExpired) { onExpired(); ev.actions.abort(); }
-      else if (ev.type === QR.QRCodeDeclined) { onDeclined(); ev.actions.abort(); }
-      else if (ev.type === QR.GotLoginInfo) credentials = { cookie: ev.data.cookie, imei: ev.data.imei, userAgent: ev.data.userAgent };
-    });
-    this.abortQr = null;
-    return new ZcaSession(api, credentials);
+class ZcaAdapter {
+  constructor() { this.job = null; }
+
+  async loginQr({ onQr, onScanned, onExpired, onDeclined, onSecond = () => {} }) {
+    this.cancelQr(); const job = this.job = { off: false, abort: null }, until = Date.now() + (this.loginMs ?? LOGIN_MS);
+    for (let drops = 0; ;) {
+      let credentials = null, final = false; const end = (tell, ev) => { final = true; tell(); ev.actions.abort(); };
+      try {
+        const api = await new Zalo(QUIET).loginQR({}, ev => {
+          if (ev.type === QR.QRCodeGenerated) { job.abort = ev.actions.abort; if (job.off) ev.actions.abort(); else onQr(`data:image/png;base64,${ev.data.image}`); }
+          else if (job.off) { if (ev.actions) ev.actions.abort(); }
+          else if (ev.type === QR.QRCodeScanned) { if (Number(ev.data.status) === NEED_SECOND) end(onSecond, ev); else onScanned(ev.data.display_name); }
+          else if (ev.type === QR.QRCodeExpired) { if (Date.now() < until) ev.actions.retry(); else end(onExpired, ev); }
+          else if (ev.type === QR.QRCodeDeclined) end(onDeclined, ev);
+          else if (ev.type === QR.GotLoginInfo) credentials = { cookie: ev.data.cookie, imei: ev.data.imei, userAgent: ev.data.userAgent };
+        });
+        if (this.job === job) this.job = null;
+        return new ZcaSession(api, credentials);
+      } catch (err) {
+        if (job.off || final || credentials || !DROPPED.test(err.message) || ++drops > DROPS || Date.now() > until) throw err;
+        await new Promise(r => setTimeout(r, this.retryMs ?? RETRY_MS)); if (job.off) throw err;
+      }
+    }
   }
-  cancelQr() { if (this.abortQr) { this.abortQr(); this.abortQr = null; } }
+  cancelQr() { const job = this.job; this.job = null; if (job) { job.off = true; if (job.abort) job.abort(); } }
 
   async restore(credentials) { return new ZcaSession(await new Zalo(QUIET).login(credentials), credentials); }
 }

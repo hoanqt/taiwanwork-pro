@@ -147,13 +147,20 @@ Chủ dự án yêu cầu 12:34 ngày 27/12/2026: phần thoát, đăng nhập Z
 - Đã thử bằng trình duyệt khổ 320, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** Zalo thật, đổi giữa hai nick thật (mã chung của nhóm lấy từ Zalo chưa thấy ngoài thực tế), ảnh trong nhóm thật, tốc độ trên Mi 9T Pro.
 - Quay về bản trước: `node scripts/dong-bo.js quay-ve ban-luu-2026-12-27-6`.
 
+## Đăng nhập Zalo mới từ điện thoại (chiều 27/12/2026)
+Chủ dự án báo 14:02 ngày 27/12/2026: thoát Zalo cũ rồi không đăng nhập được Zalo mới trên điện thoại; 14:11 yêu cầu "giảm bớt các yêu cầu đăng nhập phức tạp". Từ lúc đó cả hai web không nối Zalo nào.
+- **Nguyên nhân:** hướng dẫn cũ bảo lưu ảnh mã QR rồi chọn ảnh có sẵn trong Zalo. Zalo từ chối cách này: "QR đăng nhập trên máy tính cần được quét trực tiếp bằng camera điện thoại. (18020)". Đăng nhập trong app Zalo cũng không tự nối sang web.
+- **Đã sửa, cả hai web:** bỏ nút lưu ảnh. Khung Zalo trên điện thoại hiện địa chỉ `/ma` và 6 số; mở trên máy tính hay điện thoại khác, nhập số là có mã QR lớn để quét, máy đó không cần đăng nhập. Mã hết hạn thì tự đổi. Thoát vẫn nhớ nick, vào lại chỉ bấm "Dùng nick này"; nhớ tối đa 5 nick.
+- Chưa làm được: nick Zalo có "thiết bị tin cậy" thì Zalo đòi quét thêm mã thứ hai, `zca-js` 2.4.0 không có bước này. Web báo rõ và mời dùng nick khác.
+- Đã thử bằng trình duyệt khổ 320, 360, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** quét bằng Zalo thật, điện thoại thật.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **TaiwanWork** (khách, cài từ trang chủ) và **TW Quản lý** (cán bộ, cài từ `/admin.html`). Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
 Từ 26/12/2026 app tự nhận bản mới khi mở lại. App đang mở từ trước ngày đó phải đóng hẳn rồi mở lại một lần. Cán bộ xem được bản đang dùng ở Tài khoản của tôi. Tên và biểu tượng app trên iPhone chỉ đổi khi cài lại. Chưa thử phần tự nhận bản mới trên iPhone, Android thật.
 
 ## Chưa xác nhận trên thật
 - **Lấy tin cũ 1-3 ngày từ điện thoại:** bộ giải mã đã chạy được, nhưng chưa lần nào đồng bộ trọn vẹn. Lần 1 điện thoại chưa bấm kịp, lần 2 Zalo không đáp (`Request timed out (cmd 590)`), lần 3 (12:29 ngày 26/12) điện thoại im lặng hết 3 phút. Lần 3 bấm trên máy Mi 9T Pro; nhiều khả năng Zalo đang nối với web nằm trên điện thoại khác, chưa xác nhận được. Đã sửa: hiện tên Zalo đang nối, im 25 giây thì gọi lại (tổng khoảng 4 phút), nối Zalo khác ngay ở trang Quét đơn. Cách thử: Quản trị → Lấy đơn → Lấy thêm tin của những ngày trước, mở đúng Zalo đang nối rồi bấm **Đồng bộ ngay**. Phần này nay không bắt buộc, web tự lấy tin mới. Lỗi thì nhật ký ghi `đã gọi N lần, điện thoại báo: ...`: "không gì cả" là không tới được điện thoại, có `transfer_status:2` là Zalo chạy ngầm, `:3` là đã hiện hộp hỏi.
-- Nút mở Zalo trên Android dạng `intent://` và đăng nhập Zalo bằng ảnh mã QR lưu sẵn trên cùng điện thoại: chưa thử trên máy thật.
+- Nút mở Zalo trên Android dạng `intent://`: trên máy thật ngày 27/12/2026 nhảy sang Google Play; đã đổi cách ghi địa chỉ, chưa thử lại. Nút này nay chỉ còn ở phần lấy tin cũ.
 - Tự lấy tin cũ ngay lúc quét mã QR đăng nhập Zalo.
 - Micro của trợ lý và việc cài app trên iPhone, Android thật.
 

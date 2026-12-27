@@ -46,6 +46,50 @@ test("Đổi tài khoản Zalo: nhóm được nhận ra bằng mã chung, trùn
   // Quên nick, thoát Zalo: phiên đã lưu mất hẳn, nhóm và đơn còn nguyên.
   z = (await w.call("GET", "/admin/zalo", { as: "sa" })).data; assert.deepEqual(z.past.map(x => x.uid), ["z2"]); await w.call("DELETE", "/admin/zalo/past/z2", { as: "sa" }); assert.equal(w.sys.settings.getRaw("zalo_past"), null); assert.equal((await w.call("POST", "/admin/zalo/past", { as: "sa", body: { uid: "z2" } })).status, 404);
   await w.call("POST", "/admin/zalo/disconnect", { as: "sa" }); g = await w.groups(); assert.ok(g.groups.every(x => x.state === "zalo")); assert.equal((await w.orders()).length, 4); assert.equal(w.sys.settings.getRaw("zalo_session"), null);
+  // Thoát thì web vẫn nhớ nick, bấm một cái là vào lại. Chọn quên luôn thì phiên mất hẳn.
+  z = (await w.call("GET", "/admin/zalo", { as: "sa" })).data; assert.deepEqual([z.state, z.past.map(x => x.uid)], ["disconnected", ["z1"]]); assert.doesNotMatch(w.sys.settings.getRaw("zalo_past"), /bi-mat-cookie|Nick Một/);
+  assert.equal((await w.call("POST", "/admin/zalo/past", { as: "sa", body: { uid: "z1" } })).status, 200); await doi("vào lại nick vừa thoát", () => w.sys.zalo.connected); assert.deepEqual((await w.call("GET", "/admin/zalo", { as: "sa" })).data.past, []);
+  // Đang mất kết nối mà thoát cũng nhớ được, lấy từ phiên đã lưu.
+  w.zalo.restoreFails = true; w.zalo.session.h.onClosed("duplicate"); assert.equal(w.sys.zalo.connected, false); await w.call("POST", "/admin/zalo/disconnect", { as: "sa" }); assert.deepEqual((await w.call("GET", "/admin/zalo", { as: "sa" })).data.past.map(x => x.uid), ["z1"]); w.zalo.restoreFails = false;
+  await w.call("POST", "/admin/zalo/past", { as: "sa", body: { uid: "z1" } }); await doi("vào lại lần nữa", () => w.sys.zalo.connected); await w.call("POST", "/admin/zalo/disconnect", { as: "sa", body: { forget: true } }); assert.equal(w.sys.settings.getRaw("zalo_past"), null); assert.equal(w.sys.settings.getRaw("zalo_session"), null);
+});
+
+test("Máy thứ hai hiện mã QR: chỉ người được nối Zalo thấy số, số dùng một lần, máy kia không thấy gì ngoài mã", async t => {
+  const w = await moWeb(t); w.zalo.autoLogin = false; const view = key => w.call("POST", "/public/zalo-screen/view", { body: { key } }), enter = code => w.call("POST", "/public/zalo-screen", { body: { code } }), st = async (as = "sa") => (await w.call("GET", "/admin/zalo", { as })).data;
+  assert.equal((await enter("000000")).status, 404, "chưa ai nối Zalo thì không có số nào đúng"); assert.equal((await w.call("POST", "/admin/zalo/screen", { as: "ql" })).status, 403);
+  await w.call("POST", "/admin/zalo/qr", { as: "sa" }); let z = await st(); assert.match(z.screen.code, /^\d{6}$/); assert.equal(z.screen.open, false); assert.equal((await st("ql")).screen, null, "quản lý không thấy số");
+  const wrong = z.screen.code === "111111" ? "222222" : "111111"; assert.equal((await enter(wrong)).status, 404);
+  const e = await enter(`${z.screen.code.slice(0, 3)} ${z.screen.code.slice(3)}`); assert.equal(e.status, 200); assert.equal((await enter(z.screen.code)).status, 404, "số chỉ dùng một lần");
+  let v = (await view(e.data.key)).data; assert.deepEqual(Object.keys(v).sort(), ["qr", "state"]); assert.equal(v.state, "waiting_qr"); assert.match(v.qr, /^data:image/); z = await st(); assert.deepEqual(z.screen, { code: null, open: true }); assert.equal((await view("sai")).status, 410);
+  // Lấy số mới cho máy khác thì máy cũ thôi thấy mã.
+  z = (await w.call("POST", "/admin/zalo/screen", { as: "sa" })).data; assert.equal((await view(e.data.key)).status, 410); const e2 = await enter(z.screen.code); w.zalo.finish(); await doi("nối xong", () => w.sys.zalo.connected && w.sys.zalo.settings.getRaw("zalo_login_at"));
+  await doi("máy kia báo xong", () => w.sys.zalo.screen.it && w.sys.zalo.screen.it.done); v = (await view(e2.data.key)).data; assert.deepEqual(v, { state: "connected" }); assert.equal((await st()).screen, null);
+  // Hủy lượt nối thì máy kia cũng thôi, và nối lại phải có số khác.
+  await w.call("POST", "/admin/zalo/qr", { as: "sa" }); z = await st(); const e3 = await enter(z.screen.code); await w.call("POST", "/admin/zalo/qr/cancel", { as: "sa" }); assert.equal((await view(e3.data.key)).status, 410);
+  const page = await fetch(`${w.root}/ma`), html = await page.text(); assert.equal(page.status, 200); assert.match(page.headers.get("content-security-policy"), /script-src 'self';/); assert.match(html, /ma\.js\?v=/);
+});
+
+test("Số hiện mã hết hạn, sai nhiều lần thì bỏ; lấy lại mã QR thì máy đang xem không phải nhập số nữa", () => {
+  const { QrScreen } = require("../server/zalo/screen"); let now = 1e6; const s = new QrScreen({ now: () => now });
+  s.start(); const key = s.enter(s.info().code); s.start(); assert.equal(s.check(key), false); now += 9000; assert.equal(s.info().open, false); now += 15 * 60e3; assert.throws(() => s.check(key), /đã kết thúc/); assert.equal(s.info(), null);
+  s.start(); const code = s.info().code; for (let i = 0; i < 40; i++) assert.throws(() => s.enter(code === "123456" ? "654321" : "123456"), /không đúng/); assert.throws(() => s.enter(code), /không đúng/);
+});
+
+test("Mã QR Zalo hết hạn hay đứt mạng thì web tự lấy mã khác; nick đòi quét mã thứ hai thì báo rõ, không treo", async () => {
+  const zca = require("zca-js"), { ZcaAdapter } = require("../server/zalo/zca-adapter"), E = zca.LoginQRCallbackEventType, real = zca.Zalo.prototype.loginQR; let play;
+  // Giống thư viện: retry() bắt đầu lượt mới, abort() làm hỏng lượt đang chờ.
+  zca.Zalo.prototype.loginQR = function (_o, cb) { return new Promise((ok, no) => { play(cb, { retry: () => ok(this.loginQR(_o, cb)), abort: () => no(new Error("QR login aborted")) }, ok, no); }); };
+  const run = (steps, set = {}) => { const a = Object.assign(new ZcaAdapter(), { retryMs: 1 }, set), seen = []; let n = 0; play = (...x) => setImmediate(() => steps[n++](...x)); const on = k => v => seen.push(k === "qr" ? v.slice(-2) : k); return { a, seen, done: a.loginQr({ onQr: on("qr"), onScanned: on("quet"), onExpired: on("het"), onDeclined: on("tu-choi"), onSecond: on("hai") }) }; };
+  const qr = name => (cb, x) => cb({ type: E.QRCodeGenerated, data: { image: name }, actions: x }), late = name => (cb, x) => { qr(name)(cb, x); cb({ type: E.QRCodeExpired, data: null, actions: x }); };
+  const good = name => (cb, x, ok) => { qr(name)(cb, x); cb({ type: E.QRCodeScanned, data: { display_name: "Thử" }, actions: x }); cb({ type: E.GotLoginInfo, data: { cookie: [], imei: "i", userAgent: "u" }, actions: null }); ok({}); };
+  try {
+    let r = run([late("m1"), (cb, x, _ok, no) => { qr("m2")(cb, x); no(new Error("Cannot get scan result")); }, good("m3")]); assert.equal((await r.done).credentials.imei, "i"); assert.deepEqual(r.seen, ["m1", "m2", "m3", "quet"]);
+    r = run([late("m1")], { loginMs: 0 }); await assert.rejects(r.done); assert.deepEqual(r.seen, ["m1", "het"]);
+    r = run([(cb, x) => { qr("m1")(cb, x); cb({ type: E.QRCodeScanned, data: { status: 4 }, actions: x }); }]); await assert.rejects(r.done); assert.deepEqual(r.seen, ["m1", "hai"]);
+    r = run([(cb, x) => { qr("m1")(cb, x); cb({ type: E.QRCodeDeclined, data: {}, actions: x }); }]); await assert.rejects(r.done); assert.deepEqual(r.seen, ["m1", "tu-choi"]);
+    r = run([qr("m1")]); await new Promise(x => setTimeout(x, 10)); r.a.cancelQr(); await assert.rejects(r.done); assert.deepEqual(r.seen, ["m1"]);
+    r = run([(_cb, _x, _ok, no) => no(new Error("Đăng nhập thất bại"))]); await assert.rejects(r.done, /thất bại/); assert.deepEqual(r.seen, []);
+  } finally { zca.Zalo.prototype.loginQR = real; }
 });
 
 test("Nhóm của bên kia trùng tên hay trùng mã chung cũng không bị kéo sang bên này", async t => {
