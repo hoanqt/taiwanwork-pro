@@ -89,7 +89,7 @@ test("Web chính không có phần Châu Âu: không đường dẫn, không tê
     const get = async u => (await fetch(base + u, { headers: { authorization: `Bearer ${token}` } })).json(), meta = await get("/admin/meta"); assert.equal(meta.markets, null); assert.equal(meta.eu, null); assert.doesNotMatch(JSON.stringify(meta), /Cán Bộ Âu/); assert.equal((await fetch(`${base}/public/eu/orders`)).status, 404); assert.equal((await fetch(`${base}/admin/eu/orders`, { headers: { authorization: `Bearer ${token}` } })).status, 404);
     await assert.rejects(s.users.create(boss(s), { name: "Người Mới", phone: "0900000051", role: "recruiter", market: "chau_au", password: PASS }), /trang quản trị/); server.close(); server.closeAllConnections();
   } finally { await s.stop(); }
-  for (const f of ["admin.js", "admin.css", "don-hang.js", "don-dai-loan.js", "nap-don.js", "nguon-don.js", "so-don.js", "xem-tep.js", "xem-thu.js", "styles.css", "sw.js"]) assert.equal(...["public", "public-hai-ben"].map(d => fs.readFileSync(path.join(__dirname, "..", d, f), "utf8")), `${f}: trang quản trị hai web phải giống nhau, sửa một bên thì chép sang bên kia`);
+  for (const f of ["admin.js", "admin.css", "don-hang.js", "don-dai-loan.js", "nap-don.js", "nguon-don.js", "so-don.js", "xem-tep.js", "xem-thu.js", "nhom-zalo.js", "anh-don.js", "styles.css", "sw.js"]) assert.equal(...["public", "public-hai-ben"].map(d => fs.readFileSync(path.join(__dirname, "..", d, f), "utf8")), `${f}: trang quản trị hai web phải giống nhau, sửa một bên thì chép sang bên kia`);
   const read = f => fs.readFileSync(path.join(__dirname, "../public", f), "utf8"); assert.doesNotMatch(read("admin.html"), /quan-ly-au|hai-ben/); assert.ok(!fs.existsSync(path.join(__dirname, "../public/quan-ly-au.js")));
 });
 

@@ -279,7 +279,7 @@ function forget() { ME = {}; SAVED = []; SEEN = []; for (const k of ["hb_toi", B
 
 // ===== Các tấm mở chồng lên trang. Nút Quay lại của máy đóng tấm trên cùng, không thoát app. =====
 const OPEN = [];
-const CLOSERS = { detail: () => closeDetail(), "voice-sheet": () => closeVoice() };
+const CLOSERS = { detail: () => closeDetail(), "voice-sheet": () => closeVoice(), "anh-xem": () => closePic() };
 const isOpen = id => OPEN.includes(id);
 let LAST_FOCUS = null;
 function show(id) {

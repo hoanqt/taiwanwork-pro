@@ -6,17 +6,21 @@ const { cleanInput, vnToday } = require("./orders");
 const { wageWarning } = require("./agent/knowledge");
 const { AUTO } = require("./sources");
 const { apartKey, keepApart } = require("./duplicates");
+const { albums, nearMessages, HOLD_MS, MAX_SCAN_FILES, MAX_TRIES } = require("./group-files");
 
 const WINDOWS = { new: "Từ lần quét trước", "24h": "24 giờ qua", "7d": "7 ngày qua", "30d": "30 ngày qua" };
 const DAYS = { "24h": 1, "7d": 7, "30d": 30 };
 const RESULTS = ["published", "duplicate", "pending", "expired", "error"];
-const NO_MESSAGES = "Zalo không trả tin nào. Zalo chỉ cho đọc tin từ lúc web kết nối trở đi; tin cũ hơn thì bấm Lấy tin cũ từ điện thoại.";
+const NO_MESSAGES = "Không có tin mới. Zalo chỉ cho đọc tin từ lúc web kết nối trở đi.";
+const ORDER_TEXT = 40; // chữ đi kèm ảnh dài từ chừng này thì có thể là tin tuyển dụng
+const PIC_ITEM = 100; // đơn đọc từ ảnh đánh số từ đây, để không lẫn với đơn trong chữ chú thích của cùng tin
 const zero = () => ({ messages: 0, ignored: 0, images: 0, found: 0, published: 0, duplicate: 0, pending: 0, expired: 0, error: 0 });
 const tick = () => new Promise(r => setImmediate(r));
 
 class ScanService {
-  constructor({ db, audit, settings, orders, groups, zalo, now = Date.now, onLog = () => {}, onInfo = () => {} }) {
-    Object.assign(this, { db, audit, settings, orders, groups, zalo, now, onLog, onInfo });
+  /** intake: kho tệp và cách đọc chữ trong ảnh của bên Đài Loan, dùng cho ảnh gửi trong nhóm. */
+  constructor({ db, audit, settings, orders, groups, zalo, intake = null, now = Date.now, onLog = () => {}, onInfo = () => {} }) {
+    Object.assign(this, { db, audit, settings, orders, groups, zalo, intake, now, onLog, onInfo });
     this.live = null; this.promise = null;
     // Máy chủ tắt giữa chừng: lần quét đang dở được đánh dấu lại, phần đã xử lý vẫn giữ.
     const n = db.run("UPDATE scans SET status='interrupted', finished_at=?, message='Máy chủ khởi động lại khi đang quét' WHERE status='running'", new Date().toISOString()).changes;
@@ -38,7 +42,7 @@ class ScanService {
   rereadOrders() {
     if (Number(this.settings.getRaw("parser_version")) === PARSER_VERSION) return 0;
     let n = 0;
-    for (const o of this.db.all("SELECT * FROM orders WHERE source='zalo' AND status IN ('published','pending') AND raw_text<>''")) {
+    for (const o of this.db.all("SELECT * FROM orders WHERE source='zalo' AND intake='' AND status IN ('published','pending') AND raw_text<>''")) {
       try {
         const hand = this._handEdited(o), apart = this._splitAgain(o, hand); if (apart) Object.assign(o, apart.now);
         const row = this.orders.fill(cleanInput(parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() }))), next = { ...(apart ? apart.now : {}) }, before = {};
@@ -61,7 +65,7 @@ class ScanService {
       } catch (err) { this.onLog(`Đọc lại đơn ${o.code} lỗi:`, err.message); }
     }
     // Đơn đã lưu trữ: chỉ tính lại khóa trùng, để tin cũ đăng lại không tự lên web lần nữa.
-    for (const o of this.db.all("SELECT * FROM orders WHERE source='zalo' AND status='archived' AND raw_text<>''")) {
+    for (const o of this.db.all("SELECT * FROM orders WHERE source='zalo' AND intake='' AND status='archived' AND raw_text<>''")) {
       try { const p = parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() }); this.db.update("orders", { content_key: keepApart(o.content_key, contentKey({ ...this.orders.fill(cleanInput(p)), code: p.code || "", raw_text: o.raw_text })) }, "id=?", o.id); }
       catch (err) { this.onLog(`Tính lại khóa đơn ${o.code} lỗi:`, err.message); }
     }
@@ -92,7 +96,7 @@ class ScanService {
   }
 
   _history() {
-    const s = this.db.all("SELECT s.fetch_ms, s.process_ms, (SELECT COUNT(*) FROM scan_groups g WHERE g.scan_id=s.id) AS n_groups, (SELECT COALESCE(SUM(messages),0) FROM scan_groups g WHERE g.scan_id=s.id) AS n_msg FROM scans s WHERE status='done' ORDER BY id DESC LIMIT 5");
+    const s = this.db.all("SELECT s.fetch_ms, s.process_ms, (SELECT COUNT(*) FROM scan_groups g WHERE g.scan_id=s.id) AS n_groups, (SELECT COALESCE(SUM(messages),0) FROM scan_groups g WHERE g.scan_id=s.id) AS n_msg FROM scans s WHERE status='done' AND trigger<>'auto' ORDER BY id DESC LIMIT 5");
     const sum = k => s.reduce((t, r) => t + r[k], 0);
     if (!s.length || !sum("n_groups")) return null;
     return { perGroup: sum("fetch_ms") / sum("n_groups"), perMsg: sum("n_msg") ? sum("process_ms") / sum("n_msg") : 5, msgPerGroup: sum("n_msg") / sum("n_groups") };
@@ -112,28 +116,32 @@ class ScanService {
     return { groups: groups.length, estimated_ms: h ? Math.max(1000, Math.round(groups.length * (h.perGroup + h.msgPerGroup * h.perMsg))) : null };
   }
 
-  /** Trả về ngay; việc quét chạy nền nên đóng trang không làm mất tiến trình. */
-  start(actor, { group_ids, window = "new", trigger = "manual" } = {}) {
+  /**
+   * Trả về ngay; việc lấy đơn chạy nền nên đóng trang không làm mất tiến trình.
+   * trigger "auto": web tự lấy, mỗi ngày gom vào một dòng lịch sử. fetch false: chỉ đọc các tin đã nghe được, không hỏi Zalo.
+   */
+  start(actor, { group_ids, window = "new", trigger = "manual", fetch = true } = {}) {
     if (!WINDOWS[window]) throw new AppError(400, "Khoảng thời gian quét không hợp lệ.");
-    if (this.live) throw new AppError(409, "Đang có một lần quét chạy. Bạn có thể xem tiến độ của lần quét đó.", "SCAN_RUNNING");
+    if (this.live) throw new AppError(409, "Web đang lấy đơn rồi. Chờ xong lần này.", "SCAN_RUNNING");
     const groups = this._pick(group_ids);
-    if (!this.zalo.connected) throw new AppError(409, "Chưa kết nối Zalo nên không quét được. Super Admin vào mục Kết nối Zalo để quét mã QR.", "ZALO_NOT_CONNECTED");
-    const est = this.estimate(groups.map(g => g.id)).estimated_ms, autoPublish = this.settings.get("auto_publish");
-    let id;
+    if (fetch && !this.zalo.connected) throw new AppError(409, "Chưa kết nối Zalo nên không lấy được đơn. Nhờ Super Admin nối Zalo.", "ZALO_NOT_CONNECTED");
+    const auto = trigger === "auto", est = auto ? null : this.estimate(groups.map(g => g.id)).estimated_ms, autoPublish = this.settings.get("auto_publish"), old = auto ? this.db.get("SELECT * FROM scans WHERE trigger='auto' AND status<>'running' ORDER BY id DESC LIMIT 1") : null;
+    const today = old && vnToday(Date.parse(old.started_at)) === vnToday(this.now()) ? old : null; let id;
     try {
       id = this.db.tx(() => {
-        const sid = this.db.insert("scans", { status: "running", trigger, window, auto_publish: autoPublish, user_id: actor?.id || null, user_name: actor?.name || "Tự động", started_at: new Date(this.now()).toISOString(), estimated_ms: est });
-        groups.forEach((g, i) => this.db.insert("scan_groups", { scan_id: sid, group_id: g.id, group_name: g.name, position: i }));
+        if (today) this.db.update("scans", { status: "running", message: "", auto_publish: autoPublish }, "id=?", today.id);
+        const sid = today ? today.id : this.db.insert("scans", { status: "running", trigger, window, auto_publish: autoPublish, user_id: actor?.id || null, user_name: actor?.name || "Tự động", started_at: new Date(this.now()).toISOString(), estimated_ms: est });
+        groups.forEach((g, i) => { if (!today || !this.db.update("scan_groups", { status: "waiting", note: "" }, "scan_id=? AND group_id=?", sid, g.id)) this.db.insert("scan_groups", { scan_id: sid, group_id: g.id, group_name: g.name, position: i }); });
         if (actor) this.audit.write(actor, "Bắt đầu quét đơn", `Lần quét #${sid}`, null, { nhom: groups.map(g => g.name), khoang: WINDOWS[window] });
         return sid;
       });
-    } catch (err) { if (isUniqueError(err)) throw new AppError(409, "Đang có một lần quét chạy.", "SCAN_RUNNING"); throw err; }
-    this.live = { id, phase: "fetch", index: 0, groupName: groups[0].name, total: groups.length, fetched: 0, processed: 0, toProcess: 0, started: Date.now(), phaseStarted: Date.now(), cancel: false };
+    } catch (err) { if (isUniqueError(err)) throw new AppError(409, "Web đang lấy đơn rồi. Chờ xong lần này.", "SCAN_RUNNING"); throw err; }
+    const L = this.live = { id, auto, fetch, by: actor ? actor.name : AUTO, later: null, files: 0, phase: "fetch", index: 0, groupName: groups[0].name, total: groups.length, fetched: 0, processed: 0, toProcess: 0, started: Date.now(), phaseStarted: Date.now(), cancel: false };
     this.promise = this._run(id, groups, window, autoPublish).catch(err => {
       this.onLog("Quét lỗi:", err);
       this.db.update("scans", { status: "error", finished_at: new Date().toISOString(), message: "Lỗi hệ thống khi quét. Phần đã xử lý vẫn được giữ." }, "id=?", id);
       this.db.run("UPDATE scan_groups SET status='error' WHERE scan_id=? AND status IN ('waiting','fetching','fetched','processing')", id);
-    }).finally(() => { this.live = null; });
+    }).finally(() => { this.live = null; }).then(() => ({ later: L.later }));
     return this.view(id);
   }
 
@@ -156,21 +164,22 @@ class ScanService {
       setG(g, { status: "fetching" });
       const since = window === "new" ? (g.last_scan_at ? Date.parse(g.last_scan_at) - 3600e3 : now - this.settings.get("first_scan_days") * 86400e3) : now - DAYS[window] * 86400e3;
       const base = L.fetched; let note = "", failed = false, read = 0;
-      try {
-        const r = await this.zalo.fetchHistory(g.id, since, { onPage: n => { L.fetched = base + n; }, cancelled: () => L.cancel });
+      if (L.fetch) try {
+        const r = await this.zalo.fetchHistory(g, since, { onPage: n => { L.fetched = base + n; }, cancelled: () => L.cancel });
         read = r.read; seen.push(`${g.name}: Zalo trả ${r.raw} tin, đọc được ${r.read}, mới ${r.saved}`);
         if (r.raw && !r.read && !r.saved) note = `Zalo trả ${r.raw} tin nhưng không có tin nào trong khoảng thời gian đã chọn.`;
-        if (r.stop === "limit") note = "Nhóm có nhiều tin, chỉ đọc được phần mới nhất. Hãy quét thường xuyên hơn.";
+        if (r.stop === "limit") note = "Nhóm có nhiều tin, chỉ đọc được phần mới nhất. Hãy lấy đơn thường xuyên hơn.";
+        this.groups.setError(g.id);
       } catch (err) {
         this.onLog(`Tải tin nhóm ${g.name} lỗi:`, err.message); failed = true;
-        note = err.status ? err.message : "Zalo không trả tin cũ của nhóm này. Chỉ xử lý được tin nhận trực tiếp từ lúc kết nối.";
+        note = err.status ? err.message : "Zalo không trả tin cũ của nhóm này. Chỉ xử lý được tin nhận trực tiếp từ lúc kết nối."; this.groups.setError(g.id, note);
       }
       await this.zalo.fillNames(g.id);
       if (note) quiet.add(g.id);
       setG(g, { status: "fetched", note });
       ready.push({ g, since, failed, read });
     }
-    const h = this.zalo.status().heard; this.onInfo(`Quét #${id}: ${seen.join("; ") || "không tải được nhóm nào"}.${h ? ` Từ lúc kết nối nghe được ${h.group} tin nhóm, ${h.kept} tin thuộc nhóm đang dùng.` : ""}`);
+    const h = this.zalo.status().heard; if (L.fetch) this.onInfo(`Quét #${id}: ${seen.join("; ") || "không tải được nhóm nào"}.${h ? ` Từ lúc kết nối nghe được ${h.group} tin nhóm, ${h.kept} tin thuộc nhóm đang dùng.` : ""}`);
     const fetchMs = Date.now() - L.phaseStarted;
     this.db.update("scans", { fetch_ms: fetchMs }, "id=?", id);
 
@@ -182,32 +191,70 @@ class ScanService {
     for (const [i, { g, rows, failed, read }] of todo.entries()) {
       if (L.cancel) break;
       L.index = i; L.groupName = g.name; setG(g, { status: "processing" });
-      let c = { messages: 0, ignored: 0, images: 0 }, stopped = false;
-      for (const m of rows) {
+      const { messages, ignored, images } = this.db.get("SELECT * FROM scan_groups WHERE scan_id=? AND group_id=?", id, g.id), c = { messages, ignored, images }; let stopped = false, left = false;
+      // Tin chữ đọc trước, để ảnh gửi kèm tìm thấy đơn của mình.
+      const pic = u => Number(!!this.intake && u.some(m => m.file_url && !m.processed_at)), units = albums(rows).map((u, n) => [pic(u), n, u]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      for (const [isPic, , unit] of units) {
         if (L.cancel) { stopped = true; break; }
         if (!this.groups.isActive(g.id)) { stopped = true; setG(g, { note: "Nhóm bị tạm dừng hoặc gỡ khi đang quét" }); break; }
-        const kind = this._message(id, g, m, autoPublish);
-        c.messages++; if (kind === "ignored") c.ignored++; if (kind === "image") c.images++;
-        setG(g, c); L.processed++;
+        for (const m of isPic ? [] : unit) { const kind = this._message(id, g, m, autoPublish); c.messages++; if (kind === "ignored") c.ignored++; if (kind === "image") c.images++; }
+        if (isPic) { const kind = await this._pictures(id, g, unit, autoPublish); if (kind === "stop") { stopped = true; break; } if (kind === "wait") left = true; else { c.messages += unit.length; c.images += unit.length; } }
+        setG(g, c); L.processed += unit.length;
         await tick();
       }
       setG(g, { status: stopped ? "cancelled" : failed ? (rows.length ? "partial" : "error") : "done" });
       // Quét mà không có tin nào thì phải nói rõ vì sao, đừng để người dùng tưởng là nhóm không có đơn.
-      if (!stopped && !failed && !rows.length && !read && !quiet.has(g.id)) setG(g, { note: NO_MESSAGES });
-      if (!stopped && !failed) this.db.update("zalo_groups", { last_scan_at: new Date(now).toISOString() }, "id=?", g.id);
+      if (!L.auto && !stopped && !failed && !rows.length && !read && !quiet.has(g.id)) setG(g, { note: NO_MESSAGES });
+      if (L.fetch && !stopped && !failed && !left) this.db.update("zalo_groups", { last_scan_at: new Date(now).toISOString() }, "id=?", g.id);
     }
     this.db.run("UPDATE scan_groups SET status='cancelled' WHERE scan_id=? AND status IN ('waiting','fetching','fetched','processing')", id);
     this.db.update("scans", { status: L.cancel ? "cancelled" : "done", process_ms: Date.now() - L.phaseStarted, finished_at: new Date(this.now()).toISOString() }, "id=?", id);
+    // Web tự lấy mà không có tin nào mới thì không ghi vào lịch sử.
+    if (L.auto) this.db.run("DELETE FROM scans WHERE id=? AND NOT EXISTS (SELECT 1 FROM scan_items WHERE scan_id=scans.id) AND NOT EXISTS (SELECT 1 FROM scan_groups WHERE scan_id=scans.id AND messages>0)", id);
+  }
+
+  // ---------- Ảnh, tệp trong nhóm ----------
+  /** Đơn mà người này vừa gửi bằng chữ, sát bộ ảnh. Một tin có nhiều đơn thì không biết ảnh của đơn nào nên thôi. Tin đăng lại đơn cũ thì chỉ lấy ảnh khi đơn đó chưa có ảnh. */
+  _nearOrder(unit) {
+    for (const m of nearMessages(this.db, "zalo_messages", unit)) {
+      const hit = this.db.all("SELECT DISTINCT COALESCE(order_id, duplicate_of) AS id, result FROM scan_items WHERE group_id=? AND msg_id=? AND result IN ('published','pending','duplicate')", m.group_id, m.msg_id); if (!hit.length) continue;
+      const ids = [...new Set(hit.map(h => h.id))], o = ids.length === 1 && this.orders.byId(ids[0]); return o && o.status !== "archived" && (hit.some(h => h.result !== "duplicate") || !this.intake.countOf([o.id]).size) ? o.id : null;
+    } return null;
+  }
+  /**
+   * Một bộ ảnh hay một tệp: tải về, đọc chữ ngay trên máy. Có đơn riêng thì thành đơn chờ duyệt; gửi kèm một tin tuyển dụng thì đính vào đơn đó.
+   * Trả về "done", "wait" (để lần sau đọc) hoặc "stop" (web đang tắt).
+   */
+  async _pictures(scanId, g, unit, autoPublish) {
+    const L = this.live, m = unit[0], last = unit[unit.length - 1], links = unit.filter(x => x.file_url), said = unit.find(x => x.text.trim().length >= ORDER_TEXT), done = () => { for (const x of unit) this.db.update("zalo_messages", { processed_at: new Date().toISOString() }, "group_id=? AND msg_id=?", x.group_id, x.msg_id); };
+    const later = ms => { L.later = Math.min(L.later || ms, ms); return "wait"; }; if (L.files + links.length > MAX_SCAN_FILES) return later(60e3);
+    // Chú thích của ảnh là một tin tuyển dụng: đọc như tin chữ, rồi đính ảnh vào đơn đó.
+    if (said && !this.db.get("SELECT 1 AS x FROM scan_items WHERE group_id=? AND msg_id=?", g.id, said.msg_id)) this._parts(scanId, g, said, autoPublish);
+    const own = said ? this.db.all("SELECT COALESCE(order_id, duplicate_of) AS id FROM scan_items WHERE group_id=? AND msg_id=? AND result IN ('published','pending')", g.id, said.msg_id) : [], near = own.length ? (own.length === 1 ? own[0].id : null) : this._nearOrder(unit), wait = HOLD_MS - (this.now() - last.ts); if (!near && !own.length && wait > 0) return later(wait);
+    L.files += links.length; const got = await this.intake.pull(this.zalo, g, links); if (!got) return "stop"; let r = { status: "error", note: got.fail[0], items: [] };
+    if (got.files.length) r = await this.intake._files(null, got.files, { source: "zalo", by: L.by, near, group_id: g.id, group_name: g.name, msg_id: m.msg_id, msg_ts: m.ts, sender_name: m.sender_name || "", source_name: g.name, source_officer: m.sender_name || "", officer_id: this._officer(g) }, ""); if (!r) return "stop";
+    const name = links.map(x => x.file_name).find(Boolean) || "Ảnh trong nhóm", item = (n, row) => this._item(scanId, g, m, n, row, "");
+    if (r.status === "error") {
+      // Mạng chập chờn thì để lần sau thử lại, quá số lần thì thôi.
+      const tries = m.tries + 1, again = got.lost.length && tries < MAX_TRIES; for (const x of unit) this.db.update("zalo_messages", { tries }, "group_id=? AND msg_id=?", x.group_id, x.msg_id); if (!again) { item(PIC_ITEM, { result: "error", title: name, reason: r.note }); done(); } return again ? "wait" : "done";
+    }
+    if (!r.joined) r.items.forEach((x, n) => item(PIC_ITEM + n, x.result === "pending" ? { result: "pending", title: `${x.code} – ${x.title}`, order_id: x.order_id, reason: x.reason } : { result: "duplicate", title: x.title, duplicate_of: x.order_id, reason: x.reason }));
+    done(); return "done";
   }
 
   /** Xử lý một tin: "ignored" | "image" | "orders". Mỗi tin là một giao dịch. */
   _message(scanId, g, m, autoPublish) {
     const done = () => this.db.update("zalo_messages", { processed_at: new Date().toISOString() }, "group_id=? AND msg_id=?", m.group_id, m.msg_id);
-    if (m.kind === "image" && m.text.trim().length < 40) { done(); return "image"; }
-    let parts = [];
-    try { parts = splitOrders(m.text); } catch (err) { this._item(scanId, g, m, 0, { result: "error", reason: "Không đọc được tin", title: "Tin bị lỗi" }); return "orders"; }
-    if (!parts.length) { done(); return "ignored"; }
-    let failed = false;
+    if (m.kind === "image" && m.text.trim().length < ORDER_TEXT) { done(); return "image"; }
+    const r = this._parts(scanId, g, m, autoPublish); if (r !== "failed") { done(); return r; }
+    // Lỗi thì để lần sau đọc lại, quá số lần thì thôi để không báo lỗi mãi.
+    if (m.tries + 1 >= MAX_TRIES) done(); this.db.update("zalo_messages", { tries: m.tries + 1 }, "group_id=? AND msg_id=?", m.group_id, m.msg_id); return "orders";
+  }
+  /** Tách tin chữ thành từng đơn rồi xử lý từng đơn: "ignored" | "orders" | "failed". */
+  _parts(scanId, g, m, autoPublish) {
+    let parts = [], failed = false;
+    try { parts = splitOrders(m.text); } catch (err) { this._item(scanId, g, m, 0, { result: "error", reason: "Không đọc được tin", title: "Tin bị lỗi" }); return "failed"; }
+    if (!parts.length) return "ignored";
     parts.forEach((text, i) => {
       try { this.db.tx(() => this._item(scanId, g, m, i, this._decide(scanId, g, m, i, text, autoPublish), text)); }
       catch (err) {
@@ -215,11 +262,11 @@ class ScanService {
         this._item(scanId, g, m, i, { result: "error", reason: err.status ? err.message : "Lỗi khi xử lý đơn này, sẽ thử lại ở lần quét sau", title: text.split("\n")[0].slice(0, 100) }, text);
       }
     });
-    if (!failed) done();
-    return "orders";
+    return failed ? "failed" : "orders";
   }
 
   /** Người bấm lần quét này, để cán bộ biết đơn do ai lấy về. */
+  _officer(g) { return g.officer_id && this.db.get("SELECT 1 AS x FROM users WHERE id=? AND status='active'", g.officer_id) ? g.officer_id : null; }
   _importer(scanId) { const s = this.db.get("SELECT user_id, user_name FROM scans WHERE id=?", scanId); return s && s.user_id ? s.user_name : AUTO; }
 
   _item(scanId, g, m, i, r, text = m.text) {
@@ -242,7 +289,7 @@ class ScanService {
     const { reasons, sim } = this.orders.doubts(row, p);
     if (!reasons.length && !autoPublish) reasons.push("Đủ thông tin, chờ người duyệt");
     const publish = !reasons.length;
-    const officer = g.officer_id && this.db.get("SELECT 1 AS x FROM users WHERE id=? AND status='active'", g.officer_id) ? g.officer_id : null;
+    const officer = this._officer(g);
     const o = this.orders.insert({
       ...row, content_key: key, status: publish ? "published" : "pending", source: "zalo", officer_id: officer, group_id: g.id, group_name: g.name, source_name: g.name, source_officer: m.sender_name || "", msg_id: m.msg_id, item_index: i, msg_ts: m.ts,
       sender_name: m.sender_name, raw_text: text, pending_reasons_json: JSON.stringify(reasons), similar_order_id: sim ? sim.order.id : null, similar_score: sim ? sim.score : null, created_by: "Quét Zalo", imported_by: this._importer(scanId), published_by: publish ? "Tự động đăng" : null
@@ -274,7 +321,7 @@ class ScanService {
   splitTwin(actor, i, old) {
     const { p, g, row } = this._twinRow(i), have = this.orders.findByMessage(i.group_id, i.msg_id, i.item_index); if (have) throw new AppError(409, `Tin này đã thành đơn ${have.code}.`);
     return this.db.tx(() => {
-      const officer = g && g.officer_id && this.db.get("SELECT 1 AS x FROM users WHERE id=? AND status='active'", g.officer_id) ? g.officer_id : null;
+      const officer = g ? this._officer(g) : null;
       const o = this.orders.insert({ ...row, code: p.code && p.code !== old.code ? p.code : "", content_key: apartKey(contentKey({ ...row, raw_text: row.raw_text })), status: "pending", officer_id: officer, pending_reasons_json: JSON.stringify([`Người duyệt giữ riêng, dù trùng nội dung với đơn ${old.code} (#${old.id})`]), created_by: "Quét Zalo", imported_by: actor.name });
       this.db.update("scan_items", { review: "apart", order_id: o.id }, "id=?", i.id); this.audit.write(actor, "Giữ tin trùng thành đơn riêng", `${o.code} (#${o.id})`, null, { duplicate_of: old.id }); return this.orders.staffView(o);
     });
@@ -294,7 +341,7 @@ class ScanService {
       for (const k of Object.keys(total)) total[k] += c[k];
       return { group_id: g.group_id, name: g.group_name, status: g.status, note: g.note, ...c };
     });
-    const out = { id: s.id, status: s.status, trigger: s.trigger, window: s.window, window_name: WINDOWS[s.window], auto_publish: !!s.auto_publish, user_name: s.user_name, started_at: s.started_at, finished_at: s.finished_at, message: s.message, duration_ms: s.finished_at ? Date.parse(s.finished_at) - Date.parse(s.started_at) : null, estimated_ms: s.estimated_ms, groups, total, progress: null };
+    const out = { id: s.id, status: s.status, trigger: s.trigger, window: s.window, window_name: WINDOWS[s.window], auto_publish: !!s.auto_publish, user_name: s.user_name, started_at: s.started_at, finished_at: s.finished_at, message: s.message, duration_ms: s.finished_at && s.trigger !== "auto" ? Date.parse(s.finished_at) - Date.parse(s.started_at) : null, estimated_ms: s.estimated_ms, groups, total, progress: null };
     if (this.live && this.live.id === s.id) out.progress = this._progress();
     return out;
   }

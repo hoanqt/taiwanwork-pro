@@ -195,9 +195,12 @@ class EuOrderService {
     }
     return out.sort((a, b) => b.score - a.score)[0] || null;
   }
+  /** Hai đơn giống nhau bao nhiêu. apart: cả hai đều ghi chủ sử dụng mà khác nhau. */
+  likeness(a, b) { const x = flatKey(a.employer), y = flatKey(b.employer); return { score: euSimilarity(a, b), apart: !!x && !!y && x !== y && !x.includes(y) && !y.includes(x) }; }
   _taken(key, except = 0) { return this.db.get("SELECT id FROM eu_orders WHERE (content_key=? OR content_key LIKE ?) AND status<>'archived' AND id<>?", key, `${key.replace(/[%_]/g, "_")}§%`, except); }
   twinOf(o) { const r = json(o.read_json); return r.near ? { id: r.near, score: r.score || 0 } : null; }
-  waitingTwins() { return this.db.all("SELECT * FROM eu_orders WHERE status='pending' AND read_json LIKE '%\"near\":%' ORDER BY id DESC").filter(o => { const t = this.twinOf(o); return t && t.score >= SAME; }); }
+  /** least: 0 là kể cả đơn mới chỉ gần giống, hay cùng chủ cùng nơi. */
+  waitingTwins(least = SAME) { return this.db.all("SELECT * FROM eu_orders WHERE status='pending' AND read_json LIKE '%\"near\":%' ORDER BY id DESC").filter(o => { const t = this.twinOf(o); return t && t.score >= least; }); }
   dropTwin(actor, o, reason) { return this.db.tx(() => { this.db.update("eu_orders", { status: "archived", version: o.version + 1, updated_at: this._iso() }, "id=?", o.id); this._log(actor, "Bỏ đơn trùng", o, { status: o.status }, { status: "archived", reason }); return this.staffView(this.byId(o.id)); }); }
   _liveTwin(o) { return isApart(o) && !json(o.read_json).near ? null : this._near(o, [o.id || 0], { least: SAME, live: true }); }
   /** Gỡ nhóm Zalo thì đơn lấy từ nhóm vào Lưu trữ. */

@@ -16,7 +16,7 @@ const SWAP = [
   ['<option value="pay">Thu nhập cao trước</option><option value="ot">Tăng ca nhiều trước</option>', '<option value="pay">Lương cao trước</option>'],
   ['aria-label="Trợ lý tư vấn đơn hàng Đài Loan"', 'aria-label="Trợ lý tư vấn đơn hàng châu Âu"'],
   ['src="./ban-do.js"', 'src="./ban-do-au.js"'],
-  ['src="./khach.js"', 'src="./anh-don.js"></script>\n  <script src="./chau-au.js"']
+  ['src="./khach.js"', 'src="./chau-au.js"']
 ];
 const euPage = html => SWAP.reduce((h, [from, to]) => h.replace(from, () => to), html);
 module.exports = { euPage, SWAP, HAI_BEN };

@@ -210,8 +210,8 @@ const ACTIONS = [
   [/\b(khoa|mo khoa|xoa|doi vai tro|reset|dat lai mat khau)\b.{0,30}\b(tai khoan|can bo|nhan vien|mat khau)\b/, "thay đổi tài khoản", "Tài khoản"],
   [/\b(xoa|luu tru|go|dong)\b.{0,20}\b(don|ms|tw)\b/, "xóa hay đóng đơn", "Đơn hàng"],
   [/\b(dang|duyet)\b.{0,20}\b(giup|luon|ho|ngay|het|don|ms|tw)\b/, "đăng hay duyệt đơn", "Đơn hàng"],
-  [/\b(them|go|xoa|tam dung)\b.{0,15}\bnhom\b/, "thay đổi danh sách nhóm", "Nhóm Zalo"],
-  [/\b(chay|bat dau|bam) quet\b|\bquet (?:ngay|luon|di)\b/, "chạy quét", "Quét đơn"]
+  [/\b(them|go|xoa|tam dung)\b.{0,15}\bnhom\b/, "thay đổi danh sách nhóm", "Lấy đơn"],
+  [/\b(chay|bat dau|bam) quet\b|\bquet (?:ngay|luon|di)\b/, "chạy quét", "Lấy đơn"]
 ];
 
 const GREET = {

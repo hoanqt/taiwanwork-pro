@@ -43,7 +43,9 @@ function similarity(a, b) {
   add(20, overlap(words(`${a.title} ${a.summary}`), words(`${b.title} ${b.summary}`)));
   const total = parts.reduce((s, [w]) => s + w, 0);
   if (total < 45) return 0;
-  return Math.round(parts.reduce((s, [w, v]) => s + w * v, 0) / total * 100);
+  // Số lượng, tuổi, hạn không tính điểm vì hai người đăng cùng một đơn hay ghi lệch nhau; nhưng đã lệch thì không gọi là giống hệt 100%.
+  const off = ["total_slots", "age_min", "age_max", "deadline"].some(k => a[k] && b[k] && String(a[k]) !== String(b[k]));
+  return Math.min(off ? 99 : 100, Math.round(parts.reduce((s, [w, v]) => s + w * v, 0) / total * 100));
 }
 
 module.exports = { contentKey, similarity, companyKey };

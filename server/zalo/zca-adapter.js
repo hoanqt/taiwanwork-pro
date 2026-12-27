@@ -74,7 +74,7 @@ class ZcaSession {
     const out = [];
     for (let i = 0; i < ids.length; i += 50) {
       const info = await this.api.getGroupInfo(ids.slice(i, i + 50));
-      for (const [id, g] of Object.entries(info.gridInfoMap || {})) out.push({ id: String(id), name: g.name || `Nhóm ${id}`, member_count: g.totalMember || null });
+      for (const [id, g] of Object.entries(info.gridInfoMap || {})) out.push({ id: String(id), name: g.name || `Nhóm ${id}`, member_count: g.totalMember || null, global_id: g.globalId && String(g.globalId) !== "0" ? String(g.globalId) : "" });
     }
     return out;
   }

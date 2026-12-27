@@ -3,7 +3,7 @@ const { isUniqueError } = require("./db");
 const { REGIONS, INDUSTRIES, OTHER_INDUSTRY, GENDERS, SUPPLIERS, regionOfCounty } = require("./constants");
 const { can } = require("./permissions");
 const { normalizeVi, stripContacts, parseOrder, isTradeFee, dropTradeFee } = require("./parser");
-const { contentKey, similarity } = require("./dedup");
+const { contentKey, similarity, companyKey } = require("./dedup");
 const { REQUIRED_CHOICES } = require("./settings");
 const { SourceService, words, searchText } = require("./sources");
 const { listPage } = require("./order-list");
@@ -118,7 +118,8 @@ class OrderService {
 
   /** Đơn đang có mà đơn này giống, và giống bao nhiêu phần trăm. */
   twinOf(o) { return o.similar_order_id ? { id: o.similar_order_id, score: o.similar_score || 0 } : null; }
-  waitingTwins() { return this.db.all("SELECT * FROM orders WHERE status='pending' AND similar_order_id IS NOT NULL AND similar_score>=? ORDER BY id DESC", SAME); }
+  /** least: 0 là kể cả đơn mới chỉ gần giống. */
+  waitingTwins(least = SAME) { return this.db.all("SELECT * FROM orders WHERE status='pending' AND similar_order_id IS NOT NULL AND COALESCE(similar_score,0)>=? ORDER BY id DESC", least); }
   /** Người duyệt giữ đơn đang có: đơn trùng vào Lưu trữ, còn khôi phục được. */
   dropTwin(actor, o, reason) {
     return this.db.tx(() => { this.db.update("orders", { status: "archived", status_before_archive: o.status, archived_reason: reason, version: o.version + 1, updated_at: new Date(this.now()).toISOString() }, "id=?", o.id); this.audit.write(actor, "Bỏ đơn trùng", `${o.code} (#${o.id})`, { status: o.status }, { status: "archived", reason }); return this.staffView(this.byId(o.id)); });
@@ -166,10 +167,10 @@ class OrderService {
 
   /**
    * Đơn đọc từ tệp hay tin dán. Luôn nằm ở Chờ duyệt, không bao giờ tự đăng: chữ trong ảnh có thể đọc sai số.
-   * from: { source: "file" | "paste", source_name, source_officer, officer_id, by }. together: các đơn vừa tách ra từ cùng một tệp.
+   * from: { source: "file" | "paste" | "zalo", source_name, source_officer, officer_id, by }; ảnh trong nhóm Zalo thì thêm group_id, group_name, msg_id, msg_ts, sender_name. together: các đơn vừa tách ra từ cùng một tệp.
    */
   createRead(actor, text, from, { ocr = false, together = [] } = {}) {
-    const p = parseOrder(text, { refTs: this.now() }), odd = [];
+    const p = parseOrder(text, { refTs: from.msg_ts || this.now() }), odd = [], zalo = from.source === "zalo";
     // Số đọc ra nằm ngoài khoảng hợp lý thì bỏ trống và báo, không để cả đơn bị từ chối.
     for (const [k, [min, max, label]] of Object.entries(INTS)) if (p[k] !== null && p[k] !== undefined && (!Number.isInteger(p[k]) || p[k] < min || p[k] > max)) { odd.push(`${label} đọc ra "${p[k]}" không hợp lý nên để trống`); p[k] = null; }
     const row = { ...this.fill(cleanInput(p)), urgent: p.urgent ? 1 : 0 }, raw = String(text).slice(0, 20000), key = contentKey({ ...row, raw_text: raw }), result = (kind, o, reason = "") => ({ result: kind, order_id: o.id, code: o.code, title: o.title, reason });
@@ -181,10 +182,10 @@ class OrderService {
     reasons.push(...odd); if (ocr) reasons.push("Chữ đọc từ ảnh, hãy so lại số với ảnh gốc"); if (!reasons.length) reasons.push("Đủ thông tin, chờ người duyệt");
     return this.db.tx(() => {
       const o = this.insert({
-        ...row, content_key: twin ? apartKey(key) : key, status: "pending", source: "manual", intake: from.source, raw_text: raw, officer_id: from.officer_id || null, source_name: from.source_name || "", source_officer: from.source_officer || "", pending_reasons_json: JSON.stringify(reasons),
-        similar_order_id: sim ? sim.order.id : null, similar_score: sim ? sim.score : null, created_by: actor ? actor.name : from.by || "", imported_by: actor ? actor.name : from.by || ""
+        ...row, content_key: twin ? apartKey(key) : key, status: "pending", source: zalo ? "zalo" : "manual", intake: zalo ? "file" : from.source, ...(zalo ? { group_id: from.group_id, group_name: from.group_name, msg_id: from.msg_id, item_index: 100 + together.length, msg_ts: from.msg_ts, sender_name: from.sender_name } : {}), raw_text: raw, officer_id: from.officer_id || null, source_name: from.source_name || "", source_officer: from.source_officer || "", pending_reasons_json: JSON.stringify(reasons),
+        similar_order_id: sim ? sim.order.id : null, similar_score: sim ? sim.score : null, created_by: zalo ? "Quét Zalo" : actor ? actor.name : from.by || "", imported_by: actor ? actor.name : from.by || ""
       });
-      this.audit.write(actor, `Đọc đơn từ ${from.source === "file" ? "tệp" : "tin dán"}`, `${o.code} (#${o.id})`, null, row); return result("pending", o, reasons.join(". "));
+      this.audit.write(actor, `Đọc đơn từ ${{ file: "tệp", paste: "tin dán", zalo: "ảnh trong nhóm Zalo" }[from.source]}`, `${o.code} (#${o.id})`, null, row); return result("pending", o, reasons.join(". "));
     });
   }
 
@@ -221,17 +222,25 @@ class OrderService {
     return new AppError(409, `Trùng nội dung với đơn ${same ? `${same.code} (#${same.id})` : "đã có"}.`, "DUPLICATE", same ? { order_id: same.id } : null);
   }
 
+  /** Cán bộ tự sửa được đơn đang đăng mà mình phụ trách; khi đó trả về true. Mọi lần sửa đều có trong nhật ký. */
+  assertCanEdit(actor, o) {
+    if (o.status === "archived") throw new AppError(409, "Đơn đang lưu trữ. Hãy khôi phục trước khi sửa.");
+    const perm = o.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published", own = !can(actor.role, perm) && o.officer_id === actor.id && can(actor.role, "orders.edit_own");
+    if (!own && !can(actor.role, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng."); return own;
+  }
+  /** Ghi nhật ký một việc làm với đơn mà không đổi ô nào. */
+  note(actor, action, o, detail) { this.audit.write(actor, action, `${o.code} (#${o.id})`, null, detail ? { tep: detail } : null); }
+  /** Hai đơn giống nhau bao nhiêu. apart: cả hai đều ghi nhà máy mà khác nhau. */
+  likeness(a, b) { const x = companyKey(a.company_name), y = companyKey(b.company_name); return { score: similarity(a, b), apart: !!x && !!y && x !== y && !x.includes(y) && !y.includes(x) }; }
+
   update(actor, id, patch) {
     const cur = this.byId(id);
     if (!cur) throw new AppError(404, "Không tìm thấy đơn hàng.");
-    if (cur.status === "archived") throw new AppError(409, "Đơn đang lưu trữ. Hãy khôi phục trước khi sửa.");
-    const perm = cur.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published";
-    // Cán bộ tự sửa được đơn đang đăng mà mình phụ trách, nhưng không tự chuyển đơn cho người khác. Mọi lần sửa đều có trong nhật ký.
-    const own = !can(actor.role, perm) && cur.officer_id === actor.id && can(actor.role, "orders.edit_own"); if (own && patch.officer_id === actor.id) delete patch.officer_id;
+    // Người phụ trách sửa được đơn của mình nhưng không tự chuyển cho người khác.
+    const own = this.assertCanEdit(actor, cur); if (own && patch.officer_id === actor.id) delete patch.officer_id;
     if (own && (patch.supplier || "") === (cur.supplier || "")) delete patch.supplier;
     if (own && patch.supplier !== undefined) throw new AppError(403, "Chọn đơn vị tuyển là việc của quản lý.", "FORBIDDEN");
     if (own && patch.officer_id !== undefined) throw new AppError(403, "Đổi người phụ trách là việc của quản lý.", "FORBIDDEN");
-    if (!own && !can(actor.role, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng.");
     if (patch.version !== undefined && Number(patch.version) !== cur.version) throw new AppError(409, "Đơn này vừa được người khác sửa. Hãy mở lại để xem bản mới nhất.", "STALE");
     const next = cleanInput(Object.fromEntries(FIELDS.filter(k => patch[k] !== undefined).map(k => [k, patch[k]])), { partial: true });
     if (next.code !== undefined) {
@@ -283,7 +292,7 @@ class OrderService {
         next = { status: "pending", archived_reason: "", status_before_archive: null, pending_reasons_json: JSON.stringify(["Khôi phục từ lưu trữ, cần kiểm tra lại"]) }; label = "Khôi phục đơn";
       } else throw new AppError(400, "Thao tác không hợp lệ.");
       this.db.update("orders", { ...next, version: o.version + 1, updated_at: now }, "id=?", o.id);
-      this.audit.write(actor, label, `${o.code} (#${o.id})`, { status: o.status }, { status: next.status });
+      this.audit.write(actor, label, `${o.code} (#${o.id})`, { status: o.status }, { status: next.status }); if (action === "publish" && this.guest) this.guest.ensure(o.id);
       return this.staffView(this.byId(o.id));
     });
   }
@@ -346,7 +355,10 @@ class OrderService {
     return { ...rest, title: clean(o.title) || "Đơn hàng Đài Loan", summary: clean(o.summary), requirements: clean(o.requirements) };
   }
 
-  publicView(o, officers, suppliers = this._suppliers()) {
+  /** Ảnh, PDF khách xem được của từng đơn, xem GuestFiles.open(). */
+  picsOf(ids) { return this.guest ? this.guest.open(ids) : new Map(); }
+
+  publicView(o, officers, suppliers = this._suppliers(), pics = this.picsOf([o.id]).get(o.id)) {
     const text = normalizeVi(`${o.fee_text} ${o.housing_text}`);
     const expired = (o.deadline && o.deadline < vnToday(this.now())) || this.isOld(this.postedAt(o)), closed = o.status === "closed" || expired;
     return {
@@ -358,7 +370,7 @@ class OrderService {
       overtime_text: o.overtime_text, housing_text: o.housing_text, fee_text: isTradeFee(o.fee_text) ? "" : o.fee_text, contract_text: o.contract_text, interview_type: o.interview_type, interview_date: o.interview_date,
       deadline: o.deadline, approval_no: o.approval_no, is_low_fee: /phi (?:sieu |cuc )?thap|phi re|no phi|tra gop|ho tro (?:vay|phi)/.test(text), is_fast_flight: !!o.fast_visa,
       requirements: dropTradeFee(o.requirements), summary: dropTradeFee(o.summary), officer: officers.get(o.officer_id) || null, published_at: o.published_at,
-      supplier: o.supplier || suppliers.get(o.group_id) || "", salary_assumed: !!o.salary_assumed, wage_note: wageNote(o, this.now())
+      supplier: o.supplier || suppliers.get(o.group_id) || "", salary_assumed: !!o.salary_assumed, wage_note: wageNote(o, this.now()), pics: pics || []
     };
   }
 
@@ -367,14 +379,15 @@ class OrderService {
     const cur = this.byId(data.id), at = new Date(this.now()).toISOString(), next = cleanInput(Object.fromEntries(FIELDS.filter(k => data[k] !== undefined).map(k => [k, data[k]])), { partial: true });
     if (cur && next.base_salary_ntd !== undefined && next.base_salary_ntd !== cur.base_salary_ntd) next.salary_assumed = 0;
     const o = this.fill({ ...(cur || { id: 1 }), ...next, ...(cur && cur.status === "published" ? {} : { status: "published", closed_reason: "", posted_at: at, published_at: at }) });
-    return this.guestView(this.publicView(o, this.users.officersForOrders()));
+    return this.guestView(this.publicView(o, this.users.officersForOrders(), this._suppliers(), cur ? undefined : []));
   }
 
   /** withCode: tìm được theo mã đơn, chỉ dành cho người đã đăng nhập và cho xử lý bên trong. */
   queryPublic(f = {}, { withCode = true } = {}) {
     const officers = this.users.officersForOrders(), suppliers = this._suppliers();
     const since = new Date(this.now() - 30 * 86400e3).toISOString();
-    let list = this.db.all("SELECT * FROM orders WHERE status='published' OR (status='closed' AND updated_at>=?) ORDER BY published_at DESC, id DESC", since).map(o => this.publicView(o, officers, suppliers));
+    const live = this.db.all("SELECT * FROM orders WHERE status='published' OR (status='closed' AND updated_at>=?) ORDER BY published_at DESC, id DESC", since), pics = this.picsOf(live.map(o => o.id));
+    let list = live.map(o => this.publicView(o, officers, suppliers, pics.get(o.id) || []));
     const on = v => v === true || v === "true" || v === "1";
     const val = k => (f[k] && f[k] !== "all" ? f[k] : null);
     const num = k => { const n = Number(f[k]); return Number.isFinite(n) && n > 0 ? n : null; };

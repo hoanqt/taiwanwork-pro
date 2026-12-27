@@ -540,6 +540,22 @@ const MIGRATIONS = [
   `
   ALTER TABLE eu_files ADD COLUMN guest_json TEXT NOT NULL DEFAULT '';
   ALTER TABLE eu_order_files ADD COLUMN guest INTEGER;
+  `,
+  // Đổi tài khoản Zalo mà giữ nguyên nhóm: zalo_id là mã nhóm theo tài khoản đang nối (trống là giống id), global_id là mã chung của nhóm, last_error là lỗi ở lần lấy tin gần nhất.
+  // Bên Đài Loan đọc cả ảnh, tệp trong nhóm và cho khách xem ảnh đơn như bên Châu Âu.
+  `
+  ALTER TABLE zalo_groups ADD COLUMN zalo_id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE zalo_groups ADD COLUMN global_id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE zalo_groups ADD COLUMN last_error TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_groups ADD COLUMN zalo_id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_groups ADD COLUMN global_id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_groups ADD COLUMN last_error TEXT NOT NULL DEFAULT '';
+  ALTER TABLE zalo_messages ADD COLUMN file_url TEXT NOT NULL DEFAULT '';
+  ALTER TABLE zalo_messages ADD COLUMN file_name TEXT NOT NULL DEFAULT '';
+  ALTER TABLE zalo_messages ADD COLUMN file_size INTEGER;
+  ALTER TABLE zalo_messages ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tw_files ADD COLUMN guest_json TEXT NOT NULL DEFAULT '';
+  ALTER TABLE tw_order_files ADD COLUMN guest INTEGER;
   `
 ];
 

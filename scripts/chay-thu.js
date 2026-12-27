@@ -14,7 +14,7 @@ const no = () => { throw new AppError(409, "Đây là bản chạy thử nên kh
 const adapter = { loginQr: no, restore: async () => no(), cancelQr() {} };
 
 /** Bản thử không nối Zalo và không cần thông tin khách thật. */
-function clean(file) { const db = new Database(file); db.run("DELETE FROM settings WHERE key='zalo_session'"); db.run("DELETE FROM sessions"); db.run("DELETE FROM lead_events"); db.run("DELETE FROM leads"); db.close(); }
+function clean(file) { const db = new Database(file); db.run("DELETE FROM settings WHERE key IN ('zalo_session','zalo_past')"); db.run("DELETE FROM sessions"); db.run("DELETE FROM lead_events"); db.run("DELETE FROM leads"); db.close(); }
 
 function prepare(from) {
   const dir = path.join(from, "chay-thu"), src = path.join(from, "taiwanwork.sqlite"), dst = path.join(dir, "taiwanwork.sqlite");

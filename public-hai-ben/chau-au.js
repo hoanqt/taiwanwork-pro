@@ -123,10 +123,8 @@ function similar(o) {
 const docsOf = o => String(o.docs_text || "").split(/\s*[;\n]\s*/).map(tidy).filter(Boolean);
 /** Bốn điều khách hỏi đầu tiên, viết ngắn thì thành ô nhỏ ngay dưới lương; viết dài thì để ở phần dưới. */
 const shortFacts = o => [["i-nguoi", "Số lượng", known(o.total_slots) ? `${o.total_slots} người` : "", "total_slots"], ["i-lich", "Hợp đồng", tidy(o.contract_text), "contract_text"], ["i-gio", "Giờ làm", tidy(o.hours_text), "hours_text"], ["i-giuong", "Chỗ ở", tidy(o.housing_text), "housing_text"], ["i-giay", "Hạn nộp", vnDate(o.deadline), "deadline"]].filter(([, , v]) => v && v.length <= 30).slice(0, 4);
-/** Đầu trang đơn, mảnh hơn bên Đài Loan để dành chỗ cho phần chữ và ảnh. */
-const headEu = (o, map) => `<header class="ct-dau ct-gon ${tone(o)}">${map}<div class="ct-nut"><button type="button" onclick="closeDetail()" aria-label="Quay lại">${icon("i-trai", 24)}</button><div class="ct-noi" data-o="country"><b>${esc(o.country || "Châu Âu")}</b><span>${esc(cityOf(o) || "Chưa rõ thành phố")}</span></div><button type="button" onclick="shareOrder(${o.id})" aria-label="Gửi đơn này cho người khác">${icon("i-gui", 22)}</button>${saveBtn(o, "ct-luu")}</div></header>`;
 function drawDetail() {
-  const o = findOrder(last(DETAIL)); if (!o) return; const body = $("ct-body"), keep = body.dataset.don === String(o.id) ? paneState() : null, all = picsOf(o);
+  const o = findOrder(last(DETAIL)); if (!o) return; const all = picsOf(o);
   const jobs = jobsOf(o), say = v => v && cap(tidy(v)), facts = shortFacts(o), up = new Set(facts.map(f => f[3])), late = [], row = (k, v, always, name) => { if (!v && always) late.push([k, name]); return v && !up.has(name) ? infoRow(k, v, 0, name) : ""; }, part = (name, html) => (html ? `<section><h3>${name}</h3><dl class="hang">${html}</dl></section>` : "");
   const place = BAN_DO[o.country], [x, y] = place ? place.c : [180, 180], left = Math.min(Math.max(x - 60, 0), 270), top = Math.min(Math.max(y - 34, 6), 250), map = !place ? "" : `<svg viewBox="${left.toFixed(1)} ${top.toFixed(1)} 150 68" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><g class="dat">${landPaths(n => (n === o.country ? "" : "mo"))}</g></svg>`;
   const work = part("Công việc, yêu cầu", `${row("Số lượng", known(o.total_slots) ? `${o.total_slots} người` : "", 1, "total_slots")}${row("Việc làm", say(o.summary) || (jobs.length ? "" : jobName(o)), !jobs.length, "summary")}${rowList("Yêu cầu", o.requirements, 0, "requirements")}${row("Ngoại ngữ", say(o.language_text), 0, "language_text")}`);
@@ -134,20 +132,15 @@ function drawDetail() {
   const when = part("Cách tuyển và thời gian", `${row("Cách tuyển", say(o.interview_type), 1, "interview_type")}${row("Phỏng vấn", vnDate(o.interview_date), 0, "interview_date")}${row("Dự kiến bay", say(o.depart_text), 1, "depart_text")}${row("Hạn nộp hồ sơ", vnDate(o.deadline), 1, "deadline")}`);
   const papers = docsOf(o).length ? `<section data-o="docs_text"><h3>Giấy tờ hồ sơ yêu cầu</h3><ol class="giay">${docsOf(o).map(d => `<li>${esc(cap(d))}</li>`).join("")}</ol></section>` : (late.push(["Giấy tờ hồ sơ", "docs_text"]), "");
   const who = part("Ai tuyển", `${row("Đơn vị tuyển", supplierText(o), 0, "supplier")}${row("Chủ sử dụng", say(o.employer), 1, "employer")}${row("Nơi làm", placeText(o), 0, "city")}${row("Số phiếu chấp thuận", o.approval_no, 1, "approval_no")}${row(o.officer ? "Cán bộ phụ trách" : "Tư vấn", contactName(o), 0, "officer_id")}`);
-  body.dataset.don = o.id; $("detail").classList.toggle("co-anh", all.length > 0); body.classList.add("hai-phan"); body.style.setProperty("--t", 0);
-  body.innerHTML = `${headEu(o, map)}
-    ${all.length ? `<div id="ct-doi" class="ct-doi" role="tablist" aria-label="Xem đơn bằng chữ hay bằng ảnh"><i aria-hidden="true"></i><button type="button" role="tab" aria-selected="true" onclick="goPane(0)">${icon("i-giay", 18)}Thông tin</button><button type="button" role="tab" aria-selected="false" tabindex="-1" onclick="goPane(1)">${icon("i-xem", 18)}${all.every(p => p.pdf) ? "PDF đơn hàng" : "Ảnh đơn hàng"}${all.length > 1 ? `<b>${all.length}</b>` : ""}</button></div>` : ""}
-    <div id="ct-truot" class="ct-truot">
-    <div id="ct-tin" class="ct-than" ${all.length ? 'role="tabpanel" aria-label="Thông tin đơn"' : ""}>
+  drawPanes(o, all, headGon(o, tone(o), map, "country", o.country || "Châu Âu", cityOf(o) || "Chưa rõ thành phố"), `
       <div class="ct-ten">${codeChip(o) || tag(o) ? `<div class="nhans">${codeChip(o)}${tag(o)}</div>` : ""}<h2 id="ct-ten" data-o="title">${esc(jobName(o))}</h2>${payHtml(o)}</div>
       ${facts.length ? `<dl class="o-nhanh">${facts.map(([i, k, v, name]) => `<div data-o="${name}">${icon(i, 18)}<dt>${k}</dt><dd>${esc(cap(v))}</dd></div>`).join("")}</dl>` : ""}
       ${picLink(o, all)}
       ${jobs.length ? `<section data-o="jobs_text"><h3>${jobs.length > 1 ? `${jobs.length} nghề đang tuyển` : "Nghề đang tuyển"}</h3><ol class="nghe-ds">${jobs.map(([n, l]) => `<li><b>${esc(n)}</b>${l.map(x => `<span>${esc(cap(x))}</span>`).join("")}</li>`).join("")}</ol></section>` : ""}
       ${fitSection(o)}${work}${good}${when}${papers}${who}
       <div class="ct-cuoi">${late.length ? `<p class="cho"><b>${UNKNOWN}:</b> ${late.map(([k, name]) => `<span data-o="${name}">${esc(k.toLowerCase())}</span>`).join(", ")}. Tin tuyển dụng chưa nêu các mục này.</p>` : ""}<p class="nho-chu">Anh/chị hỏi cán bộ và xem hợp đồng trước khi quyết định.</p><button type="button" class="btn btn-vien" onclick="copyCTV(${o.id})">${icon("i-chep", 18)}Copy tin</button></div>
-      ${askSection(o)}${nearSection(o)}
-    </div>${all.length ? picPane(o, all) : ""}</div>`;
-  $("ct-truot").addEventListener("scroll", paneMoved, { passive: true }); if (keep) paneRestore(keep); $("ct-foot").innerHTML = detailFoot(o);
+      ${askSection(o)}${nearSection(o)}`);
+  $("ct-foot").innerHTML = detailFoot(o);
 }
 function copyCTV(id) {
   const o = findOrder(id); if (!o) return;

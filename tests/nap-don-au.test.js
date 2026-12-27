@@ -197,3 +197,8 @@ test("Tệp trong tin Zalo: chỉ tải từ kho tệp của Zalo, dừng khi qu
   assert.equal((await download("https://f1.zdn.vn/a", { max: 100, get: async (u, o) => { calls.push(u); assert.equal(o.redirect, "manual"); assert.equal(o.headers.cookie, undefined); return u.endsWith("/a") ? res(302, null, { location: "https://f2.zdn.vn/b" }) : res(200, "chào"); } })).toString(), "chào"); assert.deepEqual(calls, ["https://f1.zdn.vn/a", "https://f2.zdn.vn/b"]);
   await assert.rejects(download("https://f1.zdn.vn/a", { max: 100, get: async () => res(302, null, { location: "http://127.0.0.1:3000/api" }) }), /không thuộc kho tệp/); await assert.rejects(download("https://f1.zdn.vn/a", { max: 3, get: async () => res(200, "quá dài") }), e => e.code === "TOO_BIG"); await assert.rejects(download("https://f1.zdn.vn/a", { max: 9, get: async () => res(404, "không có") }), /404/);
 });
+
+test("Nhận bảng trong ảnh: nét chữ của tựa đề đứng thẳng hàng với đường dọc không làm mất bảng", () => {
+  const { tablesOf } = require("../server/europe/picture"), W = 900, H = 640, X = [40, 300, 860], ve = net => { const g = new Uint8Array(W * H).fill(255), o = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) g.fill(20, y * W + x0, y * W + x1 + 1); }; for (let y = 100; y <= 580; y += 60) o(X[0], y, X[2] + 1, y + 1); for (const x of X) o(x, 100, x + 1, 581); if (net) o(300, 46, 302, 78); return { w: W, h: H, g }; };
+  for (const net of [false, true]) assert.deepEqual(tablesOf(ve(net)).map(t => [t.R, t.C, Math.round(t.y0 / 10)]), [[8, 2, 10]], net ? "có nét chữ phía trên" : "bảng trơn");
+});

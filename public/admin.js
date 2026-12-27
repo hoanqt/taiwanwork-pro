@@ -95,11 +95,11 @@
     ["overview", "Tổng quan", "orders.view", "dai_loan", "don"], ["euoverview", "Tổng quan", "orders.view", "chau_au", "don"], ["scan", "Lấy đơn", "orders.view", "dai_loan", "don"], ["euintake", "Lấy đơn", "orders.view", "chau_au", "don"],
     ["orders", "Đơn hàng", "orders.view", "dai_loan", "don"], ["euorders", "Đơn hàng", "orders.view", "chau_au", "don"], ["sources", "Nguồn đơn", "orders.view", "dai_loan", "don"], ["eusources", "Nguồn đơn", "orders.view", "chau_au", "don"], ["eufees", "Quy trình đóng phí", "fees.view", "chau_au", "don"],
     ["leads", "Khách hàng", "leads.own", "hai_ben", "khach"], ["insight", "Khách hỏi gì", "insight.view", "dai_loan", "khach"], ["assistant", "Trợ lý AI", "orders.view", "hai_ben", "khach"],
-    ["zalo", "Kết nối Zalo", "zalo.connect", "hai_ben", "quantri"], ["users", "Tài khoản", "users.manage", "hai_ben", "quantri"], ["settings", "Cài đặt", "settings.manage", "hai_ben", "quantri"], ["audit", "Nhật ký", "audit.view", "hai_ben", "quantri"]
+    ["users", "Tài khoản", "users.manage", "hai_ben", "quantri"], ["settings", "Cài đặt", "settings.manage", "hai_ben", "quantri"], ["audit", "Nhật ký", "audit.view", "hai_ben", "quantri"]
   ], PARTS = { don: "Đơn hàng", khach: "Khách hàng", quantri: "Quản trị" };
   /** Trang cũ đã gộp vào trang khác: địa chỉ người dùng đã lưu và lời nhắc của máy chủ vẫn mở đúng chỗ. */
-  const MOVED = { groups: "sources", eugroups: "eusources" };
-  const SIDE_KEY = `${LUU}ben`, mySides = () => me.markets || ["dai_loan"], pageOf = id => PAGES.find(p => p[0] === (MOVED[id] || id) && may(p[2]) && (p[3] === "hai_ben" || mySides().includes(p[3])));
+  const MOVED = { groups: "sources", eugroups: "eusources" }, moved = id => (id === "zalo" ? (side === "chau_au" ? "euintake" : "scan") : MOVED[id] || id);
+  const SIDE_KEY = `${LUU}ben`, mySides = () => me.markets || ["dai_loan"], pageOf = id => PAGES.find(p => p[0] === moved(id) && may(p[2]) && (p[3] === "hai_ben" || mySides().includes(p[3])));
   const home = () => (side === "chau_au" ? "euoverview" : "overview"), officersHere = () => meta.officers.filter(u => !u.market || u.market === "all" || u.market === side);
   /** Đổi bên đang làm việc. Chỉ người thấy cả hai bên mới có nút này; máy chủ vẫn kiểm tra quyền ở từng yêu cầu. */
   function setSide(s, open = home) { if (!mySides().includes(s)) return; side = s; try { localStorage.setItem(SIDE_KEY, s); } catch { /* máy chặn lưu */ } leadsState = { status: "todo", officer: "", q: "", page: 1 }; drawSide(); watchLeads(); return go(open()); }
@@ -149,89 +149,21 @@
   addEventListener("hashchange", async () => { if (me && $("#main") && (await DON.leave({ nav: true }))) openHash(); });
   // ---------- Cài lên điện thoại ----------
   const LATER = `${LUU}cai_sau`;
-  const installPanel = always => { let later = ""; try { later = localStorage.getItem(LATER); } catch { /* máy chặn lưu */ } return !TWApp.phone() || TWApp.installed() || TWApp.done || (later && !always) ? "" : `<div class="panel ins"><img src="./ql-192.png" width="52" height="52" alt=""><div class="grow"><strong>Cài app TW Quản lý</strong><div class="muted">Mở nhanh từ màn hình điện thoại và quét đơn ngay trong app.</div></div><div class="row"><button class="btn btn-brand" data-act="ins">Cài app</button>${always ? "" : '<button class="btn btn-outline" data-act="inslater">Để sau</button>'}</div></div>`; };
+  const installPanel = always => { let later = ""; try { later = localStorage.getItem(LATER); } catch { /* máy chặn lưu */ } return !TWApp.phone() || TWApp.installed() || TWApp.done || (later && !always) ? "" : `<div class="panel ins"><img src="./ql-192.png" width="52" height="52" alt=""><div class="grow"><strong>Cài app TW Quản lý</strong><div class="muted">Mở nhanh từ màn hình điện thoại, lấy đơn và duyệt đơn ngay trong app.</div></div><div class="row"><button class="btn btn-brand" data-act="ins">Cài app</button>${always ? "" : '<button class="btn btn-outline" data-act="inslater">Để sau</button>'}</div></div>`; };
   const installActs = { ins: async () => { const r = await TWApp.install(); if (r === "xong") { toast("Đang cài. Mở app từ màn hình điện thoại."); $(".ins")?.remove(); } else if (r !== "thoi") dialog({ title: "Cài app TW Quản lý", small: true, body: r, foot: '<button type="button" class="btn btn-brand" data-close>Đã hiểu</button>' }); }, inslater: () => { try { localStorage.setItem(LATER, "1"); } catch { /* máy chặn lưu */ } $(".ins")?.remove(); } };
   async function go(p, arg) {
-    stopTimer(); p = MOVED[p] || p; if (page !== p) scrollTo({ top: 0, behavior: "instant" }); page = p; const my = ++seq; history.replaceState(null, "", "#" + p);
+    stopTimer(); if (p === "zalo") arg = { tab: "zalo", ...arg }; p = moved(p); if (page !== p) scrollTo({ top: 0, behavior: "instant" }); page = p; const my = ++seq; history.replaceState(null, "", "#" + p);
     $$(".side [data-page], .bot [data-page]").forEach(b => (b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"))); $(".bot [data-menu]")?.classList.toggle("on", !$(`.bot [data-page="${p}"]`));
     const m = $("#main"); m.onclick = m.onchange = m.oninput = m.onsubmit = null; m.innerHTML = '<p class="muted">Đang tải...</p>';
     try { await VIEW[p](m, arg, () => my === seq); } catch (err) { if (my === seq && me) { m.innerHTML = `<div class="warn bad"><span>${esc(err.message)}</span><button class="btn btn-outline btn-sm" id="retry">Thử lại</button></div>`; $("#retry").onclick = () => go(p, arg); } }
   }
-  // App mở lại sau lúc nghỉ lâu: lấy lại số liệu của trang đang xem. Đang quét hay nối Zalo thì trang tự theo dõi, không tải lại.
-  TWApp.busy = () => !me || $("#dlg").open || DON.busy() || ["scan", "euintake", "zalo", "assistant"].includes(page) || NAP.busy();
+  // App mở lại sau lúc nghỉ lâu: lấy lại số liệu của trang đang xem. Trang Lấy đơn thì tự theo dõi, không tải lại.
+  TWApp.busy = () => !me || $("#dlg").open || DON.busy() || ["scan", "euintake", "assistant"].includes(page) || NAP.busy();
   TWApp.refresh = () => { if ($("#main") && ["overview", "euoverview", "euorders", "eufees", "leads", "insight", "orders", "sources", "eusources"].includes(page)) go(page); };
   const badge = (id, n) => { $$(`[data-count="${id}"]`).forEach(e => { e.textContent = n > 99 ? "99+" : n; e.classList.toggle("hidden", !n); }); };
   const act = (m, map) => { m.onclick = async e => { const b = e.target.closest("[data-act]"); if (!b || b.disabled) return; const fn = map[b.dataset.act]; if (!fn) return; b.disabled = true; try { await fn(b.dataset, b); } catch (err) { toast(err.message); } finally { b.disabled = false; } }; };
   const S = { running: "Đang quét", done: "Hoàn tất", cancelled: "Đã hủy", error: "Lỗi", interrupted: "Bị ngắt", partial: "Thiếu một phần", skipped: "Bỏ qua", waiting: "Chờ", fetching: "Đang tải tin", fetched: "Đã tải tin", processing: "Đang đọc đơn", published: "Đang đăng", pending: "Chờ duyệt", closed: "Hết hạn", archived: "Lưu trữ", active: "Đang dùng", paused: "Tạm dừng", locked: "Đã khóa" };
   const st = (s, label) => `<span class="pill-s s-${esc(s)}">${esc(label || S[s] || s)}</span>`;
-
-  // ---------- Tài khoản Zalo đang nối ----------
-  const zaloName = a => `<strong>${esc(a.name)}</strong>${a.phone_tail ? ` (số cuối ${esc(a.phone_tail)})` : ""}`;
-  /** Trang Kết nối Zalo của web kia. */
-  const otherZalo = () => esc(`${CFG.webKia ? CFG.webKia.url : ""}#zalo`);
-  const openZalo = label => `<a class="btn btn-zalo" href="${TWApp.zalo}">${label}</a>`;
-  /** Cách lấy đơn trong nhóm Zalo, đặt ở Kết nối Zalo, Nguồn đơn và Lấy đơn để cán bộ mới nhìn là làm được. */
-  const zaloGuide = ({ open = false, link = false } = {}) => `<details class="hd" ${open ? "open" : ""}><summary>Hướng dẫn lấy đơn từ nhóm Zalo</summary>
-    <p><strong>Tin nhóm đăng từ lúc nối Zalo:</strong> vào Lấy đơn, chọn nhóm, bấm <strong>Quét đơn</strong> là có.</p>
-    <p><strong>Tin của những ngày trước</strong> còn nằm trong điện thoại, phải đồng bộ rồi mới quét được:</p>
-    <ol class="ins-steps"><li>Nối đúng Zalo đang ở trong các nhóm đơn. Mục Kết nối Zalo ghi rõ đang nối tài khoản nào.</li><li>Thêm nhóm có đơn ở mục Nguồn đơn, bấm <strong>Thêm nhóm Zalo</strong>. Mỗi nhóm chỉ thêm một lần.</li><li>Mở sẵn Zalo đó trên điện thoại, để màn hình sáng.</li><li>Vào Lấy đơn, chọn <strong>Tin những ngày trước</strong>, chọn số ngày, bấm <strong>Gọi Zalo đồng bộ tin cũ</strong>. Bấm trên điện thoại hay máy tính đều được.</li><li>Zalo trên điện thoại hiện hộp <strong>Đồng bộ tin nhắn</strong>, bấm <strong>Đồng bộ ngay</strong>. Chưa thấy thì bấm <strong>Zalo đã mở, gọi lại ngay</strong> trên web.</li><li>Web báo đã lấy xong thì tự quét các nhóm. Muốn quét lại thì bấm <strong>Quét đơn</strong>.</li></ol>
-    <p class="muted">Đơn quét được nằm ở Chờ duyệt. Đơn giống từ 95% một đơn đã có thì không tự đăng, nằm riêng ở mục Đơn trùng để so rồi duyệt.</p>${link ? '<button class="btn btn-brand" data-act="layd">Mở trang Lấy đơn</button>' : ""}</details>`;
-  /**
-   * Khung dùng chung cho trang Quét đơn và Kết nối Zalo: đang nối Zalo nào, nối lần đầu, đổi sang Zalo khác.
-   * Đổi Zalo thì tài khoản cũ vẫn chạy tới khi tài khoản mới đăng nhập xong. full = có thêm nút ngắt kết nối.
-   * Hai web dùng chung một Zalo do web chính nối (z.shared): web hai tab chỉ xem đang dùng Zalo nào, đổi và ngắt làm ở web chính. Muốn thì vẫn nối được Zalo riêng. changed = gọi khi tài khoản hoặc tình trạng nối đã đổi.
-   */
-  function zaloPanel(el, ok, { full = false, note = "", changed = () => {} } = {}) {
-    let last = "", was = null, t = null, own = false; const BUSY = ["connecting", "waiting_qr", "scanned"], can = may("zalo.connect"), here = TWApp.phone(), eu = side === "chau_au", kia = CFG.webKia ? esc(CFG.webKia.ten) : "";
-    const steps = (l, first) => {
-      if (l.state === "waiting_qr" && l.qr) {
-        const img = `<img class="qr" src="${esc(l.qr)}" alt="Mã QR đăng nhập Zalo">`;
-        return here ? `<div class="same"><strong>Zalo nằm trên chính điện thoại này</strong><ol class="ins-steps"><li><button class="btn btn-brand btn-sm" data-act="saveqr">Lưu ảnh mã QR</button></li><li>${openZalo("Mở Zalo")}</li><li>Trong Zalo bấm biểu tượng quét mã QR, chọn <strong>ảnh có sẵn</strong>, lấy ảnh vừa lưu.</li><li>Bấm <strong>Đăng nhập</strong>, rồi quay lại đây.</li></ol></div><div class="same"><strong>Zalo nằm trên điện thoại khác</strong><p class="muted">Dùng Zalo trên máy đó quét thẳng mã này.</p>${img}</div><p class="muted">Mã dùng được khoảng một phút rưỡi, hết hạn thì lấy mã mới.</p>`
-          : `<div class="same">${img}<ol class="ins-steps"><li>Mở Zalo trên điện thoại, bấm biểu tượng quét mã QR.</li><li>Quét mã này, bấm <strong>Đăng nhập</strong>.</li></ol><p class="muted">Mã dùng được khoảng một phút rưỡi, hết hạn thì lấy mã mới.</p></div>`;
-      }
-      if (BUSY.includes(l.state)) return "";
-      return first ? `<ol class="ins-steps"><li>Mở Zalo trên điện thoại, xem đã đăng nhập đúng Zalo có các nhóm đơn chưa. Zalo hỏi số điện thoại thì đăng nhập trước.${own ? ` Không quét Zalo đang nối ở ${kia}: Zalo đó web này dùng chung được, khỏi quét.` : ""}${here ? `<br>${openZalo("Mở Zalo")}` : ""}</li><li>Quay lại đây bấm <strong>Lấy mã QR</strong>.</li></ol>` : "";
-    };
-    const draw = z => {
-      const on = z.state === "connected", l = z.swap || (on ? null : z), busy = l && BUSY.includes(l.state), miss = z.groups_missing || [], wait = z.shared === "wait"; own = z.shared === "own";
-      const sig = JSON.stringify([z.state, z.message, z.account, z.swap, z.qr, z.shared, miss]); if (sig === last) return; last = sig;
-      const top = on ? `<p class="zl-now">${st("connected", "Đã nối")} Zalo ${zaloName(z.account)}</p>${miss.length ? `<div class="warn bad"><span>Zalo này không có trong ${miss.length} nhóm đang dùng: ${esc(miss.slice(0, 3).join(", "))}${miss.length > 3 ? "..." : ""}. Những nhóm đó sẽ không có tin.</span>${may("groups.manage") ? `<button class="btn btn-outline btn-sm" data-act="to" data-p="${eu ? "eusources" : "sources"}">Chọn nhóm của Zalo này</button>` : ""}</div>` : ""}${z.shared === "on" ? `<p class="muted">Dùng chung Zalo của ${kia}. Nhóm, tin và đơn của hai web vẫn để riêng.${can ? ` Đổi hay ngắt Zalo thì làm ở <a href="${otherZalo()}">quản trị ${kia}</a>.` : ""}</p>` : z.shared === "lend" && full ? `<p class="muted">${kia[0].toUpperCase() + kia.slice(1)} dùng chung Zalo này. Nhóm, tin và đơn của hai web vẫn để riêng.</p>` : ""}${note}`
-        : `<p class="zl-now">${st(z.state === "error" ? "error" : "pending", busy ? "Đang chờ đăng nhập" : "Chưa nối Zalo")} ${esc(z.message || "Nối Zalo để quét được đơn trong nhóm.")}</p>${z.account && !busy ? `<p class="muted">Lần trước nối Zalo ${zaloName(z.account)}.</p>` : ""}`;
-      const login = !l || (wait && l === z) ? "" : !can ? '<p class="muted">Nhờ Super Admin nối Zalo.</p>' : `${on ? `<div class="same"><p><strong>Đổi sang Zalo khác.</strong> ${esc(l.message)}</p></div>` : ""}${steps(l, !on)}`;
-      const btn = [];
-      if (can) {
-        if (busy) btn.push('<button class="btn btn-outline" data-act="zstop">Hủy</button>');
-        else if (!z.swap && (wait || z.shared === "on")) {
-          if (wait) btn.push(`<a class="btn btn-brand" href="${otherZalo()}">${z.state === "error" ? "Xem" : "Nối"} Zalo ở ${kia}</a>`); if (full) btn.push('<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo riêng cho web này</button>');
-        } else {
-          if (l) btn.push(`<button class="btn btn-brand" data-act="zqr">${on ? "Lấy mã QR mới" : "Lấy mã QR"}</button>`); else btn.push('<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo khác</button>');
-          if (!on && z.has_saved_session) btn.push('<button class="btn btn-outline" data-act="zagain">Nối lại Zalo cũ</button>');
-          if (on && l) btn.push('<button class="btn btn-outline" data-act="zstop">Giữ Zalo cũ</button>');
-          if (own && !z.swap) btn.push(`<button class="btn btn-outline btn-sm" data-act="zshare">Dùng chung Zalo của ${kia}</button>`);
-          else if (on && full && !l) btn.push('<button class="btn btn-danger btn-sm" data-act="zoff">Ngắt kết nối</button>');
-        }
-      }
-      el.innerHTML = `${top}${login}${btn.length ? `<div class="row" style="margin-top:12px;">${btn.join("")}</div>` : ""}`;
-    };
-    const tick = async () => {
-      clearTimeout(t); const z = await api("GET", eu ? "/admin/eu/zalo" : "/admin/zalo").catch(() => null); if (!ok() || !el.isConnected) return; clearTimeout(t);
-      if (z) { draw(z); const now = `${z.state === "connected"} ${z.state === "connected" ? z.account.uid : ""}`; if (was !== null && was !== now) { was = now; return changed(z); } was = now; }
-      t = setTimeout(tick, z && (z.swap || z.state !== "connected") ? 2000 : 8000);
-    };
-    const now = async p => { await p; await tick(); };
-    // iPhone lưu ảnh qua bảng Chia sẻ. Android tải thẳng về, ảnh nằm trong thư viện.
-    const saveqr = async () => {
-      const bin = atob(($("img.qr", el)?.src || "").split(",")[1] || ""), file = new File([Uint8Array.from(bin, c => c.charCodeAt(0))], "ma-qr-zalo.png", { type: "image/png" });
-      if (TWApp.ios && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch { /* bấm hủy */ } return; }
-      const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast("Đã lưu ảnh mã QR. Giờ bấm Mở Zalo.");
-    };
-    const acts = {
-      saveqr, to: d => go(d.p), zqr: async () => { await now(api("POST", "/admin/zalo/qr")); el.scrollIntoView({ block: "start" }); }, zstop: () => now(api("POST", "/admin/zalo/qr/cancel")), zagain: () => now(api("POST", "/admin/zalo/reconnect")),
-      zoff: () => { confirmBox("Ngắt kết nối Zalo?", `${kia ? "Cả hai web" : "Hệ thống"} sẽ ngừng nhận tin và quên phiên đăng nhập này. Muốn dùng lại phải quét mã QR.`, "Ngắt kết nối", () => now(api("POST", "/admin/zalo/disconnect"))); },
-      zshare: () => { confirmBox(`Dùng chung Zalo của ${CFG.webKia.ten}?`, `Web này quên Zalo riêng và đọc tin qua Zalo đang nối ở ${CFG.webKia.ten}. Nhóm nào Zalo đó không tham gia thì không có tin mới. Đơn đã lấy giữ nguyên.`, "Dùng chung", () => now(api("POST", "/admin/zalo/disconnect"))); }
-    };
-    return { acts, tick };
-  }
 
   const machinePanel = s => `<div class="panel"><h2>Máy đang chạy web</h2><p style="margin:0 0 6px;"><strong>${esc(s.machine)}</strong>, chạy từ ${when(s.started_at)}${s.version ? `, bản <code>${esc(s.version)}</code>` : ""}.</p>
     <p class="muted">${s.auto_update ? "Bản sửa trên GitHub tự lên web sau vài phút." : "Máy này chưa tự lấy bản sửa từ GitHub."} ${s.offsite_at ? `Dữ liệu được chép về máy tính lần gần nhất ${when(s.offsite_at)}.` : "Dữ liệu chưa được chép về máy tính lần nào."}${s.free_disk_mb !== null ? ` Ổ đĩa còn ${nf(s.free_disk_mb)} MB.` : ""}</p>${s.updates.length ? `<p class="muted">${s.updates.map(esc).join("<br>")}</p>` : ""}
@@ -284,9 +216,9 @@
       badge("orders", o.orders.pending); badge("users", o.applications || 0); if (o.leads) badge("leads", o.leads.todo);
       m.innerHTML = `${installPanel()}<div class="head"><h1>Tổng quan</h1>${may("orders.create") ? '<button class="btn btn-brand" data-act="nap">Lấy đơn mới</button>' : ""}</div>${DON.board(o.orders, o.leads)}
         ${o.warnings.map(w => `<div class="warn"><span>${esc(w.text)}</span>${pageOf(w.page) ? `<button class="btn btn-outline btn-sm" data-act="to" data-p="${w.page}">Xử lý</button>` : ""}</div>`).join("")}
-        <details class="panel"><summary>Lần quét nhóm Zalo gần nhất${o.last_scan ? `: ${when(o.last_scan.started_at)}, ${nf(o.last_scan.total.found)} đơn` : ": chưa có"}</summary>${o.last_scan ? `<p class="muted">${st(o.last_scan.status)} ${esc(o.last_scan.user_name)}${o.last_scan.duration_ms !== null ? ` • ${dur(o.last_scan.duration_ms)}` : ""} • ${nf(o.groups)} nhóm đang dùng</p>${NAP.scanTable(o.last_scan)}` : ""}</details>${AU.sidesTable(o.sides)}
-        <p class="muted">Tự động đăng: <strong>${o.auto_publish ? "bật" : "tắt"}</strong>. Tự quét: <strong>${o.auto_scan_minutes ? `mỗi ${o.auto_scan_minutes} phút` : "tắt"}</strong>. Trợ lý: <strong>${o.agent_ai ? "có dùng AI" : "trả lời theo luật, không cần khóa AI"}</strong>.</p>`;
-      act(m, { ...installActs, ...DON.boardActs(() => go("overview")), to: d => go(d.p), side: d => setSide(d.s), items: NAP.showItems }); await DON.boardGaps(ok);
+        <details class="panel"><summary>Lần lấy đơn từ nhóm Zalo gần nhất${o.last_scan ? `: ${when(o.last_scan.started_at)}, ${nf(o.last_scan.total.found)} đơn` : ": chưa có"}</summary>${o.last_scan ? `<p class="muted">${st(o.last_scan.status)} ${esc(o.last_scan.user_name)}${o.last_scan.duration_ms !== null ? ` • ${dur(o.last_scan.duration_ms)}` : ""} • ${nf(o.groups)} nhóm đang dùng</p>${NZ.scanTable(o.last_scan)}` : ""}</details>${AU.sidesTable(o.sides)}
+        <p class="muted">Tự động đăng: <strong>${o.auto_publish ? "bật" : "tắt"}</strong>. Tự lấy đơn từ nhóm Zalo: <strong>${o.zalo_auto ? "bật" : "tắt"}</strong>. Trợ lý: <strong>${o.agent_ai ? "có dùng AI" : "trả lời theo luật, không cần khóa AI"}</strong>.</p>`;
+      act(m, { ...installActs, ...DON.boardActs(() => go("overview")), to: d => go(d.p), side: d => setSide(d.s), items: NZ.showItems }); await DON.boardGaps(ok);
     },
 
     async insight(m, arg, ok) {
@@ -355,14 +287,6 @@
       act(m, { save: async (d, b) => { const r = await api("POST", "/admin/orders", { ...drafts[d.i], publish: false }); b.parentElement.innerHTML = `<strong>Đã lưu đơn ${esc(r.order.code)} vào Chờ duyệt.</strong>`; }, edit: d => DON.create(drafts[d.i], { title: "Đơn trợ lý soạn", done: () => {} }), open: d => DON.open(d.id, { done: () => {} }), copy: async d => { await navigator.clipboard.writeText(copies[d.i]); toast("Đã sao chép."); } });
     },
 
-    async zalo(m, _a, ok) {
-      m.innerHTML = `<div class="head"><h1>Kết nối Zalo</h1></div><div class="panel" id="zl"><p class="muted" style="margin:0;">Đang xem Zalo...</p></div><div class="panel">${zaloGuide({ open: true, link: may("scan.view") })}</div>
-        <div class="warn bad"><span><strong>Rủi ro cần biết:</strong> phần này dùng thư viện không chính thức mô phỏng Zalo Web, Zalo có thể khóa tài khoản. Hãy dùng một số Zalo phụ, không dùng số hotline của công ty. Hệ thống chỉ đọc tin, không gửi tin nào.</span></div>`;
-      const zp = zaloPanel($("#zl"), ok, { full: true, note: '<p class="muted">Tin mới trong các nhóm đã thêm được nhận ngay khi có người đăng.</p>', changed: () => go("zalo") });
-      const back = () => { if (!ok()) return document.removeEventListener("visibilitychange", back); if (!document.hidden) zp.tick(); };
-      document.addEventListener("visibilitychange", back); act(m, { ...zp.acts, layd: () => go(T.DON.SIDES[side].intake, { tab: "zalo", mode: "old" }) }); await zp.tick();
-    },
-
     async users(m, _a, ok) {
       const r = await api("GET", "/admin/users"); if (!ok()) return; const wait = r.applications.filter(a => a.status === "pending"); badge("users", wait.length);
       const roleSel = (cur, name = "role") => `<div class="f"><label for="r-${name}">Vai trò</label><select class="select" name="${name}" id="r-${name}">${Object.entries(meta.roles).map(([k, l]) => opt(k, l, cur)).join("")}</select></div>`;
@@ -392,8 +316,8 @@
         ${"company_name" in c ? `<h2 style="margin-top:22px;">Thông tin công ty</h2><p class="muted">Hiện ở chân trang và mục Công ty trên web, trợ lý cũng trả lời theo đây. Ô nào để trống thì khách không thấy.</p><div class="form">${COMPANY_FIELDS.map(([k, l, ph]) => field(k, l, "text", `value="${esc(c[k])}" placeholder="${ph}"`)).join("")}</div>` : ""}
         ${"lead_form_enabled" in c ? `<h2 style="margin-top:22px;">Tư Vấn Miễn Phí</h2><label class="check"><input type="checkbox" name="lead_form_enabled" ${c.lead_form_enabled ? "checked" : ""}> <span><strong>Cho khách để lại số trên web</strong><br><span class="muted">Chỉ bật khi công ty đã đồng ý nội dung xin phép lưu thông tin và đã có cán bộ gọi lại. Số tháng bên dưới hiện đúng như vậy trong lời xin phép khách đọc.</span></span></label><div class="form">${field("lead_call_minutes", "Phải gọi lại trong mấy phút", "number", `value="${c.lead_call_minutes}"`)}${field("lead_keep_months", "Xóa hẳn thông tin khách sau mấy tháng không liên hệ", "number", `value="${c.lead_keep_months}"`)}</div>` : ""}
         ${"eu_enabled" in c ? `<h2 style="margin-top:22px;">Link web hai tab Đài Loan, Châu Âu</h2><p class="muted">Khách mở ở <a href="/hai-ben" target="_blank" rel="noopener">${esc(location.host)}/hai-ben</a>.</p><label class="check"><input type="checkbox" name="eu_enabled" ${c.eu_enabled ? "checked" : ""}> <span><strong>Cho khách vào link này</strong><br><span class="muted">Tắt thì ai mở link sẽ về web chính. Cán bộ vẫn vào quản trị và soạn đơn được.</span></span></label><div class="form">${field("eur_to_vnd", "1 euro = bao nhiêu đồng (0 thì khách không thấy tiền Việt)", "number", `value="${c.eur_to_vnd}"`)}</div>` : ""}
-        <h2 style="margin-top:22px;">Quét và đăng đơn</h2><label class="check"><input type="checkbox" name="auto_publish" ${c.auto_publish ? "checked" : ""}> <span><strong>Tự động đăng đơn đủ thông tin và không trùng</strong><br><span class="muted">Nên để tắt trong 2 tuần đầu để có người kiểm tra từng đơn.</span></span></label>
-        <div class="form"><div class="f"><label for="asm">Tự quét định kỳ</label><select class="select" name="auto_scan_minutes" id="asm">${[[0, "Tắt"], [15, "Mỗi 15 phút"], [30, "Mỗi 30 phút"], [60, "Mỗi giờ"], [120, "Mỗi 2 giờ"], [240, "Mỗi 4 giờ"]].map(x => opt(x[0], x[1], c.auto_scan_minutes)).join("")}</select></div>${field("first_scan_days", "Lần quét đầu của nhóm đọc lại mấy ngày", "number", `value="${c.first_scan_days}"`)}${"expire_days" in c ? field("expire_days", "Đơn đăng quá mấy ngày thì tự hết hạn (0 là tắt)", "number", `value="${c.expire_days}"`) : ""}${"default_salary_ntd" in c ? field("default_salary_ntd", "Lương ghi tạm khi tin không nêu lương (Đài tệ, 0 là tắt)", "number", `value="${c.default_salary_ntd}"`) : ""}${field("near_duplicate_percent", "Giống từ bao nhiêu % thì chờ duyệt", "number", `value="${c.near_duplicate_percent}"`)}</div>
+        <h2 style="margin-top:22px;">Lấy và đăng đơn</h2><label class="check"><input type="checkbox" name="zalo_auto" ${c.zalo_auto ? "checked" : ""}> <span><strong>Tự lấy đơn từ nhóm Zalo</strong><br><span class="muted">Nhóm có tin mới là web tự đọc, đơn vào Chờ duyệt. Tắt thì phải bấm Lấy đơn ngay.</span></span></label><label class="check"><input type="checkbox" name="auto_publish" ${c.auto_publish ? "checked" : ""}> <span><strong>Tự động đăng đơn đủ thông tin và không trùng</strong><br><span class="muted">Nên để tắt trong 2 tuần đầu để có người kiểm tra từng đơn.</span></span></label>
+        <div class="form">${field("first_scan_days", "Nhóm mới thêm thì đọc lại mấy ngày", "number", `value="${c.first_scan_days}"`)}${"expire_days" in c ? field("expire_days", "Đơn đăng quá mấy ngày thì tự hết hạn (0 là tắt)", "number", `value="${c.expire_days}"`) : ""}${"default_salary_ntd" in c ? field("default_salary_ntd", "Lương ghi tạm khi tin không nêu lương (Đài tệ, 0 là tắt)", "number", `value="${c.default_salary_ntd}"`) : ""}${field("near_duplicate_percent", "Giống từ bao nhiêu % thì chờ duyệt", "number", `value="${c.near_duplicate_percent}"`)}</div>
         <div style="margin-top:10px;"><strong>Trường bắt buộc để được đăng</strong><div class="form">${Object.entries(meta.required_choices).map(([k, l]) => `<label class="check"><input type="checkbox" class="rq" value="${k}" ${c.required_fields.includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div></div>
         <h2 style="margin-top:22px;">Trợ lý AI</h2><label class="check"><input type="checkbox" name="agent_enabled" ${c.agent_enabled ? "checked" : ""}> <span><strong>Bật trợ lý trên web và trang quản trị</strong><br><span class="muted">${r.agent.ai ? "Đang dùng mô hình AI." : "Đang trả lời theo luật, không cần khóa API."}</span></span></label>
         ${"save_questions" in c ? `<label class="check"><input type="checkbox" name="save_questions" ${c.save_questions ? "checked" : ""}> <span><strong>Lưu câu hỏi của khách để thống kê</strong><br><span class="muted">Đã che số điện thoại, giấy tờ, tên; nội dung tự xóa sau 30 ngày. Tắt là xóa luôn nội dung đang lưu. Xem ở mục Khách hỏi gì.</span></span></label><label class="check"><input type="checkbox" name="claude_report" ${c.claude_report ? "checked" : ""}> <span><strong>Cho Claude đọc báo cáo đã che và gửi đề xuất</strong><br><span class="muted">Claude không thấy khách hàng, số điện thoại, nguồn đơn hay tài khoản. Đề xuất nào cũng phải có người duyệt.</span></span></label>` : ""}
@@ -405,7 +329,7 @@
         <div class="panel"><div class="head" style="margin-bottom:4px;"><h2 style="margin:0;">Sao lưu dữ liệu</h2><button class="btn btn-outline btn-sm" data-act="bk">Sao lưu ngay</button></div><p class="muted">Tự sao lưu mỗi ngày, giữ 14 bản gần nhất. Bản tải về chứa số điện thoại của mọi người, hãy cất ở nơi an toàn.</p>${b.backups.map(x => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--border);padding:8px 0;"><span>${when(x.created_at)} <span class="muted">${nf(Math.round(x.size / 1024))} KB</span></span><button class="link" data-act="dl" data-n="${esc(x.name)}">Tải về</button></div>`).join("") || '<p class="muted">Chưa có bản sao lưu.</p>'}</div>
         ${sys ? machinePanel(sys) : ""}`;
       if (topics) $("#kt").onsubmit = async e => { e.preventDefault(); const f = e.target, x = $(".err", f); x.hidden = true; try { await api("PATCH", "/admin/settings", { agent_topics: Object.fromEntries(topics.map(t => [t.id, val(f, t.id)])) }); toast("Đã lưu. Trợ lý dùng ngay từ câu hỏi tiếp theo."); go("settings"); } catch (err) { x.textContent = err.message; x.hidden = false; } };
-      $("#sf").onsubmit = async e => { e.preventDefault(); const f = e.target, x = $(".err", f); x.hidden = true; try { await api("PATCH", "/admin/settings", { site_name: val(f, "site_name"), hotline_phone: val(f, "hotline_phone"), ...("hotline_phone_2" in c ? { hotline_phone_2: val(f, "hotline_phone_2") } : {}), hotline_name: val(f, "hotline_name"), ...("company_name" in c ? Object.fromEntries(COMPANY_FIELDS.map(([k]) => [k, val(f, k)])) : {}), ntd_to_vnd: Number(val(f, "ntd_to_vnd")), ...("lead_form_enabled" in c ? { lead_form_enabled: val(f, "lead_form_enabled"), lead_call_minutes: Number(val(f, "lead_call_minutes")), lead_keep_months: Number(val(f, "lead_keep_months")) } : {}), ...("eu_enabled" in c ? { eu_enabled: val(f, "eu_enabled"), eur_to_vnd: Number(val(f, "eur_to_vnd")) } : {}), auto_publish: val(f, "auto_publish"), auto_scan_minutes: Number(val(f, "auto_scan_minutes")), first_scan_days: Number(val(f, "first_scan_days")), near_duplicate_percent: Number(val(f, "near_duplicate_percent")), ...("expire_days" in c ? { expire_days: Number(val(f, "expire_days")) } : {}), ...("default_salary_ntd" in c ? { default_salary_ntd: Number(val(f, "default_salary_ntd")) } : {}), agent_enabled: val(f, "agent_enabled"), ...("save_questions" in c ? { save_questions: val(f, "save_questions"), claude_report: val(f, "claude_report") } : {}), required_fields: $$(".rq", f).filter(i => i.checked).map(i => i.value) }); toast("Đã lưu cài đặt."); } catch (err) { x.textContent = err.message; x.hidden = false; } };
+      $("#sf").onsubmit = async e => { e.preventDefault(); const f = e.target, x = $(".err", f); x.hidden = true; try { await api("PATCH", "/admin/settings", { site_name: val(f, "site_name"), hotline_phone: val(f, "hotline_phone"), ...("hotline_phone_2" in c ? { hotline_phone_2: val(f, "hotline_phone_2") } : {}), hotline_name: val(f, "hotline_name"), ...("company_name" in c ? Object.fromEntries(COMPANY_FIELDS.map(([k]) => [k, val(f, k)])) : {}), ntd_to_vnd: Number(val(f, "ntd_to_vnd")), ...("lead_form_enabled" in c ? { lead_form_enabled: val(f, "lead_form_enabled"), lead_call_minutes: Number(val(f, "lead_call_minutes")), lead_keep_months: Number(val(f, "lead_keep_months")) } : {}), ...("eu_enabled" in c ? { eu_enabled: val(f, "eu_enabled"), eur_to_vnd: Number(val(f, "eur_to_vnd")) } : {}), auto_publish: val(f, "auto_publish"), zalo_auto: val(f, "zalo_auto"), first_scan_days: Number(val(f, "first_scan_days")), near_duplicate_percent: Number(val(f, "near_duplicate_percent")), ...("expire_days" in c ? { expire_days: Number(val(f, "expire_days")) } : {}), ...("default_salary_ntd" in c ? { default_salary_ntd: Number(val(f, "default_salary_ntd")) } : {}), agent_enabled: val(f, "agent_enabled"), ...("save_questions" in c ? { save_questions: val(f, "save_questions"), claude_report: val(f, "claude_report") } : {}), required_fields: $$(".rq", f).filter(i => i.checked).map(i => i.value) }); toast("Đã lưu cài đặt."); } catch (err) { x.textContent = err.message; x.hidden = false; } };
       act(m, { bk: async () => { await api("POST", "/admin/backups"); toast("Đã sao lưu."); go("settings"); }, dl: d => download(`/admin/backups/${d.n}`, d.n), slog: async () => { const { text } = await api("GET", "/admin/system/log"); copyBox("Nhật ký để gửi người sửa lỗi", "Dán vào khung chat với Claude. Số điện thoại và khóa đã được che.", text); }, move: moveBox });
     },
 
@@ -429,12 +353,12 @@
 
   // ---------- Các phần nằm ở tệp riêng, dùng chung bộ công cụ T ----------
   const T = {
-    $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, download, setSide, installPanel, installActs, zaloPanel, zaloGuide, zaloName, openZalo, otherZalo, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page, side: () => side,
+    $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, download, setSide, installPanel, installActs, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page, side: () => side,
     officers: officersHere, mine: () => (officersHere().some(u => u.id === me.id && u.care) ? me.id : null), sourcesPage: () => (side === "chau_au" ? "eusources" : "sources"),
     /** Những chỗ đơn hay thiếu. Khóa phải khớp GAPS ở server/order-list.js. */
     gaps: { missing: "Thiếu thông tin", officer: "Chưa giao cán bộ", fee: "Chưa ghi phí", supplier: "Chưa rõ đơn vị tuyển", similar: "Nghi trùng" }
   };
-  T.SO = window.TWSoDon(T); T.TEP = window.TWXemTep(T); const DON = T.DON = window.TWDonHang(T); window.TWDonDaiLoan(T, DON); const NAP = window.TWNapDon(T), AU = window.TWQuanLyAu ? window.TWQuanLyAu(T) : { VIEW: {}, NAMES: {}, sidesTable: () => "", unread: async () => 0 }, nguon = window.TWNguonDon(T);
+  T.SO = window.TWSoDon(T); T.TEP = window.TWXemTep(T); const DON = T.DON = window.TWDonHang(T); window.TWDonDaiLoan(T, DON); const NZ = T.NZ = window.TWNhomZalo(T), NAP = window.TWNapDon(T), AU = window.TWQuanLyAu ? window.TWQuanLyAu(T) : { VIEW: {}, NAMES: {}, sidesTable: () => "", unread: async () => 0 }, nguon = window.TWNguonDon(T);
   Object.assign(VIEW, AU.VIEW, { scan: NAP.page, euintake: NAP.page, orders: DON.list, sources: nguon, eusources: nguon });
 
   (async () => {
