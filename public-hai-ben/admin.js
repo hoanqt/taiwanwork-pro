@@ -137,20 +137,17 @@
     };
     look(); leadT = setInterval(look, 60e3);
   }
-  /** Mở đúng trang theo địa chỉ. #dan-tin là lối tắt của app: mở ô dán tin, điền sẵn tin vừa được chia sẻ từ app khác nếu có. */
+  /** Mở đúng trang theo địa chỉ. Lối tắt của app: #dan-tin mở ô dán tin, #chia-se mở những gì vừa được chia sẻ từ Zalo (sw.js giữ, nap-don.js hiện). */
   async function openHash() {
-    const h = location.hash.slice(1), paste = h === "dan-tin" && may("orders.create"), p = pageOf(h);
+    const h = location.hash.slice(1), at = may("orders.create") && { "dan-tin": "dan", "chia-se": "chia" }[h], p = pageOf(h);
     if (p && p[3] !== "hai_ben" && p[3] !== side) return setSide(p[3], () => h);
-    if (paste) return go(DON.SIDES[side].intake, { tab: "dan", text: await takeShared() }); await go(h === "me" || p ? h : home());
-  }
-  async function takeShared() {
-    try { const c = await caches.open("tin-chia-se"), r = await c.match("./tin"); if (!r) return ""; const t = await r.text(); await c.delete("./tin"); return t; } catch { return ""; }
+    if (at) return go(DON.SIDES[side].intake, { tab: at }); await go(h === "me" || p ? h : home());
   }
   addEventListener("hashchange", async () => { if (me && $("#main") && (await DON.leave({ nav: true }))) openHash(); });
   // ---------- Cài lên điện thoại ----------
-  const LATER = `${LUU}cai_sau`;
-  const installPanel = always => { let later = ""; try { later = localStorage.getItem(LATER); } catch { /* máy chặn lưu */ } return !TWApp.phone() || TWApp.installed() || TWApp.done || (later && !always) ? "" : `<div class="panel ins"><img src="./ql-192.png" width="52" height="52" alt=""><div class="grow"><strong>Cài app TW Quản lý</strong><div class="muted">Mở nhanh từ màn hình điện thoại, lấy đơn và duyệt đơn ngay trong app.</div></div><div class="row"><button class="btn btn-brand" data-act="ins">Cài app</button>${always ? "" : '<button class="btn btn-outline" data-act="inslater">Để sau</button>'}</div></div>`; };
-  const installActs = { ins: async () => { const r = await TWApp.install(); if (r === "xong") { toast("Đang cài. Mở app từ màn hình điện thoại."); $(".ins")?.remove(); } else if (r !== "thoi") dialog({ title: "Cài app TW Quản lý", small: true, body: r, foot: '<button type="button" class="btn btn-brand" data-close>Đã hiểu</button>' }); }, inslater: () => { try { localStorage.setItem(LATER, "1"); } catch { /* máy chặn lưu */ } $(".ins")?.remove(); } };
+  const LATER = `${LUU}cai_sau`, APP = $('meta[name="apple-mobile-web-app-title"]').content;
+  const installPanel = always => { let later = ""; try { later = localStorage.getItem(LATER); } catch { /* máy chặn lưu */ } return !TWApp.phone() || TWApp.installed() || TWApp.done || (later && !always) ? "" : `<div class="panel ins"><img src="./ql-192.png" width="52" height="52" alt=""><div class="grow"><strong>Cài app ${esc(APP)}</strong><div class="muted">Mở nhanh từ màn hình điện thoại, lấy đơn và duyệt đơn ngay trong app.</div></div><div class="row"><button class="btn btn-brand" data-act="ins">Cài app</button>${always ? "" : '<button class="btn btn-outline" data-act="inslater">Để sau</button>'}</div></div>`; };
+  const installActs = { ins: async () => { const r = await TWApp.install(); if (r === "xong") { toast("Đang cài. Mở app từ màn hình điện thoại."); $(".ins")?.remove(); } else if (r !== "thoi") dialog({ title: `Cài app ${APP}`, small: true, body: r, foot: '<button type="button" class="btn btn-brand" data-close>Đã hiểu</button>' }); }, inslater: () => { try { localStorage.setItem(LATER, "1"); } catch { /* máy chặn lưu */ } $(".ins")?.remove(); } };
   async function go(p, arg) {
     stopTimer(); if (p === "zalo") arg = { tab: "zalo", ...arg }; p = moved(p); if (page !== p) scrollTo({ top: 0, behavior: "instant" }); page = p; const my = ++seq; history.replaceState(null, "", "#" + p);
     $$(".side [data-page], .bot [data-page]").forEach(b => (b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"))); $(".bot [data-menu]")?.classList.toggle("on", !$(`.bot [data-page="${p}"]`));
@@ -353,7 +350,7 @@
 
   // ---------- Các phần nằm ở tệp riêng, dùng chung bộ công cụ T ----------
   const T = {
-    $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, download, setSide, installPanel, installActs, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page, side: () => side,
+    $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, download, setSide, sides: () => mySides().map(x => [x, (meta.markets || {})[x] || ""]), installPanel, installActs, app: APP, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page, side: () => side,
     officers: officersHere, mine: () => (officersHere().some(u => u.id === me.id && u.care) ? me.id : null), sourcesPage: () => (side === "chau_au" ? "eusources" : "sources"),
     /** Những chỗ đơn hay thiếu. Khóa phải khớp GAPS ở server/order-list.js. */
     gaps: { missing: "Thiếu thông tin", officer: "Chưa giao cán bộ", fee: "Chưa ghi phí", supplier: "Chưa rõ đơn vị tuyển", similar: "Nghi trùng" }

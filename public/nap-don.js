@@ -1,12 +1,12 @@
 /**
- * Trang Lấy đơn, dùng chung cho hai bên: nhóm Zalo (nhom-zalo.js), nạp ảnh và tệp, dán tin. Nạp sau nhom-zalo.js.
+ * Trang Lấy đơn, dùng chung cho hai bên: nhóm Zalo (nhom-zalo.js), nạp ảnh và tệp, dán tin, tin và ảnh vừa được chia sẻ từ Zalo sang app. Nạp sau nhom-zalo.js.
  * Trình duyệt chỉ gửi tệp và hiện kết quả. Đọc chữ, tách đơn, kiểm tra quyền đều ở máy chủ (server/scanner.js, server/file-intake.js).
  */
 window.TWNapDon = T => {
-  const { $, $$, esc, nf, when, may, opt, api, toast, confirmBox, badge, act, st, go, DON } = T;
+  const { $, $$, esc, nf, when, may, opt, api, toast, dialog, confirmBox, badge, act, st, go, DON } = T;
   const ACCEPT = "image/*,.pdf,.doc,.docx,.xlsx,.txt,.csv", MAX_MB = 20, SIDE_PX = 2600, KIND = { png: "Ảnh", jpg: "Ảnh", webp: "Ảnh", bmp: "Ảnh", pdf: "PDF", docx: "Word", doc: "Word", xlsx: "Excel", txt: "Chữ" };
   const base = () => DON.SIDES[T.side()].api;
-  let tab = "zalo", local = [], seq = 0, sending = Promise.resolve(), text = ""; const given = {};
+  let tab = null, local = [], seq = 0, sending = Promise.resolve(), text = ""; const given = {};
   const size = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`), isPic = f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|heic|heif)$/i.test(f.name);
 
   // ---------- Gửi tệp ----------
@@ -49,11 +49,13 @@ window.TWNapDon = T => {
   const localRow = r => `<div class="nd"><div class="nd-h"><span class="ndk" aria-hidden="true">Tệp</span><div class="nd-n"><strong>${esc(r.name)}</strong><div class="muted">${r.state === "failed" ? st("error", "Chưa nhận") : st("running", r.state === "wait" ? "Chờ gửi" : "Đang gửi")}</div>${r.error ? `<p class="err" style="margin:4px 0 0;">${esc(r.error)}</p>` : ""}</div>${r.state === "failed" ? `<button class="btn btn-outline btn-sm" data-act="hide" data-k="${r.key}">Bỏ qua</button>` : ""}</div></div>`;
 
   // ---------- Trang ----------
-  const TABS = () => [...(may("scan.view") ? [["zalo", "Nhóm Zalo"]] : []), ["tep", "Ảnh, tệp"], ["dan", "Dán tin"]];
+  const TABS = got => [...(got ? [["chia", got.length ? `Vừa nhận (${got.length})` : "Vừa nhận"]] : []), ...(may("scan.view") ? [["zalo", "Nhóm Zalo"]] : []), ["tep", "Ảnh, tệp"], ["dan", "Dán tin"]];
   async function page(m, arg, ok) {
-    if (arg && arg.tab) tab = arg.tab; if (arg && arg.text) text = arg.text; if (!TABS().some(x => x[0] === tab)) tab = "tep"; const c = DON.SIDES[T.side()], add = may("orders.create");
+    const c = DON.SIDES[T.side()], add = may("orders.create"), have = add ? await shelf() : []; if (!ok()) return; if (arg && arg.tab) tab = arg.tab;
+    // Mục Vừa nhận chỉ có khi có gì để xem, hoặc vừa chia sẻ mà không nhận được, để nói vì sao.
+    const got = have.length || (arg && arg.tab === "chia") ? have : null, tabs = TABS(got); if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
     m.innerHTML = `<div class="head"><h1>Lấy đơn</h1>${add ? '<button class="btn btn-outline" data-act="hand">Nhập tay</button>' : ""}</div>
-      <div class="big-tabs" role="tablist">${TABS().map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-act="tab" data-t="${k}">${l}</button>`).join("")}</div><div id="nd"></div>
+      <div class="big-tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-act="tab" data-t="${k}">${l}</button>`).join("")}</div><div id="nd"></div>
       <section class="panel hidden" id="trung" aria-live="polite"></section>
       <section class="panel" id="moi" aria-live="polite"><p class="muted" style="margin:0;">Đang tải đơn chờ duyệt...</p></section><div id="nd2"></div>`;
     // Đơn vừa lấy về nằm ngay dưới, để lấy xong là kiểm tra và đăng luôn mà không phải sang trang khác.
@@ -64,8 +66,8 @@ window.TWNapDon = T => {
       $("#moi").innerHTML = `<div class="head"><h2>Đơn chờ duyệt${r.total ? ` (${nf(r.total)})` : ""}</h2>${r.total ? `<div class="row"><button class="btn btn-outline btn-sm" data-act="all">Xem tất cả</button><button class="btn btn-brand btn-sm" data-act="queue">Duyệt lần lượt</button></div>` : ""}</div>${DON.rows(r.orders) || '<p class="muted" style="margin:0;">Không còn đơn nào chờ duyệt. Lấy đơn mới ở khung trên.</p>'}`;
     };
     const refresh = async () => { await Promise.all([pend(), pane.refresh && pane.refresh()]); };
-    const acts = { ...DON.rowActs(() => ({ orders: [...known.values()], ids: wait.ids, queue: true }), refresh), tab: d => go(c.intake, { tab: d.t }), hand: () => DON.create({}, { done: refresh }), all: () => go(c.page, { ...DON.NO_FILTER, status: "pending" }), queue: () => DON.open(wait.ids[0], { ids: wait.ids, queue: true, done: refresh }), ...twins.acts };
-    act(m, acts); const X = { ok, add, c, known, pend, refresh, acts }; pane = tab === "zalo" ? T.NZ.tab($("#nd"), $("#nd2"), X, arg || {}) : (tab === "tep" ? fileTab : pasteTab)($("#nd"), X);
+    const acts = { ...DON.rowActs(() => ({ orders: [...known.values()], ids: wait.ids, queue: true }), refresh), tab: d => go(c.intake, { tab: d.t }), hand: () => DON.create({}, { done: refresh }), all: () => go(c.page, { ...DON.NO_FILTER, status: "pending" }), queue: () => DON.open(wait.ids[0], { ids: wait.ids, queue: true, done: refresh }), ...twins.acts, ins: T.installActs.ins };
+    act(m, acts); const X = { ok, add, c, known, pend, refresh, acts }; pane = tab === "zalo" ? T.NZ.tab($("#nd"), $("#nd2"), X, arg || {}) : { tep: fileTab, dan: pasteTab, chia: shareTab }[tab]($("#nd"), X, got);
     await Promise.all([pend(), pane.ready]);
   }
 
@@ -115,6 +117,74 @@ window.TWNapDon = T => {
         if (!ta.value.trim()) { ta.focus(); throw new Error("Chưa có tin nào trong ô."); } const r = await api("POST", `${c.api}/intake/paste`, { text: ta.value, ...chosen() }), n = r.items.filter(i => i.result === "pending"), old = r.items.length - n.length; ta.value = text = ""; r.items.forEach(i => i.order && X.known.set(i.order.id, i.order)); await X.pend();
         $("#kq").innerHTML = `<div class="warn okbox" style="margin-top:14px;"><strong>${n.length ? `Đã tạo ${n.length} đơn chờ duyệt${old ? `, ${old} đơn đã có từ trước` : ""}.` : "Đơn này đã có trên web nên không tạo thêm."}</strong></div>${r.note ? `<p class="muted">${esc(r.note)}</p>` : ""}${old || !n.length ? DON.rows(r.items.filter(i => i.result !== "pending" && i.order).map(i => i.order), { mixed: true }) : ""}`;
         if (n.length === 1) await DON.open(n[0].order_id, { done: X.refresh });
+      }
+    });
+    return {};
+  }
+
+  // ---------- Tin, ảnh vừa chia sẻ từ Zalo sang app (Android) ----------
+  // sw.js giữ những gì vừa nhận ngay trên điện thoại này. Người dùng xem, bấm Lấy đơn thì mới gửi lên web; gửi xong thì xóa khỏi máy, để quá một ngày cũng xóa.
+  const BOX = "tin-chia-se", HOLD = 24 * 3600e3, going = new Set(), pinnable = f => isPic(f) || /\.pdf$/i.test(f.name);
+  async function shelf() {
+    const home = new URL("./chia-se/", location.href).pathname, out = [];
+    try {
+      const box = await caches.open(BOX);
+      for (const q of await box.keys()) {
+        const path = new URL(q.url).pathname; if (!path.startsWith(home) || going.has(q.url)) continue; const [at, n] = path.slice(home.length).split("-").map(Number); if (!(Date.now() - at < HOLD)) { await box.delete(q); continue; }
+        const r = await box.match(q), name = r.headers.get("X-Ten"); out.push(name === null ? { key: q.url, at, n, text: await r.text() } : { key: q.url, at, n, file: new File([await r.blob()], decodeURIComponent(name), { type: r.headers.get("Content-Type") || "" }) });
+      }
+    } catch { /* máy chặn lưu thì coi như chưa nhận gì */ }
+    return out.sort((a, b) => a.at - b.at || a.n - b.n);
+  }
+  const drop = async list => { try { const box = await caches.open(BOX); await Promise.all(list.map(x => box.delete(x.key))); } catch { /* máy chặn lưu */ } };
+  /** Ảnh nhỏ để xem lại. Trang quản trị chỉ cho hiện ảnh dạng data: nên thu nhỏ trước, không thì vài chục ảnh gốc làm máy chậm. */
+  async function thumb(f) {
+    if (!isPic(f)) return ""; try { const b = await createImageBitmap(f, { imageOrientation: "from-image" }), k = Math.min(1, 260 / Math.max(b.width, b.height)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k)); c.getContext("2d").drawImage(b, 0, 0, c.width, c.height); b.close(); return c.toDataURL("image/jpeg", 0.8); } catch { return ""; }
+  }
+  /** Đính lần lượt vào một đơn. Trả về những tệp chưa đính được, để còn nguyên trong mục Vừa nhận. */
+  async function pin(at, id, list, say) {
+    const bad = []; for (const [i, x] of list.entries()) { say(`Đang đính ảnh ${i + 1}/${list.length}...`); try { await api("POST", `${at}/orders/${id}/files?name=${encodeURIComponent(x.file.name)}`, await fit(x.file), { raw: true }); await drop([x]); } catch (err) { bad.push(x); toast(`${x.file.name}: ${err.message}`); } } return bad;
+  }
+  function chooseOrder(c, done) {
+    const d = dialog({ title: "Đính vào đơn nào?", body: '<input class="input" id="cd-q" type="search" placeholder="Tìm nghề, công ty, mã đơn..." aria-label="Tìm đơn"><div class="chon" id="cd-l" aria-live="polite"></div>', foot: '<button type="button" class="btn btn-outline" data-close>Thôi</button>' }), q = $("#cd-q", d), box = $("#cd-l", d); let t = null, run = 0;
+    const load = async () => { const my = ++run, r = await api("GET", `${c.api}/orders?${new URLSearchParams({ q: q.value.trim(), size: 15 })}`).catch(err => { toast(err.message); return null; }); if (!r || my !== run || !box.isConnected) return; const list = r.orders.filter(o => o.status !== "archived"); box.innerHTML = list.map(o => `<button type="button" class="cd" data-id="${o.id}"><strong>${esc(o.title)}</strong><span class="muted">${esc(o.code)} • ${esc(T.S[o.status] || o.status)}${o.n_files ? ` • ${o.n_files} ảnh, tệp` : ""}</span></button>`).join("") || '<p class="muted">Không tìm thấy đơn nào.</p>'; };
+    q.oninput = () => { clearTimeout(t); t = setTimeout(load, 300); }; box.onclick = e => { const b = e.target.closest("[data-id]"); if (b) { d.close(); done(Number(b.dataset.id)); } }; load();
+  }
+  function shareTab(el, X, got) {
+    const { c, ok } = X; if (!got.length) { el.innerHTML = `<div class="panel"><h2>Chưa nhận được gì</h2><p class="muted">Quay lại Zalo và chia sẻ lại một lần nữa.</p>${T.NZ.how()}</div>`; return {}; }
+    let items = got; const sides = T.sides(), files = () => items.filter(x => x.file), words = got.filter(x => x.text).map(x => x.text).join("\n\n");
+    el.innerHTML = `<div class="panel"><h2>Vừa nhận từ điện thoại này</h2>${sides.length > 1 ? `<div class="f"><span class="cs-l">Đơn thuộc bên nào?</span><div class="cs-b" role="group" aria-label="Đơn thuộc bên nào">${sides.map(([s, n]) => `<button type="button" data-act="ben" data-s="${s}" aria-pressed="${s === c.side}">${esc(n)}</button>`).join("")}</div></div>` : ""}
+      ${words ? '<div class="f" id="cs-t"><label for="cs-c">Tin nhắn, sửa được trước khi lấy đơn</label><textarea class="textarea" id="cs-c" rows="7" maxlength="100000"></textarea></div>' : ""}<ul class="ahs" id="cs-a"></ul><label class="check" id="cs-g"><input type="checkbox" id="cs-1"> <span></span></label>
+      ${giveBox()}<div class="row cs-n"><button class="btn btn-brand big" data-act="lay">Lấy đơn</button><button class="btn btn-outline" data-act="dinh">Đính ảnh vào đơn đang có</button><button class="btn btn-outline" data-act="bo">Bỏ hết</button></div><div id="kq" role="status"></div></div>`; keepGiven(el);
+    const ta = $("#cs-c"), one = $("#cs-1"), say = t => { const b = $('[data-act="lay"]', el); if (b) b.textContent = t || "Lấy đơn"; }, hasText = () => !!ta && ta.isConnected && !!ta.value.trim(), small = new Map(); if (ta) ta.value = words; one.checked = !!words;
+    const next = () => (tab = may("scan.view") ? "zalo" : "tep"), leave = () => go(c.intake, { tab: next() });
+    /** Lấy hết rồi: báo gọn, đơn mới hiện ngay ở khung Đơn chờ duyệt bên dưới. */
+    const finish = said => { next(); $('.big-tabs [data-t="chia"]').textContent = TABS([])[0][1]; el.innerHTML = `<div class="panel"><div class="warn okbox"><strong>${said}</strong></div></div>`; };
+    const draw = () => {
+      const list = files(); $("#cs-a").innerHTML = list.map(x => `<li class="ah"><span class="ah-p">${small.get(x.key) ? `<img src="${small.get(x.key)}" alt="">` : `<b>${/\.(\w+)$/.exec(x.file.name)?.[1].toUpperCase().slice(0, 4) || "Tệp"}</b>`}</span><small>${esc(x.file.name)}</small><button type="button" class="link" data-act="bo1" data-k="${esc(x.key)}">Bỏ</button></li>`).join("");
+      $("#cs-g").classList.toggle("hidden", !(hasText() ? list.length : list.length > 1)); $("#cs-g span").textContent = hasText() ? "Tin và các ảnh này là của cùng một đơn" : "Các ảnh này là nhiều trang của một thông báo"; $('[data-act="dinh"]', el).classList.toggle("hidden", !list.some(x => pinnable(x.file))); $('.big-tabs [data-t="chia"]').textContent = TABS(items)[0][1];
+    };
+    draw(); for (const x of files()) thumb(x.file).then(u => { if (u && ok()) { small.set(x.key, u); draw(); } });
+    /** Gửi tệp để web đọc ra đơn, rồi sang mục Ảnh, tệp xem kết quả. Chỉ xóa khỏi máy những tệp web đã nhận. */
+    const read = (list, together) => { list.forEach(x => going.add(x.key)); const back = new Map(list.map(x => [x.file, x])), sent = []; send(list.map(x => x.file), { together, meta: { ...chosen() }, onRow: r => { if (r.file) r.from = back.get(r.file); else if (r.state === "sent" && r.from) sent.push(r.from); } }).then(async () => { await drop(sent); list.forEach(x => going.delete(x.key)); }); };
+    const pinTo = async id => { const list = files().filter(x => pinnable(x.file)), bad = await pin(c.api, id, list, say); say(""); items = items.filter(x => !list.includes(x) || bad.includes(x)); if (!ok()) return; if (files().length || hasText()) draw(); else finish(`Đã đính ${list.length} ảnh, tệp vào đơn.`); await X.pend(); await DON.open(id, { done: X.refresh }); };
+    Object.assign(X.acts, {
+      ben: d => (d.s === c.side ? undefined : T.setSide(d.s, () => DON.SIDES[d.s].intake)), bo1: async d => { await drop([{ key: d.k }]); items = items.filter(x => x.key !== d.k); return files().length || hasText() ? draw() : leave(); },
+      bo: async () => { await drop(items); toast("Đã bỏ. Muốn lấy lại thì chia sẻ lại từ Zalo."); return leave(); }, dinh: () => chooseOrder(c, id => pinTo(id).catch(err => toast(err.message))),
+      lay: async () => {
+        const list = files(), together = one.checked && !$("#cs-g").classList.contains("hidden"), away = same => { read(list, same); return go(c.intake, { tab: "tep" }); }, noText = async () => { await drop(items.filter(x => x.text)); items = files(); };
+        if (!hasText()) { if (!list.length) throw new Error("Không còn gì để lấy đơn."); return away(together); }
+        let r; say("Đang đọc tin...");
+        try { r = await api("POST", `${c.api}/intake/paste`, { text: ta.value, ...chosen() }); }
+        catch (err) { if (!list.length || ![400, 422].includes(err.status)) throw err; await noText(); toast("Tin chữ không có đơn nên web chỉ đọc ảnh."); return away(together); }
+        finally { say(""); }
+        const made = r.items.filter(i => i.result === "pending"), old = r.items.filter(i => i.result !== "pending" && i.order); r.items.forEach(i => i.order && X.known.set(i.order.id, i.order)); await noText(); if (!ok()) return; $("#cs-t").remove(); await X.pend();
+        if (list.length && !together) return away(false);
+        if (list.length && made.length === 1) return pinTo(made[0].order_id);
+        const said = made.length ? `Đã tạo ${made.length} đơn chờ duyệt${old.length ? `, ${old.length} đơn đã có từ trước` : ""}.` : "Đơn này đã có trên web nên không tạo thêm.", seen = old.length ? DON.rows(old.map(i => i.order), { mixed: true }) : "";
+        if (!list.length) { finish(said); $(".panel", el).insertAdjacentHTML("beforeend", seen); if (made.length === 1) await DON.open(made[0].order_id, { done: X.refresh }); return; }
+        // Tin ra nhiều đơn, hoặc đơn đã có từ trước: không tự đoán ảnh của đơn nào, để người dùng chọn.
+        draw(); $("#kq", el).innerHTML = `<div class="warn" style="margin-top:14px;"><span><strong>${said}</strong> Ảnh vẫn còn ở trên, bấm Đính ảnh vào đơn đang có để chọn đơn.</span></div>${seen}`;
       }
     });
     return {};

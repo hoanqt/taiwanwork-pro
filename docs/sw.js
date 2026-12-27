@@ -1,10 +1,10 @@
 /**
  * Chạy nền cho app cài trên điện thoại. Chỉ làm hai việc:
  * 1. Mất mạng hoặc máy chủ tắt thì hiện trang báo dễ hiểu thay cho trang lỗi.
- * 2. Nhận tin được chia sẻ từ ứng dụng khác (Android) rồi chuyển cho trang quản trị.
+ * 2. Nhận tin, ảnh, tệp được chia sẻ từ Zalo hay ứng dụng khác (Android) rồi chuyển cho trang quản trị.
  * Không lưu trang, đơn hàng hay thông tin đăng nhập, nên app luôn là bản mới nhất.
  */
-const SHARE = "tin-chia-se";
+const SHARE = "tin-chia-se", MAX_SHARE = 20;
 self.addEventListener("install", () => self.skipWaiting());
 // navigationPreload: hỏi máy chủ ngay lúc mở app, không chờ phần chạy nền này khởi động xong.
 self.addEventListener("activate", e => e.waitUntil((async () => { try { await self.registration.navigationPreload.enable(); } catch { /* máy chưa có thì vẫn chạy như thường */ } await self.clients.claim(); })()));
@@ -24,12 +24,18 @@ async function openPage(r, early) {
   } catch { return notice("Chưa có mạng", "Kiểm tra Wi-Fi hoặc 4G. Có mạng lại thì trang này tự mở."); }
 }
 
+/**
+ * Giữ những gì vừa được chia sẻ ngay trên máy này, trang quản trị (nap-don.js) hiện ra cho người dùng xem rồi mới gửi đi. Chia sẻ thêm lần nữa thì
+ * cộng dồn, để gom tin chữ và các ảnh của cùng một đơn. Hai web chung tên miền nên địa chỉ lưu phải tính từ trang nhận.
+ */
 async function takeShare(r) {
   try {
-    const f = await r.formData(), text = ["title", "text", "url"].map(k => String(f.get(k) || "").trim()).filter(Boolean).join("\n").slice(0, 20000);
-    if (text) await (await caches.open(SHARE)).put("./tin", new Response(text, { headers: { "Content-Type": "text/plain; charset=utf-8" } }));
-  } catch { /* không đọc được thì mở ô dán trống */ }
-  return Response.redirect("./admin.html#dan-tin", 303);
+    const f = await r.formData(), box = await caches.open(SHARE), at = Date.now(), text = ["title", "text", "url"].map(k => f.get(k)).filter(x => typeof x === "string" && x.trim()).map(x => x.trim()).join("\n").slice(0, 20000);
+    const keep = (n, body, headers) => box.put(new URL(`./chia-se/${at}-${n}`, r.url).href, new Response(body, { headers }));
+    if (text) await keep(0, text, { "Content-Type": "text/plain; charset=utf-8" });
+    for (const [i, x] of f.getAll("tep").filter(x => x && x.size).slice(0, MAX_SHARE).entries()) await keep(i + 1, x, { "Content-Type": x.type || "application/octet-stream", "X-Ten": encodeURIComponent(x.name || "Ảnh chia sẻ") });
+  } catch { /* không đọc được thì trang quản trị báo là chưa nhận được gì */ }
+  return Response.redirect(new URL("./admin.html#chia-se", r.url).href, 303);
 }
 
 const notice = (title, text) => new Response(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-content:center;padding:24px;background:#072830;color:#fff;font:17px/1.55 system-ui,sans-serif}main{max-width:22em}h1{font-size:24px;margin:0 0 8px}p{margin:0 0 22px;color:#c3dde1}a{display:inline-block;padding:13px 26px;border-radius:13px;background:#b45309;color:#fff;font-weight:700;text-decoration:none}</style></head><body><main><h1>${title}</h1><p>${text}</p><a href="">Thử lại</a></main><script>addEventListener("online",()=>location.reload());setTimeout(()=>location.reload(),15000)</script></body></html>`, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });

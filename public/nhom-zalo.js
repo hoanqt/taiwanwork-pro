@@ -1,6 +1,7 @@
 /**
  * Lấy đơn từ nhóm Zalo, dùng chung cho hai bên và hai web. Mọi việc về Zalo nằm ở một chỗ:
  *   frame     khung Zalo: đang nối nick nào, sống hay rớt, đổi nick, thoát.
+ *   how       hướng dẫn lấy đơn không cần nối nick: chia sẻ tin, ảnh từ Zalo sang app quản trị (nap-don.js nhận).
  *   tab       bảng nhóm: nhóm nào đang lấy, tin gần nhất, ra bao nhiêu đơn, vướng gì và nút xử lý.
  *   addGroups, settings   thêm nhóm, cài đặt một nhóm; trang Nguồn đơn cũng dùng.
  * Web tự đọc tin mới (server/zalo/auto.js), trang này chỉ hiện tình trạng và cho người dùng ra lệnh. Quyền do máy chủ kiểm tra.
@@ -16,6 +17,15 @@ window.TWNhomZalo = T => {
   /** Chỉ vẽ lại khi có gì đổi, và trả lại ô đang chọn, để trang tự cập nhật mà không làm phiền người đang bấm. */
   const put = (el, html) => { if (!el || el.dataset.cu === html) return; const a = document.activeElement, k = a && el.contains(a) && a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ""}` : ""; el.innerHTML = html; el.dataset.cu = html; if (k) { const b = $(k, el); if (b) b.focus({ preventScroll: true }); } };
 
+  // ---------- Lấy đơn không cần nối Zalo ----------
+  /** Chỉ Android cho app web nhận chia sẻ. App đã cài giữ khai báo cũ tới khi trình duyệt tự cập nhật, nên có lời nhắc gỡ ra cài lại. */
+  const how = () => {
+    const app = `<strong>${esc(T.app)}</strong>`; if (TWApp.ios) return '<ol class="ins-steps mot"><li><strong>Tin chữ:</strong> trong Zalo nhấn giữ tin, chọn Sao chép, rồi mở mục <strong>Dán tin</strong> ở trang này.</li><li><strong>Ảnh:</strong> lưu ảnh về máy, rồi mở mục <strong>Ảnh, tệp</strong> và chọn các ảnh đó.</li></ol><p class="muted">iPhone chưa cho app cài từ web nhận tin chia sẻ thẳng từ Zalo.</p>';
+    return `<ol class="ins-steps mot"><li><strong>Cài app ${esc(T.app)}</strong> ra màn hình điện thoại này, bằng Chrome. Làm một lần.${TWApp.installed() ? "" : '<div class="row"><button class="btn btn-outline btn-sm" data-act="ins">Cài app</button></div>'}</li>
+      <li><strong>Chia sẻ từ Zalo.</strong> Nhấn giữ tin hoặc ảnh có đơn, bấm <strong>Chuyển tiếp</strong> (có máy ghi Chia sẻ), chọn <strong>App khác</strong>, rồi chọn ${app}.</li><li>App mở ra với tin, ảnh vừa gửi. Bấm <strong>Lấy đơn</strong>.</li></ol>
+      <p class="muted">Một đơn có cả tin chữ và ảnh thì chia sẻ lần lượt, web gom lại rồi bấm Lấy đơn một lần. Nhiều ảnh thì lưu về máy, vào Thư viện ảnh chọn hết rồi bấm Chia sẻ.</p><p class="muted">Không thấy ${app} trong danh sách, hoặc chỉ gửi được chữ: gỡ app ra rồi cài lại một lần.</p>`;
+  };
+
   // ---------- Khung Zalo ----------
   const BUSY = ["connecting", "waiting_qr", "scanned"], RISK = "Nên dùng một nick Zalo phụ, không dùng số hotline: đây không phải kênh chính thức của Zalo nên tài khoản có thể bị khóa. Web chỉ đọc tin, không gửi tin nào.";
   /**
@@ -23,8 +33,8 @@ window.TWNhomZalo = T => {
    * Hai web dùng chung một Zalo do web chính nối (z.shared): web hai tab chỉ xem, đổi và thoát làm ở web chính. Muốn thì vẫn nối được Zalo riêng.
    */
   function frame(el, ok, { changed = () => {} } = {}) {
-    const KEEP = `${CFG.luu || "tw_"}zalo_mot_may`, kept = () => { try { return Date.now() - Number(localStorage.getItem(KEEP)) < 2 * 3600e3; } catch { return false; } };
-    // solo: đang làm theo hướng dẫn nối bằng một điện thoại. Giữa chừng phải sang Firefox, máy có thể đóng app này, nên nhớ lại để mở ra đúng chỗ.
+    const KEEP = `${CFG.luu || "tw_"}zalo_mat_khau`, kept = () => { try { return Date.now() - Number(localStorage.getItem(KEEP)) < 2 * 3600e3; } catch { return false; } };
+    // solo: đang làm theo hướng dẫn đăng nhập bằng mật khẩu. Giữa chừng phải sang Firefox, máy có thể đóng app này, nên nhớ lại để mở ra đúng chỗ.
     let z = null, was = null, t = null, solo = kept(), pick = solo; const can = may("zalo.connect"), here = TWApp.phone(), android = /Android/i.test(navigator.userAgent), url = T.side() === "chau_au" ? "/admin/eu/zalo" : "/admin/zalo";
     // Zalo chỉ nhận mã khi quét bằng camera từ một màn hình khác, không nhận ảnh đã lưu. Chỉ có một điện thoại thì cho máy khác hiện mã, xem trang /ma.
     const at = `${location.host}${location.pathname.replace(/\/[^/]*$/, "")}/ma`, spaced = c => `${c.slice(0, 3)} ${c.slice(3)}`;
@@ -34,13 +44,13 @@ window.TWNhomZalo = T => {
     };
     const qr = l => {
       const img = `<img class="qr" src="${esc(l.qr)}" alt="Mã QR đăng nhập Zalo">`, late = '<p class="muted">Mã hết hạn thì web tự đổi mã mới.</p>', scan = "Bấm biểu tượng quét mã QR ở góc trên, đưa camera vào mã";
-      return here ? `<div class="same"><strong>Nick Zalo nằm trên chính điện thoại này</strong><p class="muted">Zalo bắt quét bằng camera từ một màn hình khác, không nhận ảnh đã lưu. Mượn một máy bất kỳ để hiện mã, máy đó không cần đăng nhập.</p><ol class="ins-steps"><li>Trên máy tính hoặc điện thoại khác:${second()}</li><li>Trên điện thoại này, mở Zalo. ${scan} trên máy kia.</li><li>Bấm <strong>Đăng nhập</strong>, rồi quay lại đây.</li></ol></div><div class="same"><strong>Nick Zalo nằm trên điện thoại khác</strong><p class="muted">Dùng Zalo trên máy đó quét thẳng mã này.</p>${img}</div>${late}`
+      return here ? `<div class="same"><strong>Nick Zalo nằm trên chính điện thoại này</strong><p class="muted">Zalo bắt quét bằng camera từ một màn hình khác, không nhận ảnh đã lưu. Máy tính, máy tính bảng hay điện thoại cũ đều được, máy đó không cần đăng nhập. Mỗi nick làm một lần.</p><ol class="ins-steps"><li>Trên máy tính hoặc điện thoại khác:${second()}</li><li>Trên điện thoại này, mở Zalo. ${scan} trên máy kia.</li><li>Bấm <strong>Đăng nhập</strong>, rồi quay lại đây.</li></ol></div><div class="same"><strong>Nick Zalo nằm trên điện thoại khác</strong><p class="muted">Dùng Zalo trên máy đó quét thẳng mã này.</p>${img}</div>${late}`
         : `<div class="zk-qr">${img}<div><ol class="ins-steps"><li>Mở nick Zalo muốn dùng trên điện thoại.</li><li>${scan} này.</li><li>Bấm <strong>Đăng nhập</strong>.</li></ol>${late}</div></div><details class="zk-m"><summary>Hiện mã ở máy khác</summary>${second()}</details>`;
     };
     const setSolo = v => { solo = v; try { if (v) localStorage.setItem(KEEP, Date.now()); else localStorage.removeItem(KEEP); } catch { /* không nhớ được cũng dùng được */ } };
     const FF = "org.mozilla.firefox", ADDON = "addons.mozilla.org/android/addon/cookie-editor/", inFirefox = `intent://${ADDON}#Intent;scheme=https;package=${FF};S.browser_fallback_url=${encodeURIComponent(`https://play.google.com/store/apps/details?id=${FF}`)};end`;
     /** Nối bằng một điện thoại: tự đăng nhập trên trang của Zalo trong Firefox rồi chép phiên sang đây (server/zalo/pasted.js). Chỉ Firefox trên Android gắn được tiện ích chép phiên. */
-    const guide = err => `<h3>Nối bằng chính điện thoại này</h3><p class="muted">Zalo không cho quét mã trên cùng một máy, nhưng cho đăng nhập bằng mật khẩu ở bản web. Mỗi nick làm một lần, các lần sau chỉ bấm Dùng nick này.</p>
+    const guide = err => `<h3>Đăng nhập bằng mật khẩu</h3><div class="warn"><span><strong>Zalo có thể từ chối cách này.</strong> Nếu ở bước 3 Zalo báo "Vì lý do bảo mật, vui lòng đăng nhập bằng QR Code" thì dừng lại, thử thêm cũng không được. Bấm Chọn cách khác ở cuối trang.</span></div>
       <ol class="ins-steps mot"><li><strong>Cài Firefox và tiện ích Cookie-Editor</strong> (chỉ lần đầu). Cài Firefox xong thì mở trang tiện ích bằng nút dưới đây, bấm <strong>Thêm vào Firefox</strong> (Add to Firefox). Đúng bản của <strong>cgagnier</strong>; có nhiều bản đặt tên giống, đừng cài nhầm.<div class="row"><a class="btn btn-outline btn-sm" href="https://play.google.com/store/apps/details?id=${FF}" target="_blank" rel="noopener">Cài Firefox</a><a class="btn btn-outline btn-sm" href="${esc(inFirefox)}">Mở trang tiện ích</a></div></li>
       <li><strong>Bật trang cho máy tính.</strong> Vẫn ở trang vừa mở trong Firefox, bấm nút ba chấm cạnh ô địa chỉ, bật <strong>Trang cho máy tính</strong> (Desktop site). Thiếu bước này thì Zalo đẩy sang Google Play.</li>
       <li><strong>Đăng nhập Zalo.</strong> Xóa địa chỉ đang có ở Firefox, gõ <strong>chat.zalo.me</strong>. Bấm nút ba gạch ở góc phải, ngay trên mã QR (không thấy thì xoay ngang điện thoại), chọn <strong>Đăng nhập với mật khẩu</strong>. Zalo hỏi thêm gì thì làm theo, tới khi thấy danh sách trò chuyện. Chữ nhỏ quá thì chụm hai ngón để phóng to.<div class="row"><button class="btn btn-outline btn-sm" data-act="zcopy">Chép địa chỉ chat.zalo.me</button></div></li>
@@ -49,12 +59,12 @@ window.TWNhomZalo = T => {
         <details class="zk-m"><summary>Bấm mà không dán được</summary><label for="zphien">Giữ ngón tay vào ô này, chọn Dán</label><textarea id="zphien" class="textarea" rows="3" autocomplete="off" spellcheck="false"></textarea><div class="row"><button class="btn btn-outline btn-sm" data-act="zsendin">Nối Zalo</button></div></details></li></ol>
       <div class="warn"><span>Đoạn chép ở bước 4 mở được nick Zalo của anh/chị. Chỉ dán vào đây, không gửi cho ai, kể cả người nói là hỗ trợ kỹ thuật. Web không hỏi và không giữ mật khẩu Zalo.</span></div>
       <p class="muted">Chưa có hoặc quên mật khẩu: đặt lại trong app Zalo, mục Cá nhân, Cài đặt, Tài khoản và bảo mật.</p><p class="muted">Nối xong thì gỡ Cookie-Editor khỏi Firefox cũng được.</p>`;
-    const ways = again => `<div class="zk-w"><button class="btn btn-brand" data-act="zsolo">Chỉ dùng điện thoại này</button><p class="muted">Đăng nhập Zalo bằng số điện thoại và mật khẩu. Lần đầu phải cài thêm Firefox.</p></div><div class="zk-w"><button class="btn btn-outline" data-act="zqr">${again ? "Lấy mã QR mới" : "Quét mã QR trên máy khác"}</button><p class="muted">Nhanh hơn, nếu bên cạnh có máy tính hoặc điện thoại nữa.</p></div>`;
+    const ways = again => `<div class="zk-w"><button class="btn btn-brand" data-act="zqr">${again ? "Lấy mã QR mới" : "Quét mã QR từ màn hình khác"}</button><p class="muted">Làm một lần, chừng một phút. Máy tính, máy tính bảng, điện thoại cũ đều được, kể cả điện thoại đang giữ web. Máy đó chỉ mở một trang, không cần đăng nhập.</p></div><details class="zk-m"><summary>Cách khác: đăng nhập bằng mật khẩu</summary><p class="muted">Không cần màn hình khác, nhưng phải cài thêm Firefox và Zalo có thể từ chối.</p><button class="btn btn-outline btn-sm" data-act="zsolo">Thử bằng mật khẩu</button></details>`;
     /** Phần chọn nick, mở ra khi bấm Đổi Zalo hoặc Nối Zalo. */
     const choose = (on, l) => {
       const past = z.past || [], busy = l && BUSY.includes(l.state), err = l && l.state === "error" && (on || pick) ? `<div class="warn bad"><span>${esc(l.message)}</span></div>` : "";
       const keep = on ? `<p class="muted">Zalo ${name(z.account)} vẫn chạy tới khi nick mới vào xong. Nhóm, đơn và lịch sử giữ nguyên.</p>` : "", stop = `<button class="btn btn-outline" data-act="zstop">${on ? "Thôi, giữ nick cũ" : busy ? "Hủy" : "Đóng"}</button>`;
-      if (busy) return `<div class="zk-l">${keep}<p role="status"><strong>${esc(l.message)}</strong></p>${l.state === "waiting_qr" && l.qr ? qr(l) : ""}<div class="row">${android && l.state === "waiting_qr" ? '<button class="btn btn-outline" data-act="zsolo">Không có máy khác</button>' : ""}${stop}</div></div>`;
+      if (busy) return `<div class="zk-l">${keep}<p role="status"><strong>${esc(l.message)}</strong></p>${l.state === "waiting_qr" && l.qr ? qr(l) : ""}<div class="row">${android && l.state === "waiting_qr" ? '<button class="btn btn-outline" data-act="zback">Không có màn hình khác</button>' : ""}${stop}</div></div>`;
       if (solo) return `<div class="zk-l">${keep}${guide(err)}<div class="row"><button class="btn btn-outline" data-act="zback">Chọn cách khác</button></div></div>`;
       return `<div class="zk-l">${keep}${err}${past.length ? `<h3>Nick đã dùng</h3>${past.map(a => `<div class="zk-c"><span>${name(a)}</span><div class="row"><button class="btn btn-brand btn-sm" data-act="zuse" data-id="${esc(a.uid)}">Dùng nick này</button><button class="btn btn-outline btn-sm" data-act="zforget" data-id="${esc(a.uid)}" data-n="${esc(a.name)}">Quên</button></div></div>`).join("")}<h3>Nick khác</h3>` : ""}<p class="muted">${RISK}</p>${here ? '<p class="muted">Đăng nhập trong app Zalo không tự nối sang web. Lần đầu dùng một nick thì chọn một cách dưới đây.</p>' : ""}
         ${android ? ways(err) : ""}<div class="row">${android ? "" : `<button class="btn ${past.length ? "btn-outline" : "btn-brand"}" data-act="zqr">${err ? "Lấy mã mới" : past.length ? "Nối nick mới bằng mã QR" : "Quét mã QR"}</button>`}${on || !past.length ? stop : ""}</div></div>`;
@@ -70,7 +80,7 @@ window.TWNhomZalo = T => {
         else { if (!on && z.has_saved_session) b("zagain", "Nối lại", "btn-brand"); b("zopen", on ? "Đổi Zalo" : z.has_saved_session ? "Dùng nick khác" : "Nối Zalo", !on && !z.has_saved_session ? "btn-brand" : "btn-outline"); if (on || z.has_saved_session) b("zoff", "Thoát"); }
       }
       const more = can && !open && KIA && (shared || wait || z.shared === "own") ? `<details class="zk-m"><summary>Khác</summary>${z.shared === "own" ? `<p class="muted">Web này đang nối nick riêng.</p><button class="btn btn-outline btn-sm" data-act="zshare">Dùng chung Zalo của ${esc(KIA)}</button>` : `<p class="muted">Không cần nối thêm gì. Chỉ khi muốn web này chạy một nick khác hẳn ${esc(KIA)} thì mới nối riêng.</p><button class="btn btn-outline btn-sm" data-act="zopen">Nối nick riêng cho web này</button>`}</details>` : "";
-      put(el, `<div class="zk"><span class="den ${cls}" aria-hidden="true"></span><div class="zk-t"><div>${head}</div><p class="muted" role="status">${sub}</p></div><div class="row">${btn.join("")}</div></div>${open ? choose(on, l) : more}`);
+      put(el, `<div class="zk"><span class="den ${cls}" aria-hidden="true"></span><div class="zk-t"><div>${head}</div><p class="muted" role="status">${sub}</p></div><div class="row">${btn.join("")}</div></div>${open ? choose(on, l) : more}${here && !on && !busy && !(open && solo) && may("orders.create") ? `<details class="zk-m zk-k"><summary>Lấy đơn không cần nối Zalo</summary><p class="muted">Chia sẻ từng tin, từng ảnh từ Zalo sang app. Web không tự lấy, nhưng làm được ngay trên một điện thoại.</p>${how()}</details>` : ""}`);
     };
     const tick = async () => {
       clearTimeout(t); const got = await api("GET", url).catch(() => null); if (!ok() || !el.isConnected) return; clearTimeout(t);
@@ -91,7 +101,7 @@ window.TWNhomZalo = T => {
     const acts = {
       // Chưa dùng nick nào khác thì đi thẳng tới mã QR, khỏi bấm thêm lần nữa.
       zsend: send, zscreen: () => now(api("POST", "/admin/zalo/screen")), zqr: getQr, zopen: async () => { if (!(z.past || []).length && !android) return getQr(); pick = true; draw(); }, zagain: () => now(api("POST", "/admin/zalo/reconnect")),
-      zsolo: async () => { pick = true; setSolo(true); if (BUSY.includes((z.swap || z).state)) return now(api("POST", "/admin/zalo/qr/cancel")); draw(); el.scrollIntoView({ block: "start" }); }, zback: () => { pick = true; setSolo(false); draw(); },
+      zsolo: async () => { pick = true; setSolo(true); if (BUSY.includes((z.swap || z).state)) return now(api("POST", "/admin/zalo/qr/cancel")); draw(); el.scrollIntoView({ block: "start" }); }, zback: async () => { pick = true; setSolo(false); if (BUSY.includes((z.swap || z).state)) await now(api("POST", "/admin/zalo/qr/cancel")); draw(); const d = $(".zk-k", el); if (d) d.open = true; },
       zcopy: async () => { try { await navigator.clipboard.writeText("chat.zalo.me"); toast("Đã chép. Sang Firefox dán vào ô địa chỉ."); } catch { toast("Máy không cho chép, gõ tay chat.zalo.me."); } },
       zpaste: async () => { let text = ""; try { text = await navigator.clipboard.readText(); } catch { /* chưa cho phép: dán tay */ } return paste(text); }, zsendin: () => paste($("#zphien", el).value),
       zstop: async () => { pick = false; setSolo(false); if (z.swap || BUSY.includes(z.state)) return now(api("POST", "/admin/zalo/qr/cancel")); draw(); },
@@ -175,7 +185,7 @@ window.TWNhomZalo = T => {
     const later = ms => { clearTimeout(timer); if (ok()) timer = setTimeout(poll, ms); }, byId = id => g.groups.find(x => x.id === id), linked = () => !!g && g.zalo.state === "connected", who = () => (linked() && g.zalo.account ? name(g.zalo.account) : "");
     el.innerHTML = `<section class="panel zk-p" id="zl" aria-label="Zalo đang nối"><p class="muted" style="margin:0;">Đang xem Zalo...</p></section><div id="nz-w"></div><section class="panel" id="nz"><div id="nz-a"></div><div id="live" aria-live="polite"></div><div id="nz-l"><p class="muted" style="margin:0;">Đang tải nhóm...</p></div></section>`;
     extra.innerHTML = `${man ? `<details class="panel hd" id="cu" ${arg.old ? "open" : ""}><summary>Lấy thêm tin của những ngày trước</summary><div id="phone"></div></details>` : ""}<details class="panel hd" id="lsu"><summary>Lịch sử lấy đơn</summary><div id="hist"></div></details>
-      <details class="panel hd"><summary>Cách dùng</summary><ol class="ins-steps"><li><strong>Nối một nick Zalo</strong> đang ở trong các nhóm có đơn. Làm một lần, web tự giữ kết nối.</li><li><strong>Thêm nhóm</strong> và chọn cán bộ phụ trách.</li><li>Nhóm có tin mới là web tự đọc chữ, ảnh, PDF, Word, Excel. Đơn nằm ở <strong>Đơn chờ duyệt</strong>, xem rồi đăng.</li></ol><p class="muted">Đổi sang nick khác thì bấm Đổi Zalo. Các nhóm cũ được giữ, nick mới có trong nhóm nào thì web lấy tiếp nhóm đó. Ảnh hộ chiếu, căn cước và ảnh không có đơn thì web xóa ngay. Đơn giống từ 95% một đơn đã có thì không tự đăng, nằm ở mục Đơn trùng để so.</p></details>`;
+      <details class="panel hd"><summary>Cách dùng</summary><ol class="ins-steps"><li><strong>Nối một nick Zalo</strong> đang ở trong các nhóm có đơn. Làm một lần, web tự giữ kết nối.</li><li><strong>Thêm nhóm</strong> và chọn cán bộ phụ trách.</li><li>Nhóm có tin mới là web tự đọc chữ, ảnh, PDF, Word, Excel. Đơn nằm ở <strong>Đơn chờ duyệt</strong>, xem rồi đăng.</li></ol><p class="muted">Đổi sang nick khác thì bấm Đổi Zalo. Các nhóm cũ được giữ, nick mới có trong nhóm nào thì web lấy tiếp nhóm đó. Ảnh hộ chiếu, căn cước và ảnh không có đơn thì web xóa ngay. Đơn giống từ 95% một đơn đã có thì không tự đăng, nằm ở mục Đơn trùng để so.</p>${TWApp.phone() && may("orders.create") ? `<h3>Lấy một tin hay ảnh ngoài các nhóm trên</h3>${how()}` : ""}</details>`;
 
     const drawAuto = () => {
       const on = g.auto.on, any = g.groups.some(x => x.status === "active");
@@ -248,5 +258,5 @@ window.TWNhomZalo = T => {
     return { refresh: load, ready: (async () => { zp.tick(); const ms = await load(); if (!ok()) return; if (man && linked()) pollPhone(); if (arg.old) phoneBox(); later(ms || 8000); })() };
   }
 
-  return { name, frame, tab, addGroups, settings, handOver, patch, scanTable, showItems, SUP };
+  return { name, how, frame, tab, addGroups, settings, handOver, patch, scanTable, showItems, SUP };
 };

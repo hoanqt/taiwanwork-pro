@@ -644,7 +644,7 @@ test("App điện thoại: tệp cài đúng chuẩn, nhận tin chia sẻ, gi�
     assert.ok(m.icons.some(x => x.purpose === "maskable"));
   }
   const sw = await fetch(site + "/sw.js"); assert.match(sw.headers.get("content-type"), /javascript/); assert.equal(sw.headers.get("cache-control"), "no-cache"); assert.doesNotMatch(await sw.text(), /cache\.addAll|cache\.add\(/, "app không được giữ bản cũ của trang hay đơn hàng");
-  const f = new FormData(); f.set("text", "MS 1 tin mật"); const share = await fetch(site + "/admin.html", { method: "POST", body: f, redirect: "manual" }); assert.equal(share.status, 303); assert.equal(share.headers.get("location"), "/admin.html#dan-tin");
+  const f = new FormData(); f.set("text", "MS 1 tin mật"); const share = await fetch(site + "/admin.html", { method: "POST", body: f, redirect: "manual" }); assert.equal(share.status, 303); assert.equal(share.headers.get("location"), "/admin.html#chia-se");
 
   const phone = "0900000001", hours = async body => { const t = (await w.call("POST", "/auth/login", { body: { phone, password: PASS, ...body } })).data.token; assert.ok(t); const s = w.sys.db.get("SELECT * FROM sessions ORDER BY rowid DESC LIMIT 1"); return [t, Math.round((Date.parse(s.expires_at) - Date.now()) / 3600e3)]; };
   assert.equal((await hours({}))[1], 12); assert.equal((await hours({ remember: "yes" }))[1], 12, "chỉ nhận đúng lựa chọn của người dùng");

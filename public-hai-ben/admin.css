@@ -511,7 +511,7 @@ body.co-don { overflow: hidden; }
 .chon { max-height: 46vh; overflow-y: auto; }
 @media (max-width: 1180px) { .ng-r { grid-template-columns: minmax(0, 1fr) 128px; } .ng-c { grid-column: 1 / -1; } }
 @media (max-width: 860px) {
-  .big-tabs { margin-bottom: 12px; }
+  .big-tabs { margin-bottom: 12px; } .big-tabs button { padding: 0 4px; font-size: 14px; line-height: 1.3; }
   #moi { padding-top: 14px; } #moi .head { padding: 0 12px; } #moi > p { padding: 0 14px 14px; }
   .nd-h { grid-template-columns: auto minmax(0, 1fr); } .nd-h > .row { grid-column: 1 / -1; } .nd-h > .row:empty { display: none; }
   .ng-r { grid-template-columns: minmax(0, 1fr); padding: 14px; } .ng-n { flex-direction: row; flex-wrap: wrap; gap: 4px 14px; } .ng-n .link, .ng-t .src .link { padding: 4px 0; }
@@ -538,6 +538,11 @@ table.cmp.khac td:not(:first-child) { background: #fef3c7; font-weight: 600; } .
 .ma-on { margin: 8px 0; padding: 10px 14px; border-radius: 10px; background: var(--surface-subtle); font-weight: 600; } .zk-m .ma-so, .zk-m .ma-on { max-width: 420px; }
 .zk-qr { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; } .zk-qr .qr { margin: 0; } .zk-qr > div { flex: 1 1 240px; }
 .zk-w { margin: 14px 0; } .zk-w .btn { width: 100%; max-width: 340px; } #zl .zk-w p { margin: 4px 0 0; } .mot { margin: 10px 0 14px; gap: 16px; } .mot .row { margin-top: 8px; } .mot .btn { text-decoration: none; } .mot .warn { margin: 8px 0 0; } .mot label { display: block; margin: 8px 0 4px; } .mot .textarea { width: 100%; font-size: 15px; }
+.zk-k { font-size: 15px; } .zk-m.zk-k summary { padding: 10px 0; color: var(--brand); font-weight: 700; } .zk-k .ins-steps { max-width: 640px; }
+/* Tin, ảnh vừa chia sẻ từ Zalo (nap-don.js) */
+.cs-l { display: block; margin-bottom: 6px; font-weight: 600; } .cs-b { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; max-width: 340px; padding: 4px; border-radius: 12px; background: #dde6ea; } .cs-b button { min-height: 44px; border: 0; border-radius: 9px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; } .cs-b button[aria-pressed="true"] { background: #fff; color: var(--brand); box-shadow: var(--shadow-sm); } .cs-b button:focus-visible, .cd:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+#cs-t { margin: 12px 0; } #cs-a { margin: 12px 0 6px; } #cs-a:empty { display: none; } #cs-a .link { min-height: 36px; } .cs-n { margin-top: 14px; } .cs-n .big { flex: 1 1 100%; max-width: 340px; }
+.cd { display: block; width: 100%; padding: 11px 4px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; } .cd span { display: block; margin-top: 2px; font-size: 14px; } .cd:hover { background: var(--surface-subtle); }
 .zk-m { margin-top: 10px; font-size: 14px; } .zk-m summary { width: max-content; cursor: pointer; color: var(--text-muted); } #zl .zk-m p { margin: 6px 0 8px; }
 .nz-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-bottom: 14px; } .nz-s { flex: 1 1 260px; } .nz-s p { margin: 4px 0 0; line-height: 1.45; }
 .gat { position: relative; display: inline-flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; } .gat input { position: absolute; inset: 0; opacity: 0; cursor: pointer; } .gat i { flex: none; width: 46px; height: 26px; border-radius: 13px; background: #94a3b8; transition: background .15s; } .gat i::after { content: ""; display: block; width: 20px; height: 20px; margin: 3px; border-radius: 50%; background: #fff; transition: transform .15s; } .gat input:checked + i { background: #16a34a; } .gat input:checked + i::after { transform: translateX(20px); } .gat input:focus-visible + i { outline: 3px solid var(--accent); outline-offset: 2px; }

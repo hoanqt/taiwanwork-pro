@@ -161,6 +161,16 @@ Chủ dự án yêu cầu 14:46 ngày 27/12/2026: "Tìm mọi cách để Tôi k
 - Không nối được nick nào thì vẫn lấy đơn bằng tab Dán tin và Ảnh, tệp.
 - Đã thử bằng trình duyệt khổ 320, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** Zalo thật, Firefox trên điện thoại thật. Zalo từ chối phiên thì nghi trước tiên mã máy (`imei` trong `pasted.js`): web tự tạo mã mới, còn trình duyệt đã đăng nhập có mã riêng `z_uuid` mà Cookie-Editor không xuất ra.
 
+**Kết quả trên máy thật, 16:15 ngày 27/12/2026: Zalo từ chối.** Nhập đúng số và mật khẩu, Zalo báo "Vì lý do bảo mật, vui lòng đăng nhập bằng QR Code". Câu này do máy chủ Zalo trả về, không có trong mã trang của Zalo, nên sửa web không đổi được. Chưa rõ nick khác có bị vậy không. Cách này nay nằm ở mục "Cách khác", kèm lời báo trước.
+
+## Chia sẻ tin, ảnh từ Zalo sang app quản trị (chiều tối 27/12/2026)
+Chủ dự án yêu cầu 16:17 ngày 27/12/2026: phải tìm cách khác làm trực tiếp trên điện thoại đang cài app. Chưa tìm được cách đăng nhập nào khác mà Zalo cho phép trên cùng một máy, nên làm cách **không cần đăng nhập Zalo vào web**. Có ở cả hai web.
+- **Cách dùng, Android:** trong Zalo nhấn giữ tin hoặc ảnh → Chuyển tiếp → App khác → TW Quản lý (web hai tab: QL Đài Âu). App mở mục **Vừa nhận**, xem lại rồi bấm Lấy đơn; đơn vào Chờ duyệt. Chia sẻ nhiều lần thì gom lại. Có nút Đính ảnh vào đơn đang có. Chưa đăng nhập quản trị thì đồ vẫn được giữ, đăng nhập xong là thấy; để quá 24 giờ thì xóa.
+- **App đã cài từ trước** chỉ nhận được tin chữ cho tới khi Chrome tự cập nhật khai báo; muốn nhận ảnh ngay thì gỡ app quản trị ra cài lại một lần.
+- **iPhone** không nhận chia sẻ vào app web: sao chép tin rồi dùng Dán tin, lưu ảnh rồi dùng Ảnh, tệp.
+- Cách này không tự lấy đơn. Muốn web tự lấy thì vẫn phải quét mã QR một lần từ màn hình khác; máy tính của chủ dự án hoặc chính điện thoại Mi 9T Pro đang giữ web (mở Chrome, vào `/ma`) đều làm được. Đừng xóa hết ứng dụng đang chạy trên máy đó; web tắt thì mở Termux.
+- Đã thử bằng trình duyệt khổ 320, 390, cả hai web, gửi đúng kiểu Android gửi. **Chưa thử:** bảng chia sẻ của Zalo thật trên điện thoại thật, mở Chrome trên Mi 9T Pro khi đang giữ web.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.

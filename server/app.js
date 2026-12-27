@@ -439,8 +439,8 @@ function createApp(s, { other = null } = {}) {
   app.get("/xem-thu", tryPage(false)); if (two) app.get("/chau-au/xem-thu", tryPage(true));
 
   if (!web.base) app.get("/moi.html", (_req, res) => res.redirect(302, "/")); // trang xem thử trước ngày 26/12/2026, nay là trang chính
-  // Tin chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở ô dán tin, máy chủ không đọc nội dung.
-  app.post("/admin.html", (_req, res) => res.redirect(303, `${web.base}/admin.html#dan-tin`));
+  // Tin, ảnh chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở trang nhận, máy chủ không đọc nội dung.
+  app.post("/admin.html", (_req, res) => res.redirect(303, `${web.base}/admin.html#chia-se`));
   app.get("/admin.html", (_req, res) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(false) }).type("html").send(linked(pageFile("admin.html"))));
   app.get("/ma", (_req, res) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(false), "X-Robots-Tag": "noindex" }).type("html").send(linked(pageFile("ma.html"))));
   app.get("/quan-tri", (_req, res) => res.redirect(`${web.base}/admin.html`));
