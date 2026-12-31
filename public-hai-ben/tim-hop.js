@@ -147,4 +147,4 @@ let SAU = null;
 function taiSau() {
   return SAU || (SAU = Promise.all([...document.querySelectorAll('script[type="text/x-sau"]')].map(s => new Promise(ok => { const n = document.createElement("script"); n.onload = n.onerror = ok; n.src = s.src; s.replaceWith(n); }))).then(() => { if (typeof setupPaste === "function") setupPaste(); if (window.HIEU) hieuXong(); }));
 }
-for (const f of ["openPaste", "pickPic", "openComplaint"]) { const cho = window[f] = (...a) => taiSau().then(() => { if (window[f] !== cho) window[f](...a); }); }
+for (const f of ["openPaste", "pickPic", "openComplaint", "openLead"]) { const cho = window[f] = (...a) => taiSau().then(() => { if (window[f] !== cho) window[f](...a); }); }

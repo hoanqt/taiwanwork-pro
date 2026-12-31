@@ -323,37 +323,6 @@ async function openContact(orderId, officerId, market = BEN.market) {
 
 /** Nút Tư Vấn Miễn Phí chỉ hiện khi công ty đã bật và đã duyệt nội dung xin đồng ý; câu chữ lấy từ máy chủ. */
 const leadBtn = (o, from = "order", cls = "btn btn-brand") => (LEAD_FORM.enabled && (!o || o.status !== "closed") ? `<button type="button" class="${cls}" onclick="openLead(${o ? o.id : "null"},'${from}')">Tư Vấn Miễn Phí</button>` : "");
-function openLead(orderId, from = "page") {
-  if (!LEAD_FORM.enabled) return openContact(orderId);
-  const o = orderId ? findOrder(orderId) : null, c = LEAD_FORM.consent;
-  if (isOpen("call-modal")) hide("call-modal"); dem("form_mo");
-  $("lead-title").textContent = "Tư Vấn Miễn Phí"; $("lead-body").innerHTML = `<form id="lead-form" class="lead" novalidate>
-    <p class="lead-about">${o ? `Đơn: <strong>${esc(o.title)}</strong>` : "Cán bộ gọi lại, tư vấn đơn hợp với anh/chị."}</p>
-    <label class="lead-f">Họ và tên<input class="input" name="name" autocomplete="name" maxlength="60" required></label>
-    <label class="lead-f">Số điện thoại có Zalo<input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" required></label>
-    <fieldset class="lead-slots"><legend>Gọi cho tôi lúc</legend>${LEAD_FORM.slots.map((s, i) => `<label><input type="radio" name="slot" value="${esc(s.id)}"${i ? "" : " checked"}><span>${esc(s.name)}</span></label>`).join("")}</fieldset>
-    <label class="lead-trap" aria-hidden="true">Để trống ô này<input name="website" tabindex="-1" autocomplete="off"></label>
-    <label class="lead-ok"><input type="checkbox" name="consent"><span>${esc(c.main)}</span></label>
-    <label class="lead-ok"><input type="checkbox" name="news"><span>${esc(c.news)}</span></label>
-    <p class="lead-note">${esc(c.note)}</p>
-    <details class="lead-policy"><summary>Xem chính sách bảo vệ thông tin</summary>${policyHtml()}</details>
-    <p class="lead-err" role="alert" hidden></p>
-    <button class="btn btn-brand lead-send">Gửi, chờ cán bộ gọi</button></form>`;
-  const f = $("lead-form"), e = f.elements, err = f.querySelector(".lead-err"), send = f.querySelector(".lead-send");
-  f.onsubmit = async ev => {
-    ev.preventDefault(); err.hidden = true;
-    const stop = (text, el) => { err.textContent = text; err.hidden = false; if (el) el.focus(); };
-    if (e.name.value.trim().length < 2) return stop("Anh/chị cho biết tên để cán bộ tiện xưng hô.", e.name);
-    if (e.phone.value.replace(/\D/g, "").length < 9) return stop("Anh/chị nhập số điện thoại 10 số.", e.phone);
-    if (!e.consent.checked) return stop("Anh/chị tích ô đồng ý thì công ty mới được lưu số để gọi lại.", e.consent);
-    send.disabled = true;
-    try {
-      const r = await api("/api/public/leads", { method: "POST", body: JSON.stringify({ name: e.name.value, phone: e.phone.value, call_slot: e.slot.value, consent: true, consent_version: c.version, want_news: e.news.checked, website: e.website.value, order_id: orderId || null, market: BEN.market, source: from, who: CHAT_PERSONA === "ctv" && from === "chat" ? "ctv" : "lao_dong" }) });
-      $("lead-body").innerHTML = `<div class="lead-done" role="status"><strong>Đã nhận</strong><p>${esc(r.message)}</p><p>Cần gấp thì anh/chị gọi luôn, không phải chờ.</p><button type="button" class="btn btn-call" onclick="hide('lead-modal');openContact(${orderId || "null"})">${ICON_CALL} Gọi ngay</button></div>`;
-    } catch (x) { stop(x.message); send.disabled = false; }
-  };
-  show("lead-modal"); $("lead-body").scrollTop = 0;
-}
 const policyHtml = () => `<dl>${LEAD_FORM.policy.map(p => `<dt>${esc(p.title)}</dt><dd>${esc(p.text)}</dd>`).join("")}</dl>`;
 function openPolicy() { $("lead-title").textContent = "Bảo vệ thông tin cá nhân"; $("lead-body").innerHTML = `<div class="lead-policy">${policyHtml()}</div>`; show("lead-modal"); }
 
