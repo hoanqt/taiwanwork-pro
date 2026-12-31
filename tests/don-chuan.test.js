@@ -2,9 +2,10 @@ const test = require("node:test"), assert = require("node:assert/strict"), fs = 
 const { healthOf } = require("../server/health"), { SEVEN, INFO_GAPS, standardOf, lacksOf, infoOf } = require("../server/order-standard"), { months, sameContract } = require("../server/fee-rates");
 const { TIN, BANG, KEYS, khoi, doDung } = require("./mau-don"), { textFromBlocks } = require("../server/europe/ocr-layout"), { anh, docx } = require("./tep-mau"), { moWeb } = require("./mo-web"), { boot, lock, ok } = require("./ba-can-bo");
 
+// Hạn nộp, lịch thi để năm 2099: đơn quá hạn thì web không cho đăng, ca thử phải chạy được cả về sau.
 const DAI = { title: "Đóng gói bánh kẹo", company_name: "Xưởng Mẫu", industry: "Công xưởng", region: "Đài Trung", total_slots: 5, base_salary_ntd: 31000, age_min: 18, age_max: 40 };
 const AU = { title: "Đóng gói thịt", employer: "Trại Mẫu", country: "Ba Lan", industry: "Chế biến thực phẩm", total_slots: 10, salary_min: 1100, currency: "EUR", age_min: 20, age_max: 45 };
-const FULL = { fee_text: "5.200 USD", health_text: "Không xăm", deadline: "2027-03-01" };
+const FULL = { fee_text: "5.200 USD", health_text: "Không xăm", deadline: "2099-03-01" };
 const HAI = [["dai_loan", "/admin", "ql", "cb", DAI], ["chau_au", "/admin/eu", "auQL", "au", AU]];
 
 test("Bộ mẫu 41 đơn tự đặt: tin chữ, bảng .xls, ảnh chụp bảng; đo đúng từng ô", async t => {
@@ -28,7 +29,7 @@ test("Độ đủ 7 thông tin: lương tạm ghi, mã phí nội bộ, tiền �
   assert.deepEqual(Object.keys(INFO_GAPS), [...Object.keys(SEVEN), "full"]); assert.deepEqual(n("dai_loan", { ...DAI, ...FULL }), [7, 7, ""]); assert.deepEqual(n("chau_au", { ...AU, ...FULL }), [7, 7, ""]);
   assert.deepEqual(n("dai_loan", DAI), [4, 7, "phí, sức khỏe, hạn nộp/lịch thi"]); assert.deepEqual(n("chau_au", {}), [0, 7, "nước, nghề, lương, phí, tuổi, sức khỏe, hạn nộp/lịch thi"]);
   assert.deepEqual(lacksOf("dai_loan", { ...DAI, ...FULL, salary_assumed: 1 }), ["no_salary"]); for (const fee_text of ["49 + pp", "42+500 cọc", "Ăn ở: 2.500 Đài tệ/tháng", "Khấu trừ 2500 Đài tệ mỗi tháng", " "]) assert.deepEqual(lacksOf("dai_loan", { ...DAI, ...FULL, fee_text }), ["no_fee"], fee_text);
-  assert.deepEqual(lacksOf("dai_loan", { ...DAI, ...FULL, deadline: null, interview_date: "2027-01-20" }), []); assert.deepEqual(lacksOf("dai_loan", { ...DAI, ...FULL, health_text: "", height_female: 150 }), []);
+  assert.deepEqual(lacksOf("dai_loan", { ...DAI, ...FULL, deadline: null, interview_date: "2099-01-20" }), []); assert.deepEqual(lacksOf("dai_loan", { ...DAI, ...FULL, health_text: "", height_female: 150 }), []);
   // Dạng đơn chung không bao giờ mang theo ô nội bộ.
   const secret = { fee_internal: "KIN_1", internal_note: "KIN_2", source_name: "KIN_3", source_officer: "KIN_4", raw_text: "KIN_5", ctv_note: "KIN_6" }; for (const [side, , , , o] of HAI) assert.doesNotMatch(JSON.stringify(standardOf(side, { ...o, ...FULL, ...secret, fee_text: "49 + pp" })), /KIN_|49 \+ pp/);
 });
@@ -36,7 +37,7 @@ test("Độ đủ 7 thông tin: lương tạm ghi, mã phí nội bộ, tiền �
 for (const [side, at, boss, staff, base] of HAI) test(`${side === "dai_loan" ? "Đài Loan" : "Châu Âu"}: đơn thiếu vẫn đăng được; bộ lọc, Tổng quan và phép đếm riêng ra cùng con số`, async t => {
   const w = await moWeb(t), add = async (more = {}, publish = true) => { const r = await w.call("POST", `${at}/orders`, { as: boss, body: { ...base, ...more } }); assert.equal(r.status, 201, JSON.stringify(r.data)); if (publish) assert.equal((await w.call("POST", `${at}/orders/${r.data.order.id}/publish`, { as: boss })).status, 200, "đơn thiếu vẫn đăng được"); return r.data.order; };
   const name = side === "dai_loan" ? "company_name" : "employer", me = w.u[staff].id;
-  await add({ ...FULL, [name]: "Xưởng Một", officer_id: me }); await add({ [name]: "Xưởng Hai", total_slots: 7, officer_id: me }); await add({ [name]: "Xưởng Ba", total_slots: 9, fee_text: "6.000 USD" }); await add({ [name]: "Xưởng Bốn", total_slots: 11, health_text: "Không xăm", interview_date: "2027-02-01" }); await add({ [name]: "Xưởng Năm", total_slots: 13 }, false);
+  await add({ ...FULL, [name]: "Xưởng Một", officer_id: me }); await add({ [name]: "Xưởng Hai", total_slots: 7, officer_id: me }); await add({ [name]: "Xưởng Ba", total_slots: 9, fee_text: "6.000 USD" }); await add({ [name]: "Xưởng Bốn", total_slots: 11, health_text: "Không xăm", interview_date: "2099-02-01" }); await add({ [name]: "Xưởng Năm", total_slots: 13 }, false);
   const list = async (q = "") => ok(await w.call("GET", `${at}/orders?${q}`, { as: boss })), info = ok(await w.call("GET", `${at}/overview`, { as: boss })).info;
   // Đếm lại từ đầu bằng dữ liệu trong kho, không dùng hàm của web.
   const rows = w.sys.db.all(`SELECT * FROM ${side === "dai_loan" ? "orders" : "eu_orders"}`), HAVE = { no_country: o => side === "dai_loan" || o.country, no_industry: o => o.industry, no_salary: o => (side === "dai_loan" ? o.base_salary_ntd && !o.salary_assumed : o.salary_min), no_fee: o => o.fee_text, no_age: o => o.age_min || o.age_max, no_health: o => o.health_text, no_due: o => o.deadline || o.interview_date };
@@ -52,7 +53,7 @@ for (const [side, at, boss, staff, base] of HAI) test(`${side === "dai_loan" ? "
 });
 
 for (const [side, at, boss, staff, base] of HAI) test(`${side === "dai_loan" ? "Đài Loan" : "Châu Âu"}: ô Sức khỏe tự điền khi dán tin, nạp tệp, gõ tay; chữ người sửa được giữ; khách chưa thấy ô này`, async t => {
-  const w = await moWeb(t), text = TIN.find(x => x.side === side && x.want.sk).text, want = TIN.find(x => x.side === side && x.want.sk).want.sk.toLowerCase();
+  const w = await moWeb(t), m = TIN.find(x => x.side === side && x.want.sk && !x.want.han && !x.want.thi), text = m.text, want = m.want.sk.toLowerCase(); // tin không ghi hạn, để qua ngày hạn ca thử vẫn đăng được
   const o = ok(await w.call("POST", `${at}/intake/paste`, { as: staff, body: { text } })).items[0].order; assert.ok(o.health_text.toLowerCase().includes(want), o.health_text);
   const f = ok(await w.send(staff, "tin.docx", docx(text.replace(/(Xưởng|Công ty|ĐƠN HÀNG)/, "$1 Khác")), at)).file, [read] = await w.wait(f.id, staff, at); assert.ok(read.items[0].order.health_text.toLowerCase().includes(want));
   const hand = ok(await w.call("POST", `${at}/orders`, { as: boss, body: { ...base, requirements: "Chăm chỉ, không mù màu" } })).order; assert.match(hand.health_text, /mù màu/i); const own = ok(await w.call("POST", `${at}/orders`, { as: boss, body: { ...base, total_slots: 21, requirements: "Không mù màu", health_text: "Nhận người cận dưới 2 độ" } })).order; assert.equal(own.health_text, "Nhận người cận dưới 2 độ");
