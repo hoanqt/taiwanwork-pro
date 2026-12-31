@@ -11,6 +11,7 @@ const { SAME, isApart, apartKey, keepApart, assertCompared } = require("./duplic
 const { wageNote, wageWarning } = require("./agent/knowledge");
 const { NO_LOCK } = require("./source-lock");
 const { healthOf } = require("./health");
+const { kindOf, exactly } = require("./twin-kinds");
 const { INFO_GAPS, infoOf, infoKeys, infoStats } = require("./order-standard");
 
 const TEXT = { title: 140, company_name: 160, location_detail: 200, overtime_text: 200, housing_text: 200, fee_text: 200, contract_text: 100, interview_type: 120, approval_no: 60, requirements: 800, summary: 1500, health_text: 400 };
@@ -23,6 +24,8 @@ const CODE_IN_TEXT = /(^|[^\p{L}\p{N}])(?:MS|Mã(?:\s*số|\s*đơn)?)\s*[-:.]?\
 /** Chỉ nội bộ thấy nên giữ nguyên số điện thoại, khác với các ô hiện trên web (bị gỡ số lạ). Không thêm vào publicView, không đưa cho trợ lý trên web. */
 const INTERNAL = { source_name: 160, source_officer: 120, fee_internal: 300 };
 const TRI = ["accepts_tattoo", "accepts_short", "couple_friendly", "accepts_returnee", "experience_required"];
+/** Đổi một trong các ô này thì phải so trùng lại. */
+const TWIN_FIELDS = ["title", "summary", "company_name", "region", "county", "industry", "gender", "total_slots", "base_salary_ntd", "age_min", "age_max", "deadline", "code"];
 const FIELDS = [...Object.keys(TEXT), ...Object.keys(INTERNAL), ...Object.keys(INTS), ...TRI, "code", "region", "county", "industry", "gender", "deadline", "interview_date", "officer_id", "supplier", "urgent", "fast_visa", "salary_assumed"];
 
 const vnToday = (now = Date.now()) => new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
@@ -73,7 +76,11 @@ class OrderService {
     return out;
   }
   /** Đổi mức mặc định thì các đơn đang tạm ghi đổi theo. */
-  refreshAssumed(wage) { return wage ? this.db.run("UPDATE orders SET base_salary_ntd=?, updated_at=? WHERE salary_assumed=1 AND base_salary_ntd<>? AND status<>'archived'", wage, new Date(this.now()).toISOString(), wage).changes : 0; }
+  refreshAssumed(wage) {
+    if (!wage) return 0; const where = "salary_assumed=1 AND base_salary_ntd<>? AND status<>'archived'", was = this.history ? new Map(this.db.all(`SELECT id, base_salary_ntd AS w FROM orders WHERE ${where}`, wage).map(r => [r.id, r.w])) : new Map();
+    const n = this.db.run(`UPDATE orders SET base_salary_ntd=?, updated_at=? WHERE ${where}`, wage, new Date(this.now()).toISOString(), wage).changes;
+    if (was.size) this.history.many([...was.keys()], "Đổi mức lương tạm ghi trong Cài đặt", id => ({ base_salary_ntd: was.get(id) }), { base_salary_ntd: wage }); return n;
+  }
 
   /** Mốc hết hạn vì đăng quá lâu; chuỗi rỗng là đang tắt. */
   _oldBefore() { const d = this.settings.get("expire_days"); return d ? new Date(this.now() - d * 86400e3).toISOString() : ""; }
@@ -133,6 +140,21 @@ class OrderService {
   /** Đơn sắp đăng có giống từ 95% một đơn đang đăng không. Đơn đã được duyệt giữ riêng thì thôi. */
   _liveTwin(o) { return isApart(o) && !o.similar_order_id ? null : this.findSimilar(o, o.id || 0, { least: SAME, live: true }); }
 
+  // ---------- Kiểm tra trùng khi sửa đơn, tạo tay (chỉ web hai tab, chủ dự án duyệt lần 6 ngày 01/01/2027) ----------
+  /** Các đơn ra từ cùng một tệp hay cùng một tin: vốn là các đơn khác nhau nên không báo trùng lẫn nhau. */
+  _kin(o) { return [o.id, ...this.db.all("SELECT DISTINCT b.order_id AS id FROM tw_order_files a JOIN tw_order_files b ON b.file_id=a.file_id WHERE a.order_id=?", o.id).map(r => r.id), ...(o.msg_id ? this.db.all("SELECT id FROM orders WHERE group_id=? AND msg_id=?", o.group_id, o.msg_id).map(r => r.id) : [])]; }
+  /** Đơn chờ duyệt vừa sửa: tính lại xem nay giống đơn nào, để đơn vừa thành trùng vào hàng chờ so, đơn hết trùng thì ra. */
+  _twinPatch(cur, now) {
+    if (isApart(cur) && !cur.similar_order_id) return {}; const sim = this.findSimilar(now, this._kin(cur)), rest = JSON.parse(cur.pending_reasons_json || "[]").filter(r => !/^(?:Giống \d|Cùng mã với|Đủ thông tin)/.test(r));
+    if (sim) rest.push(sim.sameCode ? `Cùng mã với đơn ${sim.order.code} (#${sim.order.id}) nhưng nội dung khác` : `Giống ${sim.score}% đơn ${sim.order.code} (#${sim.order.id})`);
+    return { similar_order_id: sim ? sim.order.id : null, similar_score: sim ? sim.score : null, pending_reasons_json: JSON.stringify(rest.length ? rest : ["Đủ thông tin, chờ người duyệt"]) };
+  }
+  /** Đơn đang đăng vừa sửa thành giống từ 95% một đơn khác đang đăng: phải so rồi mới lưu. Vốn đã giống đơn đó từ trước thì không hỏi lại. */
+  _newTwin(actor, cur, now, compared) {
+    const t = this._liveTwin(now); if (!t || t.score < SAME) return; const was = this._liveTwin(cur); if (was && was.score >= SAME && was.order.id === t.order.id) return;
+    this._compared(now, compared); if (this.twinLog) this.twinLog.note(actor, "dai_loan", cur, t.order, { score: t.score, kind: (kindOf("dai_loan", now, t.order, t.score, { exact: exactly({ content_key: contentKey(now) }, t.order) }) || {}).kind, action: "save" });
+  }
+
   _nextCode() {
     const n = this.db.get("SELECT COALESCE(MAX(CAST(SUBSTR(code,4) AS INTEGER)),0)+1 AS n FROM orders WHERE code_auto=1").n;
     return `TW-${String(n).padStart(5, "0")}`;
@@ -145,8 +167,8 @@ class OrderService {
     if (!o.code) { o.code = this._nextCode(); o.code_auto = 1; }
     o.content_key = o.content_key || contentKey(o);
     if (!o.posted_at) o.posted_at = o.source === "zalo" && o.msg_ts ? new Date(o.msg_ts).toISOString() : now;
-    const id = this.db.insert("orders", { ...o, created_at: now, updated_at: now, published_at: o.status === "published" ? now : null });
-    return this.byId(id);
+    const id = this.db.insert("orders", { ...o, created_at: now, updated_at: now, published_at: o.status === "published" ? now : null }), made = this.byId(id);
+    if (this.history) this.history.first(made); return made;
   }
 
   // ---------- Đọc tin dán tay ----------
@@ -204,9 +226,9 @@ class OrderService {
     if (publish) { this._assertReady(o); this._compared({ ...o, source: "manual", created_id: actor.id }, data.compared === true); }
     try {
       return this.db.tx(() => {
-        const key = contentKey(o), row = this.insert({
-          ...o, content_key: data.compared === true && this.findExact(key) ? apartKey(key) : key, source: "manual", status: publish ? "published" : "pending", created_by: actor.name, created_id: actor.id, imported_by: actor.name, published_by: publish ? actor.name : null,
-          pending_reasons_json: JSON.stringify(publish ? [] : ["Đơn nhập tay, chờ duyệt"])
+        const key = contentKey(o), sim = this.more && !publish ? this.findSimilar(o) : null, row = this.insert({
+          ...o, ...(sim ? { similar_order_id: sim.order.id, similar_score: sim.score } : {}), content_key: data.compared === true && this.findExact(key) ? apartKey(key) : key, source: "manual", status: publish ? "published" : "pending", created_by: actor.name, created_id: actor.id, imported_by: actor.name, published_by: publish ? actor.name : null,
+          pending_reasons_json: JSON.stringify(publish ? [] : ["Đơn nhập tay, chờ duyệt", ...(sim ? [`Giống ${sim.score}% đơn ${sim.order.code} (#${sim.order.id})`] : [])])
         });
         this.audit.write(actor, publish ? "Tạo và đăng đơn" : "Tạo đơn chờ duyệt", `${row.code} (#${row.id})`, null, o);
         return this.staffView(row);
@@ -261,6 +283,7 @@ class OrderService {
     if (filled.salary_assumed !== cur.salary_assumed) next.salary_assumed = filled.salary_assumed; else delete next.salary_assumed;
     const merged = { ...cur, ...next };
     if (cur.status === "published") this._assertReady(merged);
+    if (this.more && TWIN_FIELDS.some(k => next[k] !== undefined && next[k] !== cur[k])) { if (cur.status === "published") this._newTwin(actor, cur, merged, patch.compared === true); else if (cur.status === "pending") Object.assign(next, this._twinPatch(cur, merged)); }
     next.content_key = keepApart(cur.content_key, contentKey(merged)); if (patch.compared === true && !isApart(next) && this.findExact(next.content_key, cur.id)) next.content_key = apartKey(next.content_key);
     try {
       return this.db.tx(() => {
@@ -313,6 +336,7 @@ class OrderService {
 
   /** Lưu trữ đơn quét từ một nhóm vừa bị gỡ. Gọi bên trong giao dịch. */
   archiveGroup(groupId, groupName) {
+    if (this.history) for (const o of this.db.all("SELECT id, status FROM orders WHERE group_id=? AND source='zalo' AND status<>'archived'", groupId)) this.history.many([o.id], "Lưu trữ vì gỡ nhóm Zalo", { status: o.status }, { status: "archived" });
     return this.db.run(
       "UPDATE orders SET status_before_archive=status, status='archived', archived_reason=?, version=version+1, updated_at=? WHERE group_id=? AND source='zalo' AND status<>'archived'",
       `Gỡ nhóm ${groupName}`, new Date(this.now()).toISOString(), groupId
@@ -322,7 +346,9 @@ class OrderService {
   /** Chạy mỗi giờ: đơn quá hạn nộp hồ sơ, và đơn đăng quá số ngày trong Cài đặt, tự chuyển sang Hết hạn. Không xóa gì; bấm Đăng lại là lên web tiếp. */
   closeExpired() {
     const now = new Date(this.now()).toISOString(), old = this._oldBefore();
-    const close = (why, where, ...args) => Number(this.db.run(`UPDATE orders SET status='closed', closed_reason=?, version=version+1, updated_at=? WHERE status='published' AND ${where}`, why, now, ...args).changes);
+    const said = { deadline: "Tự hết hạn vì quá hạn nộp hồ sơ", old: "Tự hết hạn vì đăng quá lâu" };
+    const close = (why, where, ...args) => { if (this.history) this.history.many(this.db.all(`SELECT id FROM orders WHERE status='published' AND ${where}`, ...args).map(r => r.id), said[why], { status: "published" }, { status: "closed" }); return end(why, where, ...args); };
+    const end = (why, where, ...args) => Number(this.db.run(`UPDATE orders SET status='closed', closed_reason=?, version=version+1, updated_at=? WHERE status='published' AND ${where}`, why, now, ...args).changes);
     return this.db.tx(() => {
       const late = close("deadline", "deadline IS NOT NULL AND deadline < ?", vnToday(this.now())), aged = old ? close("old", "COALESCE(posted_at, published_at, created_at) < ?", old) : 0;
       if (late + aged) this.audit.write(null, "Tự chuyển đơn sang Hết hạn", [aged && `${aged} đơn đăng quá ${this.settings.get("expire_days")} ngày`, late && `${late} đơn quá hạn nộp hồ sơ`].filter(Boolean).join(", "));
@@ -359,7 +385,7 @@ class OrderService {
     const sim = o.similar_order_id ? this.byId(o.similar_order_id) : null;
     return this.lock.view("dai_loan", o, {
       ...rest, region, origin, officer_name: (o.officer_id && (names ? names.get(o.officer_id) : (this.users.byId(o.officer_id) || {}).name)) || "", supplier_group: suppliers.get(o.group_id) || "", fee_hidden: isTradeFee(o.fee_text), pending_reasons: JSON.parse(pending_reasons_json), missing: this.missingFields(o), ...(this.more ? { info: infoOf("dai_loan", o) } : {}),
-      similar: sim ? { id: sim.id, code: sim.code, title: sim.title, status: sim.status, score: o.similar_score, order: this.lock.fields("dai_loan", sim, comparable(sim)) } : null
+      similar: sim ? { id: sim.id, code: sim.code, title: sim.title, status: sim.status, score: o.similar_score, ...(this.more ? { kind: kindOf("dai_loan", o, sim, o.similar_score || 0, { exact: exactly(o, sim) }) } : {}), order: this.lock.fields("dai_loan", sim, comparable(sim)) } : null
     });
   }
 

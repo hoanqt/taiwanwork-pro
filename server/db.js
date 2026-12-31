@@ -612,6 +612,29 @@ const MIGRATIONS = [
     created_by TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   );
   CREATE INDEX idx_fee_rates_side ON fee_rates(side, country);
+  `,
+  // Lịch sử từng đơn, chỗ lệch giữa chữ và ảnh, kết quả xử lý đơn trùng, chỉ web hai tab dùng (order-history.js, clashes.js, twin-kinds.js).
+  // order_versions: bản số 1 là bản đọc đầu tiên, chỉ thêm, không sửa không xóa được. rebuilt=1: bản này dựng lại từ nhật ký cũ vì đơn có trước khi web biết ghi lịch sử.
+  // order_sources: đơn đọc ra từ những tệp nào, mỗi dòng của tin gốc nằm ở tệp nào.
+  `
+  CREATE TABLE order_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, side TEXT NOT NULL, order_id INTEGER NOT NULL, no INTEGER NOT NULL, at TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', user_name TEXT NOT NULL DEFAULT '',
+    action TEXT NOT NULL, before_json TEXT NOT NULL DEFAULT '{}', after_json TEXT NOT NULL DEFAULT '{}', rebuilt INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE UNIQUE INDEX idx_order_versions_no ON order_versions(side, order_id, no);
+  CREATE TRIGGER order_versions_no_update BEFORE UPDATE ON order_versions BEGIN SELECT RAISE(ABORT, 'order_versions chỉ được thêm'); END;
+  CREATE TRIGGER order_versions_no_delete BEFORE DELETE ON order_versions BEGIN SELECT RAISE(ABORT, 'order_versions chỉ được thêm'); END;
+  CREATE TABLE order_clashes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, side TEXT NOT NULL, order_id INTEGER NOT NULL, file_id INTEGER NOT NULL, field TEXT NOT NULL, value_json TEXT NOT NULL, line TEXT NOT NULL DEFAULT '', at TEXT NOT NULL,
+    answer TEXT NOT NULL DEFAULT '', answered_by TEXT NOT NULL DEFAULT '', answered_at TEXT
+  );
+  CREATE UNIQUE INDEX idx_order_clashes_one ON order_clashes(side, order_id, file_id, field);
+  CREATE TABLE twin_decisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, side TEXT NOT NULL, order_id INTEGER NOT NULL DEFAULT 0, other_id INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', score INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT '',
+    action TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', user_id TEXT NOT NULL DEFAULT '', user_name TEXT NOT NULL DEFAULT '', at TEXT NOT NULL
+  );
+  CREATE INDEX idx_twin_decisions_side ON twin_decisions(side, id DESC);
+  CREATE TABLE order_sources (side TEXT NOT NULL, order_id INTEGER NOT NULL, map_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (side, order_id));
   `
 ];
 

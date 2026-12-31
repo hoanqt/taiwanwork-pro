@@ -37,7 +37,7 @@ window.TWNapDon = T => {
   /** Ảnh hiện ngay trong trang; tệp khác tải về máy để mở bằng Word, Excel. */
   async function saveFile(at, id, name) { const b = await api("GET", `${at}/files/${id}/content`, null, { blob: true }), a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
   const see = (id, kind, name) => T.TEP.open(base(), { id, kind, name });
-  T.saveFile = saveFile;
+  Object.assign(T, { saveFile, fitPic: fit, ACCEPT });
 
   const found = list => list.flatMap(f => f.items), fresh = list => found(list).filter(i => i.result === "pending").length;
   function fileRow(f) {
@@ -57,10 +57,10 @@ window.TWNapDon = T => {
     m.innerHTML = `<div class="head"><h1>Lấy đơn</h1>${add ? '<button class="btn btn-outline" data-act="hand">Nhập tay</button>' : ""}</div>
       <div class="big-tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-act="tab" data-t="${k}">${l}</button>`).join("")}</div><div id="nd"></div>
       <section class="panel hidden" id="trung" aria-live="polite"></section>
-      <section class="panel" id="moi" aria-live="polite"><p class="muted" style="margin:0;">Đang tải đơn chờ duyệt...</p></section><div id="nd2"></div>`;
+      <section class="panel" id="moi" aria-live="polite"><p class="muted" style="margin:0;">Đang tải đơn chờ duyệt...</p></section>${T.SD ? '<section class="panel hidden" id="trungx"></section>' : ""}<div id="nd2"></div>`;
     // Đơn vừa lấy về nằm ngay dưới, để lấy xong là kiểm tra và đăng luôn mà không phải sang trang khác.
     let wait = { orders: [], ids: [], total: 0 }, pane = {}; const known = new Map();
-    const twins = T.SO.box($("#trung"), ok, () => Promise.all([list(), pane.refresh && pane.refresh()])), pend = () => Promise.all([list(), twins.load()]);
+    const twins = T.SO.box($("#trung"), ok, () => Promise.all([list(), pane.refresh && pane.refresh()])), pend = () => Promise.all([list(), twins.load(), T.SD ? T.SD.doneBox($("#trungx"), ok) : null]);
     const list = async () => {
       const r = await api("GET", `${c.api}/orders?status=pending&size=8`).catch(() => null); if (!r || !ok()) return; wait = r; badge(c.page, r.counts.pending); r.orders.forEach(o => known.set(o.id, o));
       $("#moi").innerHTML = `<div class="head"><h2>Đơn chờ duyệt${r.total ? ` (${nf(r.total)})` : ""}</h2>${r.total ? `<div class="row"><button class="btn btn-outline btn-sm" data-act="all">Xem tất cả</button><button class="btn btn-brand btn-sm" data-act="queue">Duyệt lần lượt</button></div>` : ""}</div>${DON.rows(r.orders) || '<p class="muted" style="margin:0;">Không còn đơn nào chờ duyệt. Lấy đơn mới ở khung trên.</p>'}`;
@@ -202,9 +202,11 @@ window.TWNapDon = T => {
         if (!left) break; await new Promise(x => setTimeout(x, 1500));
       }
     };
-    i.onchange = () => { push([...i.files]); i.value = ""; };
-    boxEl.addEventListener("dragover", e => { e.preventDefault(); boxEl.classList.add("on"); }); boxEl.addEventListener("dragleave", () => boxEl.classList.remove("on")); boxEl.addEventListener("drop", e => { e.preventDefault(); boxEl.classList.remove("on"); push([...e.dataTransfer.files]); });
-    form.addEventListener("paste", e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); push(f); } });
+    // Web hai tab: tìm đơn đang có trước, chưa có thì mới bấm để đọc thành đơn mới.
+    const take = files => (T.SD && files.length ? T.SD.chat(files, add, push) : push(files));
+    i.onchange = () => { take([...i.files]); i.value = ""; };
+    boxEl.addEventListener("dragover", e => { e.preventDefault(); boxEl.classList.add("on"); }); boxEl.addEventListener("dragleave", () => boxEl.classList.remove("on")); boxEl.addEventListener("drop", e => { e.preventDefault(); boxEl.classList.remove("on"); take([...e.dataTransfer.files]); });
+    form.addEventListener("paste", e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); take(f); } });
   }
 
   return { page, chat, busy };

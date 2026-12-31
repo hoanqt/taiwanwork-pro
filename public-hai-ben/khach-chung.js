@@ -36,7 +36,7 @@ const codeChip = o => (o.code ? `<span class="ma">${esc(o.code)}</span>` : "");
 async function api(url, options = {}) {
   if (NO_SERVER) throw new Error("Web chưa được nối với máy chủ.");
   let res;
-  try { res = await fetch(API_BASE + url, { ...options, headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(url.startsWith(BEN.orders) && staffToken() ? { Authorization: `Bearer ${staffToken()}` } : {}) } }); }
+  try { res = await fetch(API_BASE + url, { ...options, headers: { ...(options.body ? { "Content-Type": options.raw ? "application/octet-stream" : "application/json" } : {}), ...(url.startsWith(BEN.orders) && staffToken() ? { Authorization: `Bearer ${staffToken()}` } : {}) } }); }
   catch { throw new Error("Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại."); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { const err = new Error(data.error || "Máy chủ đang bận, vui lòng thử lại."); err.status = res.status; throw err; }
@@ -207,7 +207,7 @@ function clearSearch() { $("f-q").value = ""; set({ q: "" }); $("f-q").focus(); 
 /** Vừa chạm vào ô tìm: gợi ý những chữ chắc chắn có đơn. */
 function drawHints() {
   const list = hintWords((k, n) => Object.entries(countBy(ORDERS.filter(o => o.status !== "closed"), k)).filter(([t]) => t && t !== "Đơn hàng khác").sort((a, b) => b[1] - a[1]).slice(0, n).map(([t]) => t));
-  $("goi-y").innerHTML = `<span>Thử tìm</span>${list.map(t => `<button type="button" data-q="${esc(t)}">${esc(t)}</button>`).join("")}`;
+  $("goi-y").innerHTML = `<span>Thử tìm</span>${list.map(t => `<button type="button" data-q="${esc(t)}">${esc(t)}</button>`).join("")}<button type="button" onclick="openPaste()">Dán tin, ảnh đơn</button>`;
 }
 
 // ===== Thông tin của khách =====
@@ -320,11 +320,11 @@ const contactName = o => (o.officer ? o.officer.name : "Hotline công ty");
 const ICON_CALL = icon("f-goi", 20);
 const phoneBlock = c => `<div class="so"><b>${esc(fmtPhone(c.phone))}</b><a class="btn btn-call" href="tel:${esc(c.phone)}">${ICON_CALL}Gọi điện</a><a class="btn btn-zalo" href="${esc(c.zalo_url)}" target="_blank" rel="noopener">Nhắn Zalo</a></div>`;
 /** Hộp liên hệ: gọi hoặc nhắn Zalo cho người phụ trách đơn, không có thì hotline công ty. */
-async function openContact(orderId, officerId) {
+async function openContact(orderId, officerId, market = BEN.market) {
   $("call-title").textContent = "Liên hệ tư vấn"; $("call-modal-body").innerHTML = "<p>Đang lấy thông tin liên hệ...</p>"; show("call-modal");
   try {
-    const c = await api("/api/public/contact", { method: "POST", body: JSON.stringify(officerId ? { officer_id: officerId, market: BEN.market } : { order_id: orderId || undefined, market: BEN.market }) }), o = orderId ? findOrder(orderId) : null;
-    $("call-modal-body").innerHTML = `<p class="so-ten">${esc(c.name)}</p>${o ? `<p>Khi liên hệ, ${o.code ? `đọc mã đơn <strong>${esc(o.code)}</strong>` : `nói tên đơn <strong>${esc(shortName(o))}</strong>`}.</p>` : ""}${[c, ...(c.more || [])].map(phoneBlock).join("")}${LEAD_FORM.enabled ? `<p class="call-later">Chưa tiện gọi? Để lại số, cán bộ gọi lại.</p>${leadBtn(o, "order", "btn btn-vien")}` : ""}`;
+    const c = await api("/api/public/contact", { method: "POST", body: JSON.stringify(officerId ? { officer_id: officerId, market } : { order_id: orderId || undefined, market }) }), here = market === BEN.market, o = orderId ? (here ? findOrder(orderId) : FOUND[market + orderId]) : null;
+    $("call-modal-body").innerHTML = `<p class="so-ten">${esc(c.name)}</p>${o ? `<p>Khi liên hệ, ${o.code ? `đọc mã đơn <strong>${esc(o.code)}</strong>` : `nói tên đơn <strong>${esc(shortName(o))}</strong>`}.</p>` : ""}${[c, ...(c.more || [])].map(phoneBlock).join("")}${LEAD_FORM.enabled ? `<p class="call-later">Chưa tiện gọi? Để lại số, cán bộ gọi lại.</p>${leadBtn(here ? o : null, "order", "btn btn-vien")}` : ""}`;
   } catch (err) { $("call-modal-body").innerHTML = `<p>${esc(err.message)}</p>`; }
 }
 
@@ -495,11 +495,12 @@ async function sendChat(text, shown = text) {
   if (CHAT_BUSY) return;
   if (!isOpen("chat-drawer")) openChat();
   CHAT_BUSY = true; const round = CHAT_ROUND;
-  bubble("user", esc(shown)); suggestions([]);
+  bubble("user", esc(shown.length > 260 ? `${shown.slice(0, 240).trim()}...` : shown)); suggestions([]);
   const wait = bubble("assistant", '<span class="typing" role="img" aria-label="Đang trả lời"><i></i><i></i><i></i></span>');
   try {
     const r = await api("/api/agent", { method: "POST", body: JSON.stringify({ market: BEN.market, message: text, persona: CHAT_PERSONA, history: CHAT_HISTORY.slice(-8), context: CHAT_CONTEXT }) });
     if (round !== CHAT_ROUND) return;
+    if (r.items) return chatFound(wait, r, text);
     CHAT_CONTEXT = r.context; CHAT_HISTORY.push({ role: "user", text }, { role: "assistant", text: r.reply });
     for (const o of r.orders) if (!findOrder(o.id)) CHAT_ORDERS.push(o);
     drawChatOrder();
@@ -515,9 +516,11 @@ async function sendChat(text, shown = text) {
     wait.innerHTML = `${esc(err.message)}<div class="co-act"><button type="button" class="btn btn-vien">Gửi lại</button></div>`;
     wait.querySelector("button").onclick = () => { wait.parentElement.remove(); sendChat(text, shown); };
   } finally {
-    if (round === CHAT_ROUND) { CHAT_BUSY = false; const box = $("chat-messages"); box.scrollTop = Math.max(0, wait.parentElement.offsetTop - box.offsetTop - 60); }
+    if (round === CHAT_ROUND) { CHAT_BUSY = false; toAnswer(wait); }
   }
 }
+/** Đưa đầu câu trả lời vừa tới vào tầm mắt. */
+function toAnswer(wait) { const box = $("chat-messages"); box.scrollTop = Math.max(0, wait.parentElement.offsetTop - box.offsetTop - 60); }
 
 // ===== Nói để tìm =====
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -685,5 +688,5 @@ function start() {
   $("toi-form").addEventListener("input", e => { if (e.target.name) { DRAFT[e.target.name] = e.target.value; meCount(); } });
   $("toi-form").addEventListener("click", e => { const b = e.target.closest("[data-who],[data-k]"); if (!b) return; if (b.dataset.who) DRAFT.who = DRAFT.who === b.dataset.who ? "" : b.dataset.who; else DRAFT[b.dataset.k] = !DRAFT[b.dataset.k]; drawMeForm(); });
   PHONE.addEventListener("change", () => { sync(); draw(); });
-  drawNav(); drawCurrency(); setupDock(); boot();
+  drawNav(); drawCurrency(); setupDock(); setupPaste(); boot();
 }

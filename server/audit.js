@@ -6,12 +6,14 @@ function scrub(value) {
 }
 
 class AuditLog {
-  constructor(db) { this.db = db; }
+  /** also: nơi khác muốn biết từng việc vừa ghi, xem server/order-history.js. */
+  constructor(db) { this.db = db; this.also = null; }
 
   /** market: việc thuộc bên nào, để quản lý bên này không đọc được nhật ký bên kia. Không nói rõ thì theo bên của người làm. */
   write(actor, action, target = "", before = null, after = null, market = "") {
+    const at = new Date().toISOString();
     this.db.insert("audit_logs", {
-      at: new Date().toISOString(),
+      at,
       user_id: actor?.id || null,
       user_name: actor?.name || "Hệ thống",
       action,
@@ -21,6 +23,7 @@ class AuditLog {
       ip: actor?.ip || "",
       market: market || (actor?.market === "chau_au" ? "chau_au" : "dai_loan")
     });
+    if (this.also) this.also({ at, actor, action, target: String(target || ""), before, after });
   }
 
   list({ q = "", page = 1, size = 50, markets = ["dai_loan"], open = true } = {}) {

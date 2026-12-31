@@ -13,7 +13,7 @@ const { AutoPull } = require("./zalo/auto");
 const { ScanService } = require("./scanner");
 const { BackupService } = require("./backup");
 const { MoveService } = require("./move");
-const { OffsiteCopy } = require("./offsite");
+const { OffsiteCopy, OffsiteFiles } = require("./offsite");
 const { LeadService } = require("./leads");
 const { InsightService } = require("./insight");
 const { EuOrderService } = require("./europe/orders");
@@ -33,6 +33,10 @@ const { StaffImport } = require("./staff-import");
 const { RequestService } = require("./requests");
 const { FeeRates } = require("./fee-rates");
 const { fillHealth } = require("./health");
+const { OrderHistory } = require("./order-history");
+const { TwinLog } = require("./twin-kinds");
+const { Clashes } = require("./clashes");
+const { Finder } = require("./finder");
 
 /** Mã thiết lập một lần, để người lạ không tạo được Super Admin đầu tiên. */
 class SetupCode {
@@ -68,6 +72,8 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
   const euOrders = new EuOrderService({ db, audit, settings, users, lock }), euFees = new EuFeeService({ db, audit, users }), euAgent = new EuAgent({ orders: euOrders, fees: euFees, settings });
   if (two) fillHealth({ db, settings, audit });
+  const history = two ? new OrderHistory({ db, audit, settings, lock, services: { dai_loan: orders, chau_au: euOrders } }) : null, twinLog = two ? new TwinLog({ db, lock, services: { dai_loan: orders, chau_au: euOrders } }) : null; // lịch sử từng đơn, kết quả xử lý đơn trùng, chỉ có ở web hai tab
+  if (history) history.rebuild();
   const asks = two ? new RequestService({ db, audit, users, lock, orders: { dai_loan: orders, chau_au: euOrders }, secretKey }) : null; // yêu cầu phối hợp, chỉ có ở web hai tab
   const feeRates = two ? new FeeRates({ db, audit, services: { dai_loan: orders, chau_au: euOrders } }) : null; // bảng phí báo cho khách, chỉ có ở web hai tab
   const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup, lock });
@@ -83,12 +89,14 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, intake, onLog: log, onInfo: info });
   scanner.rereadOrders(); groups.twins = () => [...orders.waitingTwins(), ...scanner.waitingTwins()].map(x => x.group_id);
   const euIntake = new EuIntake({ db, audit, settings, users, orders: euOrders, groups: euGroups, zalo, reader, dir: path.join(config.dataDir, "tep-chau-au"), log });
+  const clashes = two ? new Clashes({ db, audit, lock, history, services: { dai_loan: orders, chau_au: euOrders } }) : null; if (clashes) { clashes.join("dai_loan", intake); clashes.join("chau_au", euIntake); } // căn cứ từng ô, chỗ lệch giữa chữ và ảnh
+  const finder = two ? new Finder({ reader, lock, users, audit, sides: { dai_loan: { orders, files: intake }, chau_au: { orders: euOrders, files: euIntake } }, euOn: () => settings.get("eu_enabled") !== false, log }) : null; // tìm đơn bằng chữ, ảnh, tệp dán vào, chỉ có ở web hai tab
   zalo.onPhoneDone = (actor, job, side) => { try { if (side === "chau_au") euIntake.scan(actor); else scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Lấy đơn ngay để đọc các tin này.`; } };
   if (model === undefined) model = modelFromEnv(env);
   const insight = new InsightService({ db, audit, settings, dir: path.join(config.dataDir, "cau-hoi"), secretKey });
   const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, record: q => insight.record(q), log: e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); } });
   agent.enabled = euAgent.enabled = settings.get("agent_enabled");
-  const move = new MoveService({ config, audit, env }), offsite = new OffsiteCopy({ config, secretKey, audit });
+  const move = new MoveService({ config, audit, env }), offsite = new OffsiteCopy({ config, secretKey, audit }), offsiteFiles = two ? new OffsiteFiles({ config, db, secretKey, audit }) : null;
   const setup = new SetupCode(config.dataDir, !users.hasAnyAdmin());
 
   // Hai web dùng chung các nick Zalo: web hai tab vét tin lệch 3 phút để không hỏi Zalo dồn dập cùng lúc.
@@ -106,12 +114,12 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
     minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); } }
   };
   return {
-    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
+    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
     /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
     link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },
     // Dừng bộ đọc ảnh trước, rồi mới chờ lần lấy đơn đang chạy: đọc một ảnh có khi mất nửa phút.
-    async stop() { timers.forEach(clearInterval); auto.stop(); intake.closed = euIntake.closed = true; if (scanner.live) scanner.live.cancel = true; await intake.stop(); await scanner.promise; await euIntake.stop(); zalo.shutdown(); db.close(); }
+    async stop() { timers.forEach(clearInterval); auto.stop(); intake.closed = euIntake.closed = true; const looking = finder && finder.stop(); if (scanner.live) scanner.live.cancel = true; await intake.stop(); await scanner.promise; await euIntake.stop(); await looking; zalo.shutdown(); db.close(); }
   };
 }
 

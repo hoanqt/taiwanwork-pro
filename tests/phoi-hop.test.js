@@ -33,12 +33,12 @@ for (const side of Object.keys(SIDES)) {
     // Trả lời xong, A vẫn không xem được nguồn đơn của B.
     r = ok(await w.call("GET", `${x.at}/orders/${x.hand.B}`, { as: A })).order; assert.equal(r.source_hidden, "Thuộc cán bộ khác"); assert.doesNotMatch(JSON.stringify(r), mark("B")); assert.equal((await w.call("GET", `${x.at}/files/${x.file.B}/content`, { as: A })).status, 403);
 
-    // Đơn B phụ trách theo nhóm Zalo, và đơn B đọc từ tệp: người hỏi không được biết tên B.
+    // Đơn B phụ trách theo nhóm Zalo, và đơn B đọc từ tệp: người hỏi thấy tên B để phối hợp (chủ dự án duyệt lúc 00:38 ngày 01/01/2027), nhưng vẫn không thấy tên nhóm, người gửi, tin gốc.
     for (const id of [x.zalo.B, x.read.B]) w.sys.db.run(`UPDATE ${side === "dai_loan" ? "orders" : "eu_orders"} SET officer_id=NULL WHERE id=?`, id);
     for (const id of [x.zalo.B, x.read.B]) {
-      const q = ok(await ask(A, id)).mine[0]; assert.equal(q.to, "Người phụ trách đơn"); assert.deepEqual(await waits(B), [q.id]);
+      const q = ok(await ask(A, id)).mine[0]; assert.equal(q.to, w.u[B].name); assert.deepEqual(await waits(B), [q.id]);
       assert.equal((await act(B, q.id, "refuse", "")).status, 400, "từ chối phải có lý do"); ok(await act(B, q.id, "refuse", "Khách yêu cầu giữ kín")); const after = JSON.stringify([(await list(A)).mine, await of(A, id), ok(await w.call("GET", `${x.at}/orders/${id}`, { as: A }))]);
-      assert.match(after, /Khách yêu cầu giữ kín/); assert.match(after, /"by":"Người phụ trách đơn"/); assert.ok(!after.includes(w.u[B].name), "lộ tên người phụ trách"); assert.doesNotMatch(after, mark("B")); ok(await act(A, q.id, "seen"));
+      assert.match(after, /Khách yêu cầu giữ kín/); assert.ok(after.includes(`"by":"${w.u[B].name}"`), "thiếu tên người phụ trách"); assert.doesNotMatch(after, mark("B")); ok(await act(A, q.id, "seen"));
     }
     // Chuyển quản lý: quản lý của bên này và Super Admin nhận, B hết việc, người hỏi không thấy lời nhắn.
     const two = ok(await ask(A, x.zalo.B)).mine[0].id; ok(await act(B, two, "pass", LOI)); assert.deepEqual(await waits(B), []); assert.equal((await act(B, two, "answer", DAP)).status, 404);

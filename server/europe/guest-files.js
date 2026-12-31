@@ -64,7 +64,7 @@ class GuestFiles {
   async _make(id) {
     const f = this.db.get(`SELECT * FROM ${this.T.files} WHERE id=?`, id); if (!f || !f.on_disk) return; const buf = fs.readFileSync(this.files._path(f)); let look = this.flags.get(id);
     if (!look) { // tệp có từ trước, hoặc vừa đính kèm thêm vào đơn: phải đọc chữ để soi
-      const r = await this.reader.read(buf, f.name); if (this.closed) return; if (personalPaper(r.text)) { this.files.dropPaper(f); return; } look = this._look(r.text);
+      const r = await this.reader.read(buf, f.name); if (this.closed) return; if (personalPaper(r.text)) { this.files.dropPaper(f); return; } look = this._look(r.text); this.files.heard(id, r.text, r.ocr);
     }
     const pages = [], save = r => { const n = pages.length + 1; fs.writeFileSync(this._name(id, n), r.data, { mode: 0o600 }); if (r.small) fs.writeFileSync(this._name(id, "nho"), r.small, { mode: 0o600 }); pages.push([r.w, r.h]); }; let note = "", small = false;
     if (f.kind === "pdf") await this.reader.withPdf(buf, async doc => {

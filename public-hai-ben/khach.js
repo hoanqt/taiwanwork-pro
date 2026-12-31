@@ -156,7 +156,7 @@ const CHAT_MENU = {
   ctv: [["find", "Tìm đơn cho ứng viên", "form"], ["post", "Soạn tin đăng Zalo", "post"], ["safe", "Khách sợ bị lừa", "Khách sợ bị lừa thì trả lời sao?"], ["fee", "Khách chê phí cao", "Khách chê phí cao thì trả lời sao?"], ["team", "Chính sách CTV", "Chính sách cộng tác viên thế nào?"], ["call", "Gặp cán bộ", "contact"]]
 };
 
-const CHAT_HI = { lao_dong: "Chào anh/chị. Tôi giúp tìm đơn hợp tuổi, chiều cao và trả lời câu hỏi về đi làm ở Đài Loan. Anh/chị cần gì ạ?", ctv: "Chào anh/chị cộng tác viên. Tôi tìm đơn cho ứng viên, soạn tin đăng và gợi ý cách trả lời khách. Anh/chị cần gì ạ?" };
+const CHAT_HI = { lao_dong: "Chào anh/chị. Tôi giúp tìm đơn hợp tuổi, chiều cao và trả lời câu hỏi về đi làm ở Đài Loan. Có sẵn tin hoặc ảnh đơn thì dán vào đây, tôi tìm đúng đơn đó.", ctv: "Chào anh/chị cộng tác viên. Tôi tìm đơn cho ứng viên, soạn tin đăng và gợi ý cách trả lời khách. Có sẵn tin hoặc ảnh đơn thì dán vào đây, tôi tìm đúng đơn đó." };
 const ASK = { fit: ["Tôi có đủ điều kiện đơn", "không?"], post: ["Soạn tin Zalo đơn", ""], food: ["Ăn ở đơn", "thế nào?"], fee: ["Chi phí đơn", "thế nào?"], ot: ["Tăng ca đơn", "thế nào?"] };
 const askList = () => [["Ăn ở thế nào?", "food"], ["Chi phí?", "fee"], ["Tăng ca?", "ot"]], chatPlaces = () => Object.keys(REGIONS);
 const VOICE_EG = ["Nam 28 tuổi, cao 1 mét 65, muốn đi Đài Trung", "Có đơn nào cho vợ chồng không?"];

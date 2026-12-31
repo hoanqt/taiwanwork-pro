@@ -84,5 +84,5 @@ window.TWPhoiHop = T => {
     };
     look(); timer = setInterval(() => look(), 60e3);
   }
-  return { sheet, twin, twinBtn, load, panel, acts: panelActs, watch };
+  return { sheet, ask, twin, twinBtn, load, panel, acts: panelActs, watch };
 };

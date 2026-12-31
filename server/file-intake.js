@@ -26,7 +26,7 @@ const line = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, ma
 
 class FileIntake {
   constructor({ db, audit, settings, users, orders, reader, dir, side, pics, now = Date.now, log = () => {} }) {
-    Object.assign(this, { db, audit, settings, users, orders, reader, dir, side, now, log, T: TABLES[side], lock: orders.lock || NO_LOCK }); this.queue = []; this.working = null; this.closed = false; this.again = new Map();
+    Object.assign(this, { db, audit, settings, users, orders, reader, dir, side, now, log, T: TABLES[side], lock: orders.lock || NO_LOCK }); this.queue = []; this.working = null; this.closed = false; this.again = new Map(); this.clashes = null;
     this.guest = orders.guest = new GuestFiles({ db, files: this, reader, settings, log, pics });
     // Web tắt giữa chừng thì đọc lại. Tệp từ nhóm Zalo thì lần quét sau tải lại, bản dở này để dọn.
     db.run(`UPDATE ${this.T.files} SET status=CASE source WHEN 'zalo' THEN 'none' ELSE 'waiting' END WHERE status='reading' OR (status='waiting' AND source='zalo')`);
@@ -138,10 +138,10 @@ class FileIntake {
   }
   /** Đọc một hay nhiều tệp là các trang của cùng một thông báo, rồi tạo đơn. caption: chữ đi kèm ảnh trong tin Zalo, dùng khi ảnh không có đơn. */
   async _files(actor, files, from, caption) {
-    const texts = [], notes = []; let ocr = false, failed = "";
+    const texts = [], notes = [], heard = []; let ocr = false, failed = "";
     for (const f of files) {
       this._set(f.id, { status: "reading" });
-      try { const r = await this.reader.read(fs.readFileSync(this._path(f)), f.name); if (this.closed) return null; if (r.text) texts.push(r.text); if (r.ocr) ocr = true; if (r.note) notes.push(r.note); this._set(f.id, { ocr: r.ocr ? 1 : 0 }); this.guest.seen(f, r.text); }
+      try { const r = await this.reader.read(fs.readFileSync(this._path(f)), f.name); if (this.closed) return null; if (r.text) { texts.push(r.text); heard.push({ id: f.id, text: r.text, ocr: !!r.ocr }); } if (r.ocr) ocr = true; if (r.note) notes.push(r.note); this._set(f.id, { ocr: r.ocr ? 1 : 0 }); this.guest.seen(f, r.text); }
       catch (err) { if (this.closed) return null; if (!(err instanceof AppError)) this.log(`Đọc tệp #${f.id} lỗi:`, err.message); failed = err.code === "ENOENT" ? "Tệp không còn trên máy giữ web." : err instanceof AppError ? err.message : "Không đọc được tệp này."; this._set(f.id, { status: "error", note: failed }); }
     }
     const good = files.filter(f => this._file(f.id).status === "reading"), text = texts.join("\f"), open = r => r.status === "none" && !r.final; let r = nothing("");
@@ -153,13 +153,18 @@ class FileIntake {
       if (near && open(r)) r = join();
       if (open(r) && notes.length) r.note = notes[0];
       for (const f of good) { this._set(f.id, { status: r.status, note: [r.note, r.status === "done" ? notes[0] : ""].filter(Boolean).join(" ") }); this.db.run(`DELETE FROM ${this.T.links} WHERE file_id=?`, f.id); for (const i of r.items) this.db.run(`INSERT OR IGNORE INTO ${this.T.links} (file_id,order_id,result) VALUES (?,?,?)`, f.id, i.order_id, i.result); }
+      if (this.clashes && !r.joined && r.status === "done") this.clashes.remember(this.side, r.items.filter(i => i.result === "pending").map(i => i.order_id), heard);
       if (r.joined) this.orders.note(null, "Đính ảnh trong nhóm Zalo vào đơn", near, `${good.length} tệp`);
       if (r.joined) for (const f of good) if (this.db.get(`SELECT 1 AS x FROM ${this.T.links} l JOIN ${this.T.files} x ON x.id=l.file_id WHERE l.order_id=? AND x.sha=? AND x.id<?`, near.id, f.sha, f.id)) { this.db.run(`DELETE FROM ${this.T.links} WHERE file_id=?`, f.id); this._drop(f); this._set(f.id, { status: "none" }); } // ảnh này đơn đã có rồi
     });
     // Tệp tải lên mà không ra đơn thì giữ lại để người nạp xem và đọc lại, trừ giấy tờ cá nhân. Tệp trong nhóm Zalo thì xóa ngay.
     if (r.status === "none") for (const f of good) if (r.note === PAPER || f.source === "zalo") this._drop(f);
+    if (r.joined) for (const h of heard) this.heard(h.id, h.text, h.ocr);
     for (const id of new Set(r.items.map(i => i.order_id))) this.guest.ensure(id); if (failed && !good.length) return { status: "error", note: failed, items: [] }; return r;
   }
+
+  /** Vừa đọc xong chữ trong một tệp đính kèm: so với đơn, xem clashes.js. So hỏng thì thôi, không được làm hỏng việc nạp tệp. */
+  heard(id, text, ocr) { if (this.clashes) try { this.clashes.heard(this.side, id, text, ocr); } catch (err) { this.log(`So tệp #${id} với đơn lỗi:`, err.message); } }
 
   /** Lớp con viết: tách chữ thành từng đơn và đọc vào các ô, không tạo đơn. Trả về [{ raw, values }]. */
   parts() { throw new Error("Chưa viết parts()"); }

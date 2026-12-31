@@ -228,4 +228,4 @@ class EuAgent {
     return "";
   }
 }
-module.exports = { EuAgent };
+module.exports = { EuAgent, fit };

@@ -51,6 +51,11 @@ class SourceLock {
     const g = o.group_id ? this.db.get(`SELECT officer_id FROM ${TABLES[side].groups} WHERE id=?`, String(o.group_id)) : null;
     return (g && g.officer_id) || (o.source !== "zalo" && o.created_id) || "";
   }
+  /**
+   * Tên người phụ trách đơn, kể cả phụ trách qua nhóm Zalo hay do tự nhập, để cán bộ khác biết mà liên hệ phối hợp (chủ dự án duyệt lúc 00:38 ngày 01/01/2027).
+   * Chỉ có tên: nhóm nào, ai gửi, tin gốc, phí nội bộ vẫn bị che. Chuỗi rỗng: chưa có ai, hoặc người đó đã nghỉ.
+   */
+  ownerName(side, o) { const id = this.owner(side, o), u = id ? this.db.get("SELECT name, status FROM users WHERE id=?", id) : null; return u && u.status === "active" ? u.name : ""; }
   /** Người đang xem có phải tài khoản này không. */
   is(id) { const c = this._ctx; return !!c && !!c.user && !!id && c.user.id === id; }
   owns(user, side, o) { return !!user && this.owner(side, o) === user.id; }
@@ -76,7 +81,7 @@ class SourceLock {
     if (v.origin) out.origin = { source_key: "", source_name: said, poster_key: "", poster: "", importer_key: "", importer: "", how: "", posted_at: null, imported_at: null, group_added_by: "", group_added_at: null, again: [] };
     if (isTradeFee(v.fee_text)) out.fee_text = ""; if ("fee_hidden" in v) out.fee_hidden = false;
     for (const k of ["summary", "requirements"]) if (typeof v[k] === "string") out[k] = dropTradeFee(v[k]);
-    return { ...out, source_hidden: said };
+    return { ...out, source_hidden: said, owner_name: this.ownerName(side, o) };
   }
   /** Các ô của đơn giống, đặt cạnh để so. */
   fields(side, o, v) { return this.sees(side, o) ? v : strip(v); }

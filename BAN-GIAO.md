@@ -251,6 +251,19 @@ Lần 5 trong loạt nâng cấp web hai tab. Chủ dự án chọn trên thẻ 
 - Sửa kèm: đơn Síp ghi "ĐƠN HÀNG SÍP" trước đây không ra tên nước. Trợ lý ở cả hai web hỏi "sức khỏe" thì trước đây trả lời nhầm là đơn nước khác.
 - Đã thử: `tests/don-chuan.test.js`, bộ đọc ảnh thật với ảnh tự vẽ, trình duyệt khổ 320, 390, 1366 cả hai web. **Chưa thử:** ảnh, tệp thật của công ty dạng bảng; tốc độ đọc ảnh bảng trên Mi 9T Pro (đọc thêm một lượt nên chậm hơn ảnh thường); điện thoại thật; tài khoản thật.
 
+## Lịch sử đơn, đơn trùng, tìm đơn bằng tin và ảnh, khớp hồ sơ, web hai tab (01/01/2027)
+Lần 6 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả hai phần" lúc 00:28 ngày 01/01/2027; 00:35 yêu cầu thêm "Lao động hoặc ctv copy text chữ hoặc ảnh dán vào ô tìm kiếm hoặc trợ lý AI đơn cũng sẽ tìm ra đơn để liên hệ cán bộ phụ trách", cán bộ cũng vậy; 00:38 chọn "Làm đủ, khách dán cả ảnh". Web chính, nick Zalo không đổi.
+- **Khách, cộng tác viên:** chép tin hoặc ảnh đơn ở Zalo, Facebook rồi dán vào ô tìm kiếm, hoặc bấm hình bức ảnh trong ô tìm kiếm, trong khung trợ lý. Ra đúng đơn đang tuyển, tên cán bộ phụ trách, nút Liên hệ. Tìm được cả đơn ở tab bên kia. Không chắc thì web nói "Nhiều khả năng", không có thì mời gặp cán bộ. Mỗi người 8 ảnh trong 10 phút, cả web 60 ảnh một giờ (Claude chọn hai con số này).
+- **Cán bộ:** dán tin, ảnh vào ô tìm ở trang Đơn hàng, vào Trợ lý AI, hay mục mới **Tìm đơn, khớp hồ sơ**. Ra cả đơn chờ duyệt, hết hạn, kèm người phụ trách và nút Yêu cầu phối hợp. Chưa có thì bấm tạo đơn mới.
+- **Khóa nguồn đơn đang bật:** cán bộ thấy tên người phụ trách đơn của người khác, kể cả phụ trách qua nhóm Zalo. Tên nhóm, người gửi, tin gốc, phí nội bộ vẫn ẩn.
+- **Mở đơn, cột Tin gốc, ảnh:** thẻ Căn cứ từng ô (lấy từ câu nào, tệp nào, nên xem lại ô nào), Lịch sử đơn (ai sửa gì, xem lại đơn ở từng lần, bản đọc đầu tiên), nút So một tệp với đơn này. Ảnh đính thêm ghi số khác với đơn thì báo ngay trên đơn và ở Tổng quan, người duyệt chọn.
+- **Đơn trùng:** có thêm nhãn sáu loại, ô ghi lý do, nút Đưa số liệu mới vào đơn cũ, sổ đơn trùng đã xử lý 30 ngày. Sửa đơn thành giống đơn khác cũng bị giữ lại để so.
+- **Khớp hồ sơ:** thả CV hoặc điền tay, ra đơn hợp, kèm điều phải hỏi thêm. Web không lưu hồ sơ.
+- **Tự chép tệp gốc về máy Windows:** phần đồng bộ chạy ngầm tự làm, 6 giờ một lần, chỉ tệp của web hai tab, để trong `data/hai-ben/tep-dai-loan`, `tep-chau-au`. Xem lần chép gần nhất ở Cài đặt → Máy đang chạy web.
+- **Đo:** 23 đơn mẫu, 69 lượt dán chữ, Word, ảnh giả đều ra đúng đơn; 115 lượt dán tin đã bị sửa đi hay cắt bớt thì 114 đúng, không lượt nào nói nhầm đơn khác là đúng đơn này. 14 ảnh đơn thật, thu nhỏ và nén lại, đọc bằng bộ đọc ảnh thật: 14 đúng. Lịch sử 225 đơn nặng thêm 0,24 MB, mỗi lần sửa thêm chừng 0,3 KB.
+- Đã thử: `tests/soi-don.test.js`, `tests/chep-tep.test.js`, trình duyệt khổ 320, 390, 1366 cả hai web. **Chưa thử:** điện thoại thật, iPhone; thời gian đọc một ảnh trên Mi 9T Pro (trên máy thử từ 1 đến 10 giây, máy đó sẽ lâu hơn; cán bộ thấy số giây sau mỗi lần đọc); máy Windows thật nhận tệp.
+- Quay về bản trước được, lịch sử và sổ đơn trùng vẫn nằm lại trong dữ liệu.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.

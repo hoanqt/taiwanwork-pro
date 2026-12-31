@@ -152,8 +152,8 @@ function copyCTV(id) {
 // ===== Trợ lý =====
 const euAndMore = () => `châu Âu${farCountries().length ? " và nước khác" : ""}`;
 const CHAT_HI = {
-  get lao_dong() { return `Chào anh/chị. Tôi giúp tìm đơn đi ${euAndMore()} hợp tuổi, chiều cao và trả lời câu hỏi về từng đơn. Anh/chị cần gì ạ?`; },
-  get ctv() { return `Chào anh/chị cộng tác viên. Tôi tìm đơn cho ứng viên, soạn tin đăng và trả lời chi tiết từng đơn ${euAndMore()}. Anh/chị cần gì ạ?`; }
+  get lao_dong() { return `Chào anh/chị. Tôi giúp tìm đơn đi ${euAndMore()} hợp tuổi, chiều cao và trả lời câu hỏi về từng đơn. Có sẵn tin hoặc ảnh đơn thì dán vào đây, tôi tìm đúng đơn đó.`; },
+  get ctv() { return `Chào anh/chị cộng tác viên. Tôi tìm đơn cho ứng viên, soạn tin đăng và trả lời chi tiết từng đơn ${euAndMore()}. Có sẵn tin hoặc ảnh đơn thì dán vào đây, tôi tìm đúng đơn đó.`; }
 };
 const CHAT_MENU = {
   lao_dong: [["find", "Tìm đơn hợp với tôi", "form"], ["pay", "Lương các đơn", "Lương các đơn bao nhiêu?"], ["file", "Hồ sơ cần gì", "Hồ sơ cần giấy tờ gì?"], ["safe", "Đơn có thật không", "Số phiếu của đơn, đơn có thật không?"], ["fee", "Chi phí đi", "Chi phí đi bao nhiêu?"], ["call", "Gặp cán bộ", "contact"]],

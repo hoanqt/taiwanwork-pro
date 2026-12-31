@@ -5,6 +5,7 @@
  *
  * Người nhận tính lại mỗi lần đọc theo lock.owner, nên đơn giao sang người khác thì câu hỏi đang chờ cũng sang theo.
  * Đơn chưa có người phụ trách, hoặc người đó đã nghỉ, thì câu hỏi tới Super Admin.
+ * Người hỏi thấy tên người phụ trách, kể cả phụ trách qua nhóm Zalo (chủ dự án duyệt lúc 00:38 ngày 01/01/2027); tên nhóm, người gửi, tin gốc vẫn che.
  * Câu hỏi, câu trả lời được mã hóa khi lưu. Nhật ký chỉ ghi ai hỏi, ai trả lời đơn nào, không ghi nội dung.
  */
 const { AppError } = require("./errors");
@@ -49,7 +50,7 @@ class RequestService {
    * phụ trách theo nhóm Zalo hay theo người nhập đơn thì chỉ ghi "Người phụ trách đơn", vì nói tên là nói ra nguồn.
    */
   _forAsker(a, o) {
-    const at = a.status === "open" ? this._at(a, o) : a.done_as, who = id => (o.officer_id && o.officer_id === id ? this._name(id) : "Người phụ trách đơn");
+    const at = a.status === "open" ? this._at(a, o) : a.done_as, who = id => (id ? this._name(id) : "") || "Người phụ trách đơn";
     const by = a.status === "open" ? "" : at === "owner" ? who(a.done_by) : `${this._name(a.done_by)} (${at === "admin" ? "Super Admin" : "Quản lý"})`;
     return { ...this._base(a, o), mine: true, to: a.status !== "open" || at === "self" ? "" : at === "owner" ? who(this.lock.owner(a.side, o)) : at === "admin" ? "Super Admin" : "Quản lý", passed: !!a.pool, yours: at === "self", by, unseen: a.status !== "open" && !a.seen_at };
   }

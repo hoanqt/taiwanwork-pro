@@ -37,9 +37,9 @@ window.TWSoDon = T => {
   /** key: "o12" là đơn số 12, "i34" là tin trùng trong nhóm Zalo. done(việc vừa chọn, đơn) được gọi sau khi máy chủ làm xong. */
   async function open(key, done = () => {}) {
     const c = cfg(), url = `${c.api}/duplicates/${key}`, p = await api("GET", url), can = p.waiting && !p.locked && may("orders.publish"), live = p.old.status === "published";
-    const d = dialog({ title: `${p.locked ? "Có khả năng trùng, giống" : "Giống nhau"} ${p.score}%`, body: `${p.locked ? `<p class="muted">${LOCKED}</p>` : ""}${pair(p, "Đơn trùng")}`, foot: can ? `<button class="btn ${p.score === 100 ? "btn-brand" : "btn-outline"}" value="keep">${live ? "Giữ đơn đang đăng" : "Giữ đơn cũ"}, bỏ đơn trùng</button><button class="btn btn-outline" value="edit">Sửa rồi đăng</button><button class="btn ${p.score === 100 ? "btn-outline" : "btn-brand"}" value="publish">Vẫn đăng đơn này</button>` : `<button type="button" class="btn btn-outline" data-close>Đóng</button>${hoiBtn(p, "data-hoi")}`,
-      onSubmit: async (_f, how) => {
-        const r = await api("POST", url, { action: how }); toast(r.action === "keep" ? "Đã bỏ đơn trùng, giữ đơn cũ." : r.action === "publish" ? "Đã đăng thành đơn riêng." : r.note || "Mở đơn để sửa."); await done(r.action, r.order);
+    const d = dialog({ title: `${p.locked ? "Có khả năng trùng, giống" : "Giống nhau"} ${p.score}%`, body: `${p.locked ? `<p class="muted">${LOCKED}</p>` : ""}${T.SD ? T.SD.kind(p) : ""}${pair(p, "Đơn trùng")}${can && T.SD ? T.SD.why(p) : ""}`, foot: can ? `<button class="btn ${p.score === 100 ? "btn-brand" : "btn-outline"}" value="keep">${live ? "Giữ đơn đang đăng" : "Giữ đơn cũ"}, bỏ đơn trùng</button><button class="btn btn-outline" value="edit">Sửa rồi đăng</button><button class="btn ${p.score === 100 ? "btn-outline" : "btn-brand"}" value="publish">Vẫn đăng đơn này</button>` : `<button type="button" class="btn btn-outline" data-close>Đóng</button>${hoiBtn(p, "data-hoi")}`,
+      onSubmit: async (f, how) => {
+        const r = await api("POST", url, { action: how, ...(f.elements.reason ? { reason: f.elements.reason.value.trim() } : {}) }); toast(r.action === "keep" ? "Đã bỏ đơn trùng, giữ đơn cũ." : r.action === "publish" ? "Đã đăng thành đơn riêng." : r.note || "Mở đơn để sửa."); await done(r.action, r.order);
       } });
     fill(d); hoi(d, p);
   }
@@ -52,7 +52,7 @@ window.TWSoDon = T => {
   // ---------- Khung đơn trùng ở trang Lấy đơn ----------
   /** Vẽ vào el, trả { load, acts }. Hai đơn nằm cạnh nhau ngay trong trang, quyết định xong thì hiện cặp kế tiếp. changed(): đơn vừa đổi, trang ngoài tải lại phần của mình. */
   function box(el, ok, changed) {
-    let data = { items: [], total: 0, near: 0 }, key = "", shown = "";
+    let data = { items: [], total: 0, near: 0 }, key = "", shown = "", now = null; const why = () => { const e = $("#lo-w", el); return e ? { reason: e.value.trim() } : {}; };
     const pub = may("orders.publish"), at = () => `${cfg().api}/duplicates`, pos = () => Math.max(0, data.items.findIndex(x => x.key === key));
     const again = () => Promise.all([load(), changed()]), after = async (how, o) => { await again(); if (how === "edit" && o) await T.DON.open(o.id, { done: again }); };
     const load = async () => {
@@ -63,12 +63,12 @@ window.TWSoDon = T => {
     };
     const draw = async () => {
       const i = pos(), n = data.items.length, one = data.items[i], sure = data.items.filter(x => x.same && !x.locked), sig = JSON.stringify([key, data.total, data.near, one]); if (sig === shown) return;
-      const p = await api("GET", `${at()}/${key}`).catch(() => null); if (!ok() || key !== one.key) return; shown = sig;
+      const p = await api("GET", `${at()}/${key}`).catch(() => null); if (!ok() || key !== one.key) return; shown = sig; now = p;
       const live = one.old.status === "published", keep = `<button class="btn ${one.same ? "btn-brand" : "btn-outline"}" data-act="sdo" data-h="keep">${live ? "Giữ đơn đang đăng" : "Giữ đơn cũ"}, bỏ đơn này</button>`, post = `<button class="btn ${one.same ? "btn-outline" : "btn-brand"}" data-act="sdo" data-h="publish">Đăng thành đơn riêng</button>`;
       const nav = n > 1 ? `<div class="row sd-nav"><button class="btn btn-outline btn-sm" data-act="sdgo" data-d="-1" ${i ? "" : "disabled"}>Cặp trước</button><span class="muted">${i + 1}/${nf(n)}</span><button class="btn btn-outline btn-sm" data-act="sdgo" data-d="1" ${i < n - 1 ? "" : "disabled"}>Cặp sau</button></div>` : "";
-      const foot = !p ? "" : one.locked ? `<p class="muted">${LOCKED}</p>${hoiBtn(one, 'data-act="sdhoi"')}` : pub ? `<div class="row sd-b">${one.same ? keep + post : post + keep}<button class="btn btn-outline" data-act="sdo" data-h="edit">Sửa rồi đăng</button></div>` : '<p class="muted">Quản lý hoặc biên tập sẽ quyết định.</p>';
+      const foot = !p ? "" : one.locked ? `<p class="muted">${LOCKED}</p>${hoiBtn(one, 'data-act="sdhoi"')}` : pub ? `${T.SD ? T.SD.why(p) : ""}<div class="row sd-b">${T.SD && T.SD.canUpdate(p) ? '<button class="btn btn-brand" data-act="sdmoi">Đưa số liệu mới vào đơn cũ</button>' : ""}${one.same ? keep + post : post + keep}<button class="btn btn-outline" data-act="sdo" data-h="edit">Sửa rồi đăng</button></div>` : '<p class="muted">Quản lý hoặc biên tập sẽ quyết định.</p>';
       el.innerHTML = `<div class="head"><h2>Đơn trùng cần so (${nf(n)})</h2>${nav}</div>
-        <p class="sd-m"><b>${one.score ? `Giống ${one.score}%` : "Có thể trùng"}</b> <span class="muted">${one.same ? "Từ 95% trở lên web không tự đăng, kể cả khi đang bật Tự động đăng." : "Chỉ gần giống, có thể là đơn khác. Xem các chỗ khác nhau rồi chọn."}</span></p>${p ? pair(p, "Đơn mới lấy về", true) : '<p class="muted">Cặp này vừa có người xử lý.</p>'}
+        <p class="sd-m"><b>${one.score ? `Giống ${one.score}%` : "Có thể trùng"}</b> <span class="muted">${one.same ? "Từ 95% trở lên web không tự đăng, kể cả khi đang bật Tự động đăng." : "Chỉ gần giống, có thể là đơn khác. Xem các chỗ khác nhau rồi chọn."}</span></p>${p && T.SD ? T.SD.kind(p) : ""}${p ? pair(p, "Đơn mới lấy về", true) : '<p class="muted">Cặp này vừa có người xử lý.</p>'}
         ${foot}${pub && sure.length > 1 ? `<button class="link sd-all" data-act="sdall">Giữ hết đơn cũ, bỏ ${nf(sure.length)} đơn trùng từ ${data.same}%</button>` : ""}`;
       fill(el);
     };
@@ -76,10 +76,11 @@ window.TWSoDon = T => {
     return { load, count: () => data.items.length, acts: {
       sdgo: async d => { key = data.items[Math.min(data.items.length - 1, Math.max(0, pos() + Number(d.d)))].key; await draw(); },
       sdhoi: () => T.PH.twin(data.items[pos()]),
-      sdo: async d => { const r = await api("POST", `${at()}/${key}`, { action: d.h }); toast(SAID[r.action] || r.note || "Mở đơn để sửa."); await after(r.action, r.order); },
-      sdall: () => { const keys = data.items.filter(x => x.same).map(x => x.key); T.confirmBox(`Bỏ ${nf(keys.length)} đơn trùng?`, "Đơn cũ trên web giữ nguyên. Đơn trùng đã tạo thì chuyển vào Lưu trữ, khôi phục lại được.", "Bỏ các đơn trùng", async () => { const r = await api("POST", `${at()}/keep-all`, { keys }); toast(`Đã bỏ ${nf(r.ok)} đơn trùng.`); await after("keep"); }); }
+      sdmoi: () => T.SD.update(now, again),
+      sdo: async d => { const r = await api("POST", `${at()}/${key}`, { action: d.h, ...why() }); toast(SAID[r.action] || r.note || "Mở đơn để sửa."); await after(r.action, r.order); },
+      sdall: () => { const keys = data.items.filter(x => x.same).map(x => x.key); T.confirmBox(`Bỏ ${nf(keys.length)} đơn trùng?`, "Đơn cũ trên web giữ nguyên. Đơn trùng đã tạo thì chuyển vào Lưu trữ, khôi phục lại được.", "Bỏ các đơn trùng", async () => { const r = await api("POST", `${at()}/keep-all`, { keys, ...why() }); toast(`Đã bỏ ${nf(r.ok)} đơn trùng.`); await after("keep"); }); }
     } };
   }
 
-  return { table, open, draft, box, near: err => err.code === "NEAR_DUPLICATE", same: err => err.code === "DUPLICATE" && err.data && err.data.order_id };
+  return { table, say, open, draft, box, near: err => err.code === "NEAR_DUPLICATE", same: err => err.code === "DUPLICATE" && err.data && err.data.order_id };
 };
