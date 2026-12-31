@@ -171,7 +171,7 @@
     try { await VIEW[p](m, arg, () => my === seq); } catch (err) { if (my === seq && me) { m.innerHTML = `<div class="warn bad"><span>${esc(err.message)}</span><button class="btn btn-outline btn-sm" id="retry">Thử lại</button></div>`; $("#retry").onclick = () => go(p, arg); } }
   }
   // App mở lại sau lúc nghỉ lâu: lấy lại số liệu của trang đang xem. Trang Lấy đơn thì tự theo dõi, không tải lại.
-  TWApp.busy = () => !me || $("#dlg").open || DON.busy() || ["scan", "euintake", "assistant"].includes(page) || NAP.busy();
+  TWApp.busy = () => !me || $("#dlg").open || DON.busy() || ["scan", "euintake", "assistant"].includes(page) || NAP.busy() || !!(CS && CS.busy());
   TWApp.refresh = () => { if ($("#main") && ["overview", "euoverview", "euorders", "eufees", "viec", "leads", "phieu", "insight", "orders", "sources", "eusources"].includes(page)) go(page); };
   const badge = (id, n) => { $$(`[data-count="${id}"]`).forEach(e => { e.textContent = n > 99 ? "99+" : n; e.classList.toggle("hidden", !n); }); };
   const act = (m, map) => { m.onclick = async e => { const b = e.target.closest("[data-act]"); if (!b || b.disabled) return; const fn = map[b.dataset.act]; if (!fn) return; b.disabled = true; try { await fn(b.dataset, b); } catch (err) { toast(err.message); } finally { b.disabled = false; } }; };

@@ -1,7 +1,8 @@
 /**
- * Chạy nền cho app cài trên điện thoại. Chỉ làm hai việc:
+ * Chạy nền cho app cài trên điện thoại. Chỉ làm ba việc:
  * 1. Mất mạng hoặc máy chủ tắt thì hiện trang báo dễ hiểu thay cho trang lỗi.
  * 2. Nhận tin, ảnh, tệp được chia sẻ từ Zalo hay ứng dụng khác (Android) rồi chuyển cho trang quản trị.
+ * 3. Hiện câu báo việc cho cán bộ đã bật báo về điện thoại (chỉ web hai tab gửi, xem server/push.js). Câu báo không có tên hay số khách.
  * Không lưu trang, đơn hàng hay thông tin đăng nhập, nên app luôn là bản mới nhất.
  */
 const SHARE = "tin-chia-se", MAX_SHARE = 20;
@@ -14,6 +15,19 @@ self.addEventListener("fetch", e => {
   if (u.origin !== self.location.origin || r.mode !== "navigate" || u.pathname.includes("/api/")) return;
   if (r.method === "POST" && u.pathname.endsWith("/admin.html")) e.respondWith(takeShare(r));
   else if (r.method === "GET") e.respondWith(openPage(r, e.preloadResponse));
+});
+
+self.addEventListener("push", e => {
+  let m; try { m = e.data.json(); } catch { m = { title: "Có việc mới", text: "Mở app để xem.", page: "overview" }; }
+  e.waitUntil(self.registration.showNotification(String(m.title), { body: String(m.text || ""), icon: new URL("./ql-192.png", self.location).href, badge: new URL("./ql-192.png", self.location).href, tag: String(m.tag || "viec"), renotify: !m.quiet, silent: m.quiet === true, data: { page: String(m.page || ""), side: String(m.side || "") } }));
+});
+/** Bấm vào câu báo thì mở đúng mục. App đang mở sẵn thì chuyển sang, không mở thêm cửa sổ, và để trang tự hỏi nếu đang có chữ gõ dở. */
+self.addEventListener("notificationclick", e => {
+  e.notification.close(); const { page, side } = e.notification.data || {}, home = new URL("./admin.html", self.location), url = `${home.href}#${/^[a-z]{1,20}$/.test(page) ? page : "overview"}`;
+  e.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).find(c => new URL(c.url).pathname === home.pathname);
+    if (open) { open.postMessage({ mo: page, ben: side }); return open.focus(); } return self.clients.openWindow(url);
+  })());
 });
 
 async function openPage(r, early) {

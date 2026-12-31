@@ -64,7 +64,7 @@ class Agent {
 
     ctx.asked = text;
     // Lan can chạy trước AI.
-    const risk = classifyRisk(text);
+    const risk = this.plain ? this.plain.riskOf(text) : classifyRisk(text);
     if (face === "lao_dong" || face === "ctv") {
       if (risk.urgent) {
         ctx.topic = "khan_cap"; this.tools.call("chuyen_can_bo", { ly_do: "khan_cap" }, ctx);

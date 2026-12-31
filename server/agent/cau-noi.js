@@ -6,7 +6,8 @@
 const HIEU = require("../../public-hai-ben/hieu-cau.js");
 const { REGIONS, INDUSTRIES } = require("../constants");
 const EU = require("../europe/constants");
-const { extractCriteria } = require("./nlu");
+const { extractCriteria, fold } = require("./nlu");
+const { classifyRisk } = require("./guard");
 
 const AI = { who: "gender", age: "age", height: "height", weight: "weight", noExp: "noExp", tattoo: "tattoo", returnee: "returnee" };
 const table = (eu, now, rate) => ({ ...(eu ? { eu: true, nuoc: EU.COUNTRIES, nganh: EU.INDUSTRIES } : { mien: REGIONS, nganh: INDUSTRIES }), rate, nam: new Date(now + 7 * 3600e3).getUTCFullYear() });
@@ -32,4 +33,14 @@ const twoWays = message => { const h = HIEU.haiNghia(message); return h ? { say:
 /** Câu nói tới một nước không thuộc trợ lý bên Đài Loan. */
 const otherCountry = message => { const u = HIEU.hieu(message, table(false, Date.now(), 800)); return u && !u.hoi ? u.sang : ""; };
 
-module.exports = { readTw, addEu, twoWays, otherCountry };
+/**
+ * Việc phải chuyển người thật ngay: thêm vào phần nhận ra sẵn có ở guard.js các cách nói hay gặp về nguy hiểm, kiện cáo, tranh chấp hợp đồng, tiền đã nộp.
+ * Câu hỏi thường ("công ty có lừa đảo không", "có bảo hiểm tai nạn không") thì vẫn trả lời như câu hỏi. Chữ đã bỏ dấu nên "chạy" và "cháy" giống nhau, đừng thêm chữ đó một mình.
+ */
+const DANGER = /(\bbi (?:\w+ ){0,3}danh(?! gia)|\bbi bat (?!buoc|lam|tang|di\b|phai|nop|dong)|\bbi bat$|bi bat giu|lua ban|buon nguoi|tron (?:chu|trai)|ngat xiu|bat tinh|(?:dang|phai) nam vien|mac ket|hoa hoan|khong cho (?:\w+ ){0,2}ve nuoc|(?:khoa|nhot) (?:trai )?(?:cua|trong)|de doa|doa (?:giet|danh)|mat tich|dot tu|giu (?:\w+ )?passport)/;
+const DISPUTE = /(khoi kien|luat su|bao cong an|trinh bao|to giac|\b(?:cong ty|can bo|cac (?:anh|chi|ban|nguoi)|ben (?:nay|do|kia)|may nguoi|bon|lu|do) (?:nay |do |la |toan )?lua dao(?! (?:hay )?khong)|vi pham hop dong|tranh chap|(?<!co )bi tru (?:het )?(?:luong|tien)(?!.*khong)|(?:muon|can|gui|xin) phan anh|phan anh (?:ve|can bo|cong ty|viec|thai do)|(?:thu|nop|dong) tien.{0,25}khong (?:co |dua |viet )?(?:phieu|bien lai|hoa don)|(?:nop|dong|coc) (?:tien |du )?roi (?:ma|nhung|sao)|bat (?:\w+ )?(?:nop|dong) (?:phat|them)|boc phot|(?:gui don|bao|kien|to|phan anh) (?:\w+ )?(?:len |ra |toi |voi )?(?:cuc quan ly|so|thanh tra) lao dong|khac (?:han |xa )?(?:voi |so voi )?(?:luc|khi|loi|nhung gi) .{0,12}(?:tu van|quang cao|hua)|khong dung (?:nhu |voi )?(?:hop dong|loi hua|luc tu van|quang cao))/;
+function riskOf(message) {
+  const s = fold(message).replace(/bao hiem (?:\w+ ){0,2}tai nan(?: lao dong)?/g, "bao hiem"), r = classifyRisk(s); return { ...r, urgent: r.urgent || DANGER.test(s), complaint: r.complaint || DISPUTE.test(s) };
+}
+
+module.exports = { riskOf, readTw, addEu, twoWays, otherCountry };

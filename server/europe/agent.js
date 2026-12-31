@@ -111,7 +111,7 @@ class EuAgent {
   _out(ctx, reply) { return { face: ctx.face, reply, mode: "luat", orders: ctx.orders, staff_orders: ctx.staff, draft: ctx.draft, handoff: ctx.handoff, sources: [], proposals: [], context: { profile: ctx.profile, focus_id: ctx.orders.length === 1 ? ctx.orders[0].id : ctx.orders.length ? null : ctx.focus } }; }
 
   _answer(text, ctx) {
-    const s = fold(text), risk = classifyRisk(text), guest = !ctx.user, live = this.orders.queryPublic({ staff: !guest, filled: true }), open = live.filter(o => o.status !== "closed");
+    const s = fold(text), risk = this.plain ? this.plain.riskOf(text) : classifyRisk(text), guest = !ctx.user, live = this.orders.queryPublic({ staff: !guest, filled: true }), open = live.filter(o => o.status !== "closed");
     if (guest) {
       if (risk.urgent) { ctx.handoff = this._hand("khan_cap"); return `${HANDOFF.khan_cap} Đang ở châu Âu và gặp nguy hiểm, gọi 112, gọi được ở mọi nước trong Liên minh châu Âu.${this.orders.wider() ? " Đang ở nước khác, gọi số khẩn cấp của nước đó." : ""} Đang ở Việt Nam, gọi công an 113. Sau đó bấm nút liên hệ bên dưới để công ty hỗ trợ.`; }
       if (risk.privateAsk || /(hoa hong|chiet khau|ai dang don|noi bo)/.test(s)) { ctx.handoff = this._hand("can_thong_tin"); return "Phần này là chuyện nội bộ của công ty, tôi không trả lời được. Anh/chị hỏi trực tiếp cán bộ phụ trách."; }

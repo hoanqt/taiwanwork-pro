@@ -276,6 +276,19 @@ Lần 7 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả 
 - **Đo:** 102 câu mẫu tự đặt, đúng cả 102; câu ngoài thực tế sẽ thấp hơn. Máy giả lập điện thoại yếu, mạng 4G: mở trang 0,51 giây (trước 0,50), mở lại 0,26 (trước 0,26), tìm 0,19 (trước 0,15), lọc như cũ.
 - Đã thử: `tests/hieu-cau.test.js`, `tests/tim-viec.test.js`, trình duyệt khổ 320, 390, 1366 và chữ to. **Chưa thử:** điện thoại thật, iPhone, giọng nói thật, camera thật.
 
+## Chăm sóc khách, phiếu hỗ trợ, báo về điện thoại, web hai tab (01/01/2027)
+Lần 8 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả hai phần" lúc 01:32 ngày 01/01/2027. Web chính, nick Zalo, đơn hàng không đổi.
+- **Việc hôm nay** (quản trị, mục Khách hàng): khách tới giờ gọi, phiếu được giao, việc đã đặt nhắc, xếp theo giờ; quản lý thấy thêm bảng từng cán bộ đang giữ mấy việc, trễ mấy việc. Tổng quan có một dòng đếm.
+- **Mở một khách:** mẫu câu điền sẵn tên khách rồi chép sang Zalo, ghi kết quả, hẹn giờ, nhắc việc, mở phiếu, bình luận nội bộ. Chọn nhiều khách để giao, ghi chú, dừng một lượt.
+- **Phiếu hỗ trợ:** có mã, 12 loại, ba mức độ (khẩn cấp 2 giờ, cần sớm 1 ngày, thường 2 ngày; Claude chọn), người xử lý, hạn, kết quả, lịch sử; quá hạn thì báo đỏ và báo quản lý.
+- **Báo về điện thoại:** mỗi cán bộ tự bật ở Việc hôm nay hoặc Tài khoản của tôi. Khách mới, sắp trễ giờ gọi, câu hỏi phối hợp, phiếu, việc nhắc. Câu báo không có tên, số khách. 21h30 đến 7h máy không kêu. iPhone phải cài app ra màn hình chính trước.
+- **Khách gửi xong** thấy tên cán bộ phụ trách và nút Nhắn Zalo cho đúng người đó.
+- **Lượt xem, liên hệ** có thêm bảng khách dừng ở bước nào trong form đăng ký.
+- **Trợ lý** ở cả hai bên chuyển người thật khi khách nói tới nguy hiểm, kiện cáo, tranh chấp hợp đồng, tiền đã nộp.
+- **Đang tắt, chờ chủ dự án duyệt câu chữ** (Cài đặt → Phần chờ duyệt câu chữ, hoặc nhắn Claude): form ngắn chỉ hỏi tên, số, Số này có Zalo; cán bộ nhập khách thay; khách gửi phản ánh trên web; nút Chụp tờ rơi.
+- Đã thử: `tests/cham-soc.test.js`, trọn luồng trên trình duyệt ở cả hai bên từ lúc khách gửi số tới lúc cán bộ ghi đã gọi, khổ 320, 390, 1366; câu báo đúng mẫu mã hóa RFC 8291 và hiện được trên Chromium. **Chưa thử:** báo tới điện thoại Android thật, iPhone; tài khoản và khách thật.
+- Sau hai tuần xem lại bảng khách dừng ở bước nào, để có số mốc so sánh.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.

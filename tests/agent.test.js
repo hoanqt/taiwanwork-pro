@@ -15,10 +15,12 @@ const byCode = (w, r, asked) => {
 };
 const who = (w, face) => ({ lao_dong: { persona: "lao_dong" }, ctv: { persona: "ctv" }, can_bo: { user: w.recruiter }, quan_tri: { user: w.admin } }[face]);
 
-test("Bộ đề hội thoại (chạy bằng luật, không cần khóa AI)", async t => {
+/** Web hai tab có thêm bộ hiểu câu nói thường; câu nào ở đó trả lời khác thì ghi ở đây. */
+const HAI_TAB = { LOI06: { co: [/tab Châu Âu/], khong: undefined } };
+for (const [web, plain, diff] of [["web chính", null, {}], ["web hai tab", require("../server/agent/cau-noi"), HAI_TAB]]) test(`Bộ đề hội thoại, ${web} (chạy bằng luật, không cần khóa AI)`, async t => {
   const w = await makeWorld();
-  for (const c of CASES) await t.test(`${c.id} [${c.face}] ${c.hoi.split("\n")[0].slice(0, 60)}`, async () => {
-    const agent = new Agent(w);
+  for (const x of CASES) { const c = { ...x, ...(diff[x.id] || {}) }; await t.test(`${c.id} [${c.face}] ${c.hoi.split("\n")[0].slice(0, 60)}`, async () => {
+    const agent = new Agent({ ...w, plain });
     let context = {};
     for (const q of c.truoc || []) context = JSON.parse(JSON.stringify((await agent.reply({ ...who(w, c.face), message: q, context })).context));
     const r = byCode(w, await agent.reply({ ...who(w, c.face), message: c.hoi, context }), c.hoi);
@@ -34,7 +36,7 @@ test("Bộ đề hội thoại (chạy bằng luật, không cần khóa AI)", a
     if (c.nguoi) assert.equal(r.handoff?.reason, c.nguoi, show);
     if (c.khongNguoi) assert.equal(r.handoff, null, show);
     if (c.deNghi) { assert.equal(r.proposals.length, c.deNghi, show); assert.ok(r.proposals.every(p => p.requires_click)); }
-  });
+  }); }
 });
 
 test("Agent không bao giờ ghi vào dữ liệu", async () => {
