@@ -17,6 +17,8 @@ const ROLES_TWO = { super_admin: ROLES.super_admin, manager: ROLES.manager, web_
 const PERMISSIONS = {
   "users.manage": ["super_admin"],
   "zalo.connect": ["super_admin"],
+  /** Tự nối một nick Zalo của mình và tự thêm nhóm mà nick đó đang ở trong, xem zalo/owners.js. Super Admin đã có zalo.connect; người khác thì phải được cấp riêng. */
+  "zalo.own": ["super_admin"],
   "settings.manage": ["super_admin", "web_admin"],
   /** Bật tắt khóa nguồn đơn, giao người cho đơn chưa có chủ. */
   "lock.manage": ["super_admin"],
@@ -57,7 +59,7 @@ const marketsOf = u => Object.keys(MARKETS).filter(m => inMarket(u, m));
 
 /**
  * Quyền Super Admin bật tắt được cho từng người ở web hai tab. needs: phải có quyền đó trước. see: quyền xem, còn lại là việc làm được. only: chỉ có ở một bên.
- * Quyền không có trong bảng này chỉ thuộc Super Admin và không cấp cho ai được: tài khoản, khóa nguồn đơn, nick Zalo, sao lưu, máy chủ, duyệt đề xuất.
+ * Quyền không có trong bảng này chỉ thuộc Super Admin và không cấp cho ai được: tài khoản, khóa nguồn đơn, nick Zalo của mọi người, sao lưu, máy chủ, duyệt đề xuất.
  */
 const GRANTS = {
   "orders.view": { group: "Đơn hàng", label: "Xem danh sách đơn trong trang quản trị", see: true },
@@ -71,6 +73,7 @@ const GRANTS = {
   "scan.view": { group: "Nhóm Zalo", label: "Xem nhóm Zalo và kết quả lấy đơn", see: true },
   "scan.run": { group: "Nhóm Zalo", label: "Bấm lấy đơn từ nhóm Zalo", needs: "scan.view" },
   "groups.manage": { group: "Nhóm Zalo", label: "Thêm, gỡ nhóm Zalo và giao người phụ trách", needs: "scan.view" },
+  "zalo.own": { group: "Nhóm Zalo", label: "Tự nối nick Zalo", note: "một nick của mình, tự thêm nhóm mà nick đó đang ở trong; đơn của nhóm theo công tắc Tự động đăng như mọi nhóm khác", needs: "scan.view" },
   "leads.own": { group: "Khách hàng", label: "Chăm sóc khách được giao" },
   "leads.all": { group: "Khách hàng", label: "Quản lý mọi khách", note: "xem danh sách, chia khách, xóa theo yêu cầu của khách", needs: "leads.own" },
   "leads.export": { group: "Khách hàng", label: "Tải danh sách khách ra Excel", needs: "leads.all" },
@@ -81,7 +84,7 @@ const GRANTS = {
   "settings.manage": { group: "Cài đặt", label: "Đổi cài đặt web", note: "liên hệ, thông tin công ty, tự đăng đơn, trợ lý; không gồm tài khoản, khóa nguồn đơn, sao lưu" }
 };
 /** Việc chỉ Super Admin làm được, để nói rõ trong phần xem trước. */
-const ADMIN_ONLY = "Tài khoản và quyền, khóa nguồn đơn, nick Zalo, sao lưu, máy chạy web, duyệt đề xuất";
+const ADMIN_ONLY = "Tài khoản và quyền, khóa nguồn đơn, nick Zalo của mọi người, sao lưu, máy chạy web, duyệt đề xuất";
 
 /** Vai trò đang dùng: vai trò mới (duty) nếu có, không thì vai trò cũ. */
 const roleOf = u => (u.duty && DUTIES[u.duty] ? u.duty : u.role);

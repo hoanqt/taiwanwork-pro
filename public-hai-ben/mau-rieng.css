@@ -30,8 +30,12 @@
 .ph-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 14px; } .ph-t .link { padding: 0; text-align: left; font-weight: 700; } .ph-g { padding: 1px 9px; border-radius: 999px; background: #b45309; color: #fff; font-size: 12.5px; font-weight: 700; }
 .ph-q { margin: 6px 0 0; line-height: 1.5; white-space: pre-line; } .ph-n { margin: 6px 0 0; font-size: 14px; } .ph-a { margin-top: 10px; padding: 9px 12px; border-left: 3px solid #047857; border-radius: 0 8px 8px 0; background: rgba(4, 120, 87, .07); } .ph-a.khong { border-color: #9f1239; background: rgba(159, 18, 57, .06); }
 .ph-b { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .ph-b .btn { min-height: 40px; } .ph-d { margin-bottom: 14px; padding: 10px 12px; border-radius: 10px; background: var(--brand-light); overflow-wrap: anywhere; } .ph-d .ph-g { margin-right: 8px; } .ph-ask { min-height: 44px; margin-top: 10px; } .ph-c h3 + .ph-l + h3 { margin-top: 16px; }
+/* Nick Zalo của từng cán bộ (nick-can-bo.js) */
+.zk-t .nk-chu { margin: 4px 0 0; font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; } .nk-chu .link { padding: 2px 4px; }
+.nk-ds { display: grid; gap: 7px; margin: 10px 0 0; padding-left: 20px; line-height: 1.5; overflow-wrap: anywhere; } .nk-giu { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--brand-light); } .nk-giu p { margin: 0; } .nk-giu .nk-ds { margin: 6px 0 10px; }
 @media (min-width: 861px) { .tk-u .acts { flex-flow: row wrap; justify-content: flex-end; align-content: flex-start; max-width: 380px; } }
 @media (max-width: 860px) {
+  .nk-chu .link { min-height: 40px; }
   .ph-b .btn { flex: 1 1 auto; justify-content: center; min-height: 44px; } .ph-ask { width: 100%; justify-content: center; }
   .tk-v > div { grid-template-columns: 1fr; } .ma6 .btn { width: 100%; justify-content: center; min-height: 46px; } .sw { min-height: 54px; } .head .row .btn { min-height: 42px; }
 }

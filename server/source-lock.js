@@ -140,12 +140,22 @@ class SourceLock {
   }
 
   // ---------- Đơn, nhóm chưa có chủ ----------
-  /** Các đơn còn dùng mà chưa biết của ai, và các nhóm Zalo chưa giao. Giao nhóm cho ai thì đơn của nhóm thành của người đó. */
+  /** Tên theo mã của những tài khoản không còn làm việc. Đơn, nhóm của họ vẫn ghi tên họ cho tới khi có người giao lại, nên mở khóa tài khoản là đâu vào đấy. */
+  _gone() { return new Map(this.db.all("SELECT id, name FROM users WHERE status<>'active'").map(u => [u.id, u.name])); }
+  _live(side, more = "") { return this.db.all(`SELECT id, code, title, status, group_id, officer_id, source, created_id, created_by, created_at FROM ${TABLES[side].orders} WHERE status<>'archived' ${more} ORDER BY status='published' DESC, id DESC`); }
+  /**
+   * Các đơn còn dùng mà chưa biết của ai hoặc của tài khoản đã khóa, và các nhóm Zalo như vậy. Giao nhóm cho ai thì đơn của nhóm thành của người đó.
+   * was: tên người phụ trách trước, đã khóa tài khoản.
+   */
   orphans(side) {
-    const T = TABLES[side], groups = this.db.all(`SELECT id, name, status FROM ${T.groups} WHERE status<>'removed' AND officer_id IS NULL ORDER BY name`), rows = this.db.all(`SELECT id, code, title, status, group_id, officer_id, source, created_id, created_by, created_at FROM ${T.orders} WHERE status<>'archived' AND officer_id IS NULL ORDER BY status='published' DESC, id DESC`).filter(o => !this.owner(side, o));
+    const T = TABLES[side], gone = this._gone(), free = id => !id || gone.has(id), groups = this.db.all(`SELECT id, name, status, officer_id FROM ${T.groups} WHERE status<>'removed' ORDER BY name`).filter(g => free(g.officer_id)), rows = this._live(side).filter(o => free(o.officer_id)).map(o => ({ ...o, own: this.owner(side, o) })).filter(o => free(o.own));
     const n = new Map(); for (const o of rows) if (o.group_id) n.set(o.group_id, (n.get(o.group_id) || 0) + 1); const known = new Set(groups.map(g => g.id));
-    return { side, total: rows.length, groups: groups.map(g => ({ ...g, orders: n.get(g.id) || 0 })).sort((a, b) => b.orders - a.orders), orders: rows.filter(o => !known.has(o.group_id)).map(o => ({ id: o.id, code: o.code, title: o.title, status: o.status, by: o.source === "zalo" ? "Nhóm Zalo đã gỡ" : o.created_by || "", at: o.created_at })) };
+    return { side, total: rows.length, groups: groups.map(({ officer_id, ...g }) => ({ ...g, orders: n.get(g.id) || 0, was: gone.get(officer_id) || "" })).sort((a, b) => b.orders - a.orders), orders: rows.filter(o => !known.has(o.group_id)).map(o => ({ id: o.id, code: o.code, title: o.title, status: o.status, by: o.source === "zalo" ? "Nhóm Zalo đã gỡ" : o.created_by || "", was: gone.get(o.own) || "", at: o.created_at })) };
   }
+  /** Đơn của một nhóm còn ghi thẳng tên tài khoản đã khóa: giao nhóm cho người mới thì các đơn này đi theo. */
+  leftIn(side, groupId) { const gone = this._gone(); return this._live(side, "AND officer_id IS NOT NULL").filter(o => o.group_id === String(groupId) && gone.has(o.officer_id)).map(o => o.id); }
+  /** Một người đang phụ trách bao nhiêu nhóm, bao nhiêu đơn còn dùng. */
+  holds(side, userId) { return { groups: this.db.get(`SELECT COUNT(*) AS n FROM ${TABLES[side].groups} WHERE status<>'removed' AND officer_id=?`, userId).n, orders: this._live(side).filter(o => this.owner(side, o) === userId).length }; }
   /** open: tên những người xem được mọi nguồn khi khóa bật; limited: số người còn lại, để biết bật khóa thì có tác dụng với ai. */
   people() { const all = this.db.all("SELECT * FROM users WHERE status='active' ORDER BY name").map(u => ({ name: u.name, open: this.full(u) })); return { open: all.filter(u => u.open).map(u => u.name), limited: all.filter(u => !u.open).length }; }
 }

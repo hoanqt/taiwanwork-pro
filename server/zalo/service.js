@@ -44,6 +44,8 @@ class ZaloService {
     this.onKept = () => {}; this.onLive = () => {}; this.onPhoneDone = null; this.phone = { state: "idle" };
     /** Từng nick đang nối: có trong nhóm nào, nghe được bao nhiêu tin. */
     this.seen = new Map(); this.checking = Promise.resolve();
+    /** Nick nào của cán bộ nào, chỉ có ở web hai tab (owners.js). Web chính để trống: mọi thứ như khi chưa có phần này. */
+    this.owners = null;
     this.own = new NickHub({ settings, adapter, secretKey, sleep, retryMs, gapMs, onLog, onInfo }); this._use(this.own);
   }
 
@@ -70,11 +72,15 @@ class ZaloService {
   /** Tình trạng chung: còn một nick chạy là còn nhận được tin. */
   get state() { return this._sum()[0]; }
   get message() { return this._sum()[1]; }
-  get account() { const [a] = this._on(); return a ? { name: a.name, phone_tail: a.phone_tail } : null; }
+  /** Người đang xem trang quản trị. Trống là việc chạy nền. */
+  get _viewer() { const c = this.groups.lock._ctx; return c ? c.user : null; }
+  /** Người đang xem có được biết tên nick này không. */
+  _shows(id) { return !this.owners || this.owners.shows(this._viewer, id); }
+  get account() { const a = this._on().find(n => this._shows(n.id)); return a ? { name: a.name, phone_tail: a.phone_tail } : null; }
   _sum() {
     const l = this.hub.nicks(), has = s => l.find(n => n.state === s); if (has("connected")) return ["connected", ""];
     if (!this.hub.ready) return ["disconnected", "Đang hỏi web chính về các nick Zalo..."]; if (has("connecting")) return ["connecting", "Đang nối lại Zalo..."];
-    const bad = has("error") || has("expired"); if (bad) return ["error", `Zalo ${bad.name}: ${bad.message}`]; return ["disconnected", l.length ? "Các nick Zalo đang khóa nên không có tin mới. Mở lại một nick." : ""];
+    const bad = has("error") || has("expired"); if (bad) return ["error", this._shows(bad.id) ? `Zalo ${bad.name}: ${bad.message}` : "Các nick Zalo của web đang mất kết nối nên chưa có tin mới."]; return ["disconnected", l.length ? "Các nick Zalo đang khóa nên không có tin mới. Mở lại một nick." : ""];
   }
   /** Nhóm của bên nào. Không nói rõ thì là bên Đài Loan. */
   _side(side = "dai_loan") { return this.sides.find(g => g.side === side) || this.groups; }
@@ -83,18 +89,24 @@ class ZaloService {
   /** full: cho người quản lý nick. Cán bộ khác không thấy nick đang khóa và ai đã thêm nick. */
   status({ side, full = false } = {}) {
     const g = this._side(side), of = this.reach(side).of, reads = new Map(); for (const x of g.active()) { const r = of.get(x.id); if (r && r.state === "on") reads.set(r.nick, (reads.get(r.nick) || 0) + 1); }
-    const nicks = this.hub.nicks().filter(n => full || n.state !== "locked").map(({ run, added_by, added_at, ...n }) => { const v = this.seen.get(n.id); return { ...n, ...(full ? { added_by, added_at } : {}), groups: reads.get(n.id) || 0, last_at: v ? v.last_at : null }; }), live = [...this.seen.values()], [state, message] = this._sum();
+    const O = this.owners, me = this._viewer, mine = O && me ? O.of(me.id) : [], known = this.hub.nicks(), seen = known.filter(n => (full || n.state !== "locked" || mine.includes(n.id)) && this._shows(n.id));
+    const nicks = seen.map(({ run, added_by, added_at, ...n }) => { const v = this.seen.get(n.id), own = mine.includes(n.id); return { ...n, ...(full ? { added_by, added_at, ...(O ? { owner: O.ownerOf(n.id) } : {}) } : {}), ...(own ? { mine: true, held: !full && O.held(me, n) } : {}), groups: reads.get(n.id) || 0, last_at: v ? v.last_at : null }; }), live = [...this.seen.values()], [state, message] = this._sum();
     const heard = live.length ? { group: live.reduce((n, v) => n + v.heard, 0), kept: live.reduce((n, v) => n + v.kept, 0), last_at: Math.max(0, ...live.map(v => v.last_at || 0)) || null } : null;
-    return { state, message, account: this.account, nicks, max: MAX_NICKS, shared: this.hub !== this.own, heard, phone_reader: live.some(v => v.reader === "error") && !live.some(v => v.reader === "ok") ? "error" : live.some(v => v.reader === "ok") ? "ok" : "unknown", groups_missing: this._missing(side), adding: null, screen: null };
+    return { state, message, account: this.account, nicks, ...(O ? { others: known.filter(n => n.state === "connected" && !seen.includes(n)).length } : {}), max: MAX_NICKS, shared: this.hub !== this.own, heard, phone_reader: live.some(v => v.reader === "error") && !live.some(v => v.reader === "ok") ? "error" : live.some(v => v.reader === "ok") ? "ok" : "unknown", groups_missing: this._missing(side), adding: null, screen: null };
   }
   /** Như status, thêm lượt thêm nick đang dở và số hiện mã cho người quản lý nick. */
-  async view({ full = false, side } = {}) { const more = full ? await Promise.resolve().then(() => this.hub.view()).catch(() => null) : null; return { ...this.status({ side, full }), ...(more || {}) }; }
+  async view({ full = false, side } = {}) { const me = this._viewer, more = full || (this.owners && this.owners.self(me)) ? await Promise.resolve().then(() => this.hub.view()).catch(() => null) : null; return { ...this.status({ side, full }), ...(more ? this._turn(more, me, full) : {}) }; }
+  /** Lượt thêm nick của ai thì người đó thấy mã. Super Admin ở hai web làm chung một lượt được; cán bộ tự nối nick thì không ai khác thấy mã của họ, vì người quét sẽ thành nick của họ. */
+  _turn({ adding, screen }, me, full) {
+    if (!adding) return { adding, screen }; const { by, ...a } = adding, starter = !!by && !!me && by.web === this.webName && by.id === me.id; if (starter || (full && !(by && by.only))) return { adding: a, screen };
+    return { adding: ["connecting", "waiting_qr", "scanned"].includes(a.state) ? { state: "other", message: "Đang có người khác nối nick Zalo. Chờ vài phút rồi làm tiếp.", qr: null, nick: null } : null, screen: null };
+  }
 
   /** Từng nhóm đang được đọc qua nick nào, hay vướng gì. out: không nick nào của web có trong nhóm; unknown: chưa hỏi xong Zalo. */
   reach(side) {
     const s = this._side(side), all = this.hub.nicks(), on = all.filter(n => n.state === "connected"), links = s.links(), of = new Map(), asking = on.some(n => !this._ids(n.id));
-    const wait = g => { const l = all.filter(n => n.state !== "connected" && links.get(g.id)?.has(n.id)); for (const st of [["connecting", "off", "error"], ["expired"], ["locked"]]) { const n = l.find(x => st.includes(x.state)); if (n) return { state: n.state, nick: n.id, name: n.name }; } return null; };
-    for (const g of s.kept()) { const r = this._reader(s, g, links, on); of.set(g.id, r ? { state: "on", nick: r.id, name: r.name } : asking ? { state: "unknown" } : wait(g) || { state: "out" }); }
+    const wait = g => { const l = all.filter(n => n.state !== "connected" && links.get(g.id)?.has(n.id)); for (const st of [["connecting", "off", "error"], ["expired"], ["locked"]]) { const n = l.find(x => st.includes(x.state)); if (n) return { state: n.state, nick: n.id, name: this._shows(n.id) ? n.name : "" }; } return null; };
+    for (const g of s.kept()) { const r = this._reader(s, g, links, on); of.set(g.id, r ? { state: "on", nick: r.id, name: this._shows(r.id) ? r.name : "" } : asking ? { state: "unknown" } : wait(g) || { state: "out" }); }
     return { connected: on.length > 0, many: all.length > 1, auto: this.settings.get("zalo_auto"), of };
   }
   /** Tên nhóm đang dùng mà không nick nào của web tham gia: không bao giờ có tin. null = chưa biết. */
@@ -146,9 +158,9 @@ class ZaloService {
     v.joined = new Set(v.list.map(g => bare(g.id))); for (const g of this.sides) g.relink(id, v.list); return v.list;
   }
   /** Nhóm của mọi nick đang nối: [{ nick, name, list }]. Một nick hỏi không được thì vẫn có nhóm của các nick khác. */
-  async joinedGroups({ refresh = false } = {}) {
-    this._need(); const out = []; let bad = null;
-    for (const n of this._on()) { const v = this.seen.get(n.id); if (!v) continue; try { out.push({ nick: n.id, name: n.name, list: await this._list(n.id, v, refresh) }); } catch (err) { bad = err; this.onLog("Hỏi danh sách nhóm lỗi:", err.message); } }
+  async joinedGroups({ refresh = false, only = null } = {}) {
+    this._need(); const out = []; let bad = null; const on = this._on().filter(n => !only || only.includes(n.id)); if (only && !on.length) throw new AppError(409, "Nick Zalo của anh/chị đang không kết nối. Xem khung Tài khoản Zalo rồi thử lại.", "ZALO_NOT_CONNECTED");
+    for (const n of on) { const v = this.seen.get(n.id); if (!v) continue; try { out.push({ nick: n.id, name: n.name, list: await this._list(n.id, v, refresh) }); } catch (err) { bad = err; this.onLog("Hỏi danh sách nhóm lỗi:", err.message); } }
     if (!out.length) throw bad && bad.status ? bad : new AppError(502, "Zalo chưa trả danh sách nhóm. Chờ ít giây rồi thử lại.", "ZALO_SILENT"); return out;
   }
   /** Nhóm mà không nick đang nối nào thấy, kèm nhóm trùng tên để nối lại. Chỉ biết sau khi đã hỏi Zalo đủ các nick. */
@@ -211,9 +223,18 @@ class ZaloService {
 
   // ---------- Quản lý nick ----------
   /** what: qr, cancel, screen, pasted, lock, unlock, reconnect, remove. Quyền đã kiểm ở đường dẫn. Trả về bảng nick mới nhất. */
-  async manage(actor, what, args = {}, { side } = {}) { await this.hub.manage(what, args, { id: actor.id, name: actor.name, ip: actor.ip || "", web: this.webName }); return this.view({ full: true, side }); }
+  async manage(actor, what, args = {}, { side } = {}) {
+    const self = !!this.owners && this.owners.self(actor), by = this._by(actor); await this.hub.manage(what, args, self ? { ...by, ...this.owners.limit(actor, what, args) } : by); return this.view({ full: !self, side });
+  }
+  _by(actor) { return { id: actor.id, name: actor.name, ip: actor.ip || "", web: this.webName }; }
+  /** Khóa một nick vì tài khoản của người giữ nick vừa bị khóa (owners.js). */
+  lockNick(actor, id) { return this.hub.manage("lock", { id }, actor ? this._by(actor) : null); }
   /** Danh sách nick chung cho hai web nên việc làm ở web này cũng ghi vào nhật ký web kia, kèm tên web đã làm. */
-  _acted({ what, name, by }) { const here = by && by.web === this.webName; this.audit.write(here ? by : { name: by ? `${by.name} (${by.web})` : "Hệ thống" }, ACTED[what] || what, name); }
+  _acted(a) {
+    const { what, name, by } = a, here = !!by && by.web === this.webName; if (this.owners) this.owners.acted(a, here);
+    // Cán bộ tự nối nick có thể thuộc bên Châu Âu, web chính không được biết tên người bên đó.
+    this.audit.write(here ? by : { name: by ? `${by.only ? "Cán bộ" : by.name} (${by.web})` : "Hệ thống" }, ACTED[what] || what, name);
+  }
   enterScreen(code) { return this.hub.enter(code); }
   lookScreen(key) { return this.hub.look(key); }
 
@@ -221,8 +242,9 @@ class ZaloService {
   _who(n) { return `Zalo "${n.name}"${n.phone_tail ? ` (số cuối ${n.phone_tail})` : ""}`; }
   /** Bên không tham gia lần này chỉ biết điện thoại đang bận, không thấy tên nhóm hay kết quả của bên kia. */
   phoneStatus(side = "dai_loan") {
-    const { sides = [side], results = {}, nick, ...p } = this.phone;
+    const { sides = [side], results = {}, nick, by, ...p } = this.phone, me = this._viewer;
     if (!sides.includes(side)) return p.state === "running" ? { state: "running", other_side: true, text: "Điện thoại đang gửi tin cũ cho phần việc khác. Chờ vài phút rồi thử lại." } : { state: "idle", text: "" };
+    if (nick && !(me && by === me.id) && !this._shows(nick.id)) return p.state === "running" ? { state: "running", other_side: true, text: "Đang lấy tin cũ từ điện thoại của một nick khác. Chờ vài phút rồi thử lại." } : { state: "idle", text: "" };
     // Câu báo có tên nhóm: người không được xem nguồn thì chỉ thấy số.
     const mine = results[side] || {}, open = this._side(side).lock.all(), say = t => (open ? t : String(t).replace(/ Trong \d+ ngày qua điện thoại không có tin của:.*$/su, "")); return { ...p, ...(nick ? { nick } : {}), ...mine, ...(mine.message ? { message: say(mine.message) } : {}), text: p.step ? PHONE_STEPS[p.step](this._who(nick)) : say(mine.message || p.message || "") };
   }
@@ -246,7 +268,7 @@ class ZaloService {
     const on = this._on(), pick = nickId ? on.find(x => x.id === nickId) : [...on].sort((a, b) => inside(b.id).length - inside(a.id).length)[0]; if (!pick) throw new AppError(409, "Nick này đang không kết nối. Chọn nick khác.");
     if (this.hub.phoneBusy(pick.id)) throw new AppError(409, OTHER_WEB);
     const want = inside(pick.id); if (!want.length) throw new AppError(409, `${this._who(pick)} không ở trong nhóm nào đang dùng.`, "NO_GROUPS");
-    const from = Date.now() - n * 86400e3, who = this._who(pick), job = this.phone = { state: "running", step: "calling", days: n, sides, nick: { id: pick.id, name: pick.name, phone_tail: pick.phone_tail }, results: {}, started_at: new Date().toISOString() };
+    const from = Date.now() - n * 86400e3, who = this._who(pick), job = this.phone = { state: "running", step: "calling", days: n, sides, nick: { id: pick.id, name: pick.name, phone_tail: pick.phone_tail }, results: {}, by: actor ? actor.id : null, started_at: new Date().toISOString() };
     if (actor) for (const s of mine) this.audit.write(actor, "Lấy tin cũ từ điện thoại", `${n} ngày, ${want.filter(x => x.s === s).length} nhóm`, null, null, s.side);
     this.phonePromise = this.hub.call(pick.id, "phoneHistory", [want.map(x => x.code), from], step => { if (this.phone === job) job.step = step; }).then(r => {
       this.onInfo("Lấy tin cũ từ điện thoại xong:", r.info || `${r.messages.length} tin`);

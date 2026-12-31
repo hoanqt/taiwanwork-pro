@@ -228,6 +228,19 @@ Lần 3 trong loạt nâng cấp web hai tab. Chủ dự án chọn trên thẻ 
 - Chỉ báo trong trang quản trị, mỗi phút xem một lần khi đang mở. Chưa báo về điện thoại.
 - Đã thử: `tests/phoi-hop.test.js` đủ hai bên, và trình duyệt khổ 320, 390, 1366. **Chưa thử:** tài khoản và đơn thật, điện thoại thật.
 
+## Zalo theo từng cán bộ, web hai tab (31/12/2026)
+Lần 4 trong loạt nâng cấp web hai tab. Chủ dự án chọn trên thẻ lúc 22:53 ngày 31/12/2026 bản **"Làm đủ"**. Màn hình web chính, đơn, khách, nick đang nối không đổi, không phải quét lại mã nào.
+- **Ai giữ nick nào:** Lấy đơn → Tài khoản Zalo, dưới mỗi nick có Chọn cán bộ (chỉ Super Admin). Nick đó đang đọc nhóm chưa ai phụ trách thì web hỏi có giao luôn các nhóm đó cho người này không; không bấm thì không giao.
+- **Cán bộ tự nối nick:** Tài khoản → Quyền → bật Tự nối nick Zalo cho từng người, mặc định tắt với mọi người. Người đó vào Lấy đơn, bấm Nối nick của tôi, làm như cũ: 6 số, trang `/hai-ben/ma` ở màn hình khác, quét bằng camera. Mỗi người một nick, chỉ thấy và quản lý nick của mình.
+- **Tự thêm nhóm:** chỉ các nhóm nick của mình đang ở trong, và đơn của nhóm thuộc về mình. Tạm dừng, lấy trở lại được; gỡ nhóm, đổi người phụ trách là việc của quản lý. Nhóm đã có trong web thì phải nhờ Super Admin giao, để không ai tự nhận đơn cũ của nhóm.
+- **Hai người cùng một nhóm:** một nick đọc, ra một đơn, người thêm trước phụ trách. Người sau được báo đã có cán bộ khác, không nói ai. Super Admin thấy cả hai.
+- **Cán bộ nghỉ việc:** bấm Khóa ở Tài khoản thì web cho xem người đó đang giữ mấy nick, nhóm, đơn. Khóa xong, nick khóa theo (cả hai web ngừng đọc qua nick đó), nhóm và đơn vào mục Giao người phụ trách, kèm tên người trước. Không xóa gì. Mở lại tài khoản không tự mở nick.
+- Đơn từ nhóm cán bộ tự thêm theo công tắc Tự động đăng như mọi nhóm khác: đang bật thì đơn chữ đủ thông tin, không trùng sẽ lên web ngay.
+- Khóa nguồn đơn đang tắt thì cán bộ cùng bên vẫn thấy tên nhóm của nhau như trước; bật khóa thì mới ẩn.
+- Tối đa 10 nick cho cả hai web, tính cả nick cán bộ tự nối.
+- Đã thử: `tests/nick-can-bo.test.js` đủ hai bên với Zalo giả, và trình duyệt khổ 320, 390, 1366. **Chưa thử:** nick Zalo thật, tài khoản thật, điện thoại thật; máy Mi 9T Pro giữ được bao nhiêu nick; Zalo có để ý nhiều nick chung một mạng không. Nên nối một nick phụ, theo dõi vài ngày rồi mới cấp quyền cho nhiều người.
+- Có vướng: tắt quyền Tự nối nick Zalo là người đó không thêm được gì nữa, nick và nhóm đã có vẫn chạy cho Super Admin quản lý.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.

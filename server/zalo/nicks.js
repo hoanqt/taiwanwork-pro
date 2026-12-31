@@ -63,10 +63,10 @@ class NickHub {
 
   /** Những gì trang quản trị và web kia được biết về từng nick. state: connected, connecting, error, expired (phải quét lại mã), locked, off (chưa tới lượt nối). stuck: phải có người xử lý, web không tự nối lại. */
   nicks() { return this.list.map(n => ({ id: n.id, name: n.name, phone_tail: n.phone_tail, state: this._state(n), message: n.expired && !n.locked ? REASONS.kicked : n.locked ? "" : n.message, stuck: !n.locked && (n.expired || (n.live === "error" && n.message === REASONS.duplicate)), run: n.run, login_at: n.login_at, added_by: n.added_by, added_at: n.added_at })); }
-  /** Lượt thêm nick đang dở và số hiện mã. Chỉ người được quản lý nick Zalo mới xem. */
+  /** Lượt thêm nick đang dở và số hiện mã. by: ai đang thêm, để service.js chỉ đưa cho đúng người, xem _turn ở đó. */
   view() {
     if (this.adding && this.adding.state === "done" && Date.now() - this.adding.at > SHOW_DONE) this.adding = null; const a = this.adding;
-    return { adding: a && { state: a.state, message: a.message, qr: a.state === "waiting_qr" ? a.qr : null, nick: a.nick || null }, screen: this.screen.info() };
+    return { adding: a && { state: a.state, message: a.message, qr: a.state === "waiting_qr" ? a.qr : null, nick: a.nick || null, by: a.by ? { id: a.by.id, web: a.by.web, only: !!a.by.only } : null }, screen: this.screen.info() };
   }
   get usable() { return this.list.some(n => !n.locked && !n.expired); }
 
@@ -110,20 +110,28 @@ class NickHub {
   _cut(n) { clearTimeout(n.timer); this._keep(n); n.epoch++; const s = n.session; Object.assign(n, { session: null, live: "off", message: "", attempt: 0 }); if (s) s.stop(); }
 
   // ---------- Thêm và quản lý nick ----------
-  /** by: { name, web } người đang làm. Mọi việc đều báo lại cho hai web để mỗi nơi tự ghi nhật ký. Trả về { name } của nick. */
+  /**
+   * by: { id, name, web } người đang làm. Mọi việc đều báo lại cho hai web để mỗi nơi tự ghi nhật ký. Trả về { name } của nick.
+   * by.only: cán bộ tự nối nick của mình (web hai tab, xem owners.js): chỉ nối lại được các nick có mã trong only, và chỉ thêm nick mới khi by.fresh.
+   */
   async manage(what, args = {}, by = null) {
-    const DO = { qr: () => this._qr(by), cancel: () => this._cancel(), screen: () => { if (this.adding) this.screen.renew(); }, pasted: () => this._pasted(args.session, by), lock: () => this._lock(args.id), unlock: () => this._unlock(args.id), reconnect: () => this._again(args.id), remove: () => this._remove(args.id) };
+    const DO = { qr: () => this._qr(by), cancel: () => { if (!by || !by.only || this._starter(by)) this._cancel(); }, screen: () => { if (this.adding && !this._clash(by)) this.screen.renew(); }, pasted: () => this._pasted(args.session, by), lock: () => this._lock(args.id), unlock: () => this._unlock(args.id), reconnect: () => this._again(args.id), remove: () => this._remove(args.id) };
     if (!Object.hasOwn(DO, what)) throw new Error(`Không có lệnh ${what}`);
-    const n = DO[what](); if (["lock", "unlock", "remove"].includes(what)) this._emit("acted", { what, name: n.name, by }); return n ? { name: n.name } : null;
+    const n = DO[what](); if (["lock", "unlock", "remove"].includes(what)) this._emit("acted", { what, id: n.id, name: n.name, by }); return n ? { name: n.name } : null;
   }
   _lock(id) { const n = this._find(id); if (!n.locked) { this._cut(n); n.locked = true; this._save(); this._emit("change"); } return n; }
   _unlock(id) { const n = this._find(id); if (n.locked) { n.locked = false; this._save(); this._emit("change"); if (!n.expired) this._connect(n); } return n; }
   _again(id) { const n = this._find(id); if (n.locked) throw new AppError(409, "Nick này đang khóa. Bấm Mở lại."); n.expired = false; this._connect(n); return n; }
   _remove(id) { const n = this._find(id); this._cut(n); this.list = this.list.filter(x => x !== n); n.credentials = null; this._save(); this._emit("change"); return n; }
 
+  _starter(by) { const b = this.adding && this.adding.by; return !!b && !!by && b.id === by.id && b.web === by.web; }
+  /** Đang có lượt thêm nick dở của người khác, mà một trong hai bên là cán bộ tự nối nick của mình: không ai được thấy hay dùng nhờ mã QR của ai. */
+  _clash(by) { const b = this.adding && this.adding.by; return !!this.adding && BUSY.includes(this.adding.state) && !this._starter(by) && !!((by && by.only) || (b && b.only)); }
+  _alone(by) { if (this._clash(by)) throw new AppError(409, "Đang có người khác nối nick Zalo. Chờ vài phút rồi thử lại.", "NICK_BUSY"); }
+
   /** Mã QR để thêm một nick, hoặc quét lại cho nick đã có. Các nick đang chạy không bị đụng tới. */
   _qr(by) {
-    if (this.adding && BUSY.includes(this.adding.state)) return; this.screen.start();
+    this._alone(by); if (this.adding && BUSY.includes(this.adding.state)) return; this.screen.start();
     this._add(by, "Đang lấy mã QR từ Zalo...", set => this.adapter.loginQr({
       onQr: image => set("waiting_qr", "Mở Zalo có nick cần thêm, quét mã QR bằng camera.", image),
       onScanned: name => set("scanned", `${name || "Bạn"} đã quét mã. Hãy bấm Đăng nhập trên điện thoại.`),
@@ -134,19 +142,20 @@ class NickHub {
   }
   /** Phiên người dùng tự chép từ chat.zalo.me, xem pasted.js. Đang chờ quét mã QR thì thôi chờ. */
   _pasted(text, by) {
-    const credentials = readPasted(text); if (this.adding && this.adding.state === "waiting_qr") this._cancel(); if (this.adding && BUSY.includes(this.adding.state)) return;
+    this._alone(by); const credentials = readPasted(text); if (this.adding && this.adding.state === "waiting_qr") this._cancel(); if (this.adding && BUSY.includes(this.adding.state)) return;
     this._add(by, "Đang vào Zalo bằng phiên vừa dán...", () => this.adapter.restore(credentials), "Zalo không nhận phiên vừa dán. Mở lại chat.zalo.me trong Firefox xem còn đang đăng nhập không, rồi chép và dán lại.");
   }
   _cancel() { this.adding = null; this.adapter.cancelQr(); this.screen.end(); }
   _add(by, start, begin, failed) {
-    const job = this.adding = { state: "connecting", message: start, qr: null }, mine = () => this.adding === job && !this.closed, set = (state, message, qr = null) => { if (mine()) Object.assign(job, { state, message, qr }); };
+    const job = this.adding = { state: "connecting", message: start, qr: null, by }, mine = () => this.adding === job && !this.closed, set = (state, message, qr = null) => { if (mine()) Object.assign(job, { state, message, qr }); };
     Promise.resolve().then(() => begin(set)).then(async session => {
       const a = mine() ? await session.account() : null; if (!mine()) return session.stop();
       const uid = String(a.uid); let n = this.list.find(x => x.uid === uid); const again = !!n, now = new Date().toISOString();
+      if (by && by.only && (n ? !by.only.includes(n.id) : !by.fresh)) { session.stop(); return set("error", n ? "Nick này đã có trong web và không phải nick của anh/chị. Nhờ Super Admin xem lại." : "Mỗi người nối một nick, mà anh/chị đã có một nick khác trong web. Loại bỏ nick cũ rồi nối nick này."); }
       if (!n && this.list.length >= MAX_NICKS) { session.stop(); return set("error", `Web đã giữ đủ ${MAX_NICKS} nick. Loại bỏ một nick không dùng nữa rồi thêm lại.`); }
       if (n) this._cut(n); else this.list.push(n = this._blank({ uid, added_by: (by && by.name) || "", added_at: now }));
       n.locked = false; n.login_at = now; this._attach(n, session, a, by); Object.assign(job, { state: "done", message: again ? "Nick này đã có trong web, vừa nối lại xong." : "Đã thêm nick.", qr: null, nick: { id: n.id, name: n.name, phone_tail: n.phone_tail, again }, at: Date.now() });
-      this.screen.finish(); this._emit("acted", { what: again ? "again" : "add", name: n.name, by });
+      this.screen.finish(); this._emit("acted", { what: again ? "again" : "add", id: n.id, name: n.name, by });
     }).catch(err => { if (!mine()) return; this.onLog("Đăng nhập Zalo lỗi:", err.message); if (job.state !== "error") set("error", err.status ? err.message : failed); });
   }
 

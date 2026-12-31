@@ -8,6 +8,7 @@ const { UserService } = require("./users");
 const { OrderService } = require("./orders");
 const { GroupService } = require("./groups");
 const { ZaloService } = require("./zalo/service");
+const { NickOwners } = require("./zalo/owners");
 const { AutoPull } = require("./zalo/auto");
 const { ScanService } = require("./scanner");
 const { BackupService } = require("./backup");
@@ -72,6 +73,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   fs.rmSync(path.join(config.dataDir, "zalo-dang-noi.txt"), { force: true }); // dấu của bản mỗi web nối một Zalo riêng, nay không dùng
   const zalo = new ZaloService({ db, settings, audit, groups, euGroups: two ? euGroups : null, adapter, secretKey, webName: web.name.toLowerCase(), onLog: log, onInfo: info, ...zaloOptions });
   groups.zalo = euGroups.zalo = zalo;
+  const nickOwners = two ? new NickOwners({ db, audit, users, lock, groups: { dai_loan: groups, chau_au: euGroups }, zalo, log }) : null; zalo.owners = groups.owners = euGroups.owners = nickOwners; // nick của cán bộ nào, chỉ có ở web hai tab
   // Hai bên dùng chung một bộ đọc tệp: máy giữ web là điện thoại, đọc hai ảnh cùng lúc thì hết bộ nhớ.
   const reader = new FileReader({ ocr, log }), intake = new OrderIntake({ db, audit, settings, users, orders, reader, dir: path.join(config.dataDir, "tep-dai-loan"), log });
   const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, intake, onLog: log, onInfo: info });
@@ -97,10 +99,10 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
     hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => { users.purgeSessions(); if (signIn) signIn.purge(); }); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
     /** Bản ảnh đơn cho khách xem, cả hai bên. Chờ web chạy ổn rồi mới làm, vì tệp cũ phải đọc chữ lại để soi phí, số điện thoại. */
     pictures: () => safe("làm ảnh đơn cho khách", () => { intake.guest.resume(); if (two) euIntake.guest.resume(); }),
-    minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) safe("hạ vai trò theo yêu cầu", askedRoles); }
+    minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); } }
   };
   return {
-    config, db, audit, settings, users, signIn, staffImport, lock, asks, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, auto, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
+    config, db, audit, settings, users, signIn, staffImport, lock, asks, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
     /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
     link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },

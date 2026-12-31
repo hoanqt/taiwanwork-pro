@@ -597,6 +597,11 @@ const MIGRATIONS = [
   CREATE INDEX idx_order_asks_open ON order_asks(status, side);
   CREATE INDEX idx_order_asks_from ON order_asks(from_id, side, status);
   CREATE UNIQUE INDEX idx_order_asks_one ON order_asks(side, order_id, from_id) WHERE status='open';
+  `,
+  // Nick Zalo của cán bộ nào, chỉ web hai tab dùng (zalo/owners.js). locked_by: ai khóa nick. off_for: tài khoản đã khóa mà nick đã khóa theo.
+  `
+  CREATE TABLE nick_owners (nick TEXT PRIMARY KEY, user_id TEXT NOT NULL DEFAULT '', locked_by TEXT NOT NULL DEFAULT '', off_for TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);
+  CREATE INDEX idx_nick_owners_user ON nick_owners(user_id);
   `
 ];
 
