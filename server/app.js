@@ -12,6 +12,7 @@ const { approvedTopics } = require("./agent/knowledge");
 const { RateLimiter } = require("./security");
 const { eachOrder, bulkEdit } = require("./order-list");
 const { DuplicateService, duplicateRoutes } = require("./duplicates");
+const { requestRoutes } = require("./requests");
 const { WINDOWS } = require("./scanner");
 const { scansToXlsx, leadsToXlsx } = require("./export");
 const { compress, compressedFiles } = require("./compress");
@@ -38,7 +39,7 @@ const str = v => (typeof v === "string" ? v : "");
  * other: web hai tab đang chạy riêng ({ handle, running }), web chính chỉ chuyển yêu cầu /hai-ben sang đó. wire: đường nối nội bộ với web kia, xem wire.js.
  */
 function createApp(s, { other = null, wire = null } = {}) {
-  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, lock, groups, zalo, auto, scanner, settings, audit, backup, agent, insight, move, offsite, setup } = s;
+  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, lock, asks, groups, zalo, auto, scanner, settings, audit, backup, agent, insight, move, offsite, setup } = s;
   const web = config.web, two = web.markets.length > 1, sidesOf = u => users.sidesOf(u);
   const newApp = () => { const a = express(); a.disable("x-powered-by"); a.set("trust proxy", "loopback, linklocal, uniquelocal"); return a; }, app = newApp();
   const routes = [];
@@ -259,7 +260,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     route("GET", `${base}/groups`, "scan.view", req => { const c = settings.all(), next = auto.next(side); return { groups: service.list(), lost: zalo.lostGroups(side), zalo: zalo.status({ side, full: can(req.user, "zalo.connect") }), auto: { on: c.zalo_auto, publish: side === "dai_loan" && c.auto_publish, next_at: next ? new Date(next).toISOString() : null, live: live() || null } }; });
     route("POST", `${base}/groups/relink`, "groups.manage", req => service.reattach(req.user, req.body?.ids));
   };
-  workRoutes("/admin", orders, intake); duplicateRoutes(route, "/admin", new DuplicateService({ orders, scanner, files: intake }));
+  workRoutes("/admin", orders, intake); duplicateRoutes(route, "/admin", new DuplicateService({ orders, scanner, files: intake })); if (asks) requestRoutes(route, "/admin", "dai_loan", asks);
   route("GET", "/admin/orders", "orders.view", req => ({ ...withFiles(orders.listStaff({ ...listQuery(req.query), group: str(req.query.group) }), intake), counts: orders.counts() }));
   // Nguồn đơn: chỉ cán bộ đã đăng nhập. Khách không bao giờ thấy tên nhóm, người đăng hay người lấy về.
   route("GET", "/admin/sources", "orders.view", req => orders.sources.list({ by: str(req.query.by), q: str(req.query.q) }));
@@ -286,7 +287,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     warnings.unshift(...strangers(req.user));
     return { sides: bothSides(req.user), orders: euOrders.counts(), leads: guests, fees_unread: unread, warnings };
   });
-  workRoutes("/admin/eu", euOrders, euIntake, { fill: true }); duplicateRoutes(route, "/admin/eu", new DuplicateService({ orders: euOrders, files: euIntake, side: "chau_au" }));
+  workRoutes("/admin/eu", euOrders, euIntake, { fill: true }); duplicateRoutes(route, "/admin/eu", new DuplicateService({ orders: euOrders, files: euIntake, side: "chau_au" })); if (asks) requestRoutes(route, "/admin/eu", "chau_au", asks);
   route("GET", "/admin/eu/orders", "orders.view", req => ({ ...withFiles(euOrders.list({ ...listQuery(req.query), country: str(req.query.country) }), euIntake), counts: euOrders.counts() }));
   route("GET", "/admin/eu/sources", "orders.view", req => euOrders.sources.list({ by: str(req.query.by), q: str(req.query.q) }));
   route("GET", "/admin/eu/orders/:id", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); lock.sawOrder(req.user, "chau_au", o); const g = o.group_id && lock.sees("chau_au", o) ? euGroups.byId(o.group_id) : null; return { order: { ...euOrders.detail(o), group_name: g ? g.name : "", files: euIntake.filesOf(o.id) }, fee_plan: o.fee_plan_id && can(req.user, "fees.view") ? euFees.list(req.user).find(p => p.id === o.fee_plan_id) || null : null }; });

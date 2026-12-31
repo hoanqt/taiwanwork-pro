@@ -144,7 +144,7 @@
   /** Đang mở trang quản trị mà có khách mới để lại số thì báo ngay, không phải bấm tải lại. */
   let leadT = null, leadSeen = null, feeSeen = null;
   function watchLeads() {
-    clearInterval(leadT); leadSeen = feeSeen = null; const at = side; if (!may("leads.own") && at !== "chau_au") return;
+    if (PH) PH.watch(); clearInterval(leadT); leadSeen = feeSeen = null; const at = side; if (!may("leads.own") && at !== "chau_au") return;
     const look = async () => {
       if (!me || document.hidden) return; const c = may("leads.own") ? await api("GET", `/admin/leads/count?market=${at}`).catch(() => null) : null; if (!me || side !== at) return;
       if (c) { badge("leads", c.todo); if (leadSeen !== null && c.todo > leadSeen) toast("Có khách mới cần gọi. Mở mục Khách hàng."); leadSeen = c.todo; }
@@ -237,13 +237,13 @@
   let leadsState = { status: "todo", officer: "", q: "", page: 1 }, insightDays = 7;
   const VIEW = {
     async overview(m, _a, ok) {
-      const [o, khoa] = await Promise.all([api("GET", "/admin/overview"), lockInfo()]); if (!ok()) return;
+      const [o, khoa, hoi] = await Promise.all([api("GET", "/admin/overview"), lockInfo(), PH && PH.load()]); if (!ok()) return;
       badge("orders", o.orders.pending); badge("users", o.applications || 0); if (o.leads) badge("leads", o.leads.todo);
-      m.innerHTML = `${khoa ? "" : installPanel()}<div class="head"><h1>Tổng quan</h1>${may("orders.create") ? '<button class="btn btn-brand" data-act="nap">Lấy đơn mới</button>' : ""}</div>${lockTop(khoa)}${khoa ? installPanel() : ""}${DON.board(o.orders, o.leads)}
+      m.innerHTML = `${khoa ? "" : installPanel()}<div class="head"><h1>Tổng quan</h1>${may("orders.create") ? '<button class="btn btn-brand" data-act="nap">Lấy đơn mới</button>' : ""}</div>${lockTop(khoa)}${khoa ? installPanel() : ""}${PH ? PH.panel(hoi, true) : ""}${DON.board(o.orders, o.leads)}
         ${o.warnings.map(w => `<div class="warn"><span>${esc(w.text)}</span>${pageOf(w.page) ? `<button class="btn btn-outline btn-sm" data-act="to" data-p="${w.page}">Xử lý</button>` : ""}</div>`).join("")}
-        <details class="panel"><summary>Lần lấy đơn từ nhóm Zalo gần nhất${o.last_scan ? `: ${when(o.last_scan.started_at)}, ${nf(o.last_scan.total.found)} đơn` : ": chưa có"}</summary>${o.last_scan ? `<p class="muted">${st(o.last_scan.status)} ${esc(o.last_scan.user_name)}${o.last_scan.duration_ms !== null ? ` • ${dur(o.last_scan.duration_ms)}` : ""} • ${nf(o.groups)} nhóm đang dùng</p>${NZ.scanTable(o.last_scan)}` : ""}</details>${AU.sidesTable(o.sides)}
+        ${PH ? PH.panel(hoi, false) : ""}<details class="panel"><summary>Lần lấy đơn từ nhóm Zalo gần nhất${o.last_scan ? `: ${when(o.last_scan.started_at)}, ${nf(o.last_scan.total.found)} đơn` : ": chưa có"}</summary>${o.last_scan ? `<p class="muted">${st(o.last_scan.status)} ${esc(o.last_scan.user_name)}${o.last_scan.duration_ms !== null ? ` • ${dur(o.last_scan.duration_ms)}` : ""} • ${nf(o.groups)} nhóm đang dùng</p>${NZ.scanTable(o.last_scan)}` : ""}</details>${AU.sidesTable(o.sides)}
         <p class="muted">Tự động đăng: <strong>${o.auto_publish ? "bật" : "tắt"}</strong>. Tự lấy đơn từ nhóm Zalo: <strong>${o.zalo_auto ? "bật" : "tắt"}</strong>. Trợ lý: <strong>${o.agent_ai ? "có dùng AI" : "trả lời theo luật, không cần khóa AI"}</strong>.</p>`;
-      act(m, { ...installActs, ...lockActs(khoa), ...DON.boardActs(() => go("overview")), to: d => go(d.p), side: d => setSide(d.s), items: NZ.showItems }); await DON.boardGaps(ok);
+      act(m, { ...installActs, ...lockActs(khoa), ...(PH ? PH.acts(hoi, () => go("overview")) : {}), ...DON.boardActs(() => go("overview")), to: d => go(d.p), side: d => setSide(d.s), items: NZ.showItems }); await DON.boardGaps(ok);
     },
 
     async insight(m, arg, ok) {
@@ -412,7 +412,7 @@
     /** Những chỗ đơn hay thiếu. Khóa phải khớp GAPS ở server/order-list.js. */
     gaps: { missing: "Thiếu thông tin", officer: "Chưa giao cán bộ", fee: "Chưa ghi phí", supplier: "Chưa rõ đơn vị tuyển", similar: "Nghi trùng" }
   };
-  const TK = window.TWTaiKhoan ? window.TWTaiKhoan(T) : null; T.SO = window.TWSoDon(T); T.TEP = window.TWXemTep(T); const DON = T.DON = window.TWDonHang(T); window.TWDonDaiLoan(T, DON); const NZ = T.NZ = window.TWNhomZalo(T), NAP = window.TWNapDon(T), AU = window.TWQuanLyAu ? window.TWQuanLyAu(T) : { VIEW: {}, NAMES: {}, sidesTable: () => "", unread: async () => 0 }, nguon = window.TWNguonDon(T);
+  const TK = window.TWTaiKhoan ? window.TWTaiKhoan(T) : null, PH = T.PH = window.TWPhoiHop ? window.TWPhoiHop(T) : null; T.SO = window.TWSoDon(T); T.TEP = window.TWXemTep(T); const DON = T.DON = window.TWDonHang(T); window.TWDonDaiLoan(T, DON); const NZ = T.NZ = window.TWNhomZalo(T), NAP = window.TWNapDon(T), AU = window.TWQuanLyAu ? window.TWQuanLyAu(T) : { VIEW: {}, NAMES: {}, sidesTable: () => "", unread: async () => 0 }, nguon = window.TWNguonDon(T);
   Object.assign(VIEW, AU.VIEW, { scan: NAP.page, euintake: NAP.page, orders: DON.list, sources: nguon, eusources: nguon });
 
   (async () => {

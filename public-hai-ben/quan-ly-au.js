@@ -9,12 +9,12 @@ window.TWQuanLyAu = T => {
   const sidesTable = sides => (sides ? `<div class="panel"><h2>Hai bên</h2><div class="tablewrap"><table class="t stack"><thead><tr><th>Bên</th><th>Đơn đang đăng</th><th>Chờ duyệt</th><th>Khách cần gọi</th><th>Quá giờ gọi</th><th>Cán bộ</th></tr></thead><tbody>${sides.map(s => `<tr><td class="name"><button class="link" data-act="side" data-s="${s.id}">${esc(s.name)}</button></td><td data-l="Đơn đang đăng">${nf(s.orders.published)}</td><td data-l="Chờ duyệt">${nf(s.orders.pending)}</td><td data-l="Khách cần gọi">${nf(s.leads_todo)}</td><td data-l="Quá giờ gọi">${nf(s.leads_late)}</td><td data-l="Cán bộ">${nf(s.staff)}</td></tr>`).join("")}</tbody></table></div><p class="muted" style="margin-bottom:0;">Chỉ Super Admin và Quản lý web thấy bảng này. Cán bộ mỗi bên không thấy đơn, khách, người đăng của bên kia.</p></div>` : "");
 
   async function overview(m, _a, ok) {
-    const [o, khoa] = await Promise.all([api("GET", "/admin/eu/overview"), T.lockInfo()]); if (!ok()) return;
+    const [o, khoa, hoi] = await Promise.all([api("GET", "/admin/eu/overview"), T.lockInfo(), T.PH.load()]); if (!ok()) return;
     badge("euorders", o.orders.pending); badge("eufees", o.fees_unread); if (o.leads) badge("leads", o.leads.todo);
-    m.innerHTML = `${khoa ? "" : T.installPanel()}<div class="head"><h1>Tổng quan</h1>${may("orders.create") ? '<button class="btn btn-brand" data-act="nap">Lấy đơn mới</button>' : ""}</div>${T.lockTop(khoa)}${khoa ? T.installPanel() : ""}${T.DON.board(o.orders, o.leads)}
+    m.innerHTML = `${khoa ? "" : T.installPanel()}<div class="head"><h1>Tổng quan</h1>${may("orders.create") ? '<button class="btn btn-brand" data-act="nap">Lấy đơn mới</button>' : ""}</div>${T.lockTop(khoa)}${khoa ? T.installPanel() : ""}${T.PH.panel(hoi, true)}${T.DON.board(o.orders, o.leads)}
       ${o.warnings.map(w => `<div class="warn${w.bad ? " bad" : ""}"><span>${esc(w.text)}</span>${T.canOpen(w.page) ? `<button class="btn btn-outline btn-sm" data-act="to" data-p="${w.page}">Mở</button>` : ""}</div>`).join("")}
-      ${sidesTable(o.sides)}`;
-    act(m, { ...T.installActs, ...T.lockActs(khoa), ...T.DON.boardActs(() => go("euoverview")), to: d => go(d.p), side: d => T.setSide(d.s) }); await T.DON.boardGaps(ok);
+      ${T.PH.panel(hoi, false)}${sidesTable(o.sides)}`;
+    act(m, { ...T.installActs, ...T.lockActs(khoa), ...T.PH.acts(hoi, () => go("euoverview")), ...T.DON.boardActs(() => go("euoverview")), to: d => go(d.p), side: d => T.setSide(d.s) }); await T.DON.boardGaps(ok);
   }
 
   // ---------- Các ô của đơn châu Âu trong màn hình sửa đơn, cách bày chung ở don-hang.js ----------

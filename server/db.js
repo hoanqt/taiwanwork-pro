@@ -589,6 +589,14 @@ const MIGRATIONS = [
   CREATE TABLE login_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, device TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '', answer TEXT NOT NULL DEFAULT '', done_by TEXT NOT NULL DEFAULT '', done_at TEXT);
   CREATE INDEX idx_login_alerts_open ON login_alerts(answer, id);
   CREATE TABLE user_codes (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, secret_enc TEXT NOT NULL, spare_json TEXT NOT NULL DEFAULT '[]', last_step INTEGER NOT NULL DEFAULT 0, on_at TEXT);
+  `,
+  // Yêu cầu phối hợp giữa các cán bộ ở web hai tab (requests.js). pool trống: câu hỏi đang ở người phụ trách đơn; "manager": đã chuyển cho quản lý. Câu hỏi, lời nhắn, câu trả lời có mã hóa.
+  `
+  CREATE TABLE order_asks (id INTEGER PRIMARY KEY AUTOINCREMENT, side TEXT NOT NULL, order_id INTEGER NOT NULL, from_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, urgent INTEGER NOT NULL DEFAULT 0, question_enc TEXT NOT NULL,
+    pool TEXT NOT NULL DEFAULT '', passed_by TEXT NOT NULL DEFAULT '', note_enc TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', answer_enc TEXT NOT NULL DEFAULT '', done_by TEXT NOT NULL DEFAULT '', done_as TEXT NOT NULL DEFAULT '', done_at TEXT, seen_at TEXT, created_at TEXT NOT NULL);
+  CREATE INDEX idx_order_asks_open ON order_asks(status, side);
+  CREATE INDEX idx_order_asks_from ON order_asks(from_id, side, status);
+  CREATE UNIQUE INDEX idx_order_asks_one ON order_asks(side, order_id, from_id) WHERE status='open';
   `
 ];
 

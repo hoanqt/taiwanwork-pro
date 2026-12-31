@@ -218,6 +218,16 @@ Lần 2 trong loạt nâng cấp web hai tab. Chủ dự án duyệt 21:27 ngày
 - Chưa chia phòng ban, vì chưa có danh sách phòng của công ty.
 - Đã thử: `tests/tai-khoan.test.js`, và trình duyệt khổ 320, 390, 1366. **Chưa thử:** tài khoản thật, ứng dụng xác thực thật, điện thoại thật, tệp Excel thật của công ty.
 
+## Yêu cầu phối hợp giữa các cán bộ, web hai tab (31/12/2026)
+Lần 3 trong loạt nâng cấp web hai tab. Chủ dự án chọn trên thẻ lúc 22:24 ngày 31/12/2026 bản **"Chỉ hỏi và trả lời"**: bỏ phần chia sẻ nguồn có hạn và mã nguồn. Web chính, đơn, khách, kết nối Zalo không đổi.
+- **Chỉ có tác dụng khi Khóa nguồn đơn đang bật.** Khóa tắt thì cán bộ cùng bên đã xem được nguồn của nhau nên không có nút hỏi; câu đang chờ từ trước vẫn trả lời được.
+- **Hỏi:** nút Yêu cầu phối hợp ở đầu đơn của người khác và ở cảnh báo có khả năng trùng (câu hỏi được gợi ý sẵn). Đánh dấu được Cần trả lời gấp. Mỗi người một câu đang chờ cho mỗi đơn, tối đa 30 câu đang chờ (Claude chọn con số này); bỏ được câu của mình.
+- **Câu hỏi tới ai:** người phụ trách đơn; đơn chưa có người phụ trách, hoặc người đó đã nghỉ, thì tới Super Admin. Đơn giao sang người khác thì câu đang chờ sang theo. Chỉ hỏi trong cùng một bên.
+- **Người nhận:** Trả lời, Chuyển quản lý (kèm lời nhắn riêng cho quản lý, chỉ chuyển một lần), hoặc Từ chối phải ghi lý do. Người hỏi chỉ thấy chữ người nhận viết, không xem thêm được nguồn đơn.
+- **Tổng quan:** mục Yêu cầu phối hợp có Chờ tôi trả lời và Tôi đã hỏi; có việc thì nằm trên bảng số liệu, con số hiện cạnh mục Tổng quan. Câu đã xong còn xem lại được 30 ngày.
+- Chỉ báo trong trang quản trị, mỗi phút xem một lần khi đang mở. Chưa báo về điện thoại.
+- Đã thử: `tests/phoi-hop.test.js` đủ hai bên, và trình duyệt khổ 320, 390, 1366. **Chưa thử:** tài khoản và đơn thật, điện thoại thật.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
