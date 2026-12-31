@@ -202,7 +202,7 @@ class OrderService {
     const p = parseOrder(text, { refTs: from.msg_ts || this.now() }), odd = [], zalo = from.source === "zalo";
     // Số đọc ra nằm ngoài khoảng hợp lý thì bỏ trống và báo, không để cả đơn bị từ chối.
     for (const [k, [min, max, label]] of Object.entries(INTS)) if (p[k] !== null && p[k] !== undefined && (!Number.isInteger(p[k]) || p[k] < min || p[k] > max)) { odd.push(`${label} đọc ra "${p[k]}" không hợp lý nên để trống`); p[k] = null; }
-    const row = { ...this.fill(cleanInput(p)), urgent: p.urgent ? 1 : 0 }, raw = String(text).slice(0, 20000), key = contentKey({ ...row, raw_text: raw }), result = (kind, o, reason = "") => ({ result: kind, order_id: o.id, code: o.code, title: o.title, reason });
+    const row = { ...this.fill(cleanInput(p)), urgent: this.urgentOf(p) }, raw = String(text).slice(0, 20000), key = contentKey({ ...row, raw_text: raw }), result = (kind, o, reason = "") => ({ result: kind, order_id: o.id, code: o.code, title: o.title, reason });
     const same = this.findExact(key) || this.findArchivedByHand(key), twin = same && same.status === "published" && !together.includes(same.id) && !this.db.get("SELECT 1 AS x FROM orders WHERE status='pending' AND content_key LIKE ?", `${key}§%`); if (same && !twin) return result("duplicate", same, `Đã có đơn ${same.code}${same.status === "archived" ? ", đang lưu trữ" : ""}`);
     // Trùng hẳn một đơn đang đăng: vẫn để ở Chờ duyệt cho cán bộ so hai đơn rồi tự quyết định.
     const { reasons, sim: near } = this.doubts(row, p, together), sim = twin ? { order: same, score: 100 } : near; if (twin) { const k = reasons.findIndex(r => /^(?:Giống|Cùng mã)/.test(r)), say = `Giống 100% đơn ${same.code} (#${same.id})`; if (k < 0) reasons.push(say); else reasons[k] = say; }
@@ -217,6 +217,9 @@ class OrderService {
       this.audit.write(actor, `Đọc đơn từ ${{ file: "tệp", paste: "tin dán", zalo: "ảnh trong nhóm Zalo" }[from.source]}`, `${o.code} (#${o.id})`, null, row); return result("pending", o, reasons.join(". "));
     });
   }
+
+  /** Tin chỉ ghi "bay nhanh" thì ở web hai tab đơn mang nhãn Bay nhanh, không tự thành Tuyển gấp. Web chính giữ cách cũ. */
+  urgentOf(p) { return p.urgent && !(this.more && p.fast_only) ? 1 : 0; }
 
   createManual(actor, data) {
     const o = this.fill(cleanInput(data));

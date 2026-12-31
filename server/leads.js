@@ -39,6 +39,9 @@ function privacyPolicy(c) {
     ["Ai giữ thông tin", `${who}. Mọi yêu cầu về thông tin cá nhân, anh/chị gọi hoặc nhắn Zalo hotline trên web.`],
     ["Web lưu những gì", "Khi anh/chị bấm Tư Vấn Miễn Phí và tích ô đồng ý: họ tên, số điện thoại, giờ muốn được gọi, đơn đang xem, thời điểm và nội dung đã đồng ý. Sau đó cán bộ ghi thêm kết quả các lần gọi. Web không hỏi số căn cước, hộ chiếu hay tài khoản ngân hàng. Đừng gửi các giấy tờ này qua khung trợ lý."],
     ...(c.save_questions ? [["Câu hỏi với trợ lý", `Web giữ nội dung câu hỏi ${KEEP_DAYS} ngày để sửa cho trợ lý trả lời đúng hơn, rồi xóa, chỉ còn con số thống kê. Trước khi lưu, máy tự che số điện thoại, số giấy tờ và tên. Câu hỏi không gắn với tên hay số anh/chị để lại.${c.claude_report ? " Bản đã che được công cụ AI Claude đọc để tìm chỗ web cần sửa." : ""}`]] : []),
+    // Hai mục dưới chỉ hiện khi công tắc của phần đó bật ở web hai tab. Chủ dự án duyệt từng chữ rồi mới bật.
+    ...(c.complaint_form ? [["Phản ánh, khiếu nại", `Khi anh/chị gửi phản ánh và tích ô đồng ý, web lưu tên, số điện thoại, nội dung và đơn liên quan để công ty kiểm tra và trả lời. Chỉ quản lý và người được giao xử lý xem được. Xử lý xong thì tự xóa sau ${months} tháng.`]] : []),
+    ...(c.flyer_camera ? [["Ảnh, tin anh/chị đưa vào để tìm đơn", "Web đọc chữ trong ảnh ngay trên máy của công ty để tìm đơn giống, đọc xong là bỏ ngay. Web không lưu ảnh, không gửi ảnh đi nơi khác. Đừng chụp hộ chiếu, căn cước."]] : []),
     ["Dùng để làm gì", "Để gọi điện hoặc nhắn Zalo tư vấn việc đi làm ở nước ngoài. Nếu anh/chị tích thêm ô nhận đơn mới, công ty báo khi có đơn phù hợp. Không dùng vào việc khác."],
     ["Ai xem được", "Cán bộ được giao tư vấn cho anh/chị và quản lý của công ty. Tên và số điện thoại được mã hóa khi lưu. Công ty không bán và không chuyển cho nơi khác khi anh/chị chưa đồng ý riêng. Nếu đơn do đơn vị khác tuyển, cán bộ phải hỏi anh/chị trước khi chuyển thông tin sang đơn vị đó."],
     ["Giữ bao lâu", `Công ty giữ ${months} tháng kể từ lần liên hệ cuối, rồi tự xóa hẳn. Có hẹn gọi lại thì tính từ ngày hẹn. Bản sao lưu để phòng hỏng máy cũng được xóa theo, ở lần sao lưu kế tiếp.`],
@@ -244,4 +247,4 @@ class LeadService {
   }
 }
 
-module.exports = { LeadService, STATUS, SLOTS, CONSENT_VERSION, consentTexts, privacyPolicy, dueAt, addMonths, requireLeadPhone };
+module.exports = { LeadService, STATUS, SLOTS, CONSENT_VERSION, consentTexts, privacyPolicy, dueAt, addMonths, requireLeadPhone, requireLeadName };

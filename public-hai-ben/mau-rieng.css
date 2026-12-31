@@ -65,3 +65,6 @@
 .lo-l { display: grid; margin: 8px 0 0; padding: 0; list-style: none; line-height: 1.5; } .lo-l li { padding: 9px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; } .lo-l .link { padding: 0; }
 .hs-c { display: flex; flex-wrap: wrap; gap: 6px 22px; } .hs-c .check { min-height: 44px; margin: 0; } .hs-l { display: flex; flex-wrap: wrap; gap: 5px; } .hs-i { padding: 2px 9px; border-radius: 8px; font-size: 13px; background: #d1fae5; color: #065f46; } .hs-i.ask { background: #fef3c7; color: #854d0e; } .hs-i.no { background: #ffe4e6; color: #9f1239; } #hs-o h2 { margin: 0; }
 @media (max-width: 860px) { .dl-find { flex-wrap: wrap; } .dl-find .input { flex: 1 1 100%; } .dl-find .btn { flex: 1; justify-content: center; min-height: 44px; } .sd-r .btn, .cu-2 .btn, .cu-so, .sx .btn, .sd-e .btn, .hs-c + * .btn { min-height: 44px; } .sx li { grid-template-columns: minmax(0, 1fr); } .sx .btn { justify-self: start; } .cu .link, .ls .link { min-height: 32px; } }
+/* Lượt xem, liên hệ */
+.lx-b { margin: 20px 0 10px; } .lx-r { grid-template-columns: 190px minmax(60px, 1fr) 60px; } .t .name .link { text-align: left; } .plain .link { text-align: left; }
+@media (max-width: 860px) { .lx-r { grid-template-columns: minmax(0, 1fr) auto; } }

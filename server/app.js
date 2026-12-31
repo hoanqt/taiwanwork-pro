@@ -21,6 +21,7 @@ const { WINDOWS } = require("./scanner");
 const { scansToXlsx, leadsToXlsx } = require("./export");
 const { compress, compressedFiles } = require("./compress");
 const { orderPage } = require("./order-page");
+const { sitemap, listPage } = require("./all-orders");
 const { euPage, HAI_BEN } = require("./europe/page");
 const { payText, ageText, placeText } = require("./europe/orders");
 const EU = require("./europe/constants");
@@ -43,7 +44,7 @@ const str = v => (typeof v === "string" ? v : "");
  * other: web hai tab đang chạy riêng ({ handle, running }), web chính chỉ chuyển yêu cầu /hai-ben sang đó. wire: đường nối nội bộ với web kia, xem wire.js.
  */
 function createApp(s, { other = null, wire = null } = {}) {
-  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
+  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, visits, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
   const web = config.web, two = web.markets.length > 1, sidesOf = u => users.sidesOf(u);
   const newApp = () => { const a = express(); a.disable("x-powered-by"); a.set("trust proxy", "loopback, linklocal, uniquelocal"); return a; }, app = newApp();
   const routes = [];
@@ -56,7 +57,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     lead: new RateLimiter({ max: 40, windowMs: 60 * 60e3 }), leadPhone: new RateLimiter({ max: 6, windowMs: 24 * 60 * 60e3 }), leadAll: new RateLimiter({ max: 400, windowMs: 60 * 60e3 }),
     apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), screen: new RateLimiter({ max: 12, windowMs: 15 * 60e3 }), pasted: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), claude: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), activate: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }), staffFile: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }),
     // Khách dán chữ, dán ảnh để tìm đơn: đọc một ảnh tốn sức máy giữ web nên giới hạn theo người và theo cả web.
-    find: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }), offsiteFiles: new RateLimiter({ max: 900, windowMs: 15 * 60e3 }), findPic: new RateLimiter({ max: 8, windowMs: 10 * 60e3 }), findPicAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), staffFind: new RateLimiter({ max: 200, windowMs: 10 * 60e3 })
+    find: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }), offsiteFiles: new RateLimiter({ max: 900, windowMs: 15 * 60e3 }), counts: new RateLimiter({ max: 240, windowMs: 10 * 60e3 }), complaint: new RateLimiter({ max: 6, windowMs: 60 * 60e3 }), complaintAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), findPic: new RateLimiter({ max: 8, windowMs: 10 * 60e3 }), findPicAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), staffFind: new RateLimiter({ max: 200, windowMs: 10 * 60e3 })
   };
   const limit = (name, key) => { const l = limits[name]; if (l.blocked(key)) throw new AppError(429, "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMIT"); l.hit(key); };
 
@@ -66,9 +67,12 @@ function createApp(s, { other = null, wire = null } = {}) {
     next();
   });
 
+  /** Đếm theo từng đơn, chỉ web hai tab (visits.js). Con số chỉ gắn với đơn đang hiện với khách, không ghi ai. */
+  const tally = (side, key, id) => { if (two) try { const n = Number(id) || 0; visits.add(side, n && visits._shown(side, n) ? `${key}:${n}` : key); } catch (err) { s.log("Bộ đếm lỗi:", err.message); } };
   /** Đếm số lượt theo ngày. Đếm hỏng thì thôi, không được làm hỏng việc của khách. */
   const hit = name => { try { insight.hit(name); } catch (err) { s.log("Bộ đếm lỗi:", err.message); } };
-  const opened = req => { const ua = String(req.headers["user-agent"] || ""); if (ua && !/bot|crawl|spider|preview|curl|wget|headless|facebookexternalhit|node|python/i.test(ua)) hit("visit"); };
+  const ROBOT = /bot|crawl|spider|preview|curl|wget|headless|facebookexternalhit|node|python/i;
+  const opened = req => { const ua = String(req.headers["user-agent"] || ""); if (ua && !ROBOT.test(ua)) hit("visit"); };
 
   app.use(compress);
 
@@ -119,13 +123,17 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("GET", "/health", "public", () => ({ ok: true, version: config.version, zalo: zalo.connected, ...(other ? { hai_ben: other.running } : {}) }));
   // Dấu của giao diện đang chạy. App đã cài so với dấu ghi sẵn trong trang (data-web) để biết khi nào cần tải lại, xem public/install.js.
   route("GET", "/public/app", "public", () => ({ web: webStamp() }));
-  const publicMeta = () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled, save_questions: c.save_questions, company: companyInfo(c), lead_form: leads.formInfo() }; };
+  /** Chỉ web hai tab: khung gửi phản ánh và nút mở camera, đang tắt thì khách không thấy. */
+  const guestExtras = c => (two ? { complaint: tickets.formInfo(), camera: c.flyer_camera === true } : {});
+  const publicMeta = () => { const c = settings.all(); return { site_name: c.site_name, regions: REGIONS, industries: INDUSTRIES, ntd_to_vnd: c.ntd_to_vnd, hotlines: hotlines(c), has_hotline: hotlines(c).length > 0, hotline_name: c.hotline_name, agent_enabled: c.agent_enabled, save_questions: c.save_questions, company: companyInfo(c), lead_form: leads.formInfo(), ...guestExtras(c) }; };
   route("GET", "/public/meta", "public", publicMeta);
   // Mã đơn chỉ dành cho admin và cán bộ đã đăng nhập. Người lao động, cộng tác viên xem web thì không nhận được mã, kể cả trong dữ liệu.
   // Mã chỉ hiện với cán bộ của đúng bên đó: cán bộ Châu Âu xem đơn Đài Loan thì như khách, và ngược lại.
   const isStaff = (req, side = "dai_loan") => !!req.user && !req.user.must_change_password && inMarket(req.user, side);
   const staffOf = (req, side) => (isStaff(req, side) ? req.user : null), sideOf = v => (two && v === "chau_au" ? "chau_au" : "dai_loan");
-  const publicOrders = (query, staff) => { const list = orders.queryPublic(query, { withCode: staff }), page = list.slice(0, 600); return { count: list.length, staff, orders: staff ? page : page.map(o => orders.guestView(o)) }; };
+  /** Danh sách dài thì trang khách lấy tiếp từ đơn thứ offset, xem loadRest trong public-hai-ben/tim-hop.js. Web chính giữ 600 đơn đầu. */
+  const startAt = q => (two && /^\d{1,6}$/.test(str(q.offset)) ? Number(q.offset) : 0);
+  const publicOrders = (query, staff) => { const list = orders.queryPublic(query, { withCode: staff }), from = startAt(query), page = list.slice(from, from + 600); return { count: list.length, staff, orders: staff ? page : page.map(o => orders.guestView(o)) }; };
   route("GET", "/public/orders", "public", req => publicOrders(req.query, isStaff(req)));
   // Ảnh, trang PDF của đơn. Chỉ có khi đơn đang hiện với khách và tệp được phép xem; không để máy trung gian giữ lại, để ẩn tệp là khách hết xem được.
   const sendPic = (res, { data, mime }) => { res.set({ "Content-Type": mime, "Cache-Control": "private, max-age=86400", "Content-Security-Policy": "sandbox; default-src 'none'" }); res.send(data); };
@@ -138,7 +146,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     const { order_id, officer_id } = req.body || {};
     const own = !officer_id && order_id ? ((sideOf(req.body.market) === "chau_au" ? euOrders : orders).publicById(order_id) || {}).officer : null, id = officer_id || (own && own.id);
     const u = id ? users.byId(str(id)) : null, c = settings.all();
-    if ((u && u.status === "active" && (own || u.show_public)) || hotlines(c).length) hit("contact");
+    if ((u && u.status === "active" && (own || u.show_public)) || hotlines(c).length) { hit("contact"); if (req.body.zalo !== true) tally(sideOf(req.body.market), "lien_he", own ? order_id : 0); } // bấm Nhắn Zalo đã đếm riêng
     if (u && u.status === "active" && (own || u.show_public)) return { name: u.name, phone: u.phone, zalo_url: `https://zalo.me/${u.phone}` };
     const [phone, ...more] = hotlines(c);
     if (phone) return { name: c.hotline_name || c.site_name, phone, zalo_url: `https://zalo.me/${phone}`, more: more.map(p => ({ phone: p, zalo_url: `https://zalo.me/${p}` })) };
@@ -147,16 +155,16 @@ function createApp(s, { other = null, wire = null } = {}) {
   // Khách để lại số. Ô "website" là bẫy cho máy gửi rác: người thật không thấy ô này.
   route("POST", "/public/leads", "public", req => {
     const b = { ...req.body, market: sideOf(req.body?.market) }; limit("lead", req.ip);
-    if (!str(b.website)) { const { phone } = leads.check(b); limit("leadPhone", phone); limit("leadAll", "all"); leads.create(b); hit("lead"); }
+    if (!str(b.website)) { const { phone } = leads.check(b); limit("leadPhone", phone); limit("leadAll", "all"); leads.create(b); hit("lead"); tally(b.market, "form_gui", b.order_id); }
     return { message: "Đã nhận thông tin. Cán bộ sẽ gọi lại theo giờ anh/chị chọn." };
   });
   // ===== Bên Châu Âu, chỉ có ở web hai tab. eu_enabled tắt thì khách mở link /hai-ben được đưa về web chính =====
   const euOn = () => settings.get("eu_enabled") === true;
-  const euMeta = () => { const c = settings.all(); return { site_name: c.site_name, countries: EU.EUROPE, money: EU.MONEY_NAMES, industries: EU.INDUSTRIES, eur_to_vnd: c.eur_to_vnd, hotlines: hotlines(c), agent_enabled: c.agent_enabled, company: companyInfo(c), lead_form: leads.formInfo() }; };
-  const euList = staff => ({ staff, orders: euOrders.queryPublic({ staff }).slice(0, 600) });
+  const euMeta = () => { const c = settings.all(); return { site_name: c.site_name, countries: EU.EUROPE, money: EU.MONEY_NAMES, industries: EU.INDUSTRIES, eur_to_vnd: c.eur_to_vnd, hotlines: hotlines(c), agent_enabled: c.agent_enabled, company: companyInfo(c), lead_form: leads.formInfo(), ...guestExtras(c) }; };
+  const euList = (staff, from = 0) => { const list = euOrders.queryPublic({ staff }); return { count: list.length, staff, orders: list.slice(from, from + 600) }; };
   const needEu = () => { if (!euOn()) throw new AppError(404, "Mục châu Âu chưa mở.", "NOT_FOUND"); };
   route("GET", "/public/eu/meta", "public", () => { needEu(); return euMeta(); }, { side: "chau_au" });
-  route("GET", "/public/eu/orders", "public", req => { needEu(); return euList(isStaff(req, "chau_au")); }, { side: "chau_au" });
+  route("GET", "/public/eu/orders", "public", req => { needEu(); return euList(isStaff(req, "chau_au"), startAt(req.query)); }, { side: "chau_au" });
   picRoute("/public/eu/orders", euOrders, euIntake, { side: "chau_au" });
   route("GET", "/public/eu/orders/:id", "public", req => { needEu(); const o = euOrders.publicById(req.params.id, isStaff(req, "chau_au")); if (!o) throw new AppError(404, "Đơn hàng không còn hiển thị hoặc đã đóng.", "NOT_FOUND"); return { order: o }; }, { side: "chau_au" });
 
@@ -173,6 +181,16 @@ function createApp(s, { other = null, wire = null } = {}) {
     return agent.reply({ user, persona: str(b.persona), message: str(b.message), history: b.history, context: b.context });
   });
 
+  if (two) {
+    // Trang khách gom lượt xem, lượt bấm rồi gửi một lần. Chỉ cộng con số, không ghi ai; cán bộ đang đăng nhập thì không tính.
+    route("POST", "/public/dem", "public", req => { limit("counts", req.ip); if (!req.user && !ROBOT.test(String(req.headers["user-agent"] || ""))) visits.take(sideOf(req.body?.market), req.body?.n); return { ok: true }; });
+    // Khách gửi phản ánh, khiếu nại. Ô "website" là bẫy cho máy gửi rác.
+    route("POST", "/public/phan-anh", "public", req => {
+      const b = req.body || {}; if (str(b.website)) return { code: "" };
+      tickets.check(b); limit("complaint", req.ip); limit("complaintAll", "all"); return tickets.fromGuest(sideOf(b.market), b);
+    });
+    route("GET", "/admin/visits", "insight.view", req => visits.report(sidesOf(req.user), Number(req.query.days) || 7), { side: "both" });
+  }
   if (finder) finderRoutes(route, finder, { limit, hit, raw: size => express.raw({ type: "application/octet-stream", limit: size }), sideOf, users });
 
   // Máy tính chép ảnh, tệp gốc của đơn, từng tệp một. Chỉ web hai tab có đường này.
@@ -416,9 +434,10 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("POST", "/admin/applications/:id/reject", "users.manage", req => { users.rejectApplication(req.user, req.params.id, str(req.body?.reason)); return { ok: true }; });
 
   // ===== Cài đặt, nhật ký, sao lưu =====
-  route("GET", "/admin/settings", "settings.manage", () => { const all = settings.all(), { eu_enabled, eur_to_vnd, source_lock, ...own } = all; return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; }, { side: "both" });
+  route("GET", "/admin/settings", "settings.manage", () => { const { complaint_form, flyer_camera, ...all } = settings.all(), { eu_enabled, eur_to_vnd, source_lock, ...own } = all; return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; }, { side: "both" });
   route("PATCH", "/admin/settings", "settings.manage", req => {
     if (!two && req.body) delete req.body.source_lock; // khóa nguồn đơn chỉ có ở web hai tab
+    if (req.body) for (const k of ["complaint_form", "flyer_camera"]) delete req.body[k]; // chờ chủ dự án duyệt câu chữ, chưa cho bật ở Cài đặt
     if (req.body && "source_lock" in req.body && !can(req.user, "lock.manage")) { if (req.body.source_lock !== settings.get("source_lock")) throw new AppError(403, "Chỉ Super Admin bật, tắt được khóa nguồn đơn.", "FORBIDDEN"); delete req.body.source_lock; }
     const before = settings.all(), after = settings.update(req.body || {}), changed = Object.keys(req.body || {}).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
     if (changed.length) audit.write(req.user, "Đổi cài đặt", changed.join(", "), Object.fromEntries(changed.map(k => [k, before[k]])), Object.fromEntries(changed.map(k => [k, after[k]])));
@@ -529,6 +548,17 @@ function createApp(s, { other = null, wire = null } = {}) {
     opened(req); let html = euPage(pageFile("index.html")); if (o) html = orderPage(html, o, { ...siteOf(req), path: `${web.base}/chau-au/don/`, line: euLine(o) });
     sendPage(res, withData(withTabs(linked(html), true), true));
   });
+  if (two) {
+    // Cho Google: bản đồ trang và trang danh sách toàn chữ của từng bên, chỉ đơn đang tuyển mà khách đang thấy.
+    const sidePages = req => [{ path: web.base, list: orders.queryPublic({}, { withCode: false }).map(o => orders.guestView(o)) }, ...(euOn() ? [{ path: `${web.base}/chau-au`, list: euOrders.queryPublic() }] : [])], origin = req => siteOf(req).origin;
+    app.get("/sitemap.xml", (req, res) => res.set("Cache-Control", "public, max-age=3600").type("application/xml").send(sitemap(origin(req), sidePages(req))));
+    const css = () => `${site.base}/danh-sach.css?v=${stamp("danh-sach.css")}`;
+    app.get(["/danh-sach", "/chau-au/danh-sach"], (req, res) => {
+      if (!euOn()) return res.redirect(302, "/"); const eu = req.path.startsWith("/chau-au"), [tw, au] = sidePages(req), more = euOrders.wider(), abroad = more ? "châu Âu và nước khác" : "châu Âu";
+      const own = eu ? { ...au, title: `Tất cả đơn hàng đi làm việc tại ${abroad}`, intro: "Lương ghi đúng theo tin tuyển dụng.", group: o => o.country, line: euLine, other: [`${web.base}/danh-sach`, "Xem đơn đi Đài Loan"] } : { ...tw, title: "Tất cả đơn hàng đi làm việc tại Đài Loan", intro: "Lương ghi đúng theo tin tuyển dụng.", group: o => o.county || o.region, other: [`${web.base}/chau-au/danh-sach`, `Xem đơn đi ${abroad}`] };
+      opened(req); sendPage(res, listPage({ ...siteOf(req), ...own, css: css() }));
+    });
+  }
   // Địa chỉ có đúng dấu phiên bản thì nội dung không bao giờ đổi: máy khách giữ luôn, lần sau mở web không phải hỏi lại máy chủ. Dấu cũ hay không có dấu thì vẫn phải hỏi.
   app.use((req, res, next) => { const m = /^\/([\w-]+\.(?:js|css))$/.exec(req.path); if (m && req.query.v && req.query.v === stamp(m[1])) res.locals.keep = KEEP_FILE;
     if (web.base && req.path === "/sw.js") res.set("Service-Worker-Allowed", web.base); // cho phần chạy nền lo cả địa chỉ /hai-ben không có dấu / ở cuối

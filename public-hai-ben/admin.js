@@ -109,7 +109,7 @@
   const PAGES = [
     ["overview", "Tổng quan", "orders.view", "dai_loan", "don"], ["euoverview", "Tổng quan", "orders.view", "chau_au", "don"], ["scan", "Lấy đơn", "orders.view", "dai_loan", "don"], ["euintake", "Lấy đơn", "orders.view", "chau_au", "don"],
     ["orders", "Đơn hàng", "orders.view", "dai_loan", "don"], ["euorders", "Đơn hàng", "orders.view", "chau_au", "don"], ["sources", "Nguồn đơn", "orders.view", "dai_loan", "don"], ["eusources", "Nguồn đơn", "orders.view", "chau_au", "don"], ["eufees", "Quy trình đóng phí", "fees.view", "chau_au", "don"], ...(window.TWSoiDon ? [["tracuu", "Tìm đơn, khớp hồ sơ", "orders.view", "hai_ben", "don"]] : []),
-    ["leads", "Khách hàng", "leads.own", "hai_ben", "khach"], ["insight", "Khách hỏi gì", "insight.view", "dai_loan", "khach"], ["assistant", "Trợ lý AI", "orders.view", "hai_ben", "khach"],
+    ["leads", "Khách hàng", "leads.own", "hai_ben", "khach"], ["insight", "Khách hỏi gì", "insight.view", "dai_loan", "khach"], ...(window.TWLuotXem ? [["luotxem", "Lượt xem, liên hệ", "insight.view", "hai_ben", "khach"]] : []), ["assistant", "Trợ lý AI", "orders.view", "hai_ben", "khach"],
     ["users", "Tài khoản", "users.manage", "hai_ben", "quantri"], ["orphans", "Giao người phụ trách", "lock.manage", "hai_ben", "quantri"], ["settings", "Cài đặt", "settings.manage", "hai_ben", "quantri"], ["audit", "Nhật ký", "audit.view", "hai_ben", "quantri"]
   ], PARTS = { don: "Đơn hàng", khach: "Khách hàng", quantri: "Quản trị" };
   /** Trang cũ đã gộp vào trang khác: địa chỉ người dùng đã lưu và lời nhắc của máy chủ vẫn mở đúng chỗ. */
@@ -413,7 +413,7 @@
     gaps: { missing: "Thiếu thông tin", officer: "Chưa giao cán bộ", fee: "Chưa ghi phí", supplier: "Chưa rõ đơn vị tuyển", similar: "Nghi trùng" }
   };
   const TK = window.TWTaiKhoan ? window.TWTaiKhoan(T) : null, PH = T.PH = window.TWPhoiHop ? window.TWPhoiHop(T) : null; T.NC = window.TWNickCanBo ? window.TWNickCanBo(T) : null; const DD = T.DD = window.TWDoDu ? window.TWDoDu(T) : null; T.SO = window.TWSoDon(T); T.SD = window.TWSoiDon ? window.TWSoiDon(T) : null; T.TEP = window.TWXemTep(T); const DON = T.DON = window.TWDonHang(T); window.TWDonDaiLoan(T, DON); const NZ = T.NZ = window.TWNhomZalo(T), NAP = window.TWNapDon(T), AU = window.TWQuanLyAu ? window.TWQuanLyAu(T) : { VIEW: {}, NAMES: {}, sidesTable: () => "", unread: async () => 0 }, nguon = window.TWNguonDon(T);
-  Object.assign(VIEW, AU.VIEW, { scan: NAP.page, euintake: NAP.page, orders: DON.list, sources: nguon, eusources: nguon, ...(T.SD ? { tracuu: T.SD.page } : {}) });
+  Object.assign(VIEW, AU.VIEW, { scan: NAP.page, euintake: NAP.page, orders: DON.list, sources: nguon, eusources: nguon, ...(T.SD ? { tracuu: T.SD.page } : {}), ...(window.TWLuotXem ? { luotxem: window.TWLuotXem(T).page } : {}) });
 
   (async () => {
     if (TK && TK.link()) return; // mở bằng link đặt mật khẩu

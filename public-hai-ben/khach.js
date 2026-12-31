@@ -59,6 +59,8 @@ const setRegion = r => set({ region: S.region === r ? "" : r, county: "" });
 const setCounty = c => set({ county: S.county === c ? "" : c });
 function resetFilters() { $("f-q").value = ""; $("f-sort").value = ""; set({ region: "", county: "", industry: "", lens: "all", q: "", needs: {}, base: 0, closed: false, sort: "", fee: 0, edu: 0, soon: 0, fly: 0 }); if (isOpen("loc-sheet")) drawFilters(); }
 
+const bangHieu = () => ({ mien: REGIONS, nganh: INDUSTRIES, rate: NTD_TO_VND, nam: new Date().getFullYear(), tenMien: mienName });
+
 // ===== Bản đồ chọn nơi làm =====
 const MAIN = Object.keys(BAN_DO).filter(n => n !== "Bành Hồ");
 const landPaths = (on = () => true, all = false) => Object.entries(BAN_DO).filter(([n]) => all || n !== "Bành Hồ").map(([n, v]) => `<path d="${v.d}" data-c="${esc(n)}" class="${mienCls(v.r)}${on(n, v) ? "" : " mo"}"/>`).join("");
@@ -106,14 +108,13 @@ function payHtml(o) {
 }
 /** Mức khách mong: tin ghi tổng thu nhập thì so với tổng; chỉ có lương cơ bản thấp hơn mức đó thì chưa kết luận được. */
 const duLuong = (o, v) => (known(o.total_income_max_ntd ?? o.total_income_min_ntd) ? (o.total_income_max_ntd ?? o.total_income_min_ntd) >= v : !o.salary_assumed && o.base_salary_ntd >= v ? true : null);
-const bangHieu = () => ({ mien: REGIONS, nganh: INDUSTRIES, rate: NTD_TO_VND, nam: new Date().getFullYear(), tenMien: mienName });
 const soRows = o => [["Lương cơ bản", known(o.base_salary_ntd) ? `${fmtNtd(o.base_salary_ntd)}${o.salary_assumed ? ", tạm ghi" : ""}` : "", o.salary_assumed ? 0 : o.base_salary_ntd || 0], ["Thu nhập dự kiến", known(o.total_income_min_ntd) ? incomeText(o, "ntd") : "", o.total_income_max_ntd || o.total_income_min_ntd || 0], ["Nơi làm", placeText(o)], ["Loại việc", o.industry], ["Tuyển", peopleText(o)], ["Tuổi", cap(rangeText(o.age_min, o.age_max, "tuổi"))], ["Chiều cao", cap(minText(o.height_male, o.height_female, "cm"))], ["Tăng ca", overtimeShort(o)], ["Ăn ở", o.housing_text && cap(tidy(o.housing_text))]];
 
 function card(o) {
   const closed = o.status === "closed", who = [peopleText(o), rangeText(o.age_min, o.age_max, "tuổi"), minText(o.height_male, o.height_female, "cm")].filter(Boolean).join(", "), up = updating(o), fit = closed ? "" : fitLine(o);
   const fact = (i, t) => (t ? `<li>${icon(i, 17)}<span>${esc(t)}</span></li>` : "");
   return `<article class="don order-card ${mienCls(o.region)}${closed ? " dong" : ""}" data-id="${o.id}" onclick="openDetail(${o.id})">
-    <div class="don-dau"><span class="o-nghe">${jobIcon(o)}</span><div><h3><button type="button" onclick="event.stopPropagation();openDetail(${o.id})">${esc(jobName(o))}</button></h3><p class="noi">${esc(placeText(o))}</p></div>${saveBtn(o)}</div>
+    <div class="don-dau"><span class="o-nghe">${jobIcon(o)}</span><div><h3>${tenDon(o)}</h3><p class="noi">${esc(placeText(o))}</p></div>${saveBtn(o)}</div>
     ${codeChip(o) || tag(o) || SEEN.includes(o.id) ? `<div class="nhans">${codeChip(o)}${tag(o)}${SEEN.includes(o.id) ? '<span class="nhan xem">Đã xem</span>' : ""}</div>` : ""}
     ${payHtml(o)}${staleLine(o)}
     <div class="don-giua"><ul class="y">${fact("i-nguoi", who)}${fact("i-gio", o.overtime_text && `Tăng ca: ${overtimeShort(o)}`)}${fact("i-giuong", o.housing_text && `Ăn ở: ${tidy(o.housing_text)}`)}${fact("i-tien", o.fee_text && `Phí: ${tidy(o.fee_text)}`)}${fact("i-lich", hanLine(o))}</ul>${cardPic(o)}</div>

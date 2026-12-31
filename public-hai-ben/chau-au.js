@@ -43,7 +43,7 @@ const ME_FLAGS = [["noExp", "Chưa có kinh nghiệm", "Kinh nghiệm", "experie
 // ===== Lọc và tìm =====
 const S = { country: "", city: "", industry: "", lens: "all", q: "", needs: {}, base: 0, closed: false, sort: "", fee: 0, edu: 0, soon: 0, fly: 0 };
 const NEEDS = [["noExp", "Không cần kinh nghiệm", o => o.experience_required === false], ["couple", "Nhận vợ chồng", o => o.couple_friendly === true], ["home", "Miễn phí chỗ ở", o => /mien phi/.test(plain(o.housing_text))], ["extend", "Được gia hạn hợp đồng", o => /gia han/.test(plain(o.contract_text))]];
-const LENS = { all: ["Tất cả", () => true], fit: ["Hợp với tôi", o => hasMe() && fits(o)], new: ["Mới đăng", isNew], urgent: ["Tuyển gấp", o => o.status === "urgent"], soon: ["Sắp thi tuyển", o => THEM.soon[1](o, 14) === true], open: ["Còn hạn", conHan], noexp: ["Không cần kinh nghiệm", o => o.experience_required === false] };
+const LENS = { all: ["Tất cả", () => true], fit: ["Hợp với tôi", o => hasMe() && fits(o)], new: ["Mới đăng", isNew], urgent: ["Tuyển gấp", o => o.status === "urgent"], fly: ["Bay nhanh", o => o.is_fast_flight], soon: ["Sắp thi tuyển", o => THEM.soon[1](o, 14) === true], open: ["Còn hạn", conHan], noexp: ["Không cần kinh nghiệm", o => o.experience_required === false] };
 const hayText = o => [o.code, o.title, o.country, o.city, BAN_DO[o.country] ? `${BAN_DO[o.country].r} châu Âu` : "nước khác", o.industry, o.employer, o.summary, o.jobs_text, o.requirements, o.housing_text];
 /** Các nước ngoài bản đồ đang có đơn tuyển. */
 const farCountries = () => [...new Set(ORDERS.filter(o => o.status !== "closed" && o.country && !BAN_DO[o.country]).map(o => o.country))];
@@ -113,7 +113,7 @@ function card(o) {
   const closed = o.status === "closed", who = [peopleText(o), rangeText(o.age_min, o.age_max, "tuổi"), minText(o.height_male, o.height_female, "cm")].filter(Boolean).join(", "), up = [[o.fee_text, "chi phí"], [o.housing_text, "chỗ ở"], [o.contract_text, "hợp đồng"]].filter(([v]) => !v).map(([, k]) => k), fit = closed ? "" : fitLine(o);
   const fact = (i, t) => (t ? `<li>${icon(i, 17)}<span>${esc(t)}</span></li>` : "");
   return `<article class="don order-card ${tone(o)}${closed ? " dong" : ""}" data-id="${o.id}" onclick="openDetail(${o.id})">
-    <div class="don-dau"><span class="o-nghe">${jobIcon(o)}</span><div><h3><button type="button" onclick="event.stopPropagation();openDetail(${o.id})">${esc(jobName(o))}</button></h3><p class="noi">${esc(placeText(o))}</p></div>${saveBtn(o)}</div>
+    <div class="don-dau"><span class="o-nghe">${jobIcon(o)}</span><div><h3>${tenDon(o)}</h3><p class="noi">${esc(placeText(o))}</p></div>${saveBtn(o)}</div>
     ${codeChip(o) || tag(o) || SEEN.includes(o.id) ? `<div class="nhans">${codeChip(o)}${tag(o)}${SEEN.includes(o.id) ? '<span class="nhan xem">Đã xem</span>' : ""}</div>` : ""}
     ${payHtml(o)}${staleLine(o)}
     <div class="don-giua"><ul class="y">${fact("i-nguoi", who)}${fact("i-cty", o.employer && `Chủ sử dụng: ${tidy(o.employer)}`)}${fact("i-lich", o.contract_text && `Hợp đồng: ${tidy(o.contract_text)}`)}${fact("i-giuong", o.housing_text && tidy(o.housing_text))}${fact("i-tien", o.fee_text && `Phí: ${tidy(o.fee_text)}`)}${fact("i-lich", hanLine(o))}</ul>${cardPic(o)}</div>

@@ -15,6 +15,7 @@ const SWAP = [
   ['viewBox="50 62 172 316"', 'viewBox="4 34 352 290"'],
   ['<option value="pay">Thu nhập cao trước</option><option value="ot">Tăng ca nhiều trước</option>', '<option value="pay">Lương cao trước</option>'],
   ['aria-label="Trợ lý tư vấn đơn hàng Đài Loan"', 'aria-label="Trợ lý tư vấn đơn hàng châu Âu"'],
+  ['href="./danh-sach"', 'href="./chau-au/danh-sach"'],
   ['src="./ban-do.js"', 'src="./ban-do-au.js"'],
   ['src="./khach.js"', 'src="./chau-au.js"']
 ];

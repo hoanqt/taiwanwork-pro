@@ -45,7 +45,7 @@ class ScanService {
     for (const o of this.db.all("SELECT * FROM orders WHERE source='zalo' AND intake='' AND status IN ('published','pending') AND raw_text<>''")) {
       try {
         const hand = this._handEdited(o), apart = this._splitAgain(o, hand); if (apart) Object.assign(o, apart.now);
-        const row = this.orders.fill(cleanInput(parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() }))), next = { ...(apart ? apart.now : {}) }, before = {};
+        const read = parseOrder(o.raw_text, { refTs: o.msg_ts || this.now() }), row = this.orders.fill(cleanInput(read)), next = { ...(apart ? apart.now : {}) }, before = {}; if (this.orders.more) row.urgent = this.orders.urgentOf(read);
         for (const [k, v] of Object.entries(row)) { const val = typeof v === "boolean" ? Number(v) : v ?? null; if (k === "code" || !(k in o) || hand.has(k) || val === o[k]) continue; if (!apart && ["title", "region", "industry", "total_slots", "base_salary_ntd"].includes(k) && !val) continue; before[k] = o[k]; next[k] = val; }
         if (apart) {
           const missing = this.orders.missingFields({ ...o, ...next }); next.pending_reasons_json = JSON.stringify(["Tin gốc gộp nhiều đơn, web vừa tách riêng từng đơn. Hãy xem lại đơn này", ...(missing.length ? [`Thiếu: ${missing.join(", ")}`] : [])]);
@@ -277,7 +277,7 @@ class ScanService {
 
   _decide(scanId, g, m, i, text, autoPublish) {
     const p = parseOrder(text, { refTs: m.ts });
-    const row = this.orders.fill(cleanInput(p)); row.code = p.code || ""; row.urgent = p.urgent ? 1 : 0;
+    const row = this.orders.fill(cleanInput(p)); row.code = p.code || ""; row.urgent = this.orders.urgentOf(p);
     const title = row.title, ref = o => `${o.code} (#${o.id})`;
     const again = this.orders.findByMessage(g.id, m.msg_id, i);
     if (again) return { result: "duplicate", title, duplicate_of: again.id, reason: `Tin này đã được xử lý ở lần quét trước, là đơn ${ref(again)}${again.status === "archived" ? ", đang lưu trữ" : ""}` };
@@ -314,7 +314,7 @@ class ScanService {
   /** Nội dung đơn trong tin trùng, đọc lại từ tin gốc còn lưu. Tin đã xóa sau 60 ngày thì đọc từ đoạn trích. */
   _twinText(i) { const m = this.db.get("SELECT text FROM zalo_messages WHERE group_id=? AND msg_id=?", i.group_id, i.msg_id); return (m && splitOrders(m.text)[i.item_index]) || i.excerpt; }
   _twinRow(i) {
-    const text = this._twinText(i), p = parseOrder(text, { refTs: i.msg_ts || this.now() }), row = this.orders.fill(cleanInput(p)), g = this.db.get("SELECT * FROM zalo_groups WHERE id=?", i.group_id); row.code = p.code || ""; row.urgent = p.urgent ? 1 : 0;
+    const text = this._twinText(i), p = parseOrder(text, { refTs: i.msg_ts || this.now() }), row = this.orders.fill(cleanInput(p)), g = this.db.get("SELECT * FROM zalo_groups WHERE id=?", i.group_id); row.code = p.code || ""; row.urgent = this.orders.urgentOf(p);
     return { p, g, row: { ...row, source: "zalo", group_id: i.group_id, group_name: g ? g.name : "", source_name: g ? g.name : "", source_officer: i.sender_name || "", sender_name: i.sender_name || "", msg_id: i.msg_id, item_index: i.item_index, msg_ts: i.msg_ts, raw_text: text } };
   }
   twinView(i) { const { row } = this._twinRow(i); return this.orders.staffView({ ...row, id: 0, status: "pending", pending_reasons_json: "[]", officer_id: null, supplier: "", fee_text: row.fee_text || "", created_at: new Date(i.msg_ts || this.now()).toISOString() }); }

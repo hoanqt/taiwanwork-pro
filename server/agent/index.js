@@ -34,9 +34,9 @@ const escapeRe = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const orderName = o => { const t = String(o.title || "đơn này").replace(/\s*[（(][^）)]*[）)]/g, "").trim(); return `"${t.length > 70 ? `${t.slice(0, 70).replace(/\s+\S*$/, "")}...` : t}"`; };
 
 class Agent {
-  constructor({ orders, db, settings, users, model = null, maxCallsPerDay = 500, now = Date.now, log = null, record = null }) {
+  constructor({ orders, db, settings, users, model = null, maxCallsPerDay = 500, now = Date.now, log = null, record = null, plain = null }) {
     this.orders = orders;
-    Object.assign(this, { settings, model, now, log, record });
+    Object.assign(this, { settings, model, now, log, record, plain }); // plain: bộ hiểu câu nói thường, chỉ web hai tab có (cau-noi.js)
     this.tools = buildTools({ orders, db, settings, users, now });
     this.budget = new DailyBudget(maxCallsPerDay, now);
     this.enabled = true;
@@ -57,7 +57,8 @@ class Agent {
     const ids = a => (Array.isArray(a) ? a.filter(Number.isInteger).slice(0, 6) : []);
     const ctx = {
       face, user, now: this.now(), rate: this.settings.get("ntd_to_vnd"), profile: cleanProfile(context && context.profile), lastOrderIds: ids(context && context.last_order_ids),
-      focusId: Number.isInteger(context && context.focus_id) ? context.focus_id : null, misses: context && context.misses === 1 ? 1 : 0, orders: null, sources: [], proposals: [], calls: [], handoff: null, draft: null, topic: "", found: null, missing: [], unknown: false
+      focusId: Number.isInteger(context && context.focus_id) ? context.focus_id : null, misses: context && context.misses === 1 ? 1 : 0, orders: null, sources: [], proposals: [], calls: [], handoff: null, draft: null, topic: "", found: null, missing: [], unknown: false,
+      read: this.plain ? this.plain.readTw : extractCriteria, tab: this.plain && this.settings.get("eu_enabled") !== false ? "Châu Âu" : ""
     };
     const note = hidden && !user ? "Để an toàn, anh/chị không nên gửi số giấy tờ hay số điện thoại qua khung chat; tôi đã che đi.\n\n" : "";
 
@@ -77,6 +78,9 @@ class Agent {
       if (risk.promise && !wantsScript) return ctx.topic = "hua_hen", this._done(ctx, `${note}Không ai hứa trước được kết quả phỏng vấn, visa hay ngày bay; ai hứa chắc chắn thì anh/chị nên cẩn thận. Tôi có thể kiểm tra anh/chị có đủ điều kiện ghi trong đơn không: cho tôi biết đơn nào kèm tuổi, chiều cao, cân nặng.`, "lan_can", started);
     }
 
+    const two = !user && this.plain ? this.plain.twoWays(text) : null;
+    if (two) { ctx.topic = "tim_don"; ctx.profile = mergeProfile(ctx.profile, ctx.read(text, { now: ctx.now, rate: ctx.rate })); return { ...this._done(ctx, note + two.say, "luat", started), quick_replies: two.choices }; }
+
     if (this.model && this.budget.take()) {
       try {
         const out = await this._runModel(text, history, ctx);
@@ -93,7 +97,7 @@ class Agent {
     const past = (Array.isArray(history) ? history : []).filter(h => h && ["user", "assistant"].includes(h.role) && typeof h.text === "string").slice(-8)
       .map(h => ({ role: h.role, content: redact(h.text).text.slice(0, 1500) }));
     while (past.length && past[0].role !== "user") past.shift();
-    ctx.profile = mergeProfile(ctx.profile, extractCriteria(text, { now: ctx.now, rate: ctx.rate }));
+    ctx.profile = mergeProfile(ctx.profile, ctx.read(text, { now: ctx.now, rate: ctx.rate }));
     const state = { ho_so_da_biet: ctx.profile, don_vua_hien: ctx.lastOrderIds.map(id => this.tools.findPublic(String(id))).filter(Boolean).map((o, i) => `${i + 1}. ${o.code}`) };
     const turn = `<trang_thai>${JSON.stringify(state)}</trang_thai>\n<tin_nhan>\n${text}\n</tin_nhan>`;
     const messages = [...past, { role: "user", content: turn }];

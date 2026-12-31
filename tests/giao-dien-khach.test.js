@@ -4,13 +4,13 @@ const fs = require("fs"), os = require("os"), path = require("path"), vm = requi
 const { createSystem } = require("../server/system"), { createApp } = require("../server/app"), { loadConfig } = require("../server/config"), { forward } = require("../server/webs"), { REGIONS, INDUSTRIES } = require("../server/constants");
 const { FakeZalo } = require("./zalo-gia");
 /** Hai web tách riêng, mỗi web một thư mục, một link. Phần đọc đơn, tìm, so điều kiện phải đúng ở cả hai. */
-const SITES = [{ dir: "public", base: "", parts: [["khach.js", "// ===== Bản đồ chọn nơi làm"]] }, { dir: "public-hai-ben", base: "/hai-ben", parts: [["khach-chung.js", "// ===== Bản đồ ====="], ["khach.js", "// ===== Bản đồ chọn nơi làm"]] }];
+const SITES = [{ dir: "public", base: "", parts: [["khach.js", "// ===== Bản đồ chọn nơi làm"]] }, { dir: "public-hai-ben", base: "/hai-ben", parts: [["hieu-cau.js", ""], ["khach-chung.js", "// ===== Bản đồ ====="], ["tim-hop.js", ""], ["khach.js", "// ===== Bản đồ chọn nơi làm"]] }];
 const reader = site => f => fs.readFileSync(path.join(__dirname, "..", site.dir, f), "utf8");
 
 /** Chạy phần đầu của các tệp trang khách (đọc đơn, so điều kiện, tìm, lọc), không cần trình duyệt. */
 const loader = site => (orders, me = {}) => {
-  const code = site.parts.map(([f, mark]) => { const t = reader(site)(f), cut = t.indexOf(mark); assert.ok(cut > 0, f); return t.slice(0, cut); }).join("\n");
-  const kept = { [site.base ? "hb_toi" : "tw_toi"]: JSON.stringify(me) }, box = { matchMedia: () => ({ matches: true }), location: { hostname: "x", protocol: "https:" }, document: { documentElement: { dataset: {} }, getElementById: () => null, querySelectorAll: () => [] }, localStorage: { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } } };
+  const code = site.parts.map(([f, mark]) => { const t = reader(site)(f), cut = mark ? t.indexOf(mark) : t.length; assert.ok(cut > 0, f); return t.slice(0, cut); }).join("\n");
+  const kept = { [site.base ? "hb_toi" : "tw_toi"]: JSON.stringify(me) }, box = { matchMedia: () => ({ matches: true }), location: { hostname: "x", protocol: "https:" }, addEventListener() {}, document: { documentElement: { dataset: {} }, addEventListener() {}, getElementById: () => null, querySelectorAll: () => [] }, localStorage: { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } } };
   box.window = box; vm.runInNewContext(`${code}\nglobalThis.T = { S, tidy, cap, jobName, placeText, checks, fits, fitLine, whichOrder, overtimeShort, pick, sorted, start(r, i, o) { REGIONS = r; INDUSTRIES = i; ORDERS = o; }, me(m) { ME = m; } };`, box);
   box.T.start(REGIONS, INDUSTRIES, orders); return box.T;
 };
@@ -27,7 +27,7 @@ for (const site of SITES) {
   });
 
   test("App cài ra màn hình tên là Đơn Hàng XKLĐ; lời mời nằm sẵn trên thanh dưới, ẩn khi là máy tính, đã cài hoặc khách bấm ẩn", () => {
-    const m = JSON.parse(read("app.webmanifest")), html = read("index.html"), main = read(site.parts[0][0]), NAME = "Đơn Hàng XKLĐ"; assert.deepEqual([m.name, m.short_name], [NAME, NAME]); assert.ok(html.includes(`apple-mobile-web-app-title" content="${NAME}"`));
+    const m = JSON.parse(read("app.webmanifest")), html = read("index.html"), main = read(site.base ? "khach-chung.js" : "khach.js"), NAME = "Đơn Hàng XKLĐ"; assert.deepEqual([m.name, m.short_name], [NAME, NAME]); assert.ok(html.includes(`apple-mobile-web-app-title" content="${NAME}"`));
     const bar = html.slice(html.indexOf('<nav class="day"'), html.indexOf("</nav>", html.indexOf('<nav class="day"'))); assert.match(bar, /class="cai-moi hidden" onclick="installApp\(\)"/, "ẩn sẵn, chỉ hiện khi máy cài được"); assert.match(main, /\nshowInstall\(\);/);
     /** Mở trang trên một máy: trả về phần cài app và hàm báo sự kiện của trình duyệt. */
     const open = (ua, kept = {}, standalone = false, path = "/") => { const on = {}, box = { navigator: { userAgent: ua, platform: "", maxTouchPoints: 0 }, location: { hostname: "x", pathname: path }, matchMedia: () => ({ matches: standalone }), document: { documentElement: { dataset: {} } }, localStorage: { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }, removeItem: k => { delete kept[k]; } }, addEventListener: (n, f) => { on[n] = f; }, isSecureContext: false }; box.window = box; vm.runInNewContext(read("install.js"), box); return { app: box.TWApp, fire: (n, e = {}) => on[n]({ preventDefault() {}, ...e }), shown: () => box.TWApp.phone() && !box.TWApp.installed() && !box.TWApp.done }; };
@@ -41,7 +41,7 @@ for (const site of SITES) {
     assert.deepEqual(st(o, { who: "Nam", age: 30, height: 168, weight: 60 }), { "Nam, nữ": "ok", "Tuổi": "ok", "Chiều cao": "ok", "Cân nặng": "ask" });
     assert.equal(T.fits(o, { who: "Nam", age: 30, weight: 60 }), true, "chưa rõ cân nặng thì vẫn giữ đơn"); assert.equal(T.fits(o, { who: "Nữ" }), false); assert.equal(T.fits(o, { age: 41 }), false); assert.equal(T.fits(o, { who: "Nam", height: 160 }), false);
     assert.equal(T.fits(don({ gender: "Nam / Nữ" }), { who: "Nữ" }), true); assert.equal(T.fits(don({ couple_friendly: true }), { who: "couple" }), true); assert.equal(T.fits(don({ gender: "Nữ" }), { who: "couple" }), false); assert.equal(T.fits(don({ accepts_tattoo: false }), { tattoo: true }), false); assert.equal(st(don({ accepts_tattoo: null }), { tattoo: true })["Hình xăm"], "ask");
-    T.me({ who: "Nam", age: 30 }); assert.match(T.fitLine(o), /Nhận nam, hợp tuổi/); T.me({ who: "Nữ", age: 50 }); assert.match(T.fitLine(o), /Không nhận nữ, chưa hợp tuổi/); T.me({}); assert.equal(T.fitLine(o), "");
+    T.me({ who: "Nam", age: 30 }); assert.match(T.fitLine(o), site.base ? /Đạt 2 điều kiện đơn ghi/ : /Nhận nam, hợp tuổi/); T.me({ who: "Nữ", age: 50 }); assert.match(T.fitLine(o), site.base ? /Chưa hợp: nam, nữ \(.*\), tuổi \(/ : /Không nhận nữ, chưa hợp tuổi/); T.me({}); assert.equal(T.fitLine(o), "");
   });
 
   test("Lọc lương không tính lương tạm ghi, đơn hết hạn chỉ hiện khi khách chọn xem", () => {

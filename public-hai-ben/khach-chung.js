@@ -9,7 +9,7 @@ const NO_SERVER = !API_BASE && (location.hostname.endsWith("github.io") || locat
 const EU = document.documentElement.dataset.ben === "chau_au";
 const BEN = EU ? { meta: "/api/public/eu/meta", orders: "/api/public/eu/orders", don: "/hai-ben/chau-au/don/", market: "chau_au", luu: "hb_luu_eu", xem: "hb_xem_eu", lan: "hb_lan_eu", noi: "châu Âu" }
   : { meta: "/api/public/meta", orders: "/api/public/orders", don: "/hai-ben/don/", market: "dai_loan", luu: "hb_luu", xem: "hb_xem", lan: "hb_lan", noi: "Đài Loan" };
-let HOTLINES = [], COMPANY = {}, INDUSTRIES = [], OFFICERS = [], ORDERS = [], LEAD_FORM = { enabled: false };
+let HOTLINES = [], COMPANY = {}, INDUSTRIES = [], OFFICERS = [], ORDERS = [], LEAD_FORM = { enabled: false }, COMPLAINT = { enabled: false }, CAMERA_ON = false;
 
 const $ = id => document.getElementById(id);
 const PHONE = window.matchMedia("(max-width: 900px)");
@@ -357,6 +357,9 @@ function openLead(orderId, from = "page") {
 const policyHtml = () => `<dl>${LEAD_FORM.policy.map(p => `<dt>${esc(p.title)}</dt><dd>${esc(p.text)}</dd>`).join("")}</dl>`;
 function openPolicy() { $("lead-title").textContent = "Bảo vệ thông tin cá nhân"; $("lead-body").innerHTML = `<div class="lead-policy">${policyHtml()}</div>`; show("lead-modal"); }
 
+/** Tên đơn trên thẻ là đường dẫn thật, để Google đi theo được và khách mở được sang trang mới. Bấm bình thường thì vẫn mở ngay tại chỗ. */
+function tenDon(o) { return `<a href="${BEN.don}${o.id}" onclick="return moDon(event,${o.id})">${esc(jobName(o))}</a>`; }
+function moDon(e, id) { e.stopPropagation(); if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return true; e.preventDefault(); openDetail(id); return false; }
 /** Đường dẫn riêng của đơn. Điện thoại mở bảng chia sẻ sẵn có (Zalo, Messenger...), máy tính thì chép đường dẫn. */
 const orderUrl = o => `${location.origin}${BEN.don}${o.id}`;
 async function shareOrder(id) {
@@ -476,6 +479,7 @@ function bubble(role, html) {
 }
 const textHtml = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
 function handoffHtml(h) {
+  if (h.reason === "khieu_nai" && COMPLAINT.enabled) return `<div class="co-act"><button type="button" class="btn btn-brand" onclick="openComplaint()">Gửi phản ánh</button><button type="button" class="btn btn-call" onclick="openContact(null)">${ICON_CALL} Gọi công ty</button></div>`;
   const o = h.order_id ? findOrder(h.order_id) : null, later = LEAD_FORM.enabled ? `<div class="co-act">${leadBtn(o && o.status !== "closed" ? o : null, "chat")}</div>` : "";
   if (o && o.officer) return `<div class="chat-hand"><div><span>Cán bộ phụ trách<b>${esc(o.officer.name)}</b></span><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>${later}`;
   if (!HOTLINES.length) return `<div class="co-act"><button type="button" class="btn btn-call" onclick="openContact(null)">${ICON_CALL} Gặp cán bộ</button></div>`;
@@ -503,7 +507,7 @@ async function sendChat(text, shown = text) {
     else html += r.orders.slice(0, 3).map(o => chatOrder(o, why[o.id])).join("");
     if (r.handoff) html += handoffHtml(r.handoff);
     if (r.sources.length) html += `<div class="chat-sources">Nguồn: ${r.sources.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(", ")}</div>`;
-    wait.innerHTML = html; wait.classList.toggle("msg-wide", !!(r.orders.length || r.draft || r.handoff)); suggestions(followUps(r));
+    wait.innerHTML = html; wait.classList.toggle("msg-wide", !!(r.orders.length || r.draft || r.handoff)); suggestions(r.quick_replies || followUps(r));
   } catch (err) {
     if (round !== CHAT_ROUND) return;
     wait.innerHTML = `${esc(err.message)}<div class="co-act"><button type="button" class="btn btn-vien">Gửi lại</button></div>`;
@@ -618,7 +622,7 @@ async function boot() {
   // Hai lệnh gọi cùng lúc: mạng chậm thì đỡ một lượt chờ.
   try { [m, list] = first ? [first.meta, first.list] : await Promise.all([api(BEN.meta), api(BEN.orders)]); }
   catch (err) { showNotice("Chưa tải được đơn hàng", err.message, true); $("orders-count-label").textContent = "Chưa tải được dữ liệu"; $("orders-grid").innerHTML = ""; return; }
-  useMeta(m); INDUSTRIES = m.industries; HOTLINES = m.hotlines || []; COMPANY = m.company || {}; LEAD_FORM = m.lead_form || { enabled: false }; ORDERS = list.orders || []; if (list.count > ORDERS.length) setTimeout(loadRest, 600, list.count); AGENT_ON = m.agent_enabled !== false; hay.clear();
+  useMeta(m); INDUSTRIES = m.industries; HOTLINES = m.hotlines || []; COMPANY = m.company || {}; LEAD_FORM = m.lead_form || { enabled: false }; COMPLAINT = m.complaint || { enabled: false }; CAMERA_ON = m.camera === true; ORDERS = list.orders || []; if (list.count > ORDERS.length) setTimeout(loadRest, 600, list.count); AGENT_ON = m.agent_enabled !== false; hay.clear();
   document.querySelectorAll(".brand-name").forEach(e => { e.textContent = m.site_name; }); $("footer-name").textContent = COMPANY.short ? `${m.site_name}, ${COMPANY.short}` : m.site_name;
   $("staff-link").classList.toggle("hidden", !list.staff);
   renderCompany(); drawCurrency(); drawSavedCount(); drawHints();
@@ -643,7 +647,8 @@ function renderCompany() {
     ${c.name ? "<p>Web có cả đơn của đơn vị khác. Anh/chị xem dòng <strong>Đơn vị tuyển</strong> trong từng đơn để biết ai tuyển.</p>" : ""}
     ${HOTLINES.length ? `<p class="duong-day">Hotline ${HOTLINES.map(telLink).join(", ")}</p>` : ""}
     <div class="bo-bot"><button type="button" class="btn btn-vien" onclick="openContact()">${ICON_CALL}Liên hệ</button>${leadBtn(null, "page")}</div>
-    ${LEAD_FORM.enabled ? '<button type="button" class="link-btn" onclick="openPolicy()">Chính sách bảo vệ thông tin cá nhân</button>' : ""}`;
+    ${LEAD_FORM.enabled ? '<button type="button" class="link-btn" onclick="openPolicy()">Chính sách bảo vệ thông tin cá nhân</button>' : ""}
+    <button type="button" class="link-btn" onclick="openComplaint()">Phản ánh, khiếu nại</button>`;
 }
 function drawOfficers() {
   $("officers-grid").innerHTML = OFFICERS.map(u => `<div class="cb"><span class="cb-chu">${esc(u.initials)}</span><div><b>${esc(u.name)}</b><small>${esc([u.title, EU ? "" : u.regions.join(", "), `${u.open_orders} đơn đang tuyển`].filter(Boolean).join(", "))}</small>${u.working_hours ? `<small>Giờ hỗ trợ: ${esc(u.working_hours)}</small>` : ""}${u.bio ? `<p>${esc(u.bio)}</p>` : ""}</div>

@@ -42,6 +42,9 @@ const DEFAULTS = {
   lead_form_enabled: true,
   lead_call_minutes: 120,
   lead_keep_months: 1,
+  /** Chỉ web hai tab, tắt tới khi chủ dự án duyệt câu chữ: khách gửi phản ánh trên web (tickets.js), nút mở thẳng camera để chụp tờ rơi (dan-don.js). */
+  complaint_form: false,
+  flyer_camera: false,
   agent_enabled: true,
   /** Lưu câu hỏi đã che thông tin riêng để thống kê, và cho Claude chạy theo lịch đọc báo cáo ẩn danh (server/insight.js). Tắt thì câu trong chính sách trên web tự đổi theo. */
   save_questions: true,
@@ -78,6 +81,8 @@ const VALIDATORS = {
   lead_form_enabled: v => v === true,
   lead_call_minutes: v => int(v, 15, 780, "Thời gian phải gọi lại"),
   lead_keep_months: v => int(v, 1, 60, "Số tháng giữ thông tin khách"),
+  complaint_form: v => v === true,
+  flyer_camera: v => v === true,
   agent_enabled: v => v === true,
   save_questions: v => v === true,
   claude_report: v => v === true,

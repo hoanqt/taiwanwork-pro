@@ -635,6 +635,18 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_twin_decisions_side ON twin_decisions(side, id DESC);
   CREATE TABLE order_sources (side TEXT NOT NULL, order_id INTEGER NOT NULL, map_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (side, order_id));
+  `,
+  // Đếm lượt xem, lượt bấm theo ngày, không ghi ai (visits.js); phiếu hỗ trợ và phản ánh (tickets.js). Chỉ web hai tab dùng.
+  `
+  CREATE TABLE guest_counts (day TEXT NOT NULL, side TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, side, key));
+  CREATE TABLE tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, version INTEGER NOT NULL DEFAULT 1, code TEXT NOT NULL UNIQUE, side TEXT NOT NULL, kind TEXT NOT NULL, topic TEXT NOT NULL DEFAULT '', level TEXT NOT NULL DEFAULT 'normal', status TEXT NOT NULL DEFAULT 'new', source TEXT NOT NULL DEFAULT 'staff',
+    name_enc TEXT NOT NULL DEFAULT '', phone_enc TEXT NOT NULL DEFAULT '', phone_tail TEXT NOT NULL DEFAULT '', text_enc TEXT NOT NULL DEFAULT '', result_enc TEXT NOT NULL DEFAULT '', order_id INTEGER, order_title TEXT NOT NULL DEFAULT '', lead_id INTEGER,
+    officer_id TEXT, created_id TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL DEFAULT '', consent_version INTEGER NOT NULL DEFAULT 0, consent_text TEXT NOT NULL DEFAULT '', consent_at TEXT, due_at TEXT, done_at TEXT, erased_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_tickets_side ON tickets(side, status, due_at);
+  CREATE TABLE ticket_events (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, at TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', user_name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, text_enc TEXT NOT NULL DEFAULT '');
+  CREATE INDEX idx_ticket_events ON ticket_events(ticket_id);
   `
 ];
 

@@ -30,7 +30,7 @@
     const t = String(text || "").normalize("NFC").toLowerCase().replace(/(\d)\s*(met|mét|thước)\b/gu, "$1 mét"), w = t.split(/\s+/).filter(Boolean).map(x => x.replace(/^[("'“]+|[)"'”.,;:!?]+$/gu, "")), raw = t.split(/\s+/).filter(Boolean), dau = t !== bo(t), out = [];
     const so = j => { const x = w[j]; return x === undefined ? null : dau ? SO[x] ?? null : SO_K[x] ?? null; };
     for (let i = 0; i < w.length;) {
-      const one = /^(1|một|mot)$/.test(w[i]) && /^(mét|met|thước|thuoc)$/.test(w[i + 1] || ""), m = one ? i + 2 : /^(mét|met|thước)$/.test(w[i]) ? i + 1 : 0;
+      const one = /^(1|một|mot)$/.test(w[i]) && /^(mét|met|thước|thuoc)$/.test(w[i + 1] || ""), m = one ? i + 2 : /^(mét|met|thước)$/.test(w[i]) || (w[i] === "m" && /^(cao|khoảng|tầm)$/.test(w[i - 1] || "")) ? i + 1 : 0;
       if (m) {
         const n = w[m] || "", a = so(m), b = so(m + 1);
         if (/^(rưỡi|rưởi|ruoi)$/.test(n)) { out.push("1m50"); i = m + 1; continue; }
@@ -107,7 +107,7 @@
     if (/\bvo chong\b/.test(f)) ghi(ai, "who", "couple", "Vợ chồng"); else { const nam = /\bnam\b/.test(g), nu = /\bnu\b/.test(g); if (nam !== nu) ghi(ai, "who", nam ? "Nam" : "Nữ", nam ? "Nam" : "Nữ"); }
     const y = /\bsinh (?:nien )?(19[5-9]\d|20[01]\d)\b/.exec(f) || /\bsinh nien (\d{2})\b/.exec(f), a = /\b(\d{2}) ?(?:tuoi|t)\b/.exec(f.replace(/\b(?:cu|ba|ong) (?:\w+ )?\d{2} tuoi\b/g, " ")) || /\btuoi (?:la )?(\d{2})\b/.exec(f) || /\b(?:nam|nu|em|toi|minh|chau|nien nay) (\d{2})\b(?! ?(?:kg|ky|ki|can|cm|trieu|tr|k|nghin|ngan|nguoi|gio|thang|ngay|nien|[.,]\d))/.exec(f);
     const n = Number(y ? y[1] : 0), age = a ? Number(a[1]) : y ? bang.nam - (n < 100 ? (n > 30 ? 1900 + n : 2000 + n) : n) : 0; if (age >= 16 && age <= 65) ghi(ai, "age", age, `${age} tuổi`);
-    const h = /\b1? ?m ?(\d{2})\b/.exec(f) || /\b1[.,](\d{2}) ?m?\b(?! ?(?:trieu|tr|euro|k))/.exec(f), h1 = /\b1m(\d)\b/.exec(f), hc = /\b(1[3-9]\d) ?(?:cm|phan)\b/.exec(f) || /\bcao (?:khoang |tam )?(1[3-9]\d)\b/.exec(f), cao = h ? 100 + Number(h[1]) : h1 ? 100 + Number(h1[1]) * 10 : hc ? Number(hc[1]) : 0; if (cao >= 130 && cao <= 200) ghi(ai, "height", cao, `Cao ${cao} cm`);
+    const h = /\b1? ?m ?(\d{2})\b/.exec(f) || /\b1[.,](\d{2}) ?m?\b(?! ?(?:trieu|tr|euro|k))/.exec(f), h1 = /\b1m(\d)\b/.exec(f) || /\bcao (?:khoang |tam )?m ?(\d)\b/.exec(f), hc = /\b(1[3-9]\d) ?(?:cm|phan)\b/.exec(f) || /\bcao (?:khoang |tam )?(1[3-9]\d)\b/.exec(f), cao = h ? 100 + Number(h[1]) : h1 ? 100 + Number(h1[1]) * 10 : hc ? Number(hc[1]) : 0; if (cao >= 130 && cao <= 200) ghi(ai, "height", cao, `Cao ${cao} cm`);
     const w = /\b(\d{2,3}) ?(?:kg|ky|ki|kilo|can)\b/.exec(f) || /\bnang (?:khoang |tam )?(\d{2,3})\b(?! ?(?:trieu|k|nghin))/.exec(f); if (w && w[1] >= 35 && w[1] <= 130) ghi(ai, "weight", Number(w[1]), `${w[1]} kg`);
     if (/\bkhong kinh nghiem\b/.test(f)) ghi(ai, "noExp", true, "Chưa có kinh nghiệm");
     if (!bang.eu) { if (/\b(?:hinh )?xam\b/.test(f) && !/\bkhong (?:co )?(?:hinh )?xam\b/.test(f)) ghi(ai, "tattoo", true, "Có hình xăm"); if (/\b(?:di (?:dai loan |dai )?ve roi|ve nuoc roi|tung (?:di|lam) (?:o )?dai(?: loan)?|di dai (?:loan )?roi|di roi|tai xuat|dvr)\b/.test(f)) ghi(ai, "returnee", true, "Từng đi Đài Loan"); }

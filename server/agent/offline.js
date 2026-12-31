@@ -86,7 +86,7 @@ function answer(message, ctx, tools) {
   const s = fold(message);
   const call = (n, a = {}) => tools.call(n, a, ctx);
   const staff = face === "can_bo" || face === "quan_tri";
-  const crit = extractCriteria(message, { now: ctx.now, rate: ctx.rate });
+  const crit = (ctx.read || extractCriteria)(message, { now: ctx.now, rate: ctx.rate });
 
   // ---------- Cán bộ và quản trị ----------
   if (staff) {
@@ -120,6 +120,7 @@ function answer(message, ctx, tools) {
 
   if (/(nhat ban|\b(?:o|di|don|sang) nhat\b(?! \w*dinh)|han quoc|chau au|hy lap|ba lan|hungary|\bduc\b|\buc\b)/.test(s) && !/dai loan/.test(s) && /(di|don|xuat khau|lam viec)/.test(s)) {
     ctx.topic = "nuoc_khac"; call("chuyen_can_bo", { ly_do: "can_thong_tin" });
+    if (ctx.tab) return `Đơn đi nước khác nằm ở tab ${ctx.tab}, ngay đầu trang web này. Anh/chị bấm tab đó để xem đơn, hoặc bấm nút liên hệ để hỏi cán bộ.`;
     return "Tôi chỉ có dữ liệu đơn Đài Loan. Với nước khác, anh/chị bấm nút liên hệ để hỏi cán bộ.";
   }
   if (/(gap can bo|gap nguoi|noi chuyen voi|cho (?:em|toi|xin).{0,12}(?:so|sdt|zalo)|lien he|goi (?:cho|lai)|tu van vien)/.test(s)) { call("chuyen_can_bo", { ly_do: "yeu_cau_gap_nguoi", ...(ref.order ? { ma_don: ref.order.code } : {}) }); return HANDOFF.yeu_cau_gap_nguoi; }

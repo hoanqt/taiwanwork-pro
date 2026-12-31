@@ -94,11 +94,11 @@ const cardButtons = o => (o.status === "closed" ? "" : `<div class="don-hai" onc
 const cardTools = o => (o.status === "closed" ? "" : `<div class="don-phu" onclick="event.stopPropagation()"><button type="button" class="btn btn-nhe" data-so="${o.id}" aria-pressed="${SO.includes(o.id)}" onclick="toggleSo(${o.id})">${SO.includes(o.id) ? "Bỏ so sánh" : "So sánh"}</button>${staffToken() || !PHONE.matches ? `<button type="button" class="btn btn-nhe" onclick="copyCTV(${o.id})">Copy tin</button>` : ""}</div>`);
 /** Số điện thoại chỉ lấy từ máy chủ sau khi khách bấm. Tin soạn sẵn có tên và link đơn, chép vào máy để khách dán, web không tự gửi gì. */
 async function openZalo(id) {
-  const o = findOrder(id); if (!o) return; dem("zalo"); const tin = `Chào ${o.officer ? o.officer.name : "công ty"}, tôi muốn hỏi đơn: ${shortName(o)}. ${orderUrl(o)}`; let chep = false;
+  const o = findOrder(id); if (!o) return; dem(`zalo:${o.id}`); const tin = `Chào ${o.officer ? o.officer.name : "công ty"}, tôi muốn hỏi đơn: ${shortName(o)}. ${orderUrl(o)}`; let chep = false;
   try { await navigator.clipboard.writeText(tin); chep = true; } catch { /* máy không cho chép thì khách tự gõ */ }
   $("call-title").textContent = "Nhắn Zalo hỏi đơn này"; $("call-modal-body").innerHTML = "<p>Đang lấy thông tin liên hệ...</p>"; show("call-modal");
   try {
-    const c = await api("/api/public/contact", { method: "POST", body: JSON.stringify({ order_id: o.id, market: BEN.market }) });
+    const c = await api("/api/public/contact", { method: "POST", body: JSON.stringify({ order_id: o.id, market: BEN.market, zalo: true }) });
     $("call-modal-body").innerHTML = `<p class="so-ten">${esc(c.name)}</p><p class="tin-san">${esc(tin)}</p><p>${chep ? "Tin trên đã chép sẵn. Vào Zalo, nhấn giữ ô nhắn tin rồi chọn Dán." : "Anh/chị nhắn tên đơn ở trên để cán bộ tra đúng đơn."}</p><a class="btn btn-zalo to" href="${esc(c.zalo_url)}" target="_blank" rel="noopener">Mở Zalo</a><button type="button" class="link-btn" onclick="openContact(${o.id})">Gọi điện hoặc xem số</button>`;
   } catch (err) { $("call-modal-body").innerHTML = `<p>${esc(err.message)}</p>`; }
 }
@@ -132,7 +132,7 @@ addEventListener("pagehide", sendCounts); document.addEventListener("visibilityc
 let LOC_CU = new Set(), TIM_HEN = 0;
 /** Bộ lọc nào vừa được bật, tìm có ra đơn không. Gõ xong một nhịp mới tính là một lượt tìm. */
 function demLoc(on, n) {
-  const now = new Set(on.map(x => x[2]).filter(k => k && k !== "q" && !k.startsWith("h:")).map(k => (k === "lens" ? S.lens : k))); for (const k of now) if (!LOC_CU.has(k)) dem(`loc:${k}`); LOC_CU = now;
+  const now = new Set(on.map(x => x[2]).filter(k => k && k !== "q" && !k.startsWith("h:")).map(k => (k === "lens" ? `L${S.lens}` : k))); for (const k of now) if (!LOC_CU.has(k)) dem(`loc:${k}`); LOC_CU = now;
   clearTimeout(TIM_HEN); if (S.q) TIM_HEN = setTimeout(() => { dem("tim"); if (!n) dem("tim_0"); }, 1800);
 }
 

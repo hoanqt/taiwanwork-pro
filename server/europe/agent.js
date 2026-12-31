@@ -88,7 +88,7 @@ function fit(p, o) {
 const matches = (p, o) => (!p.country || o.country === p.country) && (!p.industry || o.industry === p.industry) && !fit(p, o).no.length;
 
 class EuAgent {
-  constructor({ orders, fees, settings, now = Date.now }) { Object.assign(this, { orders, fees, settings, now }); this.enabled = true; }
+  constructor({ orders, fees, settings, now = Date.now, plain = null }) { Object.assign(this, { orders, fees, settings, now, plain }); this.enabled = true; }
   _face(user, persona) { return user ? "can_bo" : persona === "ctv" ? "ctv" : "lao_dong"; }
   /** "châu Âu", hoặc "châu Âu và nước khác" khi đang có đơn ngoài châu Âu. */
   _area() { return this.orders.wider() ? "châu Âu và nước khác" : "châu Âu"; }
@@ -101,9 +101,12 @@ class EuAgent {
     if (!raw) return { ...this._out(ctx, this._greet(face)), quick_replies: QUICK[face] };
     if (raw.length > limit) return this._out(ctx, `Tin nhắn dài quá ${limit.toLocaleString("vi-VN")} ký tự. Anh/chị rút gọn giúp tôi.`);
     const { text, hidden } = redact(raw), note = hidden && !user ? "Để an toàn, anh/chị không nên gửi số giấy tờ hay số điện thoại qua khung chat; tôi đã che đi.\n\n" : "";
+    const two = !user && this.plain && !classifyRisk(text).urgent ? this.plain.twoWays(text) : null;
+    if (two) { ctx.profile = { ...ctx.profile, ...this._read(text) }; return { ...this._out(ctx, note + two.say), quick_replies: two.choices }; }
     return this._out(ctx, note + this._answer(text, ctx));
   }
 
+  _read(text, extra = []) { const out = readProfile(text, this.now(), extra); return this.plain ? this.plain.addEu(text, out, { now: this.now() }) : out; }
   _hand(reason, o = null) { return { reason, order_id: o ? o.id : null, officer: o && o.officer ? o.officer.name : null, has_hotline: hotlines(this.settings.all()).length > 0 }; }
   _out(ctx, reply) { return { face: ctx.face, reply, mode: "luat", orders: ctx.orders, staff_orders: ctx.staff, draft: ctx.draft, handoff: ctx.handoff, sources: [], proposals: [], context: { profile: ctx.profile, focus_id: ctx.orders.length === 1 ? ctx.orders[0].id : ctx.orders.length ? null : ctx.focus } }; }
 
@@ -118,7 +121,7 @@ class EuAgent {
       if (/(gap can bo|gap nguoi|noi chuyen voi|lien he|goi (?:cho|lai)|so dien thoai|xin so)/.test(s)) { const o = open.find(x => x.id === ctx.focus); ctx.handoff = this._hand("yeu_cau_gap_nguoi", o); return HANDOFF.yeu_cau_gap_nguoi; }
     } else { const r = this._staff(s, ctx); if (r) return r; }
 
-    const said = readProfile(text, this.now(), [...new Set(open.map(o => o.country).filter(c => c && !COUNTRY_KEYS[c]))]), named = this._named(s, live, said), order = named || (said.country || said.industry ? null : live.find(o => o.id === ctx.focus)) || null;
+    const said = this._read(text, [...new Set(open.map(o => o.country).filter(c => c && !COUNTRY_KEYS[c]))]), named = this._named(s, live, said), order = named || (said.country || said.industry ? null : live.find(o => o.id === ctx.focus)) || null;
     const person = Object.keys(said).some(k => !["country", "industry"].includes(k)); ctx.profile = { ...ctx.profile, ...said }; if (said.gender) delete ctx.profile.couple;
     if (order && order.closed_as === "Đã tuyển xong") return this._filled(order, open, ctx);
     if (/(soan (?:tin|bai)|viet (?:tin|bai)|tin dang|bai dang|gui (?:cho )?(?:ctv|cong tac vien))/.test(s)) return this._draft(order || (open.length === 1 ? open[0] : null), open, ctx);

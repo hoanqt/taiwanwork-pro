@@ -530,7 +530,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
   else if (od) overtime_hours = Math.round((Number(od[1]) + Number(od[2] || od[1])) / 2 * (perMonth ? 1 : 24));
 
   const fast_visa = /(dong visa luon|day du giay to|bay ngay|bay nhanh)/.test(norm);
-  const urgent = fast_visa || /(tuyen gap|can gap|chot gap|gap gap|don gap|thi ngay)/.test(norm);
+  const said_urgent = /(tuyen gap|can gap|chot gap|gap gap|don gap|thi ngay)/.test(norm), urgent = fast_visa || said_urgent;
   const approval = raw.match(/\d{4}\s*[-–]\s*\d{3,6}\s*\/\s*QLLĐNN[-–A-ZĐ]*/iu);
   const deadline = findDate(norm, "(?<!thoi )\\b(?:han (?:nop|nhan|chot|cuoi|form|ho so|dang ky)|han|chot (?:form|ho so|don|danh sach)|nhan form|nop (?:form|ho so)|deadline)\\b", refTs);
   const interview_date = findDate(norm, "\\b(?:thi tuyen|so tuyen|phong van|pv|thi don|ngay thi|lich thi|thi(?! luc| giac| truong))\\b", refTs);
@@ -555,7 +555,7 @@ function parseOrder(rawText, { refTs = Date.now() } = {}) {
     overtime_hours: overtime_hours !== null && overtime_hours <= 200 ? overtime_hours : null,
     overtime_text: cut(overtime_text, 200), housing_text: cut(housing, 200), fee_text: cut(fee && say.punct(say.calm(fee)), 200), fee_internal: cut(feeInternal, 300), contract_text: cut(contract && say.term(contract), 100),
     interview_type: cut(how.text, 120), interview_date, deadline, approval_no: approval ? approval[0].replace(/\s+/g, "") : "",
-    fast_visa, urgent, requirements: cut(require, 600), summary: cut(summary, 1200),
+    fast_visa, urgent, fast_only: fast_visa && !said_urgent, requirements: cut(require, 600), summary: cut(summary, 1200),
     closed_notice, other_market: detectOtherMarket(norm, region)
   };
 }

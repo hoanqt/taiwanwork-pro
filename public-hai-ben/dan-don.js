@@ -40,7 +40,10 @@ async function findByPic(file, say, alive) {
   if (r.status === "error") throw new Error(r.note || "Không đọc được ảnh này. Anh/chị thử ảnh khác."); return alive() ? r : null;
 }
 /** Hộp chọn ảnh của máy: thư viện ảnh hoặc chụp mới. */
-function pickPic(done) { const i = Object.assign(document.createElement("input"), { type: "file", accept: "image/*" }); i.onchange = () => { if (i.files[0]) done(i.files[0]); }; i.click(); }
+function pickPic(done, camera = false) { const i = Object.assign(document.createElement("input"), { type: "file", accept: "image/*" }); if (camera) i.setAttribute("capture", "environment"); i.onchange = () => { if (i.files[0]) done(i.files[0]); }; i.click(); }
+
+/** Mở thẳng camera sau để chụp tờ rơi. Công tắc riêng flyer_camera, tắt tới khi chủ dự án duyệt câu trong chính sách và đo xong tốc độ đọc ảnh. */
+function snapFlyer() { dem("chup"); pickPic(f => runPaste({ file: f }), true); }
 
 // ===== Tấm "Tìm từ tin, ảnh có sẵn", mở từ ô tìm kiếm =====
 let DAN_TURN = 0;
@@ -48,7 +51,7 @@ function openPaste(what) {
   if (!$("dan-body").firstChild) {
     $("dan-body").innerHTML = `<p>Sao chép tin tuyển dụng hoặc ảnh đơn ở Zalo, Facebook rồi dán vào đây. Web tìm đúng đơn đó và cán bộ phụ trách.</p>
       <textarea id="dan-chu" class="input" rows="4" aria-label="Tin tuyển dụng" placeholder="Nhấn giữ vào đây rồi chọn Dán"></textarea>
-      <div class="dan-nut">${navigator.clipboard && navigator.clipboard.read ? `<button type="button" class="btn btn-vien" onclick="pasteNow()">${icon("i-chep", 20)}Dán</button>` : ""}<button type="button" class="btn btn-vien" onclick="pickPic(f=>runPaste({file:f}))">${icon("i-anh", 21)}Chọn ảnh</button><button type="button" class="btn btn-brand" onclick="runPaste({text:$('dan-chu').value})">Tìm đơn</button></div>
+      <div class="dan-nut">${navigator.clipboard && navigator.clipboard.read ? `<button type="button" class="btn btn-vien" onclick="pasteNow()">${icon("i-chep", 20)}Dán</button>` : ""}<button type="button" class="btn btn-vien" onclick="pickPic(f=>runPaste({file:f}))">${icon("i-anh", 21)}Chọn ảnh</button>${CAMERA_ON ? `<button type="button" class="btn btn-vien" onclick="snapFlyer()">${icon("i-anh", 21)}Chụp tờ rơi</button>` : ""}<button type="button" class="btn btn-brand" onclick="runPaste({text:$('dan-chu').value})">Tìm đơn</button></div>
       <div id="dan-kq" aria-live="polite"></div><p class="nho-chu">Ảnh chỉ dùng để đọc chữ, đọc xong web bỏ ngay, không lưu.</p>`;
     $("dan-chu").addEventListener("paste", e => { const f = picOf(e.clipboardData), t = e.clipboardData ? e.clipboardData.getData("text") : ""; if (f) { e.preventDefault(); runPaste({ file: f }); } else if (isPost(t) && !$("dan-chu").value.trim()) { e.preventDefault(); runPaste({ text: t }); } });
     for (const k of ["dragover", "drop"]) $("dan-sheet").addEventListener(k, e => { e.preventDefault(); const f = k === "drop" && picOf(e.dataTransfer); if (f) runPaste({ file: f }); });
