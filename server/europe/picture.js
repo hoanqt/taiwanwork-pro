@@ -43,6 +43,16 @@ function enlarge({ w, h, g }, k) {
   return { w: W, h: H, g: out };
 }
 
+/** Xoay thẳng ảnh chụp nghiêng. slope: độ dốc của dòng chữ, đi sang phải một điểm thì xuống bấy nhiêu điểm. */
+function straighten({ w, h, g }, slope) {
+  const out = new Uint8Array(w * h).fill(255), n = Math.hypot(1, slope), cos = 1 / n, sin = slope / n, cx = w / 2, cy = h / 2;
+  for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o++) {
+    const dx = x - cx, dy = y - cy, sx = dx * cos - dy * sin + cx, sy = dx * sin + dy * cos + cy, x0 = Math.floor(sx), y0 = Math.floor(sy); if (x0 < 0 || y0 < 0 || x0 + 1 >= w || y0 + 1 >= h) continue;
+    const fx = sx - x0, fy = sy - y0, k = y0 * w + x0; out[o] = (g[k] * (1 - fx) + g[k + 1] * fx) * (1 - fy) + (g[k + w] * (1 - fx) + g[k + w + 1] * fx) * fy;
+  }
+  return { w, h, g: out };
+}
+
 /** Phần của đoạn từ a tới b thật sự nhìn thấy nét kẻ. */
 const seen = (runs, a, b) => { const hit = new Uint8Array(Math.max(1, b - a)); for (const l of runs) for (let i = Math.max(l.a, a); i < Math.min(l.b, b); i++) hit[i - a] = 1; let n = 0; for (const x of hit) n += x; return n / hit.length; };
 
@@ -129,4 +139,4 @@ function crop({ w, h, g }, { x0, y0, x1, y1 }, tall = 44) {
   return enlarge(out, Math.max(1, Math.min(4, (tall * 1.6) / Math.min(H, 40))));
 }
 
-module.exports = { fromPng, fromBitmap, toPng, toPgm, enlarge, tablesOf, erase, crop };
+module.exports = { fromPng, fromBitmap, toPng, toPgm, enlarge, straighten, tablesOf, erase, crop };

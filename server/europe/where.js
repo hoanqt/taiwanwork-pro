@@ -15,7 +15,7 @@ const GO = LEAD(["đi", "sang", "tại", "ở", "nước", "thị trường", "x
 
 /** Tên nước châu Âu trùng với chữ thường thì phải xét cả dấu, chữ hoa và chữ đứng trước. */
 const ACCENTED = {
-  "Đức": /(?<!đạo |\p{L})(?:ĐỨC|Đức)(?!\p{L})/u, "Séc": /(?<!\p{L})(?:SÉC|Séc)(?!\p{L})/u, "Ý": /(?<!\p{L})(?:nước|đi|tại|sang|ở)\s+Ý(?!\p{L})/iu, "Pháp": /(?<!(?:tư|hợp|luật|biện|phương|giải) |\p{L})(?:PHÁP|Pháp)(?!\p{L}| lý| luật)/u, "Bỉ": /(?<!\p{L})(?:BỈ|Bỉ)(?!\p{L})/u,
+  "Đức": /(?<!đạo |\p{L})(?:ĐỨC|Đức)(?!\p{L})/u, "Séc": /(?<!\p{L})(?:SÉC|Séc)(?!\p{L})/u, "Ý": /(?<!\p{L})(?:nước|đi|tại|sang|ở)\s+Ý(?!\p{L})/iu, "Pháp": /(?<!(?:tư|hợp|luật|biện|phương|giải) |\p{L})(?:PHÁP|Pháp)(?!\p{L}| lý| luật)/u, "Bỉ": /(?<!\p{L})(?:BỈ|Bỉ)(?!\p{L})/u, "Síp": /(?<!\p{L})(?:SÍP|Síp)(?!\p{L})/u,
   Nga: /(?<!\p{L})(?:nước|đi|tại|sang|ở|thị trường|liên bang|LB)\s+Nga(?!\p{L})|^[^\p{L}]*NGA(?!\p{L})/imu, "Áo": /(?<!\p{L})(?:nước|đi|tại|sang|ở)\s+Áo(?!\p{L})/iu,
   Anh: new RegExp(`(?<!\\p{L})(?:${GO}\\s+(?:Anh(?!\\p{L}|\\s+\\p{Lu})|ANH(?!\\p{L}|\\s+(?:EM|CHỊ)))|Anh Quốc|ANH QUỐC)(?!\\p{L})`, "u"), Ireland: /(?<!\p{L})(?:Ireland|IRELAND|Ai[ -]?[Ll]en|AI LEN)(?!\p{L})/u
 };

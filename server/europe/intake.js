@@ -7,6 +7,7 @@ const { AppError } = require("../errors");
 const { SIDE, FIELDS, INTS, vnToday } = require("./orders");
 const { FileIntake, NOT_JOB, PAPER, nothing, known, KEEP_DAYS, DAY } = require("../file-intake");
 const { albums, nearMessages, HOLD_MS, MAX_SCAN_FILES, MAX_TRIES } = require("../group-files");
+const { healthOf } = require("../health");
 const { splitEu, parseEu, isTaiwan, personalPaper } = require("./parser");
 
 const WINDOWS = { new: "Từ lần quét trước", "24h": "24 giờ qua", "7d": "7 ngày qua", "30d": "30 ngày qua" }, DAYS = { "24h": 1, "7d": 7, "30d": 30 };
@@ -22,7 +23,7 @@ class EuIntake extends FileIntake {
 
   _groupName(f) { const g = f.group_id ? this.groups.byId(f.group_id) : null; return g ? g.name : ""; }
 
-  parts(text, { ocr = false, refTs }) { const { orders, common } = splitEu(String(text || "").slice(0, 200000)); return orders.map(part => ({ raw: common ? `${common}\n\n${part}` : part, values: known(parseEu(part, { refTs, common, ocr }).order, FIELDS, INTS) })); }
+  parts(text, { ocr = false, refTs }) { const { orders, common } = splitEu(String(text || "").slice(0, 200000)); return orders.map(part => ({ raw: common ? `${common}\n\n${part}` : part, values: known({ ...parseEu(part, { refTs, common, ocr }).order, health_text: healthOf(common ? `${common}\n${part}` : part) }, FIELDS, INTS) })); }
   /** from: xem EuOrderService.createRead. */
   read(actor, text, from, { ocr = false } = {}) {
     const stop = note => ({ ...nothing(note), final: true }), raw = String(text || "").slice(0, 200000); if (personalPaper(raw)) return stop(PAPER);

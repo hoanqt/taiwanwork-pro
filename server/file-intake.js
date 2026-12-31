@@ -15,7 +15,7 @@ const { personalPaper } = require("./europe/parser");
 const { GuestFiles, SHOWS } = require("./europe/guest-files");
 const { NO_LOCK } = require("./source-lock");
 
-const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", bmp: "image/bmp", pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", doc: "application/msword", txt: "text/plain; charset=utf-8" };
+const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", bmp: "image/bmp", pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", doc: "application/msword", xls: "application/vnd.ms-excel", txt: "text/plain; charset=utf-8" };
 /** Tên bảng chỉ lấy từ đây, không bao giờ từ bên ngoài. */
 const TABLES = { dai_loan: { files: "tw_files", links: "tw_order_files", orders: "orders" }, chau_au: { files: "eu_files", links: "eu_order_files", orders: "eu_orders" } };
 const DAY = 86400e3, MAX_WAITING = 40, KEEP_DAYS = 60, MAX_PER_ORDER = 20;
@@ -58,7 +58,7 @@ class FileIntake {
 
   // ---------- Tệp ----------
   _store(buf, row) {
-    const kind = kindOf(buf, row.name), at = this._iso(); fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const kind = kindOf(buf, row.name, this.reader.more), at = this._iso(); fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     const id = this.db.insert(this.T.files, { ...row, name: row.name || `Ảnh.${kind}`, kind, mime: MIME[kind], size: buf.length, sha: shaOf(buf), created_at: at, updated_at: at }), f = this._file(id);
     try { fs.writeFileSync(this._path(f), buf, { mode: 0o600 }); } catch (err) { this.db.run(`DELETE FROM ${this.T.files} WHERE id=?`, id); this.log("Lưu tệp lỗi:", err.message); throw new AppError(507, "Máy giữ web không lưu được tệp, có thể đã đầy bộ nhớ."); } return f;
   }

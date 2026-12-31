@@ -6,6 +6,7 @@ const { FileIntake, NOT_JOB, PAPER, nothing, known } = require("./file-intake");
 const { personalPaper } = require("./europe/parser");
 const { splitOrders, parseOrder, orderSignals, normalizeVi } = require("./parser");
 const { FIELDS, INTS } = require("./orders");
+const { healthOf } = require("./health");
 
 const MAX_ORDERS = 40;
 const HEADS = [/cong ty|nha may|chu su dung|\bcsd\b/, /cong viec|noi dung|nganh/, /so luong|\bsl\b|can tuyen/, /luong/, /tuoi/, /dia diem|dia chi|khu vuc|noi lam/, /gioi tinh/, /tang ca/, /phi\b/, /ma don|ma so|\bms\b/, /ghi chu|yeu cau/, /an o|ky tuc/];
@@ -36,7 +37,7 @@ class OrderIntake extends FileIntake {
   constructor(deps) { super({ ...deps, side: "dai_loan" }); }
 
   _split(raw) { const { text, rows } = unfold(raw), good = rows.filter(r => orderSignals(r) >= 2); return good.length ? good : splitOrders(text); }
-  parts(text, { refTs }) { return this._split(String(text || "").slice(0, 200000)).map(raw => ({ raw, values: known(parseOrder(raw, { refTs }), FIELDS, INTS) })); }
+  parts(text, { refTs }) { return this._split(String(text || "").slice(0, 200000)).map(raw => ({ raw, values: known({ ...parseOrder(raw, { refTs }), health_text: this.orders.more ? healthOf(raw) : "" }, FIELDS, INTS) })); }
   /** ocr: chữ lấy từ ảnh, đơn nào cũng nhắc so lại số. */
   read(actor, text, from, { ocr = false } = {}) {
     const raw = String(text || "").slice(0, 200000); if (personalPaper(raw)) return { ...nothing(PAPER), final: true };

@@ -33,8 +33,18 @@
 /* Nick Zalo của từng cán bộ (nick-can-bo.js) */
 .zk-t .nk-chu { margin: 4px 0 0; font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; } .nk-chu .link { padding: 2px 4px; }
 .nk-ds { display: grid; gap: 7px; margin: 10px 0 0; padding-left: 20px; line-height: 1.5; overflow-wrap: anywhere; } .nk-giu { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--brand-light); } .nk-giu p { margin: 0; } .nk-giu .nk-ds { margin: 6px 0 10px; }
+/* Độ đủ thông tin và bảng phí (do-du.js) */
+.dr-t .dd { display: block; margin-top: 2px; font-size: 13px; color: var(--text-muted); } .dr-t .dd.du { color: #047857; font-weight: 600; } p.dd { margin: 0 0 6px; } p.dd.du { color: #047857; font-weight: 600; }
+.dd-p h2 { margin: 0 0 4px; } .dd-p > p { margin: 4px 0 10px; line-height: 1.5; } .dd-p details { margin-top: 10px; } .dd-p td .link { padding: 0; text-align: left; }
+.dd-l { display: grid; margin: 0 0 10px; padding: 0; list-style: none; } .dd-l li { border-top: 1px solid var(--border); }
+.dd-r { display: grid; grid-template-columns: 130px minmax(60px, 1fr) 74px 130px; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .dd-r:hover:not(:disabled) { background: var(--surface-subtle); } .dd-r:disabled { cursor: default; }
+.dd-r b { text-align: right; font-variant-numeric: tabular-nums; } .dd-r em { font-style: normal; font-size: 13.5px; color: var(--brand); } .dd-r:disabled em { color: #047857; } .dd-b { display: block; height: 10px; border-radius: 999px; background: #e2e8f0; overflow: hidden; } .dd-b i { display: block; height: 100%; border-radius: 999px; background: var(--brand); }
+.dd-x { display: grid; gap: 9px; margin: 8px 0; padding-left: 18px; line-height: 1.45; overflow-wrap: anywhere; } #bp h2 { margin: 0 0 4px; } #bp h3 { margin: 16px 0 4px; font-size: 15.5px; } #bp > p { margin: 6px 0; line-height: 1.5; }
+.dd-f { margin: 0; padding: 0; list-style: none; } .dd-f li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 11px 0; border-top: 1px solid var(--border); line-height: 1.45; } .dd-f li > div:first-child { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 @media (min-width: 861px) { .tk-u .acts { flex-flow: row wrap; justify-content: flex-end; align-content: flex-start; max-width: 380px; } }
 @media (max-width: 860px) {
+  .dd-r { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 9px 2px; } .dd-r .dd-b { grid-row: 2; grid-column: 1; } .dd-r b { grid-row: 1; grid-column: 2; } .dd-r em { grid-row: 2; grid-column: 2; }
+  .dd-f .btn, .dd-f .link, #bp > p .btn { min-height: 44px; }
   .nk-chu .link { min-height: 40px; }
   .ph-b .btn { flex: 1 1 auto; justify-content: center; min-height: 44px; } .ph-ask { width: 100%; justify-content: center; }
   .tk-v > div { grid-template-columns: 1fr; } .ma6 .btn { width: 100%; justify-content: center; min-height: 46px; } .sw { min-height: 54px; } .head .row .btn { min-height: 42px; }

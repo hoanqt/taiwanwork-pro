@@ -31,6 +31,8 @@ const { roleRequest } = require("./role-request");
 const { SignIn } = require("./sign-in");
 const { StaffImport } = require("./staff-import");
 const { RequestService } = require("./requests");
+const { FeeRates } = require("./fee-rates");
+const { fillHealth } = require("./health");
 
 /** Mã thiết lập một lần, để người lạ không tạo được Super Admin đầu tiên. */
 class SetupCode {
@@ -62,20 +64,22 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   applyPending(path.join(config.dataDir, "cai-dat-cho.json"), settings, audit, log);
   const web = config.web, two = web.markets.includes("chau_au"), users = new UserService({ db, audit, markets: web.markets });
   const signIn = two ? new SignIn({ db, audit, users, secretKey }) : null, staffImport = two ? new StaffImport({ db, audit, users, signIn }) : null; // chỉ có ở web hai tab
-  const lock = new SourceLock({ db, settings, audit, on: two }), orders = new OrderService({ db, audit, settings, users, lock });
+  const lock = new SourceLock({ db, settings, audit, on: two }), orders = new OrderService({ db, audit, settings, users, lock, more: two });
   const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
   const euOrders = new EuOrderService({ db, audit, settings, users, lock }), euFees = new EuFeeService({ db, audit, users }), euAgent = new EuAgent({ orders: euOrders, fees: euFees, settings });
+  if (two) fillHealth({ db, settings, audit });
   const asks = two ? new RequestService({ db, audit, users, lock, orders: { dai_loan: orders, chau_au: euOrders }, secretKey }) : null; // yêu cầu phối hợp, chỉ có ở web hai tab
+  const feeRates = two ? new FeeRates({ db, audit, services: { dai_loan: orders, chau_au: euOrders } }) : null; // bảng phí báo cho khách, chỉ có ở web hai tab
   const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup, lock });
   const groups = new GroupService({ db, audit, orders, users }), euGroups = new GroupService({ db, audit, orders: euOrders, users, side: "chau_au" });
   if (two) { groups.other = euGroups; euGroups.other = groups; }
   if (!adapter) { const { ZcaAdapter } = require("./zalo/zca-adapter"); adapter = new ZcaAdapter(); }
   fs.rmSync(path.join(config.dataDir, "zalo-dang-noi.txt"), { force: true }); // dấu của bản mỗi web nối một Zalo riêng, nay không dùng
-  const zalo = new ZaloService({ db, settings, audit, groups, euGroups: two ? euGroups : null, adapter, secretKey, webName: web.name.toLowerCase(), onLog: log, onInfo: info, ...zaloOptions });
+  const zalo = new ZaloService({ db, settings, audit, groups, euGroups: two ? euGroups : null, adapter, secretKey, webName: web.name.toLowerCase(), oldExcel: two, onLog: log, onInfo: info, ...zaloOptions });
   groups.zalo = euGroups.zalo = zalo;
   const nickOwners = two ? new NickOwners({ db, audit, users, lock, groups: { dai_loan: groups, chau_au: euGroups }, zalo, log }) : null; zalo.owners = groups.owners = euGroups.owners = nickOwners; // nick của cán bộ nào, chỉ có ở web hai tab
   // Hai bên dùng chung một bộ đọc tệp: máy giữ web là điện thoại, đọc hai ảnh cùng lúc thì hết bộ nhớ.
-  const reader = new FileReader({ ocr, log }), intake = new OrderIntake({ db, audit, settings, users, orders, reader, dir: path.join(config.dataDir, "tep-dai-loan"), log });
+  const reader = new FileReader({ ocr, log, more: two }), intake = new OrderIntake({ db, audit, settings, users, orders, reader, dir: path.join(config.dataDir, "tep-dai-loan"), log });
   const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, intake, onLog: log, onInfo: info });
   scanner.rereadOrders(); groups.twins = () => [...orders.waitingTwins(), ...scanner.waitingTwins()].map(x => x.group_id);
   const euIntake = new EuIntake({ db, audit, settings, users, orders: euOrders, groups: euGroups, zalo, reader, dir: path.join(config.dataDir, "tep-chau-au"), log });
@@ -102,7 +106,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
     minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); } }
   };
   return {
-    config, db, audit, settings, users, signIn, staffImport, lock, asks, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
+    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
     /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
     link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },

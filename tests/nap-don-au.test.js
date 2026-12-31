@@ -202,3 +202,18 @@ test("Nhận bảng trong ảnh: nét chữ của tựa đề đứng thẳng h�
   const { tablesOf } = require("../server/europe/picture"), W = 900, H = 640, X = [40, 300, 860], ve = net => { const g = new Uint8Array(W * H).fill(255), o = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) g.fill(20, y * W + x0, y * W + x1 + 1); }; for (let y = 100; y <= 580; y += 60) o(X[0], y, X[2] + 1, y + 1); for (const x of X) o(x, 100, x + 1, 581); if (net) o(300, 46, 302, 78); return { w: W, h: H, g }; };
   for (const net of [false, true]) assert.deepEqual(tablesOf(ve(net)).map(t => [t.R, t.C, Math.round(t.y0 / 10)]), [[8, 2, 10]], net ? "có nét chữ phía trên" : "bảng trơn");
 });
+
+test("Bảng nhiều cột không kẻ ô trong ảnh: mỗi hàng một đơn; đoạn văn, thông báo hai cột vẫn đọc như cũ; web chính không dùng", async () => {
+  const { textFromBlocks } = require("../server/europe/ocr-layout"), { khoi, BANG, A } = require("./mau-don"), bang = BANG.find(b => b.kind === "anh" && b.side === A).rows, read = async (rows, wide, opt) => (await textFromBlocks([khoi(rows, opt)], [], null, wide ? { wide: true, sparse: khoi(rows, opt) } : {})).text;
+  const good = (await read(bang, true)).split("\n"); assert.equal(good.length, bang.length); assert.deepEqual(good.map(l => l.split("\t").length), bang.map(r => r.length)); assert.deepEqual(good[1].split("\t").slice(1, 4), ["Hungary", "Đóng gói thịt", "16 nam nữ"]); assert.equal(splitEu(good.join("\n")).orders.length, 4);
+  assert.doesNotMatch(await read(bang, false), /Hungary\tĐóng gói thịt\t/, "không bật thì như trước"); // Ô để trống giữa bảng không đẩy ô sau sang cột khác.
+  const hole = bang.map(r => [...r]); hole[2][6] = "-"; const h = (await read(hole, true)).split("\n")[2].split("\t"); assert.equal(h[7], "22/02/2027");
+  for (const rows of [[["Chủ sử dụng:", "Georgiou Maria"], ["Số lượng:", "3 người"], ["Độ tuổi:", "20 - 45"], ["Lương:", "920 EUR/tháng"], ["Chỗ ở:", "miễn phí"]], [["Công ty cần tuyển lao động đi làm việc tại Hy Lạp"], ["công việc chính là thu hoạch rau quả trong nhà kính"], ["lương mỗi tháng 920 EUR, chủ lo chỗ ở cho người lao động"], ["ai quan tâm thì gửi hồ sơ về văn phòng trước ngày 20"]]]) assert.equal(await read(rows, true), await read(rows, false));
+});
+
+test("Tệp Excel đời cũ .xls: chỉ web hai tab đọc; tệp hỏng, tệp lạ báo rõ", async t => {
+  const { BANG } = require("./mau-don"), file = BANG.find(b => b.file).file, more = new FileReader({ ocr, more: true }), cu = new FileReader({ ocr }); t.after(() => Promise.all([more.stop(), cu.stop()]));
+  const r = await more.read(file, "ds.xls"); assert.equal(r.kind, "xls"); assert.equal(r.text.split("\n").length, 6); assert.match(r.text, /Xưởng Tre Mẫu\tĐóng gói thực phẩm\t10 nữ/); await assert.rejects(cu.read(file, "ds.xls"), /xlsx/, "web chính vẫn nhắc lưu thành .xlsx");
+  const web = await more.read(Buffer.from("<html><meta charset=utf-8><table><tr><th>Nước</th><th>Công việc</th><th>Lương</th></tr><tr><td>Ba Lan</td><td>Thợ hàn</td><td>1.200 EUR</td></tr></table></html>"), "xuat.xls"); assert.match(web.text, /Ba Lan\tThợ hàn\t1\.200 EUR/); // nhiều phần mềm xuất ra .xls mà thật ra là trang web
+  for (const n of [600, 1500, 3000]) await assert.rejects(more.read(file.subarray(0, n), "cut.xls"), e => e.status >= 400 && e.status < 500); const bad = Buffer.from(file); bad.fill(0xff, 512, 1024); await assert.rejects(more.read(bad, "hong.xls"), e => e.status >= 400 && e.status < 500);
+});

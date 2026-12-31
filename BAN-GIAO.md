@@ -1,6 +1,6 @@
 # Bàn giao dự án "website XKLĐ"
 
-Cập nhật 31/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là hiện trạng và việc còn dở. Xong việc nào thì sửa lại tệp này.
+Cập nhật 01/01/2027. `AGENTS.md` là quy tắc cố định; tệp này là hiện trạng và việc còn dở. Xong việc nào thì sửa lại tệp này.
 
 ## Hiện trạng
 - Web thật có hai web tách riêng: web chính https://donhangxkld.dpdns.org và web hai tab https://donhangxkld.dpdns.org/hai-ben, trang quản trị của mỗi web thêm `/admin.html`. Xem mục Bên Châu Âu và link web hai tab.
@@ -94,7 +94,7 @@ Chủ dự án yêu cầu 26/12/2026: đơn châu Âu có tab riêng, phía cán
 - Cán bộ: đơn, khách, nhật ký của hai bên tách riêng; mục Đơn hàng có ghi chú gửi cộng tác viên và nút soạn tin; mục Quy trình đóng phí phải bấm Tôi đã đọc.
 - Nạp đơn (yêu cầu tối 26/12/2026): mục **Nạp đơn** nhận ảnh, PDF, Word, Excel bằng cách kéo thả, chọn tệp, dán ảnh hoặc dán chữ; khung Trợ lý AI cũng đính kèm được. Nhóm Zalo riêng của bên Châu Âu: quét chữ và tải ảnh, tệp trong nhóm về đọc. Trợ lý tách từng đơn, xếp nước, ngành, số lượng, độ tuổi, lương, giấy tờ hồ sơ; đơn nào cũng chờ người duyệt. Đơn có mục **Giấy tờ hồ sơ yêu cầu**, hiện cho khách, cộng tác viên và trợ lý dùng để trả lời.
   Đã thử với tệp mẫu tự làm và Zalo giả. Chưa thử: ảnh, tệp trong nhóm Zalo thật; thời gian đọc ảnh trên Mi 9T Pro; iPhone.
-  Chưa đọc được: bảng nhiều cột, mỗi hàng một đơn, nằm trong **ảnh** (dùng PDF, Excel hoặc Word), tệp `.xls` cũ (lưu lại thành `.xlsx`).
+  Từ 01/01/2027 web hai tab đọc được bảng nhiều cột, mỗi hàng một đơn, nằm trong **ảnh**, và tệp `.xls` cũ. Web chính thì chưa: dùng PDF, Word hoặc `.xlsx`.
 - Lúc mới lên chưa có đơn châu Âu nào. Mọi tài khoản đang có đều thuộc bên Đài Loan; Super Admin chọn bên cho cán bộ châu Âu và chọn một Quản lý web ở mục Tài khoản của web hai tab.
 - Quay về bản cũ sau khi đã có cán bộ châu Âu: bản cũ không biết hai bên nên các tài khoản đó sẽ thấy đơn Đài Loan. Khóa các tài khoản đó trước khi quay về.
 - Lần lên web đầu tiên điện thoại phải tải thêm thư viện đọc ảnh, PDF (khoảng 70 MB trên đĩa), nên chờ lâu hơn thường lệ. Đẩy nhánh thử trước để mục "Thử điện thoại Android" chạy.
@@ -240,6 +240,16 @@ Lần 4 trong loạt nâng cấp web hai tab. Chủ dự án chọn trên thẻ 
 - Tối đa 10 nick cho cả hai web, tính cả nick cán bộ tự nối.
 - Đã thử: `tests/nick-can-bo.test.js` đủ hai bên với Zalo giả, và trình duyệt khổ 320, 390, 1366. **Chưa thử:** nick Zalo thật, tài khoản thật, điện thoại thật; máy Mi 9T Pro giữ được bao nhiêu nick; Zalo có để ý nhiều nick chung một mạng không. Nên nối một nick phụ, theo dõi vài ngày rồi mới cấp quyền cho nhiều người.
 - Có vướng: tắt quyền Tự nối nick Zalo là người đó không thêm được gì nữa, nick và nhóm đã có vẫn chạy cho Super Admin quản lý.
+
+## Đơn đủ thông tin, bảng phí, đọc ảnh bảng và Excel cũ, web hai tab (01/01/2027)
+Lần 5 trong loạt nâng cấp web hai tab. Chủ dự án chọn trên thẻ lúc 23:52 ngày 31/12/2026: **"Chỉ phần bổ sung"**. Phần gốc của lần 5 (12 trạng thái đơn, ai xác minh, ngày xác minh, danh sách công ty, đầu mối) **chưa duyệt, chưa làm**. Web chính, trang khách, nick Zalo, Khóa nguồn đơn không đổi.
+- **Đủ mấy trên 7:** mỗi đơn ghi "Đủ 5/7, còn thiếu: phí, hạn nộp/lịch thi". Bảy thông tin: nước, nghề, lương, phí, tuổi, sức khỏe, hạn nộp hoặc lịch thi. Đơn thiếu vẫn đăng được. Trang Đơn hàng có hàng lọc "7 thông tin"; mở đơn thì bấm vào mục thiếu là tới ô đó; Tổng quan có bảng đếm, bấm là ra danh sách đơn thiếu. Người được xem mọi đơn thấy thêm bảng theo từng cán bộ.
+- **Ô Sức khỏe:** web tự gom từ tin (thị lực, mù màu, viêm gan B, hình xăm...). Đơn đã có được điền một lần khi lên bản này, có ghi nhật ký. Trợ lý dùng để trả lời; trang khách chưa có dòng riêng.
+- **Bảng phí:** Cài đặt → Bảng phí báo cho khách (chỉ người giữ Cài đặt). Đang **trống**, chờ chủ dự án đưa số. Có số rồi: Đơn hàng → chọn nhiều đơn → Điền theo bảng phí, xem trước, bấm Điền. Chỉ điền ô đang trống.
+- **Đọc thêm được:** ảnh chụp bảng nhiều đơn không kẻ ô, tệp Excel cũ `.xls`. Đơn vẫn vào Chờ duyệt.
+- **Đo:** 41 đơn mẫu tự đặt (23 tin chữ, 10 hàng trong hai tệp `.xls`, 8 hàng trong hai ảnh chụp bảng), 11 ô mỗi đơn: trước đúng 54%, sau đúng 99,8%. Tin chữ trước đây đã đọc gần đúng hết; phần tăng là nhờ 18 đơn trong bảng, trước đây không đọc ra đơn nào. Mẫu tự đặt, ảnh sạch, nên ngoài thực tế sẽ thấp hơn.
+- Sửa kèm: đơn Síp ghi "ĐƠN HÀNG SÍP" trước đây không ra tên nước. Trợ lý ở cả hai web hỏi "sức khỏe" thì trước đây trả lời nhầm là đơn nước khác.
+- Đã thử: `tests/don-chuan.test.js`, bộ đọc ảnh thật với ảnh tự vẽ, trình duyệt khổ 320, 390, 1366 cả hai web. **Chưa thử:** ảnh, tệp thật của công ty dạng bảng; tốc độ đọc ảnh bảng trên Mi 9T Pro (đọc thêm một lượt nên chậm hơn ảnh thường); điện thoại thật; tài khoản thật.
 
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).

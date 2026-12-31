@@ -8,6 +8,7 @@ const { can } = require("../permissions");
 const { REGIONS, INDUSTRIES } = require("../constants");
 const { splitOrders, normalizeVi } = require("../parser");
 const { TOPICS, getTopic, approvedTopics, wageWarning, payText, nt, dmy, vnDate } = require("./knowledge");
+const { standardOf } = require("../order-standard");
 const { cleanProfile, describe } = require("./nlu");
 const { explainMatch, searchWithRelax } = require("./match");
 
@@ -24,30 +25,31 @@ const PROFILE_SCHEMA = {
 
 const show = v => (v === null || v === undefined || v === "" ? "tin đơn chưa ghi" : v);
 function brief(o, now) {
+  const s = standardOf("dai_loan", o);
   return {
-    ma_don: o.code, ten: o.title, noi_lam: o.county || o.region || "tin đơn chưa ghi", nganh: show(o.industry), luong_co_ban: payText(o) || "tin đơn chưa ghi",
-    tong_thu_nhap: o.total_income_min_ntd ? `${nt(o.total_income_min_ntd)} – ${nt(o.total_income_max_ntd)}` : "tin đơn chưa ghi", gioi_tinh: show(o.gender), so_luong: show(o.total_slots),
-    tuoi: o.age_min || o.age_max ? `${o.age_min || "?"}–${o.age_max || "?"}` : "tin đơn chưa ghi", han_nop: o.deadline ? dmy(o.deadline) : "tin đơn chưa ghi", canh_bao_luong: wageWarning(o, now) || undefined
+    ma_don: o.code, ten: s.ten, noi_lam: show(s.noi_lam), nganh: show(s.nganh_nghe), luong_co_ban: payText(o) || "tin đơn chưa ghi",
+    tong_thu_nhap: o.total_income_min_ntd ? `${nt(o.total_income_min_ntd)} – ${nt(o.total_income_max_ntd)}` : "tin đơn chưa ghi", gioi_tinh: show(s.gioi_tinh), so_luong: show(s.so_luong),
+    tuoi: s.tuoi.tu || s.tuoi.den ? `${s.tuoi.tu || "?"}–${s.tuoi.den || "?"}` : "tin đơn chưa ghi", han_nop: s.han.nop ? dmy(s.han.nop) : "tin đơn chưa ghi", canh_bao_luong: wageWarning(o, now) || undefined
   };
 }
 
 /** Bài đăng cho CTV: chỉ dùng trường có thật trong đơn. */
 function composePost(o, channel, now) {
-  const L = [];
+  const L = [], s = standardOf("dai_loan", o);
   const add = (label, v) => { if (v) L.push(`${label}: ${v}`); };
   const place = [o.county, o.region].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(", ");
-  L.push(`${channel === "facebook" ? "TUYỂN LAO ĐỘNG ĐI ĐÀI LOAN" : "ĐƠN ĐÀI LOAN"} – ${o.code}`); L.push(o.title);
-  add("Nơi làm việc", place); add("Ngành", o.industry);
-  add("Số lượng", o.total_slots ? `${o.total_slots}${o.gender ? ` ${o.gender.toLowerCase()}` : ""}` : o.gender);
-  add("Tuổi", o.age_min && o.age_max ? `${o.age_min}–${o.age_max}` : o.age_max ? `đến ${o.age_max}` : o.age_min ? `từ ${o.age_min}` : "");
-  add("Lương cơ bản", !o.base_salary_ntd ? "" : o.salary_assumed ? `${nt(o.base_salary_ntd)}/tháng (tạm ghi, hỏi lại cán bộ)` : `${nt(o.base_salary_ntd)}/tháng (chưa gồm tăng ca)`);
+  L.push(`${channel === "facebook" ? "TUYỂN LAO ĐỘNG ĐI ĐÀI LOAN" : "ĐƠN ĐÀI LOAN"} – ${o.code}`); L.push(s.ten);
+  add("Nơi làm việc", place); add("Ngành", s.nganh_nghe);
+  add("Số lượng", s.so_luong ? `${s.so_luong}${s.gioi_tinh ? ` ${s.gioi_tinh.toLowerCase()}` : ""}` : s.gioi_tinh);
+  add("Tuổi", s.tuoi.tu && s.tuoi.den ? `${s.tuoi.tu}–${s.tuoi.den}` : s.tuoi.den ? `đến ${s.tuoi.den}` : s.tuoi.tu ? `từ ${s.tuoi.tu}` : "");
+  add("Lương cơ bản", !s.luong.tu ? "" : s.luong.tam_ghi ? `${nt(s.luong.tu)}/tháng (tạm ghi, hỏi lại cán bộ)` : `${nt(s.luong.tu)}/tháng (chưa gồm tăng ca)`);
   add("Tổng thu nhập ghi trong đơn", o.total_income_min_ntd ? `${nt(o.total_income_min_ntd)} – ${nt(o.total_income_max_ntd)}, tùy tăng ca thực tế` : "");
-  add("Tăng ca", o.overtime_text); add("Ăn ở", o.housing_text); add("Chi phí", o.fee_text);
-  add("Điều kiện", [o.accepts_tattoo === true && "nhận hình xăm", o.accepts_returnee === true && "nhận người đi về", o.couple_friendly === true && "nhận cặp vợ chồng", o.experience_required === false && "không cần kinh nghiệm"].filter(Boolean).join(", "));
-  add("Hình thức tuyển", o.interview_type); add("Hạn nộp hồ sơ", o.deadline ? dmy(o.deadline) : ""); add("Số phiếu chấp thuận", o.approval_no);
+  add("Tăng ca", s.tang_ca); add("Ăn ở", s.an_o); add("Chi phí", s.phi);
+  add("Điều kiện", [o.accepts_tattoo === true && "nhận hình xăm", o.accepts_returnee === true && "nhận người đi về", o.couple_friendly === true && "nhận cặp vợ chồng", o.experience_required === false && "không cần kinh nghiệm"].filter(Boolean).join(", ")); add("Sức khỏe", s.suc_khoe);
+  add("Hình thức tuyển", o.interview_type); add("Hạn nộp hồ sơ", s.han.nop ? dmy(s.han.nop) : ""); add("Số phiếu chấp thuận", s.so_phieu);
   L.push("Liên hệ: [điền tên và số điện thoại của bạn]");
   if (channel === "facebook") L.push("#xuatkhaulaodong #dailoan");
-  const missing = [!o.fee_text && "chi phí", !o.approval_no && "số phiếu chấp thuận", (!o.base_salary_ntd || o.salary_assumed) && "lương cơ bản", !o.deadline && "hạn nộp hồ sơ"].filter(Boolean);
+  const missing = [!s.phi && "chi phí", !s.so_phieu && "số phiếu chấp thuận", (!s.luong.tu || s.luong.tam_ghi) && "lương cơ bản", !s.han.nop && "hạn nộp hồ sơ"].filter(Boolean);
   return { text: L.join("\n"), missing, wage: wageWarning(o, now) };
 }
 
@@ -92,7 +94,7 @@ function buildTools({ orders, db, settings, users, now }) {
       schema: { type: "object", properties: { ma_don: { type: "string", description: "Ví dụ MS 0053 hoặc TW-00012" } }, required: ["ma_don"], additionalProperties: false },
       run({ ma_don }, ctx) {
         const o = need(ma_don); ctx.orders = [o]; ctx.focusId = o.id;
-        return { ...brief(o, now()), dia_diem: show(o.location_detail), tang_ca: show(o.overtime_text), an_o: show(o.housing_text), chi_phi: show(o.fee_text), hop_dong: show(o.contract_text), hinh_thuc_tuyen: show(o.interview_type), yeu_cau: show(o.requirements), cong_viec: show(o.summary), so_phieu_chap_thuan: show(o.approval_no), nha_may: show(o.company_name), don_vi_tuyen: supplierText(o, settings.all()), trang_thai: o.status === "closed" ? "đã ngừng tuyển" : "đang tuyển" };
+        return { ...brief(o, now()), dia_diem: show(o.location_detail), tang_ca: show(o.overtime_text), an_o: show(o.housing_text), chi_phi: show(o.fee_text), hop_dong: show(o.contract_text), hinh_thuc_tuyen: show(o.interview_type), yeu_cau: show(o.requirements), suc_khoe: o.health_text || undefined, cong_viec: show(o.summary), so_phieu_chap_thuan: show(o.approval_no), nha_may: show(o.company_name), don_vi_tuyen: supplierText(o, settings.all()), trang_thai: o.status === "closed" ? "đã ngừng tuyển" : "đang tuyển" };
       }
     },
     kiem_tra_phu_hop: {

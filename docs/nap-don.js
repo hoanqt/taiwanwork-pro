@@ -4,7 +4,7 @@
  */
 window.TWNapDon = T => {
   const { $, $$, esc, nf, when, may, opt, api, toast, dialog, confirmBox, badge, act, st, go, DON } = T;
-  const ACCEPT = "image/*,.pdf,.doc,.docx,.xlsx,.txt,.csv", MAX_MB = 20, SIDE_PX = 2600, KIND = { png: "Ảnh", jpg: "Ảnh", webp: "Ảnh", bmp: "Ảnh", pdf: "PDF", docx: "Word", doc: "Word", xlsx: "Excel", txt: "Chữ" };
+  const ACCEPT = `image/*,.pdf,.doc,.docx,.xlsx,${(window.TW_CONFIG || {}).xls ? ".xls," : ""}.txt,.csv`, MAX_MB = 20, SIDE_PX = 2600, KIND = { png: "Ảnh", jpg: "Ảnh", webp: "Ảnh", bmp: "Ảnh", pdf: "PDF", docx: "Word", doc: "Word", xlsx: "Excel", xls: "Excel", txt: "Chữ" };
   const base = () => DON.SIDES[T.side()].api;
   let tab = null, local = [], seq = 0, sending = Promise.resolve(), text = ""; const given = {};
   const size = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`), isPic = f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|heic|heif)$/i.test(f.name);

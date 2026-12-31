@@ -3,7 +3,7 @@
  * Chỉ tải từ tên miền của Zalo, qua https, không gửi kèm cookie: người trong nhóm gửi link lạ thì web không mở.
  */
 const HOSTS = ["zdn.vn", "zadn.vn", "dlfl.vn", "dlfl.me", "zalo.me", "zaloapp.com"];
-const READABLE = /^(?:jpe?g|png|webp|bmp|pdf|docx?|xlsx|txt)$/i, MAX_REDIRECTS = 3;
+const READABLE = /^(?:jpe?g|png|webp|bmp|pdf|docx?|xlsx?|txt)$/i, MAX_REDIRECTS = 3;
 
 function zaloUrl(raw) {
   let u; try { u = new URL(String(raw || "")); } catch { return null; }

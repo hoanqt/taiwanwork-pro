@@ -602,6 +602,16 @@ const MIGRATIONS = [
   `
   CREATE TABLE nick_owners (nick TEXT PRIMARY KEY, user_id TEXT NOT NULL DEFAULT '', locked_by TEXT NOT NULL DEFAULT '', off_for TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);
   CREATE INDEX idx_nick_owners_user ON nick_owners(user_id);
+  `,
+  // Ô Sức khỏe của đơn và bảng phí báo cho khách, chỉ web hai tab dùng (health.js, fee-rates.js). industry, contract trống là áp cho mọi ngành, mọi hợp đồng.
+  `
+  ALTER TABLE orders ADD COLUMN health_text TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_orders ADD COLUMN health_text TEXT NOT NULL DEFAULT '';
+  CREATE TABLE fee_rates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, side TEXT NOT NULL, country TEXT NOT NULL, industry TEXT NOT NULL DEFAULT '', contract TEXT NOT NULL DEFAULT '', fee_text TEXT NOT NULL, from_date TEXT NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '', updated_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_fee_rates_side ON fee_rates(side, country);
   `
 ];
 

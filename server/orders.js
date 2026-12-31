@@ -6,12 +6,14 @@ const { normalizeVi, stripContacts, parseOrder, isTradeFee, dropTradeFee } = req
 const { contentKey, similarity, companyKey } = require("./dedup");
 const { REQUIRED_CHOICES } = require("./settings");
 const { SourceService, words, searchText } = require("./sources");
-const { listPage } = require("./order-list");
+const { listPage, GAPS } = require("./order-list");
 const { SAME, isApart, apartKey, keepApart, assertCompared } = require("./duplicates");
 const { wageNote, wageWarning } = require("./agent/knowledge");
 const { NO_LOCK } = require("./source-lock");
+const { healthOf } = require("./health");
+const { INFO_GAPS, infoOf, infoKeys, infoStats } = require("./order-standard");
 
-const TEXT = { title: 140, company_name: 160, location_detail: 200, overtime_text: 200, housing_text: 200, fee_text: 200, contract_text: 100, interview_type: 120, approval_no: 60, requirements: 800, summary: 1500 };
+const TEXT = { title: 140, company_name: 160, location_detail: 200, overtime_text: 200, housing_text: 200, fee_text: 200, contract_text: 100, interview_type: 120, approval_no: 60, requirements: 800, summary: 1500, health_text: 400 };
 const INTS = {
   total_slots: [1, 500, "Số lượng"], age_min: [16, 65, "Tuổi từ"], age_max: [16, 65, "Tuổi đến"], height_male: [135, 200, "Chiều cao nam"], height_female: [135, 200, "Chiều cao nữ"],
   weight_male: [35, 120, "Cân nặng nam"], weight_female: [35, 120, "Cân nặng nữ"], base_salary_ntd: [10000, 150000, "Lương cơ bản"],
@@ -56,9 +58,10 @@ function cleanInput(data, { partial = false } = {}) {
 }
 
 class OrderService {
-  constructor({ db, audit, settings, users, lock = NO_LOCK, now = Date.now }) {
+  /** more: ô Sức khỏe và độ đủ thông tin của đơn, chỉ web hai tab bật. */
+  constructor({ db, audit, settings, users, lock = NO_LOCK, now = Date.now, more = false }) {
     this.sources = new SourceService({ db, lock });
-    Object.assign(this, { db, audit, settings, users, lock, now });
+    Object.assign(this, { db, audit, settings, users, lock, now, more });
   }
 
   byId(id) { return this.db.get("SELECT * FROM orders WHERE id=?", Number(id) || 0); }
@@ -138,6 +141,7 @@ class OrderService {
   insert(row) {
     const now = new Date(this.now()).toISOString();
     const o = this.fill(row);
+    if (this.more && o.health_text === undefined) o.health_text = healthOf(o.raw_text || o.requirements);
     if (!o.code) { o.code = this._nextCode(); o.code_auto = 1; }
     o.content_key = o.content_key || contentKey(o);
     if (!o.posted_at) o.posted_at = o.source === "zalo" && o.msg_ts ? new Date(o.msg_ts).toISOString() : now;
@@ -148,7 +152,7 @@ class OrderService {
   // ---------- Đọc tin dán tay ----------
   preview(text) {
     const o = parseOrder(text, { refTs: this.now() });
-    const row = this.fill({ ...cleanInput(o), code: o.code || "" });
+    const row = this.fill({ ...cleanInput(o), code: o.code || "", ...(this.more ? { health_text: healthOf(text) } : {}) });
     const sim = this.findSimilar(row);
     const same = this.findExact(contentKey({ ...row, raw_text: text }));
     return {
@@ -339,11 +343,13 @@ class OrderService {
     let rows = this.db.all("SELECT * FROM orders WHERE (?='' OR group_id=?) ORDER BY COALESCE(posted_at, created_at) DESC, id DESC", group, group).map(o => [o, this.sources.of(o, idx)]).filter(([o, s]) => this.sources.visible(o, { source, poster, importer, group }) && this.sources.match(s, { source, poster, importer }));
     if (find.length) rows = rows.filter(([o, s]) => { const text = normalizeVi(`${o.code} #${o.id} ${o.title} ${o.company_name} ${o.region} ${o.county} ${o.industry} ${this.lock.sees("dai_loan", o) ? `${o.group_name} ${o.sender_name} ${searchText(s)}` : ""} ${names.get(o.officer_id) || ""} ${o.summary}`); return find.every(w => text.includes(w)); });
     // Tin gốc chỉ gửi khi mở một đơn, danh sách không kèm để tải cho nhanh.
-    const { rows: shown, ...r } = listPage(rows, f, o => this._gaps(o, suppliers)); return { ...r, orders: shown.map(([o, s]) => { const { raw_text, ...v } = this.staffView(o, s, names, suppliers); return v; }) };
+    const { rows: shown, ...r } = listPage(rows, f, o => this._gaps(o, suppliers), { names: this.more ? { ...GAPS, ...INFO_GAPS } : GAPS }); return { ...r, orders: shown.map(([o, s]) => { const { raw_text, ...v } = this.staffView(o, s, names, suppliers); return v; }) };
   }
   _names() { return new Map(this.db.all("SELECT id, name FROM users").map(u => [u.id, u.name])); }
   /** Đơn còn cần bổ sung gì, theo GAPS ở server/order-list.js. */
-  _gaps(o, suppliers) { return [this.missingFields(o).length && "missing", !o.officer_id && "officer", !o.fee_text && !o.fee_internal && "fee", !o.supplier && !suppliers.get(o.group_id) && "supplier", o.status === "pending" && o.similar_order_id && "similar"].filter(Boolean); }
+  _gaps(o, suppliers) { return [this.missingFields(o).length && "missing", !o.officer_id && "officer", !o.fee_text && !o.fee_internal && "fee", !o.supplier && !suppliers.get(o.group_id) && "supplier", o.status === "pending" && o.similar_order_id && "similar", ...(this.more ? infoKeys("dai_loan", o) : [])].filter(Boolean); }
+  /** Độ đủ của các đơn đang đăng, chờ duyệt, cho trang Tổng quan. Đếm bằng đúng cách của bộ lọc trong danh sách. */
+  infoStats(who = null) { return infoStats("dai_loan", this.db.all("SELECT * FROM orders WHERE status IN ('published','pending')"), who); }
 
   /** Đơn vị tuyển: lựa chọn riêng của đơn trước, không có thì theo nhóm Zalo. Chuỗi rỗng là chưa ai xác nhận. */
   _suppliers() { return new Map(this.db.all("SELECT id, supplier FROM zalo_groups WHERE supplier<>''").map(g => [g.id, g.supplier])); }
@@ -352,7 +358,7 @@ class OrderService {
     const { content_key, pending_reasons_json, region, created_id, ...rest } = o;
     const sim = o.similar_order_id ? this.byId(o.similar_order_id) : null;
     return this.lock.view("dai_loan", o, {
-      ...rest, region, origin, officer_name: (o.officer_id && (names ? names.get(o.officer_id) : (this.users.byId(o.officer_id) || {}).name)) || "", supplier_group: suppliers.get(o.group_id) || "", fee_hidden: isTradeFee(o.fee_text), pending_reasons: JSON.parse(pending_reasons_json), missing: this.missingFields(o),
+      ...rest, region, origin, officer_name: (o.officer_id && (names ? names.get(o.officer_id) : (this.users.byId(o.officer_id) || {}).name)) || "", supplier_group: suppliers.get(o.group_id) || "", fee_hidden: isTradeFee(o.fee_text), pending_reasons: JSON.parse(pending_reasons_json), missing: this.missingFields(o), ...(this.more ? { info: infoOf("dai_loan", o) } : {}),
       similar: sim ? { id: sim.id, code: sim.code, title: sim.title, status: sim.status, score: o.similar_score, order: this.lock.fields("dai_loan", sim, comparable(sim)) } : null
     });
   }
@@ -360,7 +366,7 @@ class OrderService {
   // ---------- Trang công khai ----------
   /** Bản cho người chưa đăng nhập: không có mã đơn, kể cả khi mã nằm lẫn trong tên hay mô tả. */
   guestView(o) {
-    const { code, ...rest } = o, own = code && code.length >= 4 ? new RegExp(code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu") : null;
+    const { code, health_text, ...rest } = o, own = code && code.length >= 4 ? new RegExp(code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu") : null;
     const clean = t => { let s = String(t || ""); if (own) s = s.replace(own, " "); s = s.replace(CODE_IN_TEXT, "$1"); return s === t ? s : s.replace(/[^\S\n]{2,}/g, " ").replace(/^[\s–\-:.,•]+/, "").trim(); };
     return { ...rest, title: clean(o.title) || "Đơn hàng Đài Loan", summary: clean(o.summary), requirements: clean(o.requirements) };
   }
@@ -379,7 +385,7 @@ class OrderService {
       base_salary_ntd: o.base_salary_ntd, total_income_min_ntd: o.total_income_min_ntd, total_income_max_ntd: o.total_income_max_ntd, overtime_hours: o.overtime_hours,
       overtime_text: o.overtime_text, housing_text: o.housing_text, fee_text: isTradeFee(o.fee_text) ? "" : o.fee_text, contract_text: o.contract_text, interview_type: o.interview_type, interview_date: o.interview_date,
       deadline: o.deadline, approval_no: o.approval_no, is_low_fee: /phi (?:sieu |cuc )?thap|phi re|no phi|tra gop|ho tro (?:vay|phi)/.test(text), is_fast_flight: !!o.fast_visa,
-      requirements: dropTradeFee(o.requirements), summary: dropTradeFee(o.summary), officer: officers.get(o.officer_id) || null, published_at: o.published_at,
+      requirements: dropTradeFee(o.requirements), summary: dropTradeFee(o.summary), ...(this.more ? { health_text: dropTradeFee(o.health_text || "") } : {}), officer: officers.get(o.officer_id) || null, published_at: o.published_at,
       supplier: o.supplier || suppliers.get(o.group_id) || "", salary_assumed: !!o.salary_assumed, wage_note: wageNote(o, this.now()), pics: pics || []
     };
   }

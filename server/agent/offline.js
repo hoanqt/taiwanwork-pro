@@ -27,6 +27,7 @@ const TOPIC_RULES = [
   ["hinh_xam_tien_an", /(tien an|co an|di tu|xoa an)/]
 ];
 
+const HEALTH = /((?<!kham )suc khoe|can thi|bi can|mat can|thi luc|deo kinh|mu mau|viem gan|benh (?:gi|nen|tim|phoi)|di tat)/;
 const FIELD_RULES = [
   [/(an o|cho o|ky tuc|bao an|tien an)/, o => o.housing_text && `Ăn ở: ${o.housing_text}`, "chế độ ăn ở"],
   [/(phi|chi phi|bao nhieu tien)/, o => o.fee_text && `Chi phí ghi trong đơn: ${o.fee_text}`, "chi phí"],
@@ -37,6 +38,8 @@ const FIELD_RULES = [
   [/(han nop|han cuoi|khi nao het han|con nhan khong|con tuyen khong|con han|toi khi nao)/, o => (o.status === "closed" ? (o.closed_as === "Hết hạn" ? "Đơn này đã hết hạn" : "Đơn này đã ngừng tuyển") : `Đơn đang tuyển, ${o.deadline ? `hạn nộp hồ sơ ${dmy(o.deadline)}` : "tin chưa ghi hạn nộp hồ sơ"}`), "hạn nộp hồ sơ"],
   [/(phong van|thi tuyen|hinh thuc)/, o => (o.interview_type || o.interview_date) && `Hình thức tuyển: ${[o.interview_type, o.interview_date && dmy(o.interview_date)].filter(Boolean).join(", ")}`, "hình thức tuyển"],
   [/(xam)/, o => (o.accepts_tattoo === null ? null : o.accepts_tattoo ? "Đơn có nhận hình xăm" : "Đơn không nhận hình xăm"), "việc nhận hình xăm"],
+  // Ô Sức khỏe chỉ có ở web hai tab. Đơn không có ô này thì câu hỏi đi tiếp tới phần kiến thức đã duyệt như trước.
+  [HEALTH, o => `Yêu cầu sức khỏe ghi trong đơn: ${o.health_text}. Điều nào đơn chưa ghi thì hỏi lại cán bộ`, "yêu cầu sức khỏe", o => !!o.health_text],
   [/(o dau|cho nao|dia diem|khu vuc nao)/, o => (o.location_detail || o.county || o.region) && `Nơi làm việc: ${o.location_detail || o.county || o.region}`, "nơi làm việc"],
   [/(lam gi|cong viec|viec gi)/, o => several("Công việc", o.summary), "nội dung công việc"],
   [/(cong ty nao|nha may nao|don vi nao|xuong nao|chu nao|ai tuyen|(?:cong ty|nha may) (?:ten )?gi)/, (o, r) => [o.company_name && `Nhà máy / chủ sử dụng: ${o.company_name}`, `Đơn vị tuyển: ${r.don_vi_tuyen}`].filter(Boolean).join(". "), "nhà máy"],
@@ -115,7 +118,7 @@ function answer(message, ctx, tools) {
     return `Bài đăng cho đơn ${ref.order.code} ở khung bên dưới, chỉ dùng thông tin có trong đơn.${r.con_thieu.length ? ` Đơn chưa ghi ${list(r.con_thieu)}, nên hỏi cán bộ trước khi khách hỏi tới.` : ""}${r.canh_bao_luong ? ` Lưu ý: ${r.canh_bao_luong}` : ""}`;
   }
 
-  if (/(nhat ban|\b(?:o|di|don|sang) nhat\b(?! \w*dinh)|han quoc|chau au|hy lap|ba lan|hungary|duc\b|uc\b)/.test(s) && !/dai loan/.test(s) && /(di|don|xuat khau|lam viec)/.test(s)) {
+  if (/(nhat ban|\b(?:o|di|don|sang) nhat\b(?! \w*dinh)|han quoc|chau au|hy lap|ba lan|hungary|\bduc\b|\buc\b)/.test(s) && !/dai loan/.test(s) && /(di|don|xuat khau|lam viec)/.test(s)) {
     ctx.topic = "nuoc_khac"; call("chuyen_can_bo", { ly_do: "can_thong_tin" });
     return "Tôi chỉ có dữ liệu đơn Đài Loan. Với nước khác, anh/chị bấm nút liên hệ để hỏi cán bộ.";
   }
@@ -149,8 +152,8 @@ function answer(message, ctx, tools) {
     if (eligible) { ctx.profile = mergeProfile(ctx.profile, crit); return eligibility(call("kiem_tra_phu_hop", { ma_don: o.code, ho_so: ctx.profile }), o, ctx); }
   }
   const topic = TOPIC_RULES.find(([, re]) => re.test(s));
-  if (ref.order && !(topic && !ref.explicit)) {
-    const rules = FIELD_RULES.filter(([re]) => re.test(s)).slice(0, 3);
+  if (ref.order && !(topic && !ref.explicit && !(topic[0] === "suc_khoe" && ref.order.health_text && HEALTH.test(s)))) {
+    const rules = FIELD_RULES.filter(([re, , , when]) => re.test(s) && (!when || when(ref.order))).slice(0, 3);
     const newSearch = !ref.explicit && (Object.keys(crit.set).length > 0 || crit.clear.length > 0);
     if (rules.length && !newSearch && (ref.explicit || s.length < 60)) {
       const o = ref.order; ctx.focusId = o.id; ctx.orders = [o]; ctx.calls.push("xem_don");

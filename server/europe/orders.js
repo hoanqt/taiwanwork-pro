@@ -8,9 +8,11 @@ const { can } = require("../permissions");
 const { GENDERS, SUPPLIERS } = require("../constants");
 const { normalizeVi, stripContacts } = require("../parser");
 const { SourceService, searchText } = require("../sources");
-const { listPage, isFilled } = require("../order-list");
+const { listPage, isFilled, GAPS } = require("../order-list");
 const { SAME, isApart, apartKey, keepApart, assertCompared } = require("../duplicates");
 const { NO_LOCK } = require("../source-lock");
+const { healthOf } = require("../health");
+const { INFO_GAPS, standardOf, infoOf, infoKeys, infoStats } = require("../order-standard");
 const { INDUSTRIES, CURRENCIES, inEurope, countryName, moneyName } = require("./constants");
 
 const SIDE = "chau_au";
@@ -19,7 +21,7 @@ const FILLED = "Đánh dấu đã tuyển xong";
 /** Ô khách đọc được: số điện thoại và link lạ bị gỡ. */
 const TEXT = {
   title: 140, city: 120, employer: 160, salary_note: 400, hours_text: 200, overtime_text: 200, housing_text: 300, meal_text: 200, flight_text: 200, contract_text: 160, language_text: 160,
-  interview_type: 160, depart_text: 160, docs_text: 1500, fee_text: 300, approval_no: 80, requirements: 1500, summary: 2000, jobs_text: 3000, welfare_text: 1200, ctv_note: 6000
+  interview_type: 160, depart_text: 160, docs_text: 1500, fee_text: 300, approval_no: 80, requirements: 1500, summary: 2000, jobs_text: 3000, welfare_text: 1200, ctv_note: 6000, health_text: 400
 };
 const INTS = {
   total_slots: [1, 1000, "Số lượng"], age_min: [16, 65, "Tuổi từ"], age_max: [16, 65, "Tuổi đến"], height_male: [135, 200, "Chiều cao nam"], height_female: [135, 200, "Chiều cao nữ"], weight_male: [35, 120, "Cân nặng nam"], weight_female: [35, 120, "Cân nặng nữ"],
@@ -142,7 +144,7 @@ class EuOrderService {
   }
 
   create(actor, data) {
-    const o = cleanInput(data), publish = data.publish === true; this._check(o);
+    const o = cleanInput(data), publish = data.publish === true; this._check(o); if (o.health_text === undefined) o.health_text = healthOf(o.requirements);
     if (publish && !can(actor, "orders.publish")) throw new AppError(403, "Vai trò của bạn không được đăng đơn. Hãy lưu ở mục Chờ duyệt.");
     if (publish) { this._ready(o); this._compared({ ...o, source: "manual", created_id: actor.id }, data.compared === true); }
     try {
@@ -163,7 +165,7 @@ class EuOrderService {
     if (!p.title) { p.title = `Đơn hàng ${p.country || "châu Âu"}`; warnings.unshift("Tin không ghi công việc, tên đơn đang để tạm."); }
     // Số đọc ra nằm ngoài khoảng hợp lý thì bỏ trống và báo, không để cả đơn bị từ chối.
     for (const [k, [min, max, label]] of Object.entries(INTS)) if (p[k] !== null && p[k] !== undefined && (!Number.isInteger(p[k]) || p[k] < min || p[k] > max)) { warnings.push(`${label} đọc ra "${p[k]}" không hợp lý nên để trống.`); p[k] = null; }
-    const o = cleanInput({ ...p, officer_id: from.officer_id || null, supplier: from.supplier || "", source_name: from.source_name || "", source_officer: from.source_officer || "" }), raw = String(from.raw_text || "").slice(0, 20000);
+    const o = cleanInput({ ...p, officer_id: from.officer_id || null, supplier: from.supplier || "", source_name: from.source_name || "", source_officer: from.source_officer || "" }), raw = String(from.raw_text || "").slice(0, 20000); if (!o.health_text) o.health_text = healthOf(raw);
     // Trùng hẳn một đơn đang đăng mà đến từ nơi khác: vẫn để ở Chờ duyệt cho cán bộ so hai đơn rồi tự quyết định. Nhắc lại trong cùng nhóm thì thôi.
     const same = this._same(o, raw, from.together), twin = same && same.status === "published" && !(from.source === "zalo" && from.group_id && String(from.group_id) === same.group_id) && !this.db.all("SELECT read_json FROM eu_orders WHERE status='pending'").some(x => { const n = json(x.read_json).near, s = json(x.read_json).score; return n === same.id && s === 100; });
     if (same && !twin) return { result: "duplicate", order: same, reason: `Đã có đơn ${same.code}${same.status === "archived" ? ", đang lưu trữ" : isFilled(same) ? ", đã tuyển xong" : ""}` };
@@ -278,12 +280,14 @@ class EuOrderService {
     const names = new Map(this.db.all("SELECT id, name FROM users").map(u => [u.id, u.name])), idx = this.sources.index(), find = normalizeVi(q).split(/\s+/).filter(Boolean);
     let rows = this.db.all("SELECT * FROM eu_orders WHERE (?='' OR country=?) ORDER BY COALESCE(posted_at, created_at) DESC, id DESC", country, country).map(o => [o, this.sources.of(o, idx)]).filter(([o, s]) => this.sources.visible(o, { source, poster, importer }) && this.sources.match(s, { source, poster, importer }));
     if (find.length) rows = rows.filter(([o, s]) => { const t = normalizeVi(`${o.code} #${o.id} ${o.title} ${o.employer} ${o.country} ${o.city} ${o.industry} ${o.approval_no} ${this.lock.sees(SIDE, o) ? `${o.created_by} ${searchText(s)}` : ""} ${names.get(o.officer_id) || ""} ${o.ctv_note}`); return find.every(w => t.includes(w)); });
-    const { rows: shown, ...r } = listPage(rows, f, o => this._gaps(o), { split: true }), done = this._filledBy(shown.map(([o]) => o)); return { ...r, countries: this.countries(), orders: shown.map(([o, s]) => ({ ...this.staffView(o, names, s), group_name: this.lock.sees(SIDE, o) ? idx.groups.get(o.group_id)?.name || "" : "", ...(done.has(o.id) ? { filled: done.get(o.id) } : {}) })) };
+    const { rows: shown, ...r } = listPage(rows, f, o => this._gaps(o), { split: true, names: { ...GAPS, ...INFO_GAPS } }), done = this._filledBy(shown.map(([o]) => o)); return { ...r, countries: this.countries(), orders: shown.map(([o, s]) => ({ ...this.staffView(o, names, s), group_name: this.lock.sees(SIDE, o) ? idx.groups.get(o.group_id)?.name || "" : "", ...(done.has(o.id) ? { filled: done.get(o.id) } : {}) })) };
   }
-  _gaps(o) { return [this.missing(o).length && "missing", !o.officer_id && "officer", !o.fee_text && !o.fee_internal && !o.fee_plan_id && "fee", !o.supplier && "supplier", o.status === "pending" && json(o.read_json).near && "similar"].filter(Boolean); }
+  _gaps(o) { return [this.missing(o).length && "missing", !o.officer_id && "officer", !o.fee_text && !o.fee_internal && !o.fee_plan_id && "fee", !o.supplier && "supplier", o.status === "pending" && json(o.read_json).near && "similar", ...infoKeys(SIDE, o)].filter(Boolean); }
+  /** Độ đủ của các đơn đang đăng, chờ duyệt, cho trang Tổng quan. */
+  infoStats(who = null) { return infoStats(SIDE, this.db.all("SELECT * FROM eu_orders WHERE status IN ('published','pending')"), who); }
   staffView(o, names = null, origin = this.sources.of(o, this.sources.index())) {
     const { content_key, raw_text, read_json, created_id, ...rest } = o, read = o.status === "pending" ? json(read_json) : {}, near = read.near ? this.byId(read.near) : null, u = o.officer_id ? (names ? names.get(o.officer_id) : (this.users.byId(o.officer_id) || {}).name) : "";
-    return this.lock.view(SIDE, o, { ...rest, is_filled: isFilled(o), officer_name: u || "", missing: this.missing(o), advised: this.advised(o), pay: payText(o), docs: docItems(o), origin, source_label: SOURCES[o.source] || "", warnings: read.warnings || [], similar: near ? { id: near.id, code: near.code, title: near.title, status: near.status, is_filled: isFilled(near), score: read.score || null } : null });
+    return this.lock.view(SIDE, o, { ...rest, is_filled: isFilled(o), officer_name: u || "", missing: this.missing(o), info: infoOf(SIDE, o), advised: this.advised(o), pay: payText(o), docs: docItems(o), origin, source_label: SOURCES[o.source] || "", warnings: read.warnings || [], similar: near ? { id: near.id, code: near.code, title: near.title, status: near.status, is_filled: isFilled(near), score: read.score || null } : null });
   }
   /** Mở một đơn: thêm tin gốc và những dòng trợ lý chưa xếp được, để cán bộ so lại. */
   detail(o) { const done = this._filledBy([o]).get(o.id); return { ...this.staffView(o), ...(done ? { filled: done } : {}), ...(this.lock.sees(SIDE, o) ? { raw_text: o.raw_text, leftover: json(o.read_json).leftover || [] } : { raw_text: "", leftover: [] }) }; }
@@ -316,6 +320,8 @@ class EuOrderService {
     const cur = this.byId(data.id), at = this._iso(), next = cleanInput(Object.fromEntries(FIELDS.filter(k => data[k] !== undefined).map(k => [k, data[k]])), { partial: true });
     return this.publicView({ ...(cur || { id: 1, currency: "EUR" }), ...next, ...(cur && cur.status === "published" ? {} : { status: "published", closed_reason: "", published_at: at }) }, this.users.officersForOrders(SIDE), false, cur ? undefined : []);
   }
+  /** Dạng đơn chung của một đơn, chỉ trợ lý gọi. */
+  standardById(id) { return standardOf(SIDE, this.byId(id) || {}); }
   /** Ghi chú gửi cộng tác viên của đơn đang hiện với khách, chỉ trợ lý gọi. */
   noteOf(id) { const o = this.byId(id); return o && ["published", "closed"].includes(o.status) ? openEntries(o.ctv_note) : []; }
 
@@ -323,8 +329,10 @@ class EuOrderService {
   ctvMessage(o, { link = "", sender = "" } = {}) {
     const add = (k, v) => (v ? `${k}: ${v}` : null), have = new Set(noteEntries(o.ctv_note).map(e => normalizeVi(e.label)));
     const fact = (k, v) => (have.has(normalizeVi(k)) ? null : add(k, v));
+    // Điều kiện sức khỏe thường đã nằm trong Yêu cầu hay ghi chú, chỉ ghi thêm ý nào chưa có.
+    const told = normalizeVi(`${o.requirements || ""} ${o.ctv_note || ""}`), health = standardOf(SIDE, o).suc_khoe.split("; ").filter(x => x && !told.includes(normalizeVi(x))).join("; ");
     return [`ĐƠN ${String(o.country || "CHÂU ÂU").toUpperCase()}: ${o.title}`, add("Nơi làm việc", placeText(o)), add("Chủ sử dụng", o.employer), lines(o.jobs_text).length ? `Các nghề tuyển:\n${lines(o.jobs_text).map(x => `- ${x}`).join("\n")}` : null, add("Tuyển", [o.total_slots && `${o.total_slots} người`, o.gender].filter(Boolean).join(", ")), add("Điều kiện", [ageText(o), bodyText(o)].filter(Boolean).join("; ")),
-      add("Lương", [payText(o), payNote(o)].filter(Boolean).join(", ")), lines(o.requirements).length ? `Yêu cầu:${lines(o.requirements).length > 1 ? `\n${lines(o.requirements).map(x => `- ${x}`).join("\n")}` : ` ${o.requirements}`}` : null, fact("Ngoại ngữ", o.language_text), fact("Hợp đồng", o.contract_text), fact("Giờ làm", o.hours_text), fact("Làm thêm", o.overtime_text), fact("Chỗ ở", o.housing_text), fact("Ăn uống", o.meal_text), fact("Vé máy bay", o.flight_text), fact("Quyền lợi khác", lines(o.welfare_text).join("; ")), fact("Hình thức tuyển", o.interview_type), fact("Dự kiến bay", o.depart_text), add("Hạn nộp hồ sơ", dmy(o.deadline)), add("Số phiếu của Cục", o.approval_no),
+      add("Lương", [payText(o), payNote(o)].filter(Boolean).join(", ")), lines(o.requirements).length ? `Yêu cầu:${lines(o.requirements).length > 1 ? `\n${lines(o.requirements).map(x => `- ${x}`).join("\n")}` : ` ${o.requirements}`}` : null, fact("Sức khỏe", health), fact("Ngoại ngữ", o.language_text), fact("Hợp đồng", o.contract_text), fact("Giờ làm", o.hours_text), fact("Làm thêm", o.overtime_text), fact("Chỗ ở", o.housing_text), fact("Ăn uống", o.meal_text), fact("Vé máy bay", o.flight_text), fact("Quyền lợi khác", lines(o.welfare_text).join("; ")), fact("Hình thức tuyển", o.interview_type), fact("Dự kiến bay", o.depart_text), add("Hạn nộp hồ sơ", dmy(o.deadline)), add("Số phiếu của Cục", o.approval_no),
       docItems(o).length ? `\nGIẤY TỜ HỒ SƠ YÊU CẦU\n${docItems(o).map((d, i) => `${i + 1}. ${d}`).join("\n")}` : null, o.ctv_note ? `\nLƯU Ý KHI TƯ VẤN\n${o.ctv_note}` : null, link ? `\nXem đơn: ${link}` : null, sender ? `Cán bộ: ${sender}` : null].filter(Boolean).join("\n");
   }
 }

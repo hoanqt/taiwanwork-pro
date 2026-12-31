@@ -3,6 +3,7 @@
  * Thông báo tuyển dụng thường là bảng hai cột chụp hơi nghiêng: máy đọc hay trả tên mục và nội dung thành hai dòng rời nhau.
  * Ở đây kéo thẳng lại theo độ nghiêng, ghép tên mục với nội dung cùng hàng, và nối phần nội dung bị xuống dòng về đúng mục của nó. Hai cột cách nhau bằng dấu tab.
  */
+const { openTables, looksWide, glued, unglue, fixHeads, nameColumns } = require("./ocr-columns");
 const mid = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
 const letters = t => (String(t).match(/[\p{L}\p{N}]/gu) || []).length;
 
@@ -88,14 +89,15 @@ const inBox = (w, b) => { const x = (w.x0 + w.x1) / 2, y = (w.y0 + w.y1) / 2; re
 const rawWords = blocks => (blocks || []).flatMap(b => (b.paragraphs || []).flatMap(p => (p.lines || []).flatMap(l => (l.words || []).map(w => ({ t: String(w.text || "").trim(), c: w.confidence, ...w.bbox }))))).filter(w => w.t);
 const ONE = /^[|¦lI!1]{1,2}$/;
 /** Chữ trong một ô. Dòng ngắn rồi xuống dòng viết hoa hay có gạch đầu dòng là ý mới, còn lại là câu dài bị gấp dòng. */
-function cellText(words, box, slope) {
+function cellText(words, box, slope, wide = false) {
   if (words.length && words.every(w => ONE.test(w.t)) && words.length <= 2) return "1";
   const good = words.map(w => ({ ...w, t: /^[—–]$/.test(w.t) ? "-" : w.t.replace(/^[|¦\[\]{}“”"'`_—¬]+|[|¦\[\]{}“”"`_—¬]+$/gu, "") })).filter(w => (letters(w.t) && !(w.c < 40 && letters(w.t) < 2 && words.length > 1 && !/\d/.test(w.t)) && !(w.c < 25 && letters(w.t) < 3)) || /^[-–•+*&/(),.:~≈]$/.test(w.t)); if (!good.some(w => letters(w.t))) return "";
-  const { rows } = rowsOf(good, slope), wide = box.x1 - box.x0; let out = "", end = 0;
+  const { rows } = rowsOf(good, slope), size = box.x1 - box.x0; let out = "", end = 0;
+  if (wide && rows.length > 1 && rows.every(r => r.words.length === 1)) return rows.map(r => r.words[0].t).join(" "); // cột hẹp gấp từng chữ: "Đài" xuống dòng "Nam"
   for (const r of rows) {
     const t = r.segs.map(s => s.t).join(" ").trim(); if (!letters(t)) continue; const last = r.segs[r.segs.length - 1];
     if (!out) out = t; else out += (/^[-–•+*]\s*\p{L}/u.test(t) || (/^[\p{Lu}\d]/u.test(t) && end < 0.72 && !/^\p{Lu}{2,}/u.test(t))) && !/[-–/,(:]$/.test(out) ? `; ${t}` : ` ${t}`;
-    end = (last.x1 - box.x0) / wide;
+    end = (last.x1 - box.x0) / size;
   }
   return out.replace(/^[=~≈^z]\s?(?=\d)/, "").trim();
 }
@@ -106,27 +108,36 @@ const clear = words => { let n = 0, s = 0; for (const w of words) { const k = Ma
  * Các ô của bảng, mỗi ô lấy lượt đọc rõ hơn. Ô nào vẫn mờ thì gọi again(ô) để đọc riêng.
  * Trả về các hàng, mỗi hàng là mảng chữ. Ô gộp nhiều hàng thì lặp lại ở từng hàng, vì "5,3 euro/giờ" ghi một lần là áp cho cả ba nghề.
  */
-async function gridOf(table, passes, slope, again) {
+async function gridOf(table, passes, slope, again, wide = false) {
   const rows = Array.from({ length: table.R }, () => Array(table.C).fill(""));
   for (const c of table.cells) {
     const reads = passes.map(p => p.filter(w => inBox(w, c))).map(ws => ({ ws, score: clear(ws), n: ws.reduce((s, w) => s + letters(w.t), 0) }));
     let best = reads.reduce((a, b) => (!a.n || (b.n && b.score > a.score + 2 && b.n >= a.n * 0.7) ? b : a));
-    if (again && (best.score < 72 || best.ws.some(w => w.c < 45 && letters(w.t) > 1) || !best.n)) { const ws = await again(c); if (ws && ws.length) { const n = ws.reduce((s, w) => s + letters(w.t), 0), score = clear(ws); if (n && (score > best.score + 3 || !best.n) && n >= best.n * 0.5) best = { ws, score, n }; } }
-    const text = best.n && best.score < 22 ? "" : cellText(best.ws, best.box || c, slope); for (let r = c.r; r < c.r + c.rows; r++) rows[r][c.c] = text;
+    const stuck = wide && best.n && glued(cellText(best.ws, best.box || c, slope, wide)); // chữ dính liền thì đọc riêng ô đó, dù máy thấy rõ
+    if (again && (stuck || best.score < 72 || best.ws.some(w => w.c < 45 && letters(w.t) > 1) || (!best.n && !table.open))) { const ws = await again(c); if (ws && ws.length) { const n = ws.reduce((s, w) => s + letters(w.t), 0), score = clear(ws); if (n && (score > best.score + 3 || !best.n || (stuck && score > 60 && ws.length > best.ws.length)) && n >= best.n * 0.5) best = { ws, score, n }; } }
+    const said = best.n && best.score < 22 ? "" : cellText(best.ws, best.box || c, slope, wide), text = wide ? unglue(said) : said; for (let r = c.r; r < c.r + c.rows; r++) rows[r][c.c] = text;
   }
-  return rows.filter(r => r.some(Boolean));
+  const kept = rows.filter(r => r.some(Boolean)); return wide ? nameColumns(kept.map((r, i) => (i < 3 ? fixHeads(r) : r))) : kept;
 }
 
-/** passes: kết quả blocks của từng lượt đọc, lượt đầu là chính. tables: khung các bảng tìm thấy trong ảnh, cùng tỉ lệ với chữ. */
-async function textFromBlocks(passes, tables = [], again = null) {
+/** wide: ảnh trông như có bảng nhiều cột; tilt: độ nghiêng của bảng đó, 0 khi thẳng. Bảng nghiêng thì chữ hàng này lẫn sang hàng kia, phải kéo thẳng ảnh rồi mới đọc. */
+function shapeOf(blocks) { const { words, slope } = wordsOf(blocks), wide = words.length >= 12 && looksWide(rowsOf(words, slope)); return { wide, tilt: wide && Math.abs(slope) > 0.006 ? slope : 0 }; }
+
+/** passes: kết quả blocks của từng lượt đọc, lượt đầu là chính. tables: khung các bảng tìm thấy trong ảnh, cùng tỉ lệ với chữ. wide: đọc cả bảng nhiều cột không kẻ ô (ocr-columns.js), chỉ web hai tab. sparse: lượt đọc từng cụm chữ rời, có khi ảnh trông như bảng nhiều cột. */
+async function textFromBlocks(passes, tables = [], again = null, { wide = false, sparse = null } = {}) {
   const [a, ...rest] = passes.map(wordsOf); let words = a.words; for (const r of rest) words = addMissed(words, r.words);
-  const slope = a.words.length >= 10 ? a.slope : (rest[0] || a).slope, good = words.filter(w => letters(w.t) >= 2), raw = tables.length ? passes.map(rawWords) : [], out = []; let left = words.filter(w => !tables.some(t => inBox(w, t)));
+  const slope = a.words.length >= 10 ? a.slope : (rest[0] || a).slope, good = words.filter(w => letters(w.t) >= 2), out = []; let left = words.filter(w => !tables.some(t => inBox(w, t)));
+  const raw = tables.length || sparse ? passes.map(rawWords) : []; let sharp = raw;
+  if (sparse) {
+    const loose = addMissed(wordsOf(sparse).words, words).filter(w => !tables.some(t => inBox(w, t))).map((w, id) => ({ ...w, id })), found = openTables(rowsOf(loose, slope), slope), line = w => (w.y0 + w.y1) / 2 - slope * ((w.x0 + w.x1) / 2);
+    left = left.filter(w => !found.some(t => line(w) > t.top && line(w) < t.low)); tables = [...tables, ...found].sort((x, y) => x.y0 - y.y0); sharp = [rawWords(sparse), ...raw];
+  }
   for (const t of tables) {
     const y = (t.y0 + t.y1) / 2, above = left.filter(w => (w.y0 + w.y1) / 2 < y); left = left.filter(w => !above.includes(w)); out.push(layout(above, slope));
-    out.push((await gridOf(t, raw, slope, again)).map(r => (r.filter(Boolean).length === 1 && t.C > 2 ? r.find(Boolean) : r.join("\t"))).join("\n"));
+    out.push((await gridOf(t, t.open ? sharp : raw, slope, again, !!wide)).map(r => (r.filter(Boolean).length === 1 && t.C > 2 ? r.find(Boolean) : r.join("\t"))).join("\n"));
   }
   out.push(layout(left, slope));
   return { text: out.filter(Boolean).join("\n"), words: good.length, confidence: good.length ? Math.round(good.reduce((s, w) => s + w.c, 0) / good.length) : 0 };
 }
 
-module.exports = { textFromBlocks, rawWords };
+module.exports = { textFromBlocks, rawWords, shapeOf };

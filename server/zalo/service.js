@@ -37,9 +37,9 @@ const SAME_MS = 2000, LIST_MS = 5 * 60e3, FRESH_MS = 60 * 60e3;
  * Nick đang đọc rớt, bị khóa hay bị loại bỏ thì nick kế tiếp có trong nhóm đọc thay ngay.
  */
 class ZaloService {
-  constructor({ db, settings, audit, groups, euGroups = null, adapter, secretKey, webName = "", sleep = ms => new Promise(r => setTimeout(r, ms)), pageDelayMs = 1200, maxPages = 20, retryMs, gapMs, onLog = () => {}, onInfo = () => {} }) {
+  constructor({ db, settings, audit, groups, euGroups = null, adapter, secretKey, webName = "", sleep = ms => new Promise(r => setTimeout(r, ms)), pageDelayMs = 1200, maxPages = 20, retryMs, gapMs, onLog = () => {}, onInfo = () => {}, oldExcel = false }) {
     this.sides = [groups, euGroups].filter(Boolean);
-    Object.assign(this, { db, settings, audit, groups, webName, sleep, pageDelayMs, maxPages, onLog, onInfo });
+    Object.assign(this, { db, settings, audit, groups, webName, sleep, pageDelayMs, maxPages, onLog, onInfo, oldExcel });
     // onKept: vừa lưu một tin mới của nhóm bên nào. onLive: vừa nối hoặc nối lại được một nick (true là nick mới). Phần tự lấy đơn (auto.js) dùng hai chỗ này.
     this.onKept = () => {}; this.onLive = () => {}; this.onPhoneDone = null; this.phone = { state: "idle" };
     /** Từng nick đang nối: có trong nhóm nào, nghe được bao nhiêu tin. */
@@ -180,6 +180,7 @@ class ZaloService {
     let own = null; const s = this.sides.find(x => (own = x.byZalo(m.group_id, nick)) && own.status === "active"); if (!s) return "";
     if (live) { const r = this._reader(s, own); if (r && r.id !== nick) return ""; }
     if (this._twice(s.T.messages, own.id, m, nick)) return "";
+    if (m.file && !this.oldExcel && /\.xls$/i.test(m.file.name)) m = { ...m, file: null }; // web chính không đọc tệp Excel đời cũ
     const f = { file_url: m.file ? m.file.url : "", file_name: m.file ? m.file.name : "", file_size: m.file ? m.file.size : null };
     const row = { group_id: own.id, msg_id: m.msg_id, ts: m.ts, sender_uid: m.sender_uid, sender_name: m.sender_name, kind: m.kind, text: m.text, received_at: new Date().toISOString(), nick, ...f }, cols = Object.keys(row);
     return this.db.run(`INSERT OR IGNORE INTO ${s.T.messages} (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`, ...Object.values(row)).changes > 0 ? s.side : "";

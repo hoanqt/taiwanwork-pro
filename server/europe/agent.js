@@ -21,9 +21,10 @@ const GREET = {
 };
 const QUICK = { lao_dong: ["Đơn nào đang tuyển?", "Hồ sơ cần gì?", "Bao lâu thì bay?"], ctv: ["Đơn nào đang tuyển?", "Hồ sơ cần gì?", "Bao lâu thì bay?"], can_bo: ["Đơn nào chờ duyệt?", "Đơn nào thiếu ghi chú?", "Quy trình đóng phí"] };
 
-/** Mỗi chủ đề: tên, câu khách hay hỏi, ô tương ứng trong đơn. Xếp theo thứ tự ưu tiên khi một câu chạm nhiều chủ đề. */
+const HEALTH = /((?<!kham )suc khoe|hinh xam|\bxam\b|can thi|bi can\b|mat can\b|thi luc|deo kinh|mu mau|viem gan|di tat|\bbenh\b)/;
+/** Mỗi chủ đề: tên, câu khách hay hỏi, ô tương ứng trong đơn; tham số thứ ba là dạng đơn chung (order-standard.js). Xếp theo thứ tự ưu tiên khi một câu chạm nhiều chủ đề. */
 const TOPICS = [
-  ["chi_phi", "Chi phí", /(chi phi|dong (?:tien|phi)|nop (?:tien|phi)|mat bao nhieu|het bao nhieu|\bphi\b|\bcoc\b|dat coc|ky quy|vay (?:von|tien|ngan hang))/, o => o.fee_text],
+  ["chi_phi", "Chi phí", /(chi phi|dong (?:tien|phi)|nop (?:tien|phi)|mat bao nhieu|het bao nhieu|\bphi\b|\bcoc\b|dat coc|ky quy|vay (?:von|tien|ngan hang))/, (_o, _c, s) => s.phi],
   ["ve_may_bay", "Vé máy bay", /(ve may bay|tien ve\b|\bve (?:luot|di|khu hoi)\b|chu (?:tra|lo) ve)/, o => o.flight_text],
   ["lam_them", "Làm thêm", /(lam them|tang ca|ngoai gio|lam ngoai|overtime)/, o => o.overtime_text],
   ["gio_lam", "Giờ làm", /(gio lam|may (?:tieng|gio)|bao nhieu (?:tieng|gio)|ngay nghi|nghi (?:may|cuoi tuan|chu nhat|le)|may (?:ngay|buoi) (?:mot |1 )?tuan)/, o => o.hours_text],
@@ -36,10 +37,11 @@ const TOPICS = [
   ["phong_van", "Hình thức tuyển", /(phong van|thi tuyen|xet (?:tuyen|ho so)|thi tay nghe|don hang thi)/, o => [o.interview_type, o.interview_date && `ngày ${dmy(o.interview_date)}`].filter(Boolean).join(", ")],
   ["so_phieu", "Pháp lý của đơn", /(so phieu|hop phap|giay phep|don (?:nay )?(?:co )?that|lua dao|uy tin|tin duoc khong|cuc quan ly)/, (o, c) => [o.approval_no && `số phiếu của Cục Quản lý lao động ngoài nước là ${o.approval_no}`, c.license_no && `công ty có giấy phép số ${c.license_no}`].filter(Boolean).join("; ")],
   ["kinh_nghiem", "Kinh nghiệm", /(kinh nghiem|tay nghe|biet nghe)/, o => (o.experience_required === true ? "cần có kinh nghiệm" : o.experience_required === false ? "không cần kinh nghiệm" : "")],
-  ["han_nop", "Hạn nộp hồ sơ", /(han nop|han cuoi|nop ho so den|con nhan)/, o => dmy(o.deadline)],
+  ["han_nop", "Hạn nộp hồ sơ", /(han nop|han cuoi|nop ho so den|con nhan)/, (_o, _c, s) => dmy(s.han.nop)],
   ["quyen_loi", "Quyền lợi", /(quyen loi|phuc loi|che do|bao hiem|nghi phep|xe dap|di lai|dua don)/, o => lines(o.welfare_text).join("; ")],
   ["so_luong", "Số lượng", /(tuyen may|bao nhieu nguoi|may nguoi|con (?:tuyen|cho|slot))/, o => [o.total_slots && `${o.total_slots} người`, o.gender].filter(Boolean).join(", ")],
   ["luong", "Lương", /(luong|thu nhap|\beuro?\b|mot thang (?:duoc )?bao nhieu|bao nhieu tien)/, o => (lines(o.jobs_text).length ? [`\n${list(lines(o.jobs_text))}\n`, payNote(o)].filter(Boolean).join("") : [payText(o), payNote(o)].filter(Boolean).join(", "))],
+  ["suc_khoe", "Sức khỏe", HEALTH, (_o, _c, s) => s.suc_khoe],
   ["dieu_kien", "Điều kiện", /(dieu kien|yeu cau|do tuoi|may tuoi|chieu cao|can nang|hinh xam|deo kinh|can thi|tien an|benh)/, o => [o.gender && `tuyển ${o.gender.toLowerCase()}`, ageText(o), bodyText(o), ...lines(o.requirements)].filter(Boolean).join("; ")],
   ["cong_viec", "Công việc", /(lam gi|lam (?:cong )?viec gi|cong viec|viec (?:nang|nhe|co)|nang khong|mo ta|lam nhung gi)/, o => (lines(o.jobs_text).length ? `\n${list(lines(o.jobs_text))}` : o.summary)],
   ["noi_lam", "Nơi làm", /(o nuoc nao|nuoc nao|thanh pho nao|noi lam|cho lam|dia diem|lam o dau)/, o => [placeText(o), o.employer && `chủ sử dụng ${o.employer}`].filter(Boolean).join(", ")]
@@ -159,10 +161,15 @@ class EuAgent {
     const ask = [...new Set(wordsOf(text))]; if (!ask.length) return [];
     return entries.map(e => { const h = new Set(wordsOf(`${e.label} ${e.text}`)), n = ask.filter(w => h.has(w)).length; return [n, e]; }).filter(([n]) => n >= 2 || (n && n / ask.length >= 0.5)).sort((a, b) => b[0] - a[0]).slice(0, 2).map(([, e]) => e);
   }
-  _facts(o, topics) { const c = companyInfo(this.settings.all()); return topics.slice(0, 3).map(([, name, , get]) => [name, String(get(o, c) || "").trim()]).filter(([, v]) => v).map(([k, v]) => `${k}: ${end(v)}`); }
+  _facts(o, topics, text = "") {
+    const c = companyInfo(this.settings.all()), std = this.orders.standardById(o.id);
+    // Hỏi riêng về sức khỏe mà đơn có ô Sức khỏe thì chỉ trả lời ô đó; đơn chưa có thì đọc cả ô Điều kiện như trước.
+    if (std.suc_khoe && topics.some(t => t[0] === "suc_khoe")) { const rest = fold(text).replace(new RegExp(HEALTH.source, "g"), " "), wide = TOPICS.find(t => t[0] === "dieu_kien"); if (!wide[2].test(rest)) topics = topics.filter(t => t !== wide); }
+    return topics.slice(0, 3).map(([, name, , get]) => [name, String(get(o, c, std) || "").trim()]).filter(([, v]) => v).map(([k, v]) => `${k}: ${end(v)}`);
+  }
 
   _about(o, text, topics, ctx) {
-    ctx.orders = [o]; const facts = this._facts(o, topics), notes = this._notes(o, text, topics), said = notes.map(e => `${e.label ? `${e.label}: ` : ""}${end(e.text)}`).filter(n => !facts.includes(n));
+    ctx.orders = [o]; const facts = this._facts(o, topics, text), notes = this._notes(o, text, topics), said = notes.map(e => `${e.label ? `${e.label}: ` : ""}${end(e.text)}`).filter(n => !facts.includes(n));
     if (!facts.length && !said.length) {
       if (!topics.length && wordsOf(text).length < 2) return `Đơn ${short(o)}, làm tại ${placeText(o)}. ${payText(o) ? `Lương ${payText(o)}. ` : ""}Anh/chị muốn hỏi phần nào: chỗ ở, giờ làm, hồ sơ, bao lâu thì bay?`;
       ctx.handoff = this._hand("can_thong_tin", o); return `Đơn ${short(o)} chưa ghi ${topics.length ? topics.map(t => t[1].toLowerCase()).slice(0, 2).join(", ") : "phần này"}, nên tôi không đoán. Anh/chị hỏi cán bộ${o.officer ? ` ${o.officer.name}` : ""} giúp.`;
@@ -189,7 +196,7 @@ class EuAgent {
   _across(open, text, topics, said, ctx) {
     const rows = [], seen = new Map();
     for (const o of open.filter(x => (!said.country || x.country === said.country) && (!said.industry || x.industry === said.industry))) {
-      const facts = this._facts(o, topics), notes = facts.length ? [] : this._notes(o, text, topics).map(e => `${e.label ? `${e.label}: ` : ""}${end(e.text)}`), t = [...facts, ...notes].join(" "); if (!t) continue;
+      const facts = this._facts(o, topics, text), notes = facts.length ? [] : this._notes(o, text, topics).map(e => `${e.label ? `${e.label}: ` : ""}${end(e.text)}`), t = [...facts, ...notes].join(" "); if (!t) continue;
       if (seen.has(t)) seen.get(t).push(o); else { seen.set(t, [o]); rows.push(t); }
     }
     if (!rows.length) return "";
