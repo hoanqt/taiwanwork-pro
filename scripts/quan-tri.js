@@ -28,7 +28,7 @@ async function resetPassword(config, phone) {
     const u = db.get("SELECT id,name,phone FROM users WHERE phone=?", String(phone || "").replace(/\D/g, ""));
     if (!u) throw new Error("Không có tài khoản nào dùng số điện thoại này.");
     const pw = tempPassword(); await users.resetPassword(ACTOR, u.id, pw);
-    db.run("UPDATE users SET status='active' WHERE id=?", u.id);
+    db.run("UPDATE users SET status='active' WHERE id=?", u.id); db.run("DELETE FROM user_codes WHERE user_id=?", u.id); // mất điện thoại giữ mã 6 số thì cũng vào lại được bằng công cụ này
     return `Mật khẩu tạm của ${u.name}: ${pw}\nĐăng nhập bằng mật khẩu này, hệ thống sẽ yêu cầu đổi ngay. Nếu trước đó nhập sai nhiều lần, hãy khởi động lại web rồi đăng nhập.`;
   } finally { db.close(); }
 }

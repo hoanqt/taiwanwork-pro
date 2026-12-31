@@ -576,6 +576,19 @@ const MIGRATIONS = [
     WHERE source<>'zalo' AND created_by<>'' AND (SELECT COUNT(*) FROM users u WHERE u.name=orders.created_by)=1 AND EXISTS (SELECT 1 FROM users u WHERE u.name=orders.created_by AND u.created_at<=orders.created_at);
   UPDATE eu_orders SET created_id=(SELECT MIN(id) FROM users u WHERE u.name=eu_orders.created_by AND u.created_at<=eu_orders.created_at)
     WHERE source<>'zalo' AND created_by<>'' AND (SELECT COUNT(*) FROM users u WHERE u.name=eu_orders.created_by)=1 AND EXISTS (SELECT 1 FROM users u WHERE u.name=eu_orders.created_by AND u.created_at<=eu_orders.created_at);
+  `,
+  // Tài khoản, quyền riêng, đăng nhập của web hai tab (permissions.js, sign-in.js). duty: vai trò thêm mới, trống là dùng role. perms_json: các quyền khác mặc định của vai trò.
+  // sessions.device: máy đang giữ phiên đó; "cu" là phiên có từ trước bước này, coi là máy quen.
+  // user_links: link đặt mật khẩu, chỉ lưu mã băm. user_codes: mã 6 số, khóa bí mật có mã hóa. login_alerts: lần đăng nhập từ máy lạ, chờ Super Admin xem.
+  `
+  ALTER TABLE users ADD COLUMN duty TEXT NOT NULL DEFAULT '';
+  ALTER TABLE users ADD COLUMN perms_json TEXT NOT NULL DEFAULT '';
+  ALTER TABLE sessions ADD COLUMN device TEXT NOT NULL DEFAULT 'cu';
+  CREATE TABLE user_links (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_by TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+  CREATE TABLE user_devices (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, device TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, PRIMARY KEY (user_id, device));
+  CREATE TABLE login_alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, device TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '', answer TEXT NOT NULL DEFAULT '', done_by TEXT NOT NULL DEFAULT '', done_at TEXT);
+  CREATE INDEX idx_login_alerts_open ON login_alerts(answer, id);
+  CREATE TABLE user_codes (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, secret_enc TEXT NOT NULL, spare_json TEXT NOT NULL DEFAULT '[]', last_step INTEGER NOT NULL DEFAULT 0, on_at TEXT);
   `
 ];
 

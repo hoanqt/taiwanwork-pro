@@ -6,11 +6,20 @@ const ROLES = {
   viewer: "Chỉ xem"
 };
 
+/**
+ * Hai vai trò thêm ở web hai tab (nâng cấp lần 2, duyệt ngày 31/12/2026). Cột users.role giữ vai trò cũ ít quyền nhất, vai trò mới ghi ở users.duty,
+ * nên lỡ phải quay về bản cũ thì người đó chỉ còn quyền xem chứ không thừa quyền.
+ */
+const DUTIES = { web_admin: "Quản trị web", care: "Cán bộ chăm sóc" }, DUTY_BASE = "viewer";
+const ROLES_TWO = { super_admin: ROLES.super_admin, manager: ROLES.manager, web_admin: DUTIES.web_admin, recruiter: ROLES.recruiter, care: DUTIES.care, editor: ROLES.editor, viewer: ROLES.viewer };
+
 /** Quyền -> vai trò được phép. Vai trò không có tên ở đây thì bị từ chối. */
 const PERMISSIONS = {
   "users.manage": ["super_admin"],
   "zalo.connect": ["super_admin"],
-  "settings.manage": ["super_admin"],
+  "settings.manage": ["super_admin", "web_admin"],
+  /** Bật tắt khóa nguồn đơn, giao người cho đơn chưa có chủ. */
+  "lock.manage": ["super_admin"],
   "backup.manage": ["super_admin"],
   "system.manage": ["super_admin"],
   "groups.manage": ["super_admin", "manager"],
@@ -26,11 +35,12 @@ const PERMISSIONS = {
   "orders.archive": ["super_admin", "manager"],
   /** Sửa đơn đang đăng mà mình phụ trách. Đổi người phụ trách, đăng, lưu trữ vẫn là việc của quản lý và biên tập. */
   "orders.edit_own": ["recruiter"],
-  /** leads.own: thấy và chăm sóc khách của mình. leads.all: thấy mọi khách, chia khách, xóa theo yêu cầu, xuất Excel. */
-  "leads.own": ["super_admin", "manager", "recruiter"],
+  /** leads.own: thấy và chăm sóc khách của mình. leads.all: thấy mọi khách, chia khách, xóa theo yêu cầu. leads.export: tải danh sách khách ra Excel. */
+  "leads.own": ["super_admin", "manager", "recruiter", "care"],
   "leads.all": ["super_admin", "manager"],
+  "leads.export": ["super_admin", "manager"],
   /** insight.view: xem khách hỏi gì, số liệu ngày. insight.decide: duyệt hay bỏ đề xuất, vì duyệt là đổi lời trợ lý nói thay công ty. */
-  "insight.view": ["super_admin", "manager"],
+  "insight.view": ["super_admin", "manager", "web_admin"],
   "insight.decide": ["super_admin"],
   /** Quy trình đóng phí bên Châu Âu, chỉ nội bộ: mọi cán bộ bên Châu Âu đọc được, quản lý sửa. */
   "fees.view": ["super_admin", "manager", "recruiter", "editor", "viewer"],
@@ -45,13 +55,52 @@ const seesAll = u => !!u && (u.role === "super_admin" || u.market === "all");
 const inMarket = (u, market) => !!u && !!MARKETS[market] && (seesAll(u) || u.market === market);
 const marketsOf = u => Object.keys(MARKETS).filter(m => inMarket(u, m));
 
-function can(role, permission) {
-  const allowed = PERMISSIONS[permission];
-  return Array.isArray(allowed) && allowed.includes(role);
+/**
+ * Quyền Super Admin bật tắt được cho từng người ở web hai tab. needs: phải có quyền đó trước. see: quyền xem, còn lại là việc làm được. only: chỉ có ở một bên.
+ * Quyền không có trong bảng này chỉ thuộc Super Admin và không cấp cho ai được: tài khoản, khóa nguồn đơn, nick Zalo, sao lưu, máy chủ, duyệt đề xuất.
+ */
+const GRANTS = {
+  "orders.view": { group: "Đơn hàng", label: "Xem danh sách đơn trong trang quản trị", see: true },
+  "orders.create": { group: "Đơn hàng", label: "Nhập đơn mới", note: "gõ tay, dán tin, tải ảnh và tệp", needs: "orders.view" },
+  "orders.edit_unpublished": { group: "Đơn hàng", label: "Sửa đơn chờ duyệt", needs: "orders.view" },
+  "orders.edit_own": { group: "Đơn hàng", label: "Sửa đơn đang đăng do mình phụ trách", needs: "orders.edit_unpublished" },
+  "orders.edit_published": { group: "Đơn hàng", label: "Sửa đơn của mọi cán bộ", note: "kể cả đơn đang đăng", needs: "orders.edit_unpublished" },
+  "orders.publish": { group: "Đơn hàng", label: "Duyệt và đăng đơn", note: "muốn đăng đơn của người khác thì bật thêm Sửa đơn của mọi cán bộ", needs: "orders.edit_unpublished" },
+  "orders.fill": { group: "Đơn hàng", label: "Đánh dấu Đã tuyển xong", note: "đơn mình phụ trách", needs: "orders.view", only: "chau_au" },
+  "orders.archive": { group: "Đơn hàng", label: "Lưu trữ và khôi phục đơn", note: "đơn của người khác thì bật thêm Sửa đơn của mọi cán bộ", needs: "orders.view" },
+  "scan.view": { group: "Nhóm Zalo", label: "Xem nhóm Zalo và kết quả lấy đơn", see: true },
+  "scan.run": { group: "Nhóm Zalo", label: "Bấm lấy đơn từ nhóm Zalo", needs: "scan.view" },
+  "groups.manage": { group: "Nhóm Zalo", label: "Thêm, gỡ nhóm Zalo và giao người phụ trách", needs: "scan.view" },
+  "leads.own": { group: "Khách hàng", label: "Chăm sóc khách được giao" },
+  "leads.all": { group: "Khách hàng", label: "Quản lý mọi khách", note: "xem danh sách, chia khách, xóa theo yêu cầu của khách", needs: "leads.own" },
+  "leads.export": { group: "Khách hàng", label: "Tải danh sách khách ra Excel", needs: "leads.all" },
+  "insight.view": { group: "Báo cáo", label: "Xem Khách hỏi gì và số liệu", see: true, only: "dai_loan" },
+  "audit.view": { group: "Báo cáo", label: "Xem nhật ký hoạt động", note: "trong đó có tên, số điện thoại cán bộ cùng bên", see: true },
+  "fees.view": { group: "Quy trình đóng phí", label: "Đọc quy trình đóng phí", see: true, only: "chau_au" },
+  "fees.manage": { group: "Quy trình đóng phí", label: "Sửa quy trình đóng phí", needs: "fees.view", only: "chau_au" },
+  "settings.manage": { group: "Cài đặt", label: "Đổi cài đặt web", note: "liên hệ, thông tin công ty, tự đăng đơn, trợ lý; không gồm tài khoản, khóa nguồn đơn, sao lưu" }
+};
+/** Việc chỉ Super Admin làm được, để nói rõ trong phần xem trước. */
+const ADMIN_ONLY = "Tài khoản và quyền, khóa nguồn đơn, nick Zalo, sao lưu, máy chạy web, duyệt đề xuất";
+
+/** Vai trò đang dùng: vai trò mới (duty) nếu có, không thì vai trò cũ. */
+const roleOf = u => (u.duty && DUTIES[u.duty] ? u.duty : u.role);
+/** Các quyền bật, tắt riêng cho người này, khác với mặc định của vai trò. Super Admin luôn đủ quyền nên không có phần này. */
+function ownGrants(u) {
+  if (!u || !u.perms_json || u.role === "super_admin") return {};
+  try { return Object.fromEntries(Object.entries(JSON.parse(u.perms_json)).filter(([k, v]) => GRANTS[k] && typeof v === "boolean")); } catch { return {}; }
 }
 
-function permissionsOf(role) {
-  return Object.keys(PERMISSIONS).filter(p => can(role, p));
+/** who: một dòng trong bảng users, hay tên vai trò khi chỉ hỏi mặc định của vai trò. */
+function can(who, permission) {
+  const allowed = PERMISSIONS[permission]; if (!who || !Array.isArray(allowed)) return false;
+  if (typeof who === "string") return allowed.includes(who);
+  const own = GRANTS[permission] ? ownGrants(who)[permission] : undefined;
+  return own === undefined ? allowed.includes(roleOf(who)) : own;
 }
 
-module.exports = { ROLES, PERMISSIONS, MARKETS, can, permissionsOf, seesAll, inMarket, marketsOf };
+function permissionsOf(who) {
+  return Object.keys(PERMISSIONS).filter(p => can(who, p));
+}
+
+module.exports = { ROLES, ROLES_TWO, DUTIES, DUTY_BASE, PERMISSIONS, GRANTS, ADMIN_ONLY, MARKETS, can, roleOf, ownGrants, permissionsOf, seesAll, inMarket, marketsOf };

@@ -196,7 +196,7 @@ class OrderService {
     const o = this.fill(cleanInput(data));
     this._checkOfficer(o);
     const publish = data.publish === true;
-    if (publish && !can(actor.role, "orders.publish")) throw new AppError(403, "Vai trò của bạn không được đăng đơn. Hãy lưu ở mục Chờ duyệt.");
+    if (publish && !can(actor, "orders.publish")) throw new AppError(403, "Vai trò của bạn không được đăng đơn. Hãy lưu ở mục Chờ duyệt.");
     if (publish) { this._assertReady(o); this._compared({ ...o, source: "manual", created_id: actor.id }, data.compared === true); }
     try {
       return this.db.tx(() => {
@@ -228,8 +228,8 @@ class OrderService {
   /** Cán bộ tự sửa được đơn đang đăng mà mình phụ trách; khi đó trả về true. Mọi lần sửa đều có trong nhật ký. */
   assertCanEdit(actor, o) {
     if (o.status === "archived") throw new AppError(409, "Đơn đang lưu trữ. Hãy khôi phục trước khi sửa.");
-    const perm = o.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published", own = !can(actor.role, perm) && o.officer_id === actor.id && can(actor.role, "orders.edit_own");
-    if (!own && !can(actor.role, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng."); return own;
+    const perm = o.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published", own = !can(actor, perm) && o.officer_id === actor.id && can(actor, "orders.edit_own");
+    if (!own && !can(actor, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng."); return own;
   }
   /** Ghi nhật ký một việc làm với đơn mà không đổi ô nào. */
   note(actor, action, o, detail) { this.audit.write(actor, action, `${o.code} (#${o.id})`, null, detail ? { tep: detail } : null); }
@@ -280,6 +280,7 @@ class OrderService {
     return this.db.tx(() => {
       const o = this.byId(id);
       if (!o) throw new AppError(404, "Không tìm thấy đơn hàng.");
+      this.lock.guardEdit(actor, "dai_loan", o); // người được cấp riêng quyền đăng, lưu trữ thì vẫn không đụng tới đơn của cán bộ khác
       const now = new Date(this.now()).toISOString();
       const bad = () => new AppError(409, "Trạng thái đơn đã thay đổi, hãy tải lại trang.");
       let next, label;

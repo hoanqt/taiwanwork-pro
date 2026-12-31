@@ -143,7 +143,7 @@ class EuOrderService {
 
   create(actor, data) {
     const o = cleanInput(data), publish = data.publish === true; this._check(o);
-    if (publish && !can(actor.role, "orders.publish")) throw new AppError(403, "Vai trò của bạn không được đăng đơn. Hãy lưu ở mục Chờ duyệt.");
+    if (publish && !can(actor, "orders.publish")) throw new AppError(403, "Vai trò của bạn không được đăng đơn. Hãy lưu ở mục Chờ duyệt.");
     if (publish) { this._ready(o); this._compared({ ...o, source: "manual", created_id: actor.id }, data.compared === true); }
     try {
       return this.db.tx(() => {
@@ -212,8 +212,8 @@ class EuOrderService {
   /** Trả về true khi người này chỉ được sửa vì đơn do chính mình phụ trách. */
   assertCanEdit(actor, o) {
     if (o.status === "archived") throw new AppError(409, "Đơn đang lưu trữ. Hãy khôi phục trước khi sửa.");
-    const perm = o.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published", own = !can(actor.role, perm) && o.officer_id === actor.id && can(actor.role, "orders.edit_own");
-    if (!own && !can(actor.role, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng."); return own;
+    const perm = o.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published", own = !can(actor, perm) && o.officer_id === actor.id && can(actor, "orders.edit_own");
+    if (!own && !can(actor, perm)) throw new AppError(403, "Vai trò của bạn không được sửa đơn đã đăng."); return own;
   }
   /** Ghi nhật ký một việc làm với đơn mà không đổi ô nào. */
   note(actor, action, o, detail) { this._log(actor, action, o, null, detail ? { tep: detail } : null); }
@@ -249,13 +249,13 @@ class EuOrderService {
       const o = this._need(id), step = { publish: [["pending", "closed"], "published", "Đăng đơn"], close: [isFilled(o) ? [] : ["published", "closed"], "closed", FILLED], archive: [["published", "pending", "closed"], "archived", "Lưu trữ đơn"], restore: [["archived"], "pending", "Khôi phục đơn"] }[action];
       if (!step) throw new AppError(400, "Thao tác không hợp lệ."); if (!step[0].includes(o.status)) throw new AppError(409, "Trạng thái đơn đã thay đổi, hãy tải lại trang.");
       if (action === "close" && !this.canFill(actor, o)) throw new AppError(403, "Anh/chị chỉ đánh dấu tuyển xong được đơn mình phụ trách.", "FORBIDDEN");
-      if (action === "publish") { this._ready(o); if (o.status === "pending") this._compared(o, compared); } const now = this._iso();
+      this.lock.guardEdit(actor, SIDE, o); if (action === "publish") { this._ready(o); if (o.status === "pending") this._compared(o, compared); } const now = this._iso();
       try { this.db.update("eu_orders", { status: step[1], closed_reason: "", ...(action === "publish" ? { published_by: actor.name, published_at: now } : {}), version: o.version + 1, updated_at: now }, "id=?", o.id); } catch (err) { throw this._dup(err, o); }
       this._log(actor, step[2], o, { status: o.status }, { status: step[1] }); if (action === "publish" && this.guest) this.guest.ensure(o.id); return this.staffView(this.byId(o.id));
     });
   }
 
-  canFill(actor, o) { return can(actor.role, "orders.publish") || (can(actor.role, "orders.fill") && !!o.officer_id && o.officer_id === actor.id); }
+  canFill(actor, o) { return can(actor, "orders.publish") || (can(actor, "orders.fill") && !!o.officer_id && o.officer_id === actor.id); }
   /** Ai đánh dấu tuyển xong, lúc nào: lấy từ nhật ký. Trả về Map số đơn -> { by, at }. */
   _filledBy(list) {
     const want = new Set(list.filter(isFilled).map(o => o.id)), out = new Map(); if (!want.size) return out;

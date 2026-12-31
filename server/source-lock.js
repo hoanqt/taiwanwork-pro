@@ -67,7 +67,7 @@ class SourceLock {
   seesFile(side, f) { return this.all() || this.ownsFile(this._ctx.user, side, f); }
 
   /** Đơn đã có người khác phụ trách mà người này không có quyền sửa đơn của người khác. */
-  foreign(user, side, o) { return this.on && !!user && !can(user.role, "orders.edit_published") && !!this.owner(side, o) && !this.owns(user, side, o); }
+  foreign(user, side, o) { return this.on && !!user && !can(user, "orders.edit_published") && !!this.owner(side, o) && !this.owns(user, side, o); }
 
   /** Bản của một đơn dành cho người đang xem. Đơn của người khác chỉ còn thông tin tuyển dụng như khách thấy, kèm mã đơn. not_mine: chỉ xem, không sửa được. */
   view(side, o, v) {
@@ -98,17 +98,17 @@ class SourceLock {
    * nhân viên không sửa đơn chờ duyệt đã có người khác phụ trách, và không ai tự nhận đơn về mình trừ người được giao việc chia đơn.
    */
   guardEdit(actor, side, o, patch = null) {
-    if (!this.on || !actor) return; const mine = this.owns(actor, side, o), boss = can(actor.role, "groups.manage");
+    if (!this.on || !actor) return; const mine = this.owns(actor, side, o), boss = can(actor, "groups.manage");
     if (this.foreign(actor, side, o)) throw this._no("Đơn này do cán bộ khác phụ trách, anh/chị không sửa được.", side, this._ref(side, o), "OTHER_OWNER");
     if (!patch) return;
     if (patch.officer_id !== undefined && (patch.officer_id || null) !== (o.officer_id || null) && !mine) {
-      if (patch.officer_id === actor.id ? !boss || !this.all() : !can(actor.role, "orders.edit_published")) throw this._no("Không tự nhận được đơn chưa phải của mình. Nhờ Super Admin hoặc quản lý giao đơn.", side, this._ref(side, o), "NOT_YOURS");
+      if (patch.officer_id === actor.id ? !boss || !this.all() : !can(actor, "orders.edit_published")) throw this._no("Không tự nhận được đơn chưa phải của mình. Nhờ Super Admin hoặc quản lý giao đơn.", side, this._ref(side, o), "NOT_YOURS");
     }
     if (!this.sees(side, o) && SOURCE_FIELDS.some(k => patch[k] !== undefined)) throw this._no("Nguồn của đơn này thuộc cán bộ khác nên không sửa được.", side, this._ref(side, o));
   }
   /** Gỡ tệp khỏi đơn: người phụ trách đơn, người đã tải tệp đó lên, hoặc quản lý xem được nguồn. */
   guardDetach(actor, side, o, f) {
-    if (!this.on || this.owns(actor, side, o) || (f.user_id && f.user_id === actor.id && this.sees(side, o)) || (can(actor.role, "groups.manage") && this.sees(side, o))) return;
+    if (!this.on || this.owns(actor, side, o) || (f.user_id && f.user_id === actor.id && this.sees(side, o)) || (can(actor, "groups.manage") && this.sees(side, o))) return;
     throw this._no("Chỉ người phụ trách đơn, người đã tải tệp lên hoặc quản lý mới gỡ được tệp gốc.", side, this._ref(side, o), "OTHER_OWNER");
   }
   /** Quyết định về hai đơn trùng: phải thấy nguồn của cả hai. */
@@ -134,7 +134,7 @@ class SourceLock {
    * Chỉ giữ đối tượng có dạng đã biết là không lộ nguồn.
    */
   logRows(rows) {
-    if (this.all()) return rows; const ok = /\((?:Châu Âu )?#\d+\)$|^(?:Khách|Tệp) #\d+|^\d+ đơn |^TW-|^CA-/, about = /tài khoản|mật khẩu|đăng nhập|đăng xuất|vai trò|cài đặt|sao lưu|khách|quy trình/i;
+    if (this.all()) return rows; const ok = /\((?:Châu Âu )?#\d+\)$|^(?:Khách|Tệp) #\d+|^\d+ đơn |^TW-|^CA-/, about = /tài khoản|mật khẩu|đăng nhập|đăng xuất|vai trò|máy lạ|mã 6 số|mã dự phòng|cài đặt|sao lưu|khách|quy trình/i;
     const pick = v => (v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !SECRET.includes(k) && !["tep", "note", "reason", "summary", "requirements", "ctv_note"].includes(k))) : v);
     return rows.map(r => ({ ...r, target: ok.test(r.target) || about.test(r.action) ? r.target : r.target ? "(đã ẩn)" : "", before: pick(r.before), after: pick(r.after) }));
   }

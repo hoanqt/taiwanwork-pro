@@ -108,7 +108,7 @@ for (const side of Object.keys(SIDES)) {
     ok(await w.call("PATCH", `/admin/users/${w.u[A].id}`, { as: "sa", body: { status: "locked" } })); assert.equal((await w.call("GET", `${x.at}/files/${x.file.A}/content`, { as: A })).status, 401, "tài khoản bị khóa thì địa chỉ tệp cũ không mở được");
     // Không ai tự cấp quyền cho mình được.
     ok(await w.call("PATCH", "/auth/me", { as: x.as("C"), body: { see_sources: true, see_personal: true, bio: "x" } })); assert.doesNotMatch(JSON.stringify((await w.call("GET", `${x.at}/orders/${x.hand.B}`, { as: x.as("C") })).data), mark("B")); assert.equal((await w.call("PATCH", `/admin/users/${boss}`, { as: x.as("C"), body: { see_sources: true } })).status, 403);
-    assert.ok(ok(await w.call("GET", "/admin/audit", { as: "sa" })).rows.some(r => /Đổi quyền xem nguồn/.test(r.action)), "cấp, thu quyền có ghi nhật ký");
+    assert.ok(ok(await w.call("GET", "/admin/audit", { as: "sa" })).rows.some(r => /Đổi quyền/.test(r.action)), "cấp, thu quyền có ghi nhật ký");
   });
 }
 
@@ -139,7 +139,7 @@ test("Khung khóa nằm ngay dưới tựa đề của Tổng quan hai bên và 
   const read = f => fs.readFileSync(path.join(__dirname, "../public-hai-ben", f), "utf8"), admin = read("admin.js"), au = read("quan-ly-au.js");
   const page = (src, title) => src.split("\n").find(l => l.includes("m.innerHTML") && l.includes(`<h1>${title}</h1>`));
   assert.match(page(admin, "Tổng quan"), /<\/div>\$\{lockTop\(khoa\)\}/); assert.match(page(au, "Tổng quan"), /<\/div>\$\{T\.lockTop\(khoa\)\}/); assert.match(page(admin, "Cài đặt"), /<h1>Cài đặt<\/h1><\/div>\$\{lockTop\(khoa\)\}/);
-  assert.match(admin, /lockInfo = \(\) => \(meta\.lock && may\("settings\.manage"\)/, "chỉ người bật tắt được mới thấy khung"); assert.match(admin, /source_lock: !r\.on/);
+  assert.match(admin, /lockInfo = \(\) => \(meta\.lock && may\("lock\.manage"\)/, "chỉ người bật tắt được mới thấy khung"); assert.match(admin, /source_lock: !r\.on/);
 });
 
 test("Web chính không có khóa nguồn đơn: không công tắc, không quyền mới, cán bộ làm việc như trước", async t => {

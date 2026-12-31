@@ -213,7 +213,7 @@ class EuAgent {
     if (/(ghi chu)/.test(s) && /(thieu|chua co|chua ghi|nao)/.test(s)) return show([...all("published"), ...all("pending")].filter(o => !o.ctv_note), "chưa có ghi chú gửi cộng tác viên, trợ lý chưa trả lời kỹ được các đơn này", "Mọi đơn đều đã có ghi chú.");
     if (/(thieu (?:thong tin|gi)|chua du)/.test(s)) return show([...all("pending"), ...all("published")].filter(o => o.missing.length || o.advised.length), "còn thiếu thông tin", "Không có đơn nào thiếu thông tin.");
     if (/(sap het han|gan het han)/.test(s)) { const soon = new Date(this.now() + 7 * 864e5 + 7 * 3600e3).toISOString().slice(0, 10); return show(all("published").filter(o => o.deadline && o.deadline <= soon), "hết hạn nộp hồ sơ trong 7 ngày tới", "Không có đơn nào sắp hết hạn."); }
-    if (/(quy trinh|dong phi|dong tien|nop tien|thu phi|cac dot|may dot)/.test(s) && can(ctx.user.role, "fees.view")) {
+    if (/(quy trinh|dong phi|dong tien|nop tien|thu phi|cac dot|may dot)/.test(s) && can(ctx.user, "fees.view")) {
       const plans = this.fees.list(ctx.user), one = plans.filter(p => s.includes(normalizeVi(p.country || "~"))); const pick = one.length ? one : plans;
       if (!pick.length) return "Chưa có quy trình đóng phí nào. Quản lý thêm ở mục Quy trình đóng phí.";
       return pick.slice(0, 2).map(p => `${p.name}, ${p.updated_by} cập nhật:\n${list(p.steps.map(x => `${x.name}${x.when ? `, ${x.when}` : ""}: ${x.amount || "chưa nhập số tiền"}`))}`).join("\n\n") + "\n\nPhần này chỉ nội bộ, không chuyển cho khách.";

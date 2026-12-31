@@ -41,7 +41,7 @@ class FileIntake {
   read() { throw new Error("Chưa viết read()"); }
 
   /** Người nạp tự nhận đơn, trừ khi chọn người khác lúc nạp. */
-  _officer(actor) { return actor && can(actor.role, "leads.own") && this.users.officersForOrders(this.side).has(actor.id) ? actor.id : null; }
+  _officer(actor) { return actor && can(actor, "leads.own") && this.users.officersForOrders(this.side).has(actor.id) ? actor.id : null; }
   /** Nguồn và cán bộ chọn ngay lúc nạp, áp cho mọi đơn ra từ lần nạp đó. officer_id: "" là không giao cho ai. */
   meta(m = {}) {
     const out = { source_name: line(m.source_name, 160), source_officer: line(m.source_officer, 120) };
@@ -132,7 +132,7 @@ class FileIntake {
     this.working = this.lock.system(() => this._readUpload(ids)).catch(err => { this.log("Đọc tệp lỗi:", err.message); if (!this.closed) for (const id of ids) this._set(id, { status: "error", note: "Lỗi hệ thống khi đọc tệp này. Bấm Đọc lại." }); }).finally(() => { this.working = null; this._work(); });
   }
   async _readUpload(ids) {
-    const files = ids.map(id => this._file(id)), first = files[0], who = this.users.byId(first.user_id), actor = who && { id: who.id, name: who.name, role: who.role, market: this.side };
+    const files = ids.map(id => this._file(id)), first = files[0], who = this.users.byId(first.user_id), actor = who && { ...who, market: this.side };
     let m = {}; try { m = this.meta(JSON.parse(first.meta_json || "{}")); } catch { /* cán bộ được chọn vừa bị khóa thì để người nạp nhận */ }
     await this._files(actor, files, this._from(actor, m, { source: "file", by: first.created_by }), "");
   }

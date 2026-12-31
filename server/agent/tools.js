@@ -197,7 +197,7 @@ function buildTools({ orders, db, settings, users, now }) {
         for (const g of scan.nhom || []) if (g.trang_thai === "error" || g.trang_thai === "partial") add("cần làm", `Nhóm "${g.nhom}" quét lỗi: ${g.loi || "không rõ"}`, "scan");
         const quiet = db.all("SELECT id, name FROM zalo_groups g WHERE status='active' AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.group_id=g.id AND o.created_at>=?)", new Date(t - 7 * 86400e3).toISOString()).filter(g => seesGroup(g.id));
         if (quiet.length) add("nên xem", `${quiet.length} nhóm không có đơn mới trong 7 ngày: ${quiet.slice(0, 5).map(g => g.name).join(", ")}`, "groups");
-        if (can(ctx.user.role, "users.manage")) { const n = users.pendingApplications(); if (n) add("cần làm", `${n} hồ sơ đăng ký cán bộ chờ duyệt`, "users"); }
+        if (can(ctx.user, "users.manage")) { const n = users.pendingApplications(); if (n) add("cần làm", `${n} hồ sơ đăng ký cán bộ chờ duyệt`, "users"); }
         return { don_dang_tuyen: c.published, cho_duyet: c.pending, da_dong: c.closed, luu_tru: c.archived, lan_quet_gan_nhat: scan.chua_co ? "chưa có" : scan.tong, viec_can_xu_ly: tasks };
       }
     }
@@ -207,7 +207,7 @@ function buildTools({ orders, db, settings, users, now }) {
     const t = tools[name];
     if (!t || !t.faces.includes(face)) return false;
     if (STAFF.includes(face) && !user) return false;
-    return !t.perm || (!!user && can(user.role, t.perm));
+    return !t.perm || (!!user && can(user, t.perm));
   }
   return {
     list: (face, user) => Object.keys(tools).filter(n => allowed(n, face, user)).map(n => ({ name: n, description: tools[n].title, input_schema: tools[n].schema })),

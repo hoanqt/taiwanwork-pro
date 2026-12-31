@@ -16,7 +16,7 @@ class EuFeeService {
   _view(p, actor, staff) {
     const reads = new Map(this.db.all("SELECT * FROM eu_fee_reads WHERE plan_id=?", p.id).map(r => [r.user_id, r])), done = id => (reads.get(id) || {}).version === p.version;
     const { steps_json, archived, ...rest } = p;
-    return { ...rest, steps: JSON.parse(steps_json), read: done(actor.id), orders: this.db.get("SELECT COUNT(*) AS n FROM eu_orders WHERE fee_plan_id=? AND status IN ('published','pending')", p.id).n, ...(can(actor.role, "fees.manage") ? { readers: staff.map(u => ({ name: u.name, read: done(u.id) })) } : {}) };
+    return { ...rest, steps: JSON.parse(steps_json), read: done(actor.id), orders: this.db.get("SELECT COUNT(*) AS n FROM eu_orders WHERE fee_plan_id=? AND status IN ('published','pending')", p.id).n, ...(can(actor, "fees.manage") ? { readers: staff.map(u => ({ name: u.name, read: done(u.id) })) } : {}) };
   }
   list(actor) { const staff = this._staff(); return this.db.all("SELECT * FROM eu_fee_plans WHERE archived=0 ORDER BY updated_at DESC, id DESC").map(p => this._view(p, actor, staff)); }
   get(actor, id) { return this._view(this._need(id), actor, this._staff()); }

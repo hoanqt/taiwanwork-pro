@@ -93,7 +93,7 @@ class LeadService {
 
   /** Cán bộ phụ trách đơn nhận trước. Không có thì chia lần lượt cho người đang bật "Nhận khách". Không có ai thì để quản lý chia. */
   _choose(order, market) {
-    const fit = u => u && u.status === "active" && can(u.role, "leads.own") && inMarket(u, market);
+    const fit = u => u && u.status === "active" && can(u, "leads.own") && inMarket(u, market);
     const own = order && order.officer_id ? this.users.byId(order.officer_id) : null;
     const u = fit(own) ? own : this.db.all("SELECT * FROM users WHERE status='active' AND takes_leads=1 ORDER BY last_lead_at IS NOT NULL, last_lead_at, created_at, id").find(fit);
     if (!u) return null;
@@ -130,7 +130,7 @@ class LeadService {
   /** Chỉ khách của bên mình. Người thấy cả hai bên thì xem từng bên một (only). */
   _scope(actor, only = "") {
     const sides = marketsOf(actor).filter(m => !only || m === only), where = ["l.market IN (SELECT value FROM json_each(?))", [JSON.stringify(sides)]];
-    return can(actor.role, "leads.all") ? where : [`${where[0]} AND l.officer_id=?`, [...where[1], actor.id]];
+    return can(actor, "leads.all") ? where : [`${where[0]} AND l.officer_id=?`, [...where[1], actor.id]];
   }
   /** Khách của cán bộ khác: khóa nguồn đơn đang bật thì quản lý phải được cấp quyền Xem dữ liệu cá nhân mới thấy tên, số. Khách chưa có người chăm sóc thì vẫn thấy để chia. */
   _private(l, actor, names) { return !this.lock.seesPeople(actor) && !!l.officer_id && l.officer_id !== actor.id && this._works(names.get(l.officer_id), l); }
@@ -171,7 +171,7 @@ class LeadService {
     if (text) rows = rows.filter(l => (digits.length >= 3 && open(l) && this._open(l.phone_enc).endsWith(digits)) || (open(l) && this._open(l.name_enc).toLowerCase().includes(text)) || l.order_title.toLowerCase().includes(text) || String(l.id) === text.replace(/^#/, ""));
     // Việc cần gọi: ai tới hạn trước đứng trước.
     if (["todo", "late", "new", "appointment"].includes(status)) rows.sort((x, y) => String(x.due_at || "9").localeCompare(String(y.due_at || "9")));
-    return { total: rows.length, page, size, counts, now, statuses: STATUS, can_all: can(actor.role, "leads.all"), form_open: formOpen(this.settings.all()), leads: rows.slice((page - 1) * size, page * size).map(l => this._view(l, actor, names)), ...(can(actor.role, "leads.all") ? { report: this.report(30, market ? [market].filter(m => inMarket(actor, m)) : marketsOf(actor)) } : {}) };
+    return { total: rows.length, page, size, counts, now, statuses: STATUS, can_all: can(actor, "leads.all"), form_open: formOpen(this.settings.all()), leads: rows.slice((page - 1) * size, page * size).map(l => this._view(l, actor, names)), ...(can(actor, "leads.all") ? { report: this.report(30, market ? [market].filter(m => inMarket(actor, m)) : marketsOf(actor)) } : {}) };
   }
 
   get(actor, id) {
@@ -195,9 +195,9 @@ class LeadService {
       }
       if (!l.first_call_at && (patch.no_answer === true || (next.status && !["new", "stopped"].includes(next.status)))) next.first_call_at = now;
       if (patch.officer_id !== undefined && (patch.officer_id || null) !== l.officer_id) {
-        if (!can(actor.role, "leads.all")) throw new AppError(403, "Chỉ quản lý được chuyển khách cho người khác.", "FORBIDDEN");
+        if (!can(actor, "leads.all")) throw new AppError(403, "Chỉ quản lý được chuyển khách cho người khác.", "FORBIDDEN");
         const u = patch.officer_id ? this.users.byId(patch.officer_id) : null;
-        if (patch.officer_id && (!this._works(u, l) || !can(u.role, "leads.own"))) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách.");
+        if (patch.officer_id && (!this._works(u, l) || !can(u, "leads.own"))) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách.");
         next.officer_id = u ? u.id : null; log.push(u ? `Chuyển cho ${u.name}` : "Bỏ người phụ trách");
       }
       if (patch.want_news !== undefined && !!patch.want_news !== !!l.want_news) { if (patch.want_news) throw new AppError(400, "Chỉ khách mới tự đăng ký nhận đơn mới được."); next.want_news = 0; log.push("Khách không nhận tin đơn mới nữa"); }
@@ -233,8 +233,8 @@ class LeadService {
     return { days, ...sum(rows), officers: [...by].map(([id, list]) => ({ name: id ? names.get(id)?.name || "Tài khoản đã xóa" : "Chưa chia", ...sum(list) })).sort((a, b) => b.total - a.total) };
   }
   summary(actor, market = "") {
-    if (!can(actor.role, "leads.own")) return null;
-    const { counts } = this.list(actor, { size: 1, market }); return { todo: counts.todo, late: counts.late, expiring: counts.expiring, unassigned: can(actor.role, "leads.all") ? counts.unassigned : 0 };
+    if (!can(actor, "leads.own")) return null;
+    const { counts } = this.list(actor, { size: 1, market }); return { todo: counts.todo, late: counts.late, expiring: counts.expiring, unassigned: can(actor, "leads.all") ? counts.unassigned : 0 };
   }
 
   exportRows(actor, market = "") {

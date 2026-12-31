@@ -206,6 +206,18 @@ Lần 1 trong loạt nâng cấp web hai tab. Chủ dự án duyệt 18:28 ngày
 - Đã thử: `tests/khoa-nguon.test.js` với ba cán bộ, đủ hai bên, và trình duyệt khổ 390, 1366. **Chưa thử:** dữ liệu và tài khoản thật, vì phiên trên mây không đăng nhập được web thật.
 - Có vướng: tắt công tắc khóa là trở lại như trước.
 
+## Tài khoản, quyền riêng, nhật ký, web hai tab (31/12/2026)
+Lần 2 trong loạt nâng cấp web hai tab. Chủ dự án duyệt 21:27 ngày 31/12/2026, đủ năm việc dưới đây. Web chính, đơn hàng, khách, kết nối Zalo không đổi; tài khoản đang có giữ đúng quyền cũ (`tests/quyen-cu.json` là bảng quyền trước khi nâng cấp, có ca thử so lại).
+- **Quyền riêng từng người:** Tài khoản → Quyền: bật, tắt từng việc. Bấm Xem trước là thấy người đó được thêm gì, mất gì, xem được gì, làm được gì; bấm Lưu mới có tác dụng, và có ngay cả khi người đó đang mở web. Quản lý tài khoản, khóa nguồn đơn, nick Zalo, sao lưu, máy chạy web, duyệt đề xuất thì không cấp riêng được.
+- **Hai vai trò mới:** Quản trị web (đổi Cài đặt, xem Khách hỏi gì; không thấy đơn, khách, tài khoản, nguồn đơn) và Cán bộ chăm sóc (chỉ khách được giao). Năm vai trò cũ giữ nguyên.
+- **Nhập từ Excel:** Tài khoản → Nhập từ Excel, có tệp mẫu. Web cho xem lại từng dòng, dòng sai ghi rõ vì sao. Không tạo Super Admin bằng tệp, không ghi mật khẩu trong tệp.
+- **Link đặt mật khẩu:** dùng một lần, sống 72 giờ, tạo link mới thì link cũ hết tác dụng. Web chỉ hiện link một lần để cán bộ quản lý tự gửi, web không tự gửi đi đâu. Người quên mật khẩu cũng dùng được link này.
+- **Nhật ký** ghi thêm đăng nhập sai (không ghi số người lạ gõ), đăng xuất, đổi quyền trước và sau.
+- **Máy lạ:** máy đầu tiên của mỗi người thì web tự nhớ, từ máy thứ hai chưa gặp thì báo Super Admin ở Tổng quan và trang Tài khoản. Bấm Đúng người là nhớ máy đó; Không phải thì khóa tài khoản đó, nếu là của chính mình thì thoát mọi máy khác. Chỉ thấy khi mở trang quản trị, chưa có thông báo đẩy. Trình duyệt ẩn danh hay xóa dữ liệu trình duyệt thì tính là máy mới.
+- **Mã 6 số khi đăng nhập:** chỉ Super Admin, tắt sẵn, tự bật ở Tài khoản của tôi, cần một ứng dụng xác thực miễn phí trên điện thoại. Bật xong có 10 mã dự phòng. Mất điện thoại và hết mã: Super Admin khác tắt giúp ở trang Tài khoản, hoặc dùng `CUU-HO.bat` hay `scripts/quan-tri.js` đặt lại mật khẩu trên máy giữ web. Đang bật mã thì từ web chính sang phải đăng nhập lại.
+- Chưa chia phòng ban, vì chưa có danh sách phòng của công ty.
+- Đã thử: `tests/tai-khoan.test.js`, và trình duyệt khổ 320, 390, 1366. **Chưa thử:** tài khoản thật, ứng dụng xác thực thật, điện thoại thật, tệp Excel thật của công ty.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.

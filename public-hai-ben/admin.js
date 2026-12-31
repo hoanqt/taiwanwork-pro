@@ -35,9 +35,16 @@
       const e = new Error(d.error || "Máy chủ không phản hồi đúng."); Object.assign(e, { status: res.status, code: d.code, data: d });
       if (res.status === 401 && me) { me = null; store.set(""); stopTimer(); $("#dlg").close(); login("Phiên đăng nhập đã hết hạn hoặc tài khoản bị khóa."); }
       if (d.code === "MUST_CHANGE_PASSWORD") forcePassword();
+      if (d.code === "FORBIDDEN" && TK) rights();
       throw e;
     }
     return d;
+  }
+  /** Web hai tab cấp quyền riêng từng người: đang mở trang mà quyền vừa đổi thì vẽ lại menu theo quyền mới. */
+  let asked = 0;
+  async function rights() {
+    if (!me || Date.now() - asked < 10e3) return; asked = Date.now(); const r = await api("GET", "/auth/me").catch(() => null); if (!r || !me || String(r.user.permissions) === String(me.permissions)) return;
+    me = r.user; if (!$("#side")) return; drawSide(); toast("Quyền của anh/chị vừa được Super Admin thay đổi."); if (page !== "me" && !pageOf(page)) { $("#dlg").close(); go(home()); }
   }
   async function download(url, name) { const b = await api("GET", url, null, { blob: true }); const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
@@ -80,7 +87,7 @@
   async function enter(r) { store.set(r.token); me = r.user; if (me.must_change_password) return forcePassword(); await start(); }
   function login(note = "") {
     authForm({ title: "Đăng nhập quản trị", sub: `${CFG.ten ? `<strong>${esc(CFG.ten)}</strong>. ` : ""}Dùng số điện thoại và mật khẩu do công ty cấp.`, note, button: "Đăng nhập", fields: field("phone", "Số điện thoại", "tel", 'autocomplete="username" required') + field("password", "Mật khẩu", "password", 'autocomplete="current-password" required') + (TWApp.phone() ? `<label class="check"><input type="checkbox" name="remember" ${TWApp.installed() ? "checked" : ""}> <span>Giữ đăng nhập 30 ngày trên điện thoại này</span></label>` : ""),
-      submit: async f => enter(await api("POST", "/auth/login", { phone: val(f, "phone"), password: f.elements.password.value, remember: val(f, "remember") === true })), after: `<p class="muted" style="margin:16px 0 0;">Chưa có tài khoản? <button class="link" id="to-apply">Đăng ký làm cán bộ</button><br>Quên mật khẩu: nhờ Super Admin đặt lại.</p>` });
+      submit: async f => { try { await enter(await api("POST", "/auth/login", { phone: val(f, "phone"), password: f.elements.password.value, remember: val(f, "remember") === true, ...(TK ? TK.login(f) : {}) })); } catch (err) { if (TK) TK.askCode(f, err); throw err; } }, after: `<p class="muted" style="margin:16px 0 0;">Chưa có tài khoản? <button class="link" id="to-apply">Đăng ký làm cán bộ</button><br>Quên mật khẩu: nhờ Super Admin đặt lại.</p>` });
     $("#to-apply").onclick = apply;
   }
   function apply() {
@@ -103,12 +110,13 @@
     ["overview", "Tổng quan", "orders.view", "dai_loan", "don"], ["euoverview", "Tổng quan", "orders.view", "chau_au", "don"], ["scan", "Lấy đơn", "orders.view", "dai_loan", "don"], ["euintake", "Lấy đơn", "orders.view", "chau_au", "don"],
     ["orders", "Đơn hàng", "orders.view", "dai_loan", "don"], ["euorders", "Đơn hàng", "orders.view", "chau_au", "don"], ["sources", "Nguồn đơn", "orders.view", "dai_loan", "don"], ["eusources", "Nguồn đơn", "orders.view", "chau_au", "don"], ["eufees", "Quy trình đóng phí", "fees.view", "chau_au", "don"],
     ["leads", "Khách hàng", "leads.own", "hai_ben", "khach"], ["insight", "Khách hỏi gì", "insight.view", "dai_loan", "khach"], ["assistant", "Trợ lý AI", "orders.view", "hai_ben", "khach"],
-    ["users", "Tài khoản", "users.manage", "hai_ben", "quantri"], ["orphans", "Giao người phụ trách", "settings.manage", "hai_ben", "quantri"], ["settings", "Cài đặt", "settings.manage", "hai_ben", "quantri"], ["audit", "Nhật ký", "audit.view", "hai_ben", "quantri"]
+    ["users", "Tài khoản", "users.manage", "hai_ben", "quantri"], ["orphans", "Giao người phụ trách", "lock.manage", "hai_ben", "quantri"], ["settings", "Cài đặt", "settings.manage", "hai_ben", "quantri"], ["audit", "Nhật ký", "audit.view", "hai_ben", "quantri"]
   ], PARTS = { don: "Đơn hàng", khach: "Khách hàng", quantri: "Quản trị" };
   /** Trang cũ đã gộp vào trang khác: địa chỉ người dùng đã lưu và lời nhắc của máy chủ vẫn mở đúng chỗ. */
   const MOVED = { groups: "sources", eugroups: "eusources" }, moved = id => (id === "zalo" ? (side === "chau_au" ? "euintake" : "scan") : MOVED[id] || id);
   const SIDE_KEY = `${LUU}ben`, mySides = () => me.markets || ["dai_loan"], pageOf = id => PAGES.find(p => p[0] === moved(id) && may(p[2]) && (p[0] !== "orphans" || meta.lock) && (p[3] === "hai_ben" || mySides().includes(p[3])));
-  const home = () => (side === "chau_au" ? "euoverview" : "overview"), officersHere = () => meta.officers.filter(u => !u.market || u.market === "all" || u.market === side);
+  /** Trang mở đầu tiên. Người không xem đơn (cán bộ chăm sóc, quản trị web) thì vào thẳng trang việc của mình. */
+  const home = () => { const first = side === "chau_au" ? "euoverview" : "overview"; return pageOf(first) ? first : ["leads", "settings", ...PAGES.map(p => p[0])].find(pageOf) || "me"; }, officersHere = () => meta.officers.filter(u => !u.market || u.market === "all" || u.market === side);
   /** Đổi bên đang làm việc. Chỉ người thấy cả hai bên mới có nút này; máy chủ vẫn kiểm tra quyền ở từng yêu cầu. */
   function setSide(s, open = home) { if (!mySides().includes(s)) return; side = s; try { localStorage.setItem(SIDE_KEY, s); } catch { /* máy chặn lưu */ } leadsState = { status: "todo", officer: "", q: "", page: 1 }; drawSide(); watchLeads(); return go(open()); }
   async function start() {
@@ -120,7 +128,7 @@
       if ((b || s) && !(await DON.leave({ nav: true }))) return; if (b || s) openMenu(false); if (b) return go(b.dataset.page); if (s) return s.dataset.side === side ? undefined : setSide(s.dataset.side);
       if (e.target.closest("#out")) { try { await api("POST", "/auth/logout"); } catch { /* vẫn thoát */ } me = null; store.set(""); login(); }
     });
-    await openHash(); watchLeads();
+    if (TK) TK.hello(); await openHash(); watchLeads();
   }
   /** Trên điện thoại: menu đầy đủ mở từ nút Thêm ở thanh dưới. */
   const openMenu = on => { document.body.classList.toggle("mo-menu", on); $(".bot [data-menu]")?.setAttribute("aria-expanded", on); if (on) $("#side").scrollTop = 0; };
@@ -140,7 +148,7 @@
     const look = async () => {
       if (!me || document.hidden) return; const c = may("leads.own") ? await api("GET", `/admin/leads/count?market=${at}`).catch(() => null) : null; if (!me || side !== at) return;
       if (c) { badge("leads", c.todo); if (leadSeen !== null && c.todo > leadSeen) toast("Có khách mới cần gọi. Mở mục Khách hàng."); leadSeen = c.todo; }
-      if (at !== "chau_au") return; const n = await AU.unread().catch(() => null); if (n === null || !me || side !== at) return;
+      if (at !== "chau_au" || !may("fees.view")) return; const n = await AU.unread().catch(() => null); if (n === null || !me || side !== at) return;
       badge("eufees", n); if (feeSeen !== null && n > feeSeen && page !== "eufees") toast("Quy trình đóng phí vừa cập nhật. Mở mục Quy trình đóng phí để đọc."); feeSeen = n;
     };
     look(); leadT = setInterval(look, 60e3);
@@ -151,7 +159,7 @@
     if (p && p[3] !== "hai_ben" && p[3] !== side) return setSide(p[3], () => h);
     if (at) return go(DON.SIDES[side].intake, { tab: at }); await go(h === "me" || p ? h : home());
   }
-  addEventListener("hashchange", async () => { if (me && $("#main") && (await DON.leave({ nav: true }))) openHash(); });
+  addEventListener("hashchange", async () => { if (TK && TK.link()) return; if (me && $("#main") && (await DON.leave({ nav: true }))) openHash(); });
   // ---------- Cài lên điện thoại ----------
   const LATER = `${LUU}cai_sau`, APP = $('meta[name="apple-mobile-web-app-title"]').content;
   const installPanel = always => { let later = ""; try { later = localStorage.getItem(LATER); } catch { /* máy chặn lưu */ } return !TWApp.phone() || TWApp.installed() || TWApp.done || (later && !always) ? "" : `<div class="panel ins"><img src="./ql-192.png" width="52" height="52" alt=""><div class="grow"><strong>Cài app ${esc(APP)}</strong><div class="muted">Mở nhanh từ màn hình điện thoại, lấy đơn và duyệt đơn ngay trong app.</div></div><div class="row"><button class="btn btn-brand" data-act="ins">Cài app</button>${always ? "" : '<button class="btn btn-outline" data-act="inslater">Để sau</button>'}</div></div>`; };
@@ -186,7 +194,7 @@
   // ---------- Khóa nguồn đơn theo cán bộ, chỉ web hai tab ----------
   const left = r => r.sides.filter(s => s.total || s.groups.length).map(s => `bên ${s.name} còn ${nf(s.total)} đơn và ${nf(s.groups.length)} nhóm Zalo`).join(", ");
   /** Khung khóa: đầu trang Tổng quan và Cài đặt, chỉ Super Admin của web hai tab thấy. Đang tắt thì nổi hẳn lên, đang bật thì thu gọn. */
-  const lockInfo = () => (meta.lock && may("settings.manage") ? api("GET", "/admin/orphans").catch(() => null) : null);
+  const lockInfo = () => (meta.lock && may("lock.manage") ? api("GET", "/admin/orphans").catch(() => null) : null);
   const lockTop = r => (r ? `<section class="kn ${r.on ? "on" : "off"}" aria-labelledby="kn-t"><span class="kn-i">${DON.icon(`<rect x="5" y="11" width="14" height="9" rx="2"/><path d="${r.on ? "M8 11V8a4 4 0 0 1 8 0v3" : "M8 11V7a4 4 0 0 1 7.6-1.7"}"/>`, 26)}</span>
     <div class="kn-c"><h2 id="kn-t">Khóa nguồn đơn <span class="kn-s">${r.on ? "Đang bật" : "Đang tắt"}</span></h2><p>${r.on ? "Mỗi cán bộ chỉ xem được nguồn của đơn mình phụ trách." : "Cán bộ cùng bên đang xem được nhóm Zalo, người gửi, tin gốc và phí nội bộ của nhau."}</p></div>
     <button class="btn ${r.on ? "btn-outline" : "btn-brand"} kn-b" data-act="khoa">${r.on ? "Tắt khóa" : "Bật khóa"}</button>
@@ -195,7 +203,7 @@
   const lockActs = r => ({ khoa: () => lockBox(r), giao: () => go("orphans"), tk: () => go("users") });
   const lockBox = r => confirmBox(r.on ? "Tắt khóa nguồn đơn?" : "Bật khóa nguồn đơn?", r.on ? "Cán bộ sẽ lại xem được nguồn đơn của nhau." : `Có tác dụng ngay với mọi cán bộ, kể cả người đang đăng nhập. ${left(r) ? `Chưa có người phụ trách: ${left(r)}. Nguồn của các đơn này chỉ Super Admin và người được cấp quyền xem được.` : "Mọi đơn đã có người phụ trách."} Tắt lại được bất cứ lúc nào.`, r.on ? "Tắt khóa" : "Bật khóa", async () => { await api("PATCH", "/admin/settings", { source_lock: !r.on }); meta = await api("GET", "/admin/meta"); toast(r.on ? "Đã tắt khóa nguồn đơn." : "Đã bật khóa nguồn đơn."); go(page); });
 
-  const NAMES = { title: "Tên đơn", company_name: "Nhà máy", region: "Khu vực", county: "Huyện", industry: "Ngành", gender: "Giới tính", total_slots: "Số lượng", age_min: "Tuổi từ", age_max: "Tuổi đến", base_salary_ntd: "Lương cơ bản", fee_text: "Phí báo khách", fee_internal: "Phí nội bộ", source_name: "Nguồn đơn", source_officer: "Người đăng tin", location_detail: "Địa điểm chi tiết", contract_text: "Hợp đồng", interview_date: "Ngày phỏng vấn", housing_text: "Ăn ở", overtime_text: "Tăng ca", deadline: "Hạn nộp", summary: "Công việc", supplier: "Đơn vị tuyển", salary_assumed: "Lương tạm ghi", urgent: "Tuyển gấp", fast_visa: "Bay nhanh", accepts_tattoo: "Nhận hình xăm", accepts_short: "Nhận người thấp bé", couple_friendly: "Nhận vợ chồng", accepts_returnee: "Nhận người đi về", experience_required: "Yêu cầu kinh nghiệm", approval_no: "Số phiếu chấp thuận", requirements: "Yêu cầu", officer_id: "Cán bộ phụ trách", status: "Trạng thái", role: "Vai trò", market: "Bên làm việc", see_sources: "Xem nguồn mọi đơn", see_personal: "Xem dữ liệu cá nhân của khách", source_lock: "Khóa nguồn đơn theo cán bộ" };
+  const NAMES = { title: "Tên đơn", company_name: "Nhà máy", region: "Khu vực", county: "Huyện", industry: "Ngành", gender: "Giới tính", total_slots: "Số lượng", age_min: "Tuổi từ", age_max: "Tuổi đến", base_salary_ntd: "Lương cơ bản", fee_text: "Phí báo khách", fee_internal: "Phí nội bộ", source_name: "Nguồn đơn", source_officer: "Người đăng tin", location_detail: "Địa điểm chi tiết", contract_text: "Hợp đồng", interview_date: "Ngày phỏng vấn", housing_text: "Ăn ở", overtime_text: "Tăng ca", deadline: "Hạn nộp", summary: "Công việc", supplier: "Đơn vị tuyển", salary_assumed: "Lương tạm ghi", urgent: "Tuyển gấp", fast_visa: "Bay nhanh", accepts_tattoo: "Nhận hình xăm", accepts_short: "Nhận người thấp bé", couple_friendly: "Nhận vợ chồng", accepts_returnee: "Nhận người đi về", experience_required: "Yêu cầu kinh nghiệm", approval_no: "Số phiếu chấp thuận", requirements: "Yêu cầu", officer_id: "Cán bộ phụ trách", status: "Trạng thái", role: "Vai trò", market: "Bên làm việc", see_sources: "Xem nguồn mọi đơn", see_personal: "Xem dữ liệu cá nhân của khách", source_lock: "Khóa nguồn đơn theo cán bộ", own_perms: "Quyền riêng" };
   /** Các ô có, không được lưu bằng số 0, 1. */
   const YESNO = ["see_sources", "see_personal", "source_lock", "salary_assumed", "urgent", "fast_visa", "accepts_tattoo", "accepts_short", "couple_friendly", "accepts_returnee", "experience_required"], WORDS = { company: "Công ty", other: "Đơn vị khác" };
   // ---------- Khách hàng ----------
@@ -271,7 +279,7 @@
       if (arg) leadsState = { ...leadsState, ...arg }; const q = leadsState, r = await api("GET", `/admin/leads?${new URLSearchParams({ ...q, market: side })}`); if (!ok()) return;
       badge("leads", r.counts.todo); const all = r.can_all, care = officersHere().filter(u => u.care), TABS = [["todo", "Cần gọi"], ["late", "Quá giờ"], ["expiring", "Sắp xóa"], ...(all ? [["unassigned", "Chưa chia"]] : []), ["called", "Đã gọi"], ["appointment", "Hẹn"], ["applied", "Nộp hồ sơ"], ["passed", "Trúng tuyển"], ["stopped", "Dừng"], ["all", "Tất cả"]];
       const share = n => (n === null ? "chưa có" : `${n}%`), rep = r.report;
-      m.innerHTML = `<div class="head"><h1>Khách hàng${side === "chau_au" ? " châu Âu" : ""}</h1>${all ? '<button class="btn btn-outline" data-act="xlsx">Tải Excel</button>' : ""}</div>
+      m.innerHTML = `<div class="head"><h1>Khách hàng${side === "chau_au" ? " châu Âu" : ""}</h1>${may("leads.export") ? '<button class="btn btn-outline" data-act="xlsx">Tải Excel</button>' : ""}</div>
         ${r.form_open ? "" : `<div class="warn"><span>Nút Tư Vấn Miễn Phí trên web đang tắt nên chưa có khách mới.</span>${may("settings.manage") ? '<button class="btn btn-outline btn-sm" data-act="set">Mở Cài đặt</button>' : ""}</div>`}
         <div class="tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${k === q.status}" data-act="tab" data-s="${k}">${l} (${nf(r.counts[k])})</button>`).join("")}</div>
         <input class="input" id="lq" type="search" placeholder="Tìm tên, 3 số cuối trở lên, tên đơn..." value="${esc(q.q)}" aria-label="Tìm khách">
@@ -305,6 +313,7 @@
     },
 
     async users(m, _a, ok) {
+      if (TK) return TK.users(m, _a, ok); // web hai tab: quyền riêng từng người, máy lạ, nhập Excel
       const r = await api("GET", "/admin/users"); if (!ok()) return; const wait = r.applications.filter(a => a.status === "pending"); badge("users", wait.length);
       const roleSel = (cur, name = "role") => `<div class="f"><label for="r-${name}">Vai trò</label><select class="select" name="${name}" id="r-${name}">${Object.entries(meta.roles).map(([k, l]) => opt(k, l, cur)).join("")}</select></div>`;
       const webMan = r.users.find(x => x.role === "manager" && x.market === "all" && x.status === "active"), BEN = { ...meta.markets, all: "Cả hai bên" };
@@ -333,7 +342,7 @@
 
     async settings(m, _a, ok) {
       const COMPANY_FIELDS = [["company_name", "Tên công ty đứng tên web", ""], ["company_short", "Tên ngắn", ""], ["license_no", "Số giấy phép", ""], ["company_address", "Địa chỉ", "Chưa điền, khách không thấy"], ["company_rep", "Người đại diện", "Chưa điền, khách không thấy"], ["company_hours", "Giờ làm việc", "Chưa điền, khách không thấy"], ["company_website", "Trang web chính thức", "Chưa điền, khách không thấy"]];
-      const [r, b, sys, khoa] = await Promise.all([api("GET", "/admin/settings"), api("GET", "/admin/backups"), api("GET", "/admin/system").catch(() => null), lockInfo()]); if (!ok()) return; const c = r.settings, topics = r.agent.topics;
+      const [r, b, sys, khoa] = await Promise.all([api("GET", "/admin/settings"), may("backup.manage") ? api("GET", "/admin/backups") : null, may("system.manage") ? api("GET", "/admin/system").catch(() => null) : null, lockInfo()]); if (!ok()) return; const c = r.settings, topics = r.agent.topics;
       m.innerHTML = `<div class="head"><h1>Cài đặt</h1></div>${lockTop(khoa)}<form class="panel" id="sf"><h2>Liên hệ trên web</h2><div class="form">${field("site_name", "Tên web", "text", `value="${esc(c.site_name)}"`)}${field("hotline_phone", "Số hotline 1 (có Zalo)", "tel", `value="${esc(c.hotline_phone)}"`)}${"hotline_phone_2" in c ? field("hotline_phone_2", "Số hotline 2 (có Zalo)", "tel", `value="${esc(c.hotline_phone_2)}"`) : ""}${field("hotline_name", "Tên hiển thị của hotline", "text", `value="${esc(c.hotline_name)}"`)}${field("ntd_to_vnd", "1 Đài tệ = bao nhiêu đồng", "number", `value="${c.ntd_to_vnd}"`)}</div>
         ${"company_name" in c ? `<h2 style="margin-top:22px;">Thông tin công ty</h2><p class="muted">Hiện ở chân trang và mục Công ty trên web, trợ lý cũng trả lời theo đây. Ô nào để trống thì khách không thấy.</p><div class="form">${COMPANY_FIELDS.map(([k, l, ph]) => field(k, l, "text", `value="${esc(c[k])}" placeholder="${ph}"`)).join("")}</div>` : ""}
         ${"lead_form_enabled" in c ? `<h2 style="margin-top:22px;">Tư Vấn Miễn Phí</h2><label class="check"><input type="checkbox" name="lead_form_enabled" ${c.lead_form_enabled ? "checked" : ""}> <span><strong>Cho khách để lại số trên web</strong><br><span class="muted">Chỉ bật khi công ty đã đồng ý nội dung xin phép lưu thông tin và đã có cán bộ gọi lại. Số tháng bên dưới hiện đúng như vậy trong lời xin phép khách đọc.</span></span></label><div class="form">${field("lead_call_minutes", "Phải gọi lại trong mấy phút", "number", `value="${c.lead_call_minutes}"`)}${field("lead_keep_months", "Xóa hẳn thông tin khách sau mấy tháng không liên hệ", "number", `value="${c.lead_keep_months}"`)}</div>` : ""}
@@ -348,7 +357,7 @@
         ${topics ? `<form class="panel" id="kt"><h2>Kiến thức trợ lý</h2><p class="muted">Trợ lý chỉ nói đúng nội dung anh/chị nhập ở đây. Mục để trống thì trợ lý mời khách gọi cán bộ, không tự đoán. Chỉ nhập nội dung công ty đã chốt.</p>
           ${topics.map(t => `<details class="kt"><summary><strong>${esc(t.title)}</strong> ${t.text ? st("published", "Đã có câu trả lời") : t.auto ? st("published", "Tự lấy từ Thông tin công ty") : st("pending", "Chưa có")}</summary>${!t.text && t.auto ? `<p class="muted">Trợ lý đang nói: “${esc(t.auto)}” Muốn nói khác thì viết vào ô dưới.</p>` : ""}<label class="muted" for="kt-${t.id}">Nên ghi: ${esc(t.need)}</label><textarea class="textarea" id="kt-${t.id}" name="${t.id}" rows="5" maxlength="1500" placeholder="${esc(t.draft ? `Bản nháp chưa xác nhận: ${t.draft}` : "Viết như đang nói với người lao động, ngắn và rõ.")}">${esc(t.text)}</textarea></details>`).join("")}
           <div class="err" role="alert" hidden></div><p><button class="btn btn-brand" style="padding:11px 22px;">Lưu cho trợ lý dùng</button></p></form>` : ""}
-        <div class="panel"><div class="head" style="margin-bottom:4px;"><h2 style="margin:0;">Sao lưu dữ liệu</h2><button class="btn btn-outline btn-sm" data-act="bk">Sao lưu ngay</button></div><p class="muted">Tự sao lưu mỗi ngày, giữ 14 bản gần nhất. Bản tải về chứa số điện thoại của mọi người, hãy cất ở nơi an toàn.</p>${b.backups.map(x => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--border);padding:8px 0;"><span>${when(x.created_at)} <span class="muted">${nf(Math.round(x.size / 1024))} KB</span></span><button class="link" data-act="dl" data-n="${esc(x.name)}">Tải về</button></div>`).join("") || '<p class="muted">Chưa có bản sao lưu.</p>'}</div>
+        ${b ? `<div class="panel"><div class="head" style="margin-bottom:4px;"><h2 style="margin:0;">Sao lưu dữ liệu</h2><button class="btn btn-outline btn-sm" data-act="bk">Sao lưu ngay</button></div><p class="muted">Tự sao lưu mỗi ngày, giữ 14 bản gần nhất. Bản tải về chứa số điện thoại của mọi người, hãy cất ở nơi an toàn.</p>${b.backups.map(x => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--border);padding:8px 0;"><span>${when(x.created_at)} <span class="muted">${nf(Math.round(x.size / 1024))} KB</span></span><button class="link" data-act="dl" data-n="${esc(x.name)}">Tải về</button></div>`).join("") || '<p class="muted">Chưa có bản sao lưu.</p>'}</div>` : ""}
         ${sys ? machinePanel(sys) : ""}`;
       if (topics) $("#kt").onsubmit = async e => { e.preventDefault(); const f = e.target, x = $(".err", f); x.hidden = true; try { await api("PATCH", "/admin/settings", { agent_topics: Object.fromEntries(topics.map(t => [t.id, val(f, t.id)])) }); toast("Đã lưu. Trợ lý dùng ngay từ câu hỏi tiếp theo."); go("settings"); } catch (err) { x.textContent = err.message; x.hidden = false; } };
       $("#sf").onsubmit = async e => { e.preventDefault(); const f = e.target, x = $(".err", f); x.hidden = true; try { await api("PATCH", "/admin/settings", { site_name: val(f, "site_name"), hotline_phone: val(f, "hotline_phone"), ...("hotline_phone_2" in c ? { hotline_phone_2: val(f, "hotline_phone_2") } : {}), hotline_name: val(f, "hotline_name"), ...("company_name" in c ? Object.fromEntries(COMPANY_FIELDS.map(([k]) => [k, val(f, k)])) : {}), ntd_to_vnd: Number(val(f, "ntd_to_vnd")), ...("lead_form_enabled" in c ? { lead_form_enabled: val(f, "lead_form_enabled"), lead_call_minutes: Number(val(f, "lead_call_minutes")), lead_keep_months: Number(val(f, "lead_keep_months")) } : {}), ...("eu_enabled" in c ? { eu_enabled: val(f, "eu_enabled"), eur_to_vnd: Number(val(f, "eur_to_vnd")) } : {}), auto_publish: val(f, "auto_publish"), zalo_auto: val(f, "zalo_auto"), first_scan_days: Number(val(f, "first_scan_days")), near_duplicate_percent: Number(val(f, "near_duplicate_percent")), ...("expire_days" in c ? { expire_days: Number(val(f, "expire_days")) } : {}), ...("default_salary_ntd" in c ? { default_salary_ntd: Number(val(f, "default_salary_ntd")) } : {}), agent_enabled: val(f, "agent_enabled"), ...("save_questions" in c ? { save_questions: val(f, "save_questions"), claude_report: val(f, "claude_report") } : {}), required_fields: $$(".rq", f).filter(i => i.checked).map(i => i.value) }); toast("Đã lưu cài đặt."); } catch (err) { x.textContent = err.message; x.hidden = false; } };
@@ -392,20 +401,22 @@
       if (TWApp.latest) TWApp.latest().then(ok => { const e = $("#appv"); if (e) e.textContent = ok === null ? "Chưa hỏi được máy chủ. Thử lại sau." : ok ? "Đang là bản mới nhất. App tự nhận bản mới khi mở lại." : "Đã có bản mới hơn. Bấm Tải lại bản mới."; });
       bind("#pf", async f => { me = (await api("PATCH", "/auth/me", { name: val(f, "name"), title: val(f, "title"), working_hours: val(f, "working_hours"), facebook_url: val(f, "facebook_url") })).user; toast("Đã lưu."); });
       bind("#pw", async f => { await api("POST", "/auth/password", { current: f.elements.current.value, next: f.elements.next.value }); f.reset(); toast("Đã đổi mật khẩu. Các thiết bị khác đã bị thoát."); });
+      if (TK) await TK.mine(m);
     }
   };
 
   // ---------- Các phần nằm ở tệp riêng, dùng chung bộ công cụ T ----------
   const T = {
-    $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, download, setSide, sides: () => mySides().map(x => [x, (meta.markets || {})[x] || ""]), installPanel, installActs, lockInfo, lockTop, lockActs, app: APP, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, meta: () => meta, page: () => page, side: () => side,
+    $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, copyBox, val, badge, act, st, S, go, download, setSide, sides: () => mySides().map(x => [x, (meta.markets || {})[x] || ""]), installPanel, installActs, lockInfo, lockTop, lockActs, app: APP, canOpen: pageOf, phone: () => TWApp.phone(), me: () => me, setMe: u => { me = u; }, meta: () => meta, setMeta: v => { meta = v; }, store, field, authForm, enter, login, LUU, KIA, kiaLink, ten: CFG.ten, NAMES, page: () => page, side: () => side,
     officers: officersHere, mine: () => (officersHere().some(u => u.id === me.id && u.care) ? me.id : null), sourcesPage: () => (side === "chau_au" ? "eusources" : "sources"),
     /** Những chỗ đơn hay thiếu. Khóa phải khớp GAPS ở server/order-list.js. */
     gaps: { missing: "Thiếu thông tin", officer: "Chưa giao cán bộ", fee: "Chưa ghi phí", supplier: "Chưa rõ đơn vị tuyển", similar: "Nghi trùng" }
   };
-  T.SO = window.TWSoDon(T); T.TEP = window.TWXemTep(T); const DON = T.DON = window.TWDonHang(T); window.TWDonDaiLoan(T, DON); const NZ = T.NZ = window.TWNhomZalo(T), NAP = window.TWNapDon(T), AU = window.TWQuanLyAu ? window.TWQuanLyAu(T) : { VIEW: {}, NAMES: {}, sidesTable: () => "", unread: async () => 0 }, nguon = window.TWNguonDon(T);
+  const TK = window.TWTaiKhoan ? window.TWTaiKhoan(T) : null; T.SO = window.TWSoDon(T); T.TEP = window.TWXemTep(T); const DON = T.DON = window.TWDonHang(T); window.TWDonDaiLoan(T, DON); const NZ = T.NZ = window.TWNhomZalo(T), NAP = window.TWNapDon(T), AU = window.TWQuanLyAu ? window.TWQuanLyAu(T) : { VIEW: {}, NAMES: {}, sidesTable: () => "", unread: async () => 0 }, nguon = window.TWNguonDon(T);
   Object.assign(VIEW, AU.VIEW, { scan: NAP.page, euintake: NAP.page, orders: DON.list, sources: nguon, eusources: nguon });
 
   (async () => {
+    if (TK && TK.link()) return; // mở bằng link đặt mật khẩu
     if (NO_SERVER) { $("#app").innerHTML = '<div class="auth"><div class="panel"><h1>Chưa nối với máy chủ</h1><p>Trang quản trị cần máy chủ thật để kiểm tra tài khoản. Khi máy chủ chạy, điền địa chỉ vào tệp <strong>docs/config.js</strong>.</p></div></div>'; return; }
     try {
       if (store.get()) { try { me = (await api("GET", "/auth/me")).user; if (me.must_change_password) return forcePassword(); return await start(); } catch (err) { if (err.status !== 401) throw err; store.set(""); me = null; } }

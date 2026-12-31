@@ -1,2 +1,29 @@
 /* Trang quản trị web hai tab dùng màu xanh tím, để nhìn là biết không phải trang quản trị web chính (xanh lục). */
 :root { --brand: #2c3c8c; --brand-dark: #1f2a63; --brand-light: #eceffb; }
+
+/* Trang Tài khoản của web hai tab (tai-khoan.js) */
+.tk-q { margin-top: 5px; font-size: 13.5px; line-height: 1.5; color: var(--brand); }
+.tk-v { margin: 12px 0 0; } .tk-v > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 2px 14px; padding: 9px 0; border-top: 1px solid var(--border); } .tk-v dt { font-weight: 700; } .tk-v dd { margin: 0; line-height: 1.5; }
+.tk-m, .swg { margin: 0; padding: 0; border: 0; min-width: 0; } .tk-m legend, .swg legend { padding: 0; font-weight: 700; font-size: 15px; } .tk-m .check, .check + .check { min-height: 44px; } .tk-m #tk-p { margin-top: 6px; }
+.tk-b { margin: 0; padding-left: 20px; display: grid; gap: 12px; line-height: 1.55; } .tk-b .f { margin-top: 8px; }
+.ml { border: 2px solid #f59e0b; background: #fffbeb; } .ml h2 { margin: 0; } .ml > p { margin: 4px 0 6px; } .ml .item { border-color: #fde68a; }
+/* Bảng bật tắt quyền: cả hàng là nút bấm */
+.sw { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 50px; padding: 8px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.sw-t { min-width: 0; line-height: 1.4; } .sw-t .muted { display: block; } .sw-k { display: block; width: fit-content; margin-top: 3px; padding: 1px 8px; border-radius: 999px; background: var(--brand-light); color: var(--brand); font-size: 12px; font-style: normal; font-weight: 700; } .sw-k[hidden] { display: none; }
+.sw input { flex: none; appearance: none; position: relative; width: 46px; height: 27px; margin: 0; border-radius: 999px; background: #94a3b8; cursor: pointer; transition: background .15s; }
+.sw input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 21px; height: 21px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.sw input:checked { background: var(--brand); } .sw input:checked::after { transform: translateX(19px); } .sw input:focus-visible { outline: 3px solid #93a2e6; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .sw input, .sw input::after { transition: none; } }
+/* Xem trước quyền */
+.xt { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 20px; } .xt-n h3 { margin: 0 0 4px; font-size: 14.5px; } .xt-n ul { margin: 0; padding-left: 18px; line-height: 1.5; font-size: 14.5px; } .xt-n li { margin: 3px 0; }
+.xt-n.xem h3, .xt-n.lam h3 { color: #047857; } .xt-n.khong { color: var(--text-muted); } .xt-d { display: grid; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--brand-light); } .xt-n.bo-di h3 { color: #9f1239; } .xt-n.them h3 { color: #047857; }
+/* Link đặt mật khẩu, nhập Excel */
+.lk { display: grid; } .lk-r { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 11px 0; border-top: 1px solid var(--border); } .lk-r:first-child { border-top: 0; } .lk-r > div:first-child { flex: 1 1 190px; min-width: 0; } .lk-r .btn { min-height: 40px; } .lk-r.done strong::after { content: " ✓"; color: #047857; }
+.ex-f { justify-content: center; min-height: 46px; } .ex-f:focus-within { outline: 3px solid #93a2e6; outline-offset: 2px; } .ex-f input { position: absolute; width: 1px; height: 1px; opacity: 0; } .ex-no { color: #9f1239; } .ex-bad { background: #fff1f2; }
+/* Mã 6 số */
+.ma6 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; } .ma6 h2 { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; } .ma6 p { margin: 5px 0 0; line-height: 1.5; } .ma6 .grow { flex: 1 1 300px; }
+#i-code { font-size: 20px; letter-spacing: 3px; } .ma6-qr { display: block; margin: 10px 0; border: 1px solid var(--border); border-radius: 12px; } .ma6-k { overflow-wrap: anywhere; font-size: 15px; } .ma6-s { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 0; list-style: none; } .ma6-s li { padding: 8px; border-radius: 8px; background: #f1f5f9; text-align: center; } .ma6-s code { font-size: 16px; letter-spacing: 1px; }
+@media (min-width: 861px) { .tk-u .acts { flex-flow: row wrap; justify-content: flex-end; align-content: flex-start; max-width: 380px; } }
+@media (max-width: 860px) {
+  .tk-v > div { grid-template-columns: 1fr; } .ma6 .btn { width: 100%; justify-content: center; min-height: 46px; } .sw { min-height: 54px; } .head .row .btn { min-height: 42px; }
+}
