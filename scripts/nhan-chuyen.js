@@ -40,7 +40,7 @@ async function rehearse(pack) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-thu-")), port = await freePort(); let child = null, log = "";
   try {
     writeData(dir, pack);
-    for (const n of ["taiwanwork.sqlite", TWO_DB]) if (pack.files[n]) { const db = new Database(path.join(dir, n)); db.run("DELETE FROM settings WHERE key='zalo_session'"); db.close(); }
+    for (const n of ["taiwanwork.sqlite", TWO_DB]) if (pack.files[n]) { const db = new Database(path.join(dir, n)); db.run("DELETE FROM settings WHERE key IN ('zalo_nicks','zalo_session','zalo_past')"); db.close(); }
     child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(ROOT, "server", "index.js")], { cwd: ROOT, env: { ...process.env, ...pack.env, DATA_DIR: dir, PORT: String(port), HOST: "127.0.0.1" }, stdio: ["ignore", "pipe", "pipe"] });
     for (const o of [child.stdout, child.stderr]) o.on("data", d => { log = (log + d).slice(-1500); });
     for (let i = 0; i < 120; i++) { if (await alive(`http://127.0.0.1:${port}`)) return; if (child.exitCode !== null) break; await wait(500); }

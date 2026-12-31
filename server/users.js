@@ -146,6 +146,22 @@ class UserService {
     return { token: this.createSession(user, { ip, userAgent, remember }), user: this.meView(this.byId(user.id)) };
   }
 
+  // ---------- Super Admin sang quản trị web kia, khỏi đăng nhập lại ----------
+  /**
+   * Hai web hai kho tài khoản. Tài khoản có từ lúc tách web thì mã và số điện thoại ở hai nơi giống nhau nên biết chắc là một người.
+   * Bên được hỏi tự kiểm lại trong kho của mình: đúng mã, đúng số, đang là Super Admin và không bị khóa thì mới mở phiên.
+   */
+  serve(wire) {
+    wire.on("user.open", v => {
+      const u = v && this.byId(String(v.id)); if (!u || u.phone !== v.phone || u.role !== "super_admin" || u.status !== "active" || u.must_change_password) throw new AppError(403, "Web kia chưa nhận ra tài khoản này. Mở trang quản trị của web đó rồi đăng nhập bằng mật khẩu.", "NO_MATCH");
+      this.db.run("UPDATE users SET last_login_at=? WHERE id=?", new Date(this.now()).toISOString(), u.id); this.audit.write({ ...u, ip: v.ip }, "Đăng nhập", "từ trang quản trị của web kia"); return { token: this.createSession(u, { ip: v.ip, userAgent: v.userAgent, remember: v.remember === true }) };
+    });
+  }
+  /** user đã qua kiểm quyền users.manage ở web này. Phiên mới giữ lâu như phiên đang dùng. */
+  openOther(wire, user, { token, ip = "", userAgent = "" }) {
+    const s = this.db.get("SELECT hours FROM sessions WHERE token_hash=?", hashToken(token || "")); return wire.ask("user.open", { id: user.id, phone: user.phone, ip, userAgent: String(userAgent).slice(0, 200), remember: !!s && s.hours > SESSION_HOURS }, { timeout: 8000 });
+  }
+
   logout(token) { this.db.run("DELETE FROM sessions WHERE token_hash=?", hashToken(token)); }
   purgeSessions() { this.db.run("DELETE FROM sessions WHERE expires_at < ?", new Date(this.now()).toISOString()); }
 

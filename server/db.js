@@ -556,6 +556,14 @@ const MIGRATIONS = [
   ALTER TABLE zalo_messages ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE tw_files ADD COLUMN guest_json TEXT NOT NULL DEFAULT '';
   ALTER TABLE tw_order_files ADD COLUMN guest INTEGER;
+  `,
+  // Nhiều nick Zalo cùng lúc: mỗi nick có thể thấy cùng một nhóm bằng mã riêng. nick là mã nội bộ của nick (zalo/nicks.js), ở bảng tin là nick đã nghe được tin đó.
+  `
+  CREATE TABLE zalo_links (side TEXT NOT NULL, group_id TEXT NOT NULL, nick TEXT NOT NULL, zalo_id TEXT NOT NULL, PRIMARY KEY (side, group_id, nick));
+  CREATE INDEX idx_zalo_links_code ON zalo_links(side, nick, zalo_id);
+  ALTER TABLE zalo_messages ADD COLUMN nick TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_messages ADD COLUMN nick TEXT NOT NULL DEFAULT '';
+  CREATE INDEX idx_zalo_messages_ts ON zalo_messages(group_id, ts);
   `
 ];
 

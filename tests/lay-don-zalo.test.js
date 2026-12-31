@@ -1,4 +1,4 @@
-/** Lấy đơn từ nhóm Zalo: đổi tài khoản mà nhóm, đơn giữ nguyên; web tự đọc tin mới; ảnh trong nhóm vào đúng đơn; một đơn nhiều ảnh, khách xem được. Tên, số đều tự đặt. */
+/** Lấy đơn từ nhóm Zalo: hiện mã QR ở máy thứ hai, dán phiên; web tự đọc tin mới; ảnh trong nhóm vào đúng đơn; một đơn nhiều ảnh, khách xem được. Tên, số đều tự đặt. */
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs"), path = require("path");
@@ -21,38 +21,8 @@ async function boot(t, { joined = [nhom("g1", "Đơn Miền Bắc", "c1"), nhom(
   w.groups = async (at = "/admin") => (await w.call("GET", `${at}/groups`, { as: at === "/admin" ? "ql" : "auQL" })).data; w.pull = async () => { w.sys.scanner.start(null, { window: "new" }); await w.sys.scanner.promise; };
   w.orders = async (q = "") => (await w.call("GET", `/admin/orders?size=50${q}`, { as: "ql" })).data.orders; w.files = async id => (await w.call("GET", `/admin/orders/${id}/files`, { as: "ql" })).data.files;
   w.ready = id => doi("làm ảnh cho khách", async () => { const l = await w.files(id); return l.every(f => f.guest.state !== "cho") && l; });
-  /** Đăng nhập tài khoản khác: danh sách nhóm đổi đúng lúc tài khoản mới vào. */
-  w.swap = async (account, list) => { w.zalo.autoLogin = false; assert.equal((await w.call("POST", "/admin/zalo/qr", { as: "sa" })).status, 200); const z = (await w.call("GET", "/admin/zalo", { as: "sa" })).data; assert.equal(z.state, "connected", "tài khoản cũ vẫn chạy trong lúc chờ quét"); w.zalo.account = account; w.zalo.joined = list; w.zalo.finish(); await doi("đổi tài khoản", () => w.sys.zalo.account && w.sys.zalo.account.uid === account.uid && w.sys.zalo.groupCache); await w.sys.zalo.checking; };
   return w;
 }
-
-test("Đổi tài khoản Zalo: nhóm được nhận ra bằng mã chung, trùng tên thì hỏi, đơn và cán bộ phụ trách giữ nguyên", async t => {
-  const w = await boot(t); w.zalo.messages.push(msg("g1", DON(), 2), msg("g3", DON({ code: "NN 5", boss: "Trại Thử Xanh Lá", at: "Vân Lâm", job: "trồng rau" }), 2)); await w.pull();
-  await w.call("PATCH", "/admin/groups/g1", { as: "ql", body: { officer_id: w.u.cb.id, supplier: "company" } }); const before = await w.orders(); assert.equal(before.length, 2);
-  // Tài khoản hai thấy cùng nhóm bằng mã khác. g3 không có mã chung, chỉ trùng tên. g2 không có trong tài khoản này.
-  await w.swap({ uid: "z2", name: "Nick Hai", phone_tail: "222" }, [nhom("m1", "Đơn Miền Bắc (tên mới)", "c1"), nhom("m3", "Đơn Miền Nam", "c3")]);
-  let g = await w.groups(); const by = id => g.groups.find(x => x.id === id); assert.equal(g.groups.length, 3, "không sinh nhóm mới"); assert.deepEqual([by("g1").officer_id, by("g1").supplier, by("g1").order_count], [w.u.cb.id, "company", 1]);
-  assert.notEqual(by("g1").state, "out"); assert.deepEqual([by("g2").state, by("g3").state], ["out", "out"]); assert.match(by("g2").state_text, /không có trong nhóm/); assert.deepEqual(g.lost.map(x => [x.id, x.match && x.match.id]).sort(), [["g2", null], ["g3", "m3"]]);
-  // Tin mới tới bằng mã của tài khoản hai vẫn vào đúng nhóm cũ. Nhóm trùng tên chưa ai xác nhận thì chưa đọc.
-  w.zalo.session.h.onMessage(msg("m1", DON({ code: "BK 305", boss: "Xưởng Thử Bình Minh", job: "lắp ráp linh kiện" }), 0.01)); w.zalo.session.h.onMessage(msg("m3", DON({ code: "BK 306", boss: "Xưởng Thử Hoa Sen" }), 0.01));
-  assert.deepEqual(w.sys.db.all("SELECT DISTINCT group_id FROM zalo_messages ORDER BY group_id").map(x => x.group_id), ["g1", "g3"]); assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM zalo_messages WHERE group_id='g3'").n, 1);
-  assert.equal((await w.call("POST", "/admin/groups/relink", { as: "cb", body: { ids: ["g3"] } })).status, 403); assert.equal((await w.call("POST", "/admin/groups/relink", { as: "ql", body: { ids: ["g2"] } })).status, 409); assert.deepEqual((await w.call("POST", "/admin/groups/relink", { as: "ql", body: { ids: ["g3"] } })).data.linked, 1);
-  w.zalo.messages.push(msg("m3", DON({ code: "NN 9", boss: "Trại Thử Hoa Cúc", at: "Vân Lâm", job: "hái rau" }), 0.01)); w.zalo.fetchCalls = []; await w.pull(); assert.ok(w.zalo.fetchCalls.includes("m1") && w.zalo.fetchCalls.includes("m3") && !w.zalo.fetchCalls.includes("g1"), w.zalo.fetchCalls.join());
-  g = await w.groups(); assert.equal(by("g3").state, "ok"); assert.equal(by("g3").order_count, 2); const now = await w.orders(); assert.equal(now.length, 4); for (const o of before) assert.equal(now.find(x => x.id === o.id).group_id, o.group_id);
-  // Quay lại tài khoản một không phải quét mã, mã nhóm trở về như cũ.
-  let z = (await w.call("GET", "/admin/zalo", { as: "sa" })).data; assert.deepEqual(z.past.map(x => x.name), ["Nick Một"]); assert.doesNotMatch(JSON.stringify(z), /bi-mat-cookie/); assert.equal(((await w.call("GET", "/admin/zalo", { as: "ql" })).data.past || []).length, 0, "chỉ người được nối Zalo thấy các nick đã dùng");
-  w.zalo.account = { uid: "z1", name: "Nick Một", phone_tail: "111" }; w.zalo.joined = [nhom("g1", "Đơn Miền Bắc", "c1"), nhom("g2", "Đơn Miền Trung", "c2"), nhom("g3", "Đơn Miền Nam")]; assert.equal((await w.call("POST", "/admin/zalo/past", { as: "ql", body: { uid: "z1" } })).status, 403); assert.equal((await w.call("POST", "/admin/zalo/past", { as: "sa", body: { uid: "z1" } })).status, 200);
-  await doi("quay lại nick một", () => w.sys.zalo.account && w.sys.zalo.account.uid === "z1" && w.sys.zalo.groupCache); await w.sys.zalo.checking; g = await w.groups(); assert.deepEqual(g.groups.map(x => x.state).filter(x => x === "out"), []); w.zalo.fetchCalls = []; await w.pull(); assert.deepEqual([...new Set(w.zalo.fetchCalls)].sort(), ["g1", "g2", "g3"]);
-  // Quên nick, thoát Zalo: phiên đã lưu mất hẳn, nhóm và đơn còn nguyên.
-  z = (await w.call("GET", "/admin/zalo", { as: "sa" })).data; assert.deepEqual(z.past.map(x => x.uid), ["z2"]); await w.call("DELETE", "/admin/zalo/past/z2", { as: "sa" }); assert.equal(w.sys.settings.getRaw("zalo_past"), null); assert.equal((await w.call("POST", "/admin/zalo/past", { as: "sa", body: { uid: "z2" } })).status, 404);
-  await w.call("POST", "/admin/zalo/disconnect", { as: "sa" }); g = await w.groups(); assert.ok(g.groups.every(x => x.state === "zalo")); assert.equal((await w.orders()).length, 4); assert.equal(w.sys.settings.getRaw("zalo_session"), null);
-  // Thoát thì web vẫn nhớ nick, bấm một cái là vào lại. Chọn quên luôn thì phiên mất hẳn.
-  z = (await w.call("GET", "/admin/zalo", { as: "sa" })).data; assert.deepEqual([z.state, z.past.map(x => x.uid)], ["disconnected", ["z1"]]); assert.doesNotMatch(w.sys.settings.getRaw("zalo_past"), /bi-mat-cookie|Nick Một/);
-  assert.equal((await w.call("POST", "/admin/zalo/past", { as: "sa", body: { uid: "z1" } })).status, 200); await doi("vào lại nick vừa thoát", () => w.sys.zalo.connected); assert.deepEqual((await w.call("GET", "/admin/zalo", { as: "sa" })).data.past, []);
-  // Đang mất kết nối mà thoát cũng nhớ được, lấy từ phiên đã lưu.
-  w.zalo.restoreFails = true; w.zalo.session.h.onClosed("duplicate"); assert.equal(w.sys.zalo.connected, false); await w.call("POST", "/admin/zalo/disconnect", { as: "sa" }); assert.deepEqual((await w.call("GET", "/admin/zalo", { as: "sa" })).data.past.map(x => x.uid), ["z1"]); w.zalo.restoreFails = false;
-  await w.call("POST", "/admin/zalo/past", { as: "sa", body: { uid: "z1" } }); await doi("vào lại lần nữa", () => w.sys.zalo.connected); await w.call("POST", "/admin/zalo/disconnect", { as: "sa", body: { forget: true } }); assert.equal(w.sys.settings.getRaw("zalo_past"), null); assert.equal(w.sys.settings.getRaw("zalo_session"), null);
-});
 
 test("Máy thứ hai hiện mã QR: chỉ người được nối Zalo thấy số, số dùng một lần, máy kia không thấy gì ngoài mã", async t => {
   const w = await moWeb(t); w.zalo.autoLogin = false; const view = key => w.call("POST", "/public/zalo-screen/view", { body: { key } }), enter = code => w.call("POST", "/public/zalo-screen", { body: { code } }), st = async (as = "sa") => (await w.call("GET", "/admin/zalo", { as })).data;
@@ -62,8 +32,8 @@ test("Máy thứ hai hiện mã QR: chỉ người được nối Zalo thấy s�
   const e = await enter(`${z.screen.code.slice(0, 3)} ${z.screen.code.slice(3)}`); assert.equal(e.status, 200); assert.equal((await enter(z.screen.code)).status, 404, "số chỉ dùng một lần");
   let v = (await view(e.data.key)).data; assert.deepEqual(Object.keys(v).sort(), ["qr", "state"]); assert.equal(v.state, "waiting_qr"); assert.match(v.qr, /^data:image/); z = await st(); assert.deepEqual(z.screen, { code: null, open: true }); assert.equal((await view("sai")).status, 410);
   // Lấy số mới cho máy khác thì máy cũ thôi thấy mã.
-  z = (await w.call("POST", "/admin/zalo/screen", { as: "sa" })).data; assert.equal((await view(e.data.key)).status, 410); const e2 = await enter(z.screen.code); w.zalo.finish(); await doi("nối xong", () => w.sys.zalo.connected && w.sys.zalo.settings.getRaw("zalo_login_at"));
-  await doi("máy kia báo xong", () => w.sys.zalo.screen.it && w.sys.zalo.screen.it.done); v = (await view(e2.data.key)).data; assert.deepEqual(v, { state: "connected" }); assert.equal((await st()).screen, null);
+  z = (await w.call("POST", "/admin/zalo/screen", { as: "sa" })).data; assert.equal((await view(e.data.key)).status, 410); const e2 = await enter(z.screen.code); w.zalo.finish(); await doi("nối xong", () => w.sys.zalo.connected);
+  await doi("máy kia báo xong", () => w.sys.zalo.hub.screen.it && w.sys.zalo.hub.screen.it.done); v = (await view(e2.data.key)).data; assert.deepEqual(v, { state: "connected" }); assert.equal((await st()).screen, null);
   // Hủy lượt nối thì máy kia cũng thôi, và nối lại phải có số khác.
   await w.call("POST", "/admin/zalo/qr", { as: "sa" }); z = await st(); const e3 = await enter(z.screen.code); await w.call("POST", "/admin/zalo/qr/cancel", { as: "sa" }); assert.equal((await view(e3.data.key)).status, 410);
   const page = await fetch(`${w.root}/ma`), html = await page.text(); assert.equal(page.status, 200); assert.match(page.headers.get("content-security-policy"), /script-src 'self';/); assert.match(html, /ma\.js\?v=/);
@@ -89,14 +59,14 @@ test("Phiên Zalo chép từ Firefox: nhận cả ba kiểu Cookie-Editor xuất
   const jar = new (require("zca-js").Zalo)({ logging: false }).parseCookies(j.cookie), sent = u => jar.getCookieStringSync(u); assert.match(sent("https://wpa.chat.zalo.me/api"), /zpsid=.*zpw_sek=|zpw_sek=.*zpsid=/); assert.equal(sent("https://trang-khac.test/"), "");
 });
 
-test("Nối Zalo bằng một điện thoại: chỉ Super Admin dán được phiên, nick cũ chạy tới khi nick mới vào xong, phiên không lộ ra đâu", async t => {
+test("Nối Zalo bằng một điện thoại: chỉ Super Admin dán được phiên, nick đang chạy không bị đụng tới, phiên không lộ ra đâu", async t => {
   const w = await boot(t, { allow: [/^Đăng nhập Zalo lỗi: hết phiên$/] }), got = [], real = w.zalo.restore.bind(w.zalo); w.zalo.restore = c => { got.push(c); return real(c); }; const text = JSON.stringify(COOKIE), paste = (session, as = "sa") => w.call("POST", "/admin/zalo/pasted", { as, body: { session } }), st = async () => (await w.call("GET", "/admin/zalo", { as: "sa" })).data;
   for (const as of ["ql", "cb", null]) assert.ok([401, 403].includes((await paste(text, as)).status)); assert.equal(got.length, 0); let r = await paste("linh tinh"); assert.equal(r.status, 400); assert.equal((await st()).state, "connected"); assert.equal((await st()).account.name, "Nick Một");
   // Phiên hỏng: nick đang chạy không bị đụng tới, câu báo nói phải làm gì.
-  w.zalo.restoreFails = true; r = await paste(text); assert.equal(r.status, 200); await doi("báo phiên hỏng", () => w.sys.zalo.swap && w.sys.zalo.swap.state === "error"); let z = await st(); assert.equal(z.state, "connected"); assert.equal(z.account.uid, "z1"); assert.match(z.swap.message, /không nhận phiên vừa dán/); w.zalo.restoreFails = false;
+  w.zalo.restoreFails = true; r = await paste(text); assert.equal(r.status, 200); let z = await doi("báo phiên hỏng", async () => { const x = await st(); return x.adding.state === "error" && x; }); assert.equal(z.state, "connected"); assert.equal(z.account.name, "Nick Một"); assert.match(z.adding.message, /không nhận phiên vừa dán/); w.zalo.restoreFails = false;
   // Đang chờ quét mã QR mà chuyển sang dán phiên thì thôi chờ mã.
-  w.zalo.autoLogin = false; await w.call("POST", "/admin/zalo/qr", { as: "sa" }); await doi("có mã", async () => (await st()).swap.state === "waiting_qr"); w.zalo.account = { uid: "z2", name: "Nick Hai", phone_tail: "222" }; r = await paste(text); assert.equal(r.status, 200); assert.ok(!JSON.stringify(r.data).includes(KHOA));
-  await doi("vào nick mới", () => w.sys.zalo.account && w.sys.zalo.account.uid === "z2" && w.sys.zalo.groupCache); await w.sys.zalo.checking; z = await st(); assert.deepEqual([z.state, z.swap, z.past.map(x => x.uid)], ["connected", null, ["z1"]]); assert.deepEqual(got.at(-1).cookie.map(c => c.name), ["zpsid", "zpw_sek"]);
+  w.zalo.autoLogin = false; await w.call("POST", "/admin/zalo/qr", { as: "sa" }); await doi("có mã", async () => (await st()).adding.state === "waiting_qr"); w.zalo.account = { uid: "z2", name: "Nick Hai", phone_tail: "222" }; r = await paste(text); assert.equal(r.status, 200); assert.ok(!JSON.stringify(r.data).includes(KHOA));
+  z = await doi("vào nick mới", async () => { const x = await st(); return x.adding.state === "done" && x; }); assert.deepEqual(z.nicks.map(n => [n.name, n.state]), [["Nick Một", "connected"], ["Nick Hai", "connected"]]); await w.sys.zalo.checking; assert.deepEqual(got.at(-1).cookie.map(c => c.name), ["zpsid", "zpw_sek"]);
   assert.equal((await w.groups()).groups.length, 3); assert.ok(!JSON.stringify(z).includes(KHOA)); assert.ok(!JSON.stringify(w.sys.db.all("SELECT * FROM settings")).includes(KHOA)); assert.ok(!JSON.stringify(w.sys.db.all("SELECT * FROM audit_logs")).includes(KHOA));
   // Dán đi dán lại quá nhiều thì phải nghỉ.
   let last; for (let i = 0; i < 12; i++) last = await paste("linh tinh"); assert.equal(last.status, 429);
@@ -117,13 +87,6 @@ test("Mã QR Zalo hết hạn hay đứt mạng thì web tự lấy mã khác; n
     r = run([qr("m1")]); await new Promise(x => setTimeout(x, 10)); r.a.cancelQr(); await assert.rejects(r.done); assert.deepEqual(r.seen, ["m1"]);
     r = run([(_cb, _x, _ok, no) => no(new Error("Đăng nhập thất bại"))]); await assert.rejects(r.done, /thất bại/); assert.deepEqual(r.seen, []);
   } finally { zca.Zalo.prototype.loginQR = real; }
-});
-
-test("Nhóm của bên kia trùng tên hay trùng mã chung cũng không bị kéo sang bên này", async t => {
-  const w = await boot(t, { add: ["g1"] }); assert.equal((await w.call("POST", "/admin/eu/groups", { as: "auQL", body: { ids: ["g2"] } })).status, 200);
-  await w.swap({ uid: "z2", name: "Nick Hai", phone_tail: "222" }, [nhom("m1", "Đơn Miền Bắc", "c1"), nhom("m2", "Đơn Miền Trung", "c2")]);
-  const a = await w.groups(), b = await w.groups("/admin/eu"); assert.deepEqual([a.groups.map(g => g.id), b.groups.map(g => g.id)], [["g1"], ["g2"]]); assert.deepEqual([...a.groups, ...b.groups].map(g => g.state), ["quiet", "quiet"]); assert.doesNotMatch(JSON.stringify(a), /Miền Trung/); assert.doesNotMatch(JSON.stringify(b), /Miền Bắc/);
-  w.zalo.session.h.onMessage(msg("m2", "Tuyển 5 nam đi Ba Lan đóng gói thực phẩm, lương 1.100 euro", 0.01)); assert.equal(w.sys.db.get("SELECT group_id AS g FROM eu_messages").g, "g2"); assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM zalo_messages").n, 0);
 });
 
 test("Tự lấy đơn: chờ nhóm nhắn xong mới đọc, nối lại thì vét, tắt công tắc thì thôi, hai bên không chạy cùng lúc", async () => {

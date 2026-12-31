@@ -9,12 +9,13 @@ const { loadConfig, ROOT, WEBS } = require("../server/config");
 const { AppError } = require("../server/errors");
 const { Database } = require("../server/db");
 const { twoDir, prepareTwo } = require("../server/webs");
+const { pair } = require("../server/wire");
 
 const no = () => { throw new AppError(409, "Đây là bản chạy thử nên không nối Zalo. Zalo chỉ nối ở web thật."); };
 const adapter = { loginQr: no, restore: async () => no(), cancelQr() {} };
 
 /** Bản thử không nối Zalo và không cần thông tin khách thật. */
-function clean(file) { const db = new Database(file); db.run("DELETE FROM settings WHERE key IN ('zalo_session','zalo_past')"); db.run("DELETE FROM sessions"); db.run("DELETE FROM lead_events"); db.run("DELETE FROM leads"); db.close(); }
+function clean(file) { const db = new Database(file); db.run("DELETE FROM settings WHERE key IN ('zalo_nicks','zalo_session','zalo_past')"); db.run("DELETE FROM sessions"); db.run("DELETE FROM lead_events"); db.run("DELETE FROM leads"); db.close(); }
 
 function prepare(from) {
   const dir = path.join(from, "chay-thu"), src = path.join(from, "taiwanwork.sqlite"), dst = path.join(dir, "taiwanwork.sqlite");
@@ -35,8 +36,9 @@ function start({ port = 3100, env = process.env } = {}) {
   const base = loadConfig(env), config = { ...base, dataDir: prepare(base.dataDir), port, host: "127.0.0.1" };
   const { createSystem } = require("../server/system"), { createApp } = require("../server/app"), system = createSystem(config, { adapter, env });
   // Web thật chạy hai chương trình riêng; bản thử gộp vào một cho dễ tắt, dữ liệu vẫn tách.
-  const second = fs.existsSync(path.join(twoDir(config.dataDir), "taiwanwork.sqlite")) ? createSystem({ ...config, web: WEBS["hai-ben"], dataDir: twoDir(config.dataDir), hostDir: config.dataDir }, { adapter, env }) : null, other = second && { handle: createApp(second), running: true };
-  return new Promise((ok, fail) => { const server = createApp(system, { other }).listen(port, config.host, () => ok({ system: { ...system, stop: () => Promise.all([system.stop(), second && second.stop()]) }, second, server, port: server.address().port })); server.once("error", fail); });
+  const second = fs.existsSync(path.join(twoDir(config.dataDir), "taiwanwork.sqlite")) ? createSystem({ ...config, web: WEBS["hai-ben"], dataDir: twoDir(config.dataDir), hostDir: config.dataDir }, { adapter, env }) : null, other = second && { handle: (req, res) => app2(req, res), running: true };
+  const [wire, wire2] = second ? pair() : []; if (second) { system.link(wire); second.link(wire2); } const app2 = second && createApp(second, { wire: wire2 });
+  return new Promise((ok, fail) => { const server = createApp(system, { other, wire }).listen(port, config.host, () => ok({ system: { ...system, stop: () => Promise.all([system.stop(), second && second.stop()]) }, second, server, port: server.address().port })); server.once("error", fail); });
 }
 if (require.main === module) {
   if (fs.existsSync(path.join(ROOT, ".env"))) process.loadEnvFile(path.join(ROOT, ".env"));

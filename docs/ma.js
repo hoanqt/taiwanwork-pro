@@ -16,7 +16,7 @@
 
   function ask(why = "", code = "") {
     clearTimeout(timer); shown = "";
-    draw("ask", `<h1>Hiện mã QR để nối Zalo</h1><p class="mo">Nhập số gồm 6 chữ số đang hiện ở trang quản trị, mục Lấy đơn, khung Zalo.</p>
+    draw("ask", `<h1>Hiện mã QR để thêm nick Zalo</h1><p class="mo">Nhập số gồm 6 chữ số đang hiện ở trang quản trị, trang Lấy đơn, khung Tài khoản Zalo.</p>
       <form novalidate><label for="so">Số để hiện mã</label><input id="so" name="so" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000"><button>Hiện mã QR</button><p class="loi" role="alert"></p></form>`);
     const f = box.querySelector("form"), i = f.elements.so, b = f.querySelector("button"); error(why); i.value = code; i.focus();
     f.onsubmit = async e => {
@@ -27,13 +27,13 @@
     if (code) f.requestSubmit ? f.requestSubmit() : b.click();
   }
 
-  const STEPS = '<ol><li>Cầm điện thoại đang có nick Zalo cần nối, mở Zalo.</li><li>Bấm biểu tượng quét mã QR ở góc trên, đưa camera vào mã này.</li><li>Bấm <strong>Đăng nhập</strong> trên điện thoại.</li></ol><p class="mo">Quét xong, web đọc được tin trong các nhóm Zalo của nick đó. Chỉ quét nếu chính anh/chị đang nối Zalo cho web.</p>';
+  const STEPS = '<ol><li>Cầm điện thoại đang có nick Zalo cần thêm, mở Zalo.</li><li>Bấm biểu tượng quét mã QR ở góc trên, đưa camera vào mã này.</li><li>Bấm <strong>Đăng nhập</strong> trên điện thoại.</li></ol><p class="mo">Quét xong, web đọc được tin trong các nhóm Zalo của nick đó. Chỉ quét nếu chính anh/chị đang nối Zalo cho web.</p>';
   const said = (sig, head, text, done) => draw(sig, `<h1>${head}</h1><p class="tin${done ? " xong" : ""}" role="status">${text}</p>`);
   async function look() {
     clearTimeout(timer); let wait = 1500;
     try {
       const v = await post(`${base}/view`, { key });
-      if (v.state === "connected") { store(""); said("done", "Đã nối Zalo", "Xong. Đóng trang này được rồi.", true); return; }
+      if (v.state === "connected") { store(""); said("done", "Đã thêm nick Zalo", "Xong. Đóng trang này được rồi.", true); return; }
       if (v.qr) { if (draw(v.qr, `<h1>Quét mã này bằng Zalo</h1><img class="qr" alt="Mã QR đăng nhập Zalo">${STEPS}`)) box.querySelector(".qr").src = v.qr; }
       else if (v.state === "scanned") said("scanned", "Đã quét được mã", "Giờ bấm Đăng nhập trên điện thoại vừa quét.");
       else if (v.state === "connecting") said("connecting", "Chờ một lát", "Đang lấy mã QR từ Zalo.");

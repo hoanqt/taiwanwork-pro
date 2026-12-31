@@ -171,8 +171,9 @@ class ScanService {
         if (r.stop === "limit") note = "Nhóm có nhiều tin, chỉ đọc được phần mới nhất. Hãy lấy đơn thường xuyên hơn.";
         this.groups.setError(g.id);
       } catch (err) {
-        this.onLog(`Tải tin nhóm ${g.name} lỗi:`, err.message); failed = true;
-        note = err.status ? err.message : "Zalo không trả tin cũ của nhóm này. Chỉ xử lý được tin nhận trực tiếp từ lúc kết nối."; this.groups.setError(g.id, note);
+        // Không nick nào ở trong nhóm lúc này: bảng nhóm tự nói rõ nick nào đang vướng (reach), không ghi thành lỗi của nhóm.
+        const out = err.code === "NO_NICK"; if (!out) this.onLog(`Tải tin nhóm ${g.name} lỗi:`, err.message); failed = true;
+        note = err.status ? err.message : "Zalo không trả tin cũ của nhóm này. Chỉ xử lý được tin nhận trực tiếp từ lúc kết nối."; if (!out) this.groups.setError(g.id, note);
       }
       await this.zalo.fillNames(g.id);
       if (note) quiet.add(g.id);

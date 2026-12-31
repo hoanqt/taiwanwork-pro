@@ -37,7 +37,9 @@ test("Cán bộ bên này gọi mọi đường dẫn của bên kia đều bị
   const go = async (side, as) => { for (const r of w.app.locals.routes.filter(r => r.side === side && r.access !== "public")) { const x = await w.call(r.method, url(r), { as, body: r.method === "GET" ? undefined : {} }); assert.equal(x.status, 403, `${as} ${r.method} ${r.url} trả ${x.status}`); } };
   await go("chau_au", "dl"); await go("chau_au", "dlQL"); await go("dai_loan", "au"); await go("dai_loan", "auQL");
   // Đường dẫn dùng chung phải nằm trong danh sách này: thêm mới thì phải tự lọc theo bên rồi mới ghi vào đây.
-  assert.deepEqual(w.app.locals.routes.filter(r => r.side === "both" && r.url.startsWith("/api/admin/")).map(r => `${r.method} ${r.url}`).sort(), ["DELETE /api/admin/leads/:id", "GET /api/admin/audit", "GET /api/admin/leads", "GET /api/admin/leads/:id", "GET /api/admin/leads/count", "GET /api/admin/leads/export.xlsx", "GET /api/admin/meta", "PATCH /api/admin/leads/:id"]);
+  assert.deepEqual(w.app.locals.routes.filter(r => r.side === "both" && r.url.startsWith("/api/admin/")).map(r => `${r.method} ${r.url}`).sort(), ["DELETE /api/admin/leads/:id", "GET /api/admin/audit", "GET /api/admin/leads", "GET /api/admin/leads/:id", "GET /api/admin/leads/count", "GET /api/admin/leads/export.xlsx", "GET /api/admin/meta", "PATCH /api/admin/leads/:id", "POST /api/admin/other-web"]);
+  // Nick Zalo và lối sang web kia: chỉ Super Admin, quản lý của bên nào cũng bị từ chối.
+  for (const r of w.app.locals.routes.filter(r => /other-web|zalo\/(nick|qr|screen|pasted)/.test(r.url) && !/public/.test(r.url))) for (const as of ["dl", "dlQL", "au", "auQL"]) assert.equal((await w.call(r.method, url(r), { as, body: {} })).status, 403, `${as} ${r.url}`);
 });
 
 test("Hai bên không biết ai đăng đơn của nhau; Super Admin và Quản lý web thấy tất cả", async t => {

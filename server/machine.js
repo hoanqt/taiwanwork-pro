@@ -27,6 +27,6 @@ function machineInfo(config) {
 }
 function supportLog(config, zalo) {
   const i = machineInfo(config), dir = config.hostDir || config.dataDir;
-  return mask([`Máy: ${i.machine}, Node ${process.versions.node}, còn ${i.free_disk_mb} MB ổ đĩa, ${i.free_ram_mb} MB bộ nhớ`, `Bản: ${i.version || "không rõ"}, chạy từ ${i.started_at}, tự cập nhật: ${i.auto_update ? "có" : "không"}`, `Zalo của ${config.web.name}: ${zalo.state}${zalo.shared === "on" ? " (dùng chung của web chính)" : ""} ${zalo.message || ""}`, "", "--- Cập nhật ---", ...tail(path.join(dir, UPDATE_LOG), 15), "", "--- Nhật ký ---", ...tail(path.join(dir, RUN_LOG), 120)].join("\n"));
+  return mask([`Máy: ${i.machine}, Node ${process.versions.node}, còn ${i.free_disk_mb} MB ổ đĩa, ${i.free_ram_mb} MB bộ nhớ`, `Bản: ${i.version || "không rõ"}, chạy từ ${i.started_at}, tự cập nhật: ${i.auto_update ? "có" : "không"}`, `Zalo của ${config.web.name}: ${(zalo.nicks || []).map((n, i) => `nick số ${i + 1} ${n.state}, đọc ${n.groups} nhóm`).join("; ") || "chưa có nick"}${zalo.shared ? " (dùng chung của web chính)" : ""}`, "", "--- Cập nhật ---", ...tail(path.join(dir, UPDATE_LOG), 15), "", "--- Nhật ký ---", ...tail(path.join(dir, RUN_LOG), 120)].join("\n"));
 }
 module.exports = { machineInfo, supportLog, mask, FLAG, RUN_LOG, UPDATE_LOG };

@@ -65,8 +65,8 @@ class EuIntake extends FileIntake {
     for (const [i, g] of groups.entries()) {
       if (L.cancel) return; Object.assign(L, { index: i, group: g.name }); const c = L.groups.find(x => x.id === g.id); c.note = "";
       const since = window === "new" ? (g.last_scan_at ? Date.parse(g.last_scan_at) - 3600e3 : now - this.settings.get("first_scan_days") * DAY) : now - DAYS[window] * DAY;
-      let failed = false; if (L.fetch) try { const r = await this.zalo.fetchHistory(g, since, { cancelled: () => L.cancel || this.closed }); if (r.stop === "limit") c.note = "Nhóm có nhiều tin, chỉ đọc được phần mới nhất. Hãy lấy đơn thường xuyên hơn."; if (!this.closed) this.groups.setError(g.id); }
-      catch (err) { if (this.closed) return; this.log(`Tải tin nhóm ${g.name} lỗi:`, err.message); failed = true; if (!L.auto) c.error++; c.note = err.status ? err.message : NO_HISTORY; this.groups.setError(g.id, c.note); }
+      let failed = false; if (L.fetch) try { const r = await this.zalo.fetchHistory(g, since, { side: SIDE, cancelled: () => L.cancel || this.closed }); if (r.stop === "limit") c.note = "Nhóm có nhiều tin, chỉ đọc được phần mới nhất. Hãy lấy đơn thường xuyên hơn."; if (!this.closed) this.groups.setError(g.id); }
+      catch (err) { if (this.closed) return; const out = err.code === "NO_NICK"; if (!out) this.log(`Tải tin nhóm ${g.name} lỗi:`, err.message); failed = true; if (!L.auto) c.error++; c.note = err.status ? err.message : NO_HISTORY; if (!out) this.groups.setError(g.id, c.note); }
       if (this.closed) return; await this.zalo.fillNames(g.id, SIDE); if (this.closed) return;
       // Tin chữ đọc trước, để ảnh gửi kèm tìm thấy đơn của mình.
       const units = albums(this.db.all("SELECT * FROM eu_messages WHERE group_id=? AND processed_at IS NULL ORDER BY ts, msg_id", g.id)), pic = u => Number(u.some(m => m.file_url)); ready.push({ g, c, failed, units: units.sort((x, y) => pic(x) - pic(y)) });

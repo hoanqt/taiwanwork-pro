@@ -1,6 +1,6 @@
 # Bàn giao dự án "website XKLĐ"
 
-Cập nhật 27/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là hiện trạng và việc còn dở. Xong việc nào thì sửa lại tệp này.
+Cập nhật 31/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là hiện trạng và việc còn dở. Xong việc nào thì sửa lại tệp này.
 
 ## Hiện trạng
 - Web thật có hai web tách riêng: web chính https://donhangxkld.dpdns.org và web hai tab https://donhangxkld.dpdns.org/hai-ben, trang quản trị của mỗi web thêm `/admin.html`. Xem mục Bên Châu Âu và link web hai tab.
@@ -86,7 +86,7 @@ Chủ dự án yêu cầu 26/12/2026: đơn châu Âu có tab riêng, phía cán
 - Cả hai chạy trên cùng điện thoại, không tốn thêm tiền. Web chính mở web hai tab như chương trình con; web hai tab tắt thì khách thấy trang "Web đang mở lại" và nó tự bật lại sau 2, 5, 15 rồi 60 giây, web chính không bị ảnh hưởng. Web chính tắt hoặc điện thoại tắt thì cả hai link đều tắt, vì chung một điện thoại và một đường ra internet.
 - Lúc tách, web hai tab chép một lần từ web chính: đơn hàng, tài khoản kèm mật khẩu, nhóm Zalo, cài đặt, nhật ký, tệp đơn. Không chép: khách để lại số, phiên đăng nhập, phiên Zalo, tin Zalo, câu hỏi, số lượt xem. Từ đó đơn, tài khoản, mật khẩu, cài đặt của hai web đi riêng; đơn mới nhập ở web nào chỉ hiện ở web đó, hai đơn khác nhau ở hai web có thể trùng mã tự đánh.
 - Khách hỏi đơn châu Âu trước lúc tách vẫn nằm ở web chính, Super Admin thấy. Cán bộ bên Châu Âu chỉ đăng nhập được ở web hai tab.
-- 05:20 ngày 27/12/2026 chủ dự án yêu cầu **một nick Zalo dùng cho cả hai web, dữ liệu vẫn tách riêng**. Đã làm: chỉ nối Zalo ở web chính, web hai tab tự dùng chung, không phải quét gì. Mỗi web tự chọn nhóm ở mục Nguồn đơn, tự quét, tự lưu tin và đơn; nhóm thêm ở cả hai web thì đơn ra ở cả hai, mỗi nơi một bản riêng. Các nhóm Đài Loan đã được chép sang web hai tab lúc tách nên web đó cũng quét các nhóm này; không muốn thì tạm dừng nhóm ở Nguồn đơn của web hai tab. Zalo ở web chính rớt hay bị khóa thì cả hai web cùng không có tin mới; muốn tránh thì web hai tab vẫn nối được Zalo riêng.
+- (Từ 31/12/2026 thay bằng nhiều nick dùng chung, xem mục Nhiều nick Zalo cùng quét đơn.) 05:20 ngày 27/12/2026 chủ dự án yêu cầu **một nick Zalo dùng cho cả hai web, dữ liệu vẫn tách riêng**. Đã làm: chỉ nối Zalo ở web chính, web hai tab tự dùng chung, không phải quét gì. Mỗi web tự chọn nhóm ở mục Nguồn đơn, tự quét, tự lưu tin và đơn; nhóm thêm ở cả hai web thì đơn ra ở cả hai, mỗi nơi một bản riêng. Các nhóm Đài Loan đã được chép sang web hai tab lúc tách nên web đó cũng quét các nhóm này; không muốn thì tạm dừng nhóm ở Nguồn đơn của web hai tab. Zalo ở web chính rớt hay bị khóa thì cả hai web cùng không có tin mới; muốn tránh thì web hai tab vẫn nối được Zalo riêng.
 - Lấy tin cũ từ điện thoại: mỗi lần một web, web nào hỏi thì chỉ xin tin nhóm của web đó. Tự quét của web hai tab lệch 3 phút so với web chính. Mới thử với Zalo giả, chưa thử lâu với Zalo thật.
 - Chép về máy Windows, chuyển sang máy khác và sao lưu trước khi cập nhật đều làm cho cả hai web. Bản sao của web hai tab trên máy Windows nằm ở `data/hai-ben/sao-luu`. Báo cáo Khách hỏi gì mà Claude đọc hằng ngày mới chỉ có web chính.
 - Kiểm tra từ xa: `/api/health` có thêm `hai_ben` (web hai tab đang chạy hay không); `/hai-ben/api/health` là của web hai tab. Quay về bản trước khi tách: `node scripts/dong-bo.js quay-ve ban-luu-2026-12-27-2`; link `/hai-ben` khi đó lại dùng chung dữ liệu với web chính, dữ liệu riêng vẫn còn trong `data/hai-ben` để dùng khi tách lại.
@@ -161,6 +161,8 @@ Chủ dự án yêu cầu 14:46 ngày 27/12/2026: "Tìm mọi cách để Tôi k
 - Không nối được nick nào thì vẫn lấy đơn bằng tab Dán tin và Ảnh, tệp.
 - Đã thử bằng trình duyệt khổ 320, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** Zalo thật, Firefox trên điện thoại thật. Zalo từ chối phiên thì nghi trước tiên mã máy (`imei` trong `pasted.js`): web tự tạo mã mới, còn trình duyệt đã đăng nhập có mã riêng `z_uuid` mà Cookie-Editor không xuất ra.
 
+Từ khoảng 16:18 đến 16:39 ngày 27/12/2026 đã có một nick nối được vào web thật và tự nối lại sau khi web đổi bản; chưa rõ chủ dự án nối bằng cách nào.
+
 **Kết quả trên máy thật, 16:15 ngày 27/12/2026: Zalo từ chối.** Nhập đúng số và mật khẩu, Zalo báo "Vì lý do bảo mật, vui lòng đăng nhập bằng QR Code". Câu này do máy chủ Zalo trả về, không có trong mã trang của Zalo, nên sửa web không đổi được. Chưa rõ nick khác có bị vậy không. Cách này nay nằm ở mục "Cách khác", kèm lời báo trước.
 
 ## Chia sẻ tin, ảnh từ Zalo sang app quản trị (chiều tối 27/12/2026)
@@ -170,6 +172,18 @@ Chủ dự án yêu cầu 16:17 ngày 27/12/2026: phải tìm cách khác làm t
 - **iPhone** không nhận chia sẻ vào app web: sao chép tin rồi dùng Dán tin, lưu ảnh rồi dùng Ảnh, tệp.
 - Cách này không tự lấy đơn. Muốn web tự lấy thì vẫn phải quét mã QR một lần từ màn hình khác; máy tính của chủ dự án hoặc chính điện thoại Mi 9T Pro đang giữ web (mở Chrome, vào `/ma`) đều làm được. Đừng xóa hết ứng dụng đang chạy trên máy đó; web tắt thì mở Termux.
 - Đã thử bằng trình duyệt khổ 320, 390, cả hai web, gửi đúng kiểu Android gửi. **Chưa thử:** bảng chia sẻ của Zalo thật trên điện thoại thật, mở Chrome trên Mi 9T Pro khi đang giữ web.
+
+## Nhiều nick Zalo cùng quét đơn (31/12/2026)
+Chủ dự án yêu cầu 18:02 ngày 27/12/2026: "cho nhiều tài khoản zalo đăng nhập để quét nhiều nhóm zalo group để lấy thêm đơn hàng", admin thêm, khóa, loại bỏ được tài khoản Zalo, phần quản lý tài khoản giống nhau ở hai web, Super Admin quản lý được hai bên. 18:06 chọn cách thêm nick: 6 số, trang `/ma`, quét bằng camera. Làm cho **cả hai web**.
+- **Lấy đơn → khung Tài khoản Zalo:** danh sách nick, mỗi nick ghi đang chạy hay vướng gì, đọc mấy nhóm, tin gần nhất. Bấm **Thêm nick Zalo** là ra 6 số ngay. Nick mới vào không đụng tới nick đang chạy. Tối đa 10 nick, Claude chọn con số này.
+- **Khóa:** web ngừng đọc qua nick đó, mở lại khỏi quét mã. **Loại bỏ:** xóa phiên, muốn dùng lại phải quét mã. Đơn và nhóm luôn còn.
+- Một danh sách dùng chung hai web, làm ở web nào cũng được. Nhóm thì mỗi web tự chọn.
+- Hai nick cùng ở một nhóm: một nick đọc, đơn không bị lặp; nick đó rớt thì nick kia đọc thay.
+- **Super Admin** bấm Sang quản trị web kia, hoặc nút trong trang Tài khoản, là vào thẳng, không đăng nhập lại. Tài khoản cán bộ của hai web vẫn riêng.
+- Chỉ Super Admin thêm, khóa, loại bỏ nick. Vai trò Quản lý chỉ xem; chủ dự án muốn mở thêm thì đổi quyền `zalo.connect`.
+- Nick đang nối và các nick đã nhớ ở bản trước tự chuyển sang danh sách mới; nick đã nhớ thì ở trạng thái khóa, bấm Mở lại.
+- Đã thử bằng trình duyệt khổ 320, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** hai nick Zalo thật chạy cùng lúc; đổi nick trong app Zalo trên điện thoại có làm web mất nick trước không; nhiều nick cùng một mạng có bị Zalo để ý không; sức máy Mi 9T Pro khi giữ nhiều nick.
+- Quay về bản trước: `node scripts/dong-bo.js quay-ve ban-luu-2026-12-31`. Bản đó chỉ giữ một nick (nick đang chạy đầu danh sách).
 
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).

@@ -233,8 +233,8 @@ test("Zalo: phiên được mã hóa, tự nối lại, bị đá thì báo rõ"
   z.session.h.onClosed("network"); assert.equal(w.sys.zalo.connected, false); await wait(60); assert.equal(w.sys.zalo.connected, true, "tự nối lại");
   z.session.h.onClosed("duplicate"); assert.match(w.sys.zalo.message, /Zalo Web ở nơi khác/); await wait(60); assert.equal(w.sys.zalo.connected, false, "không giành kết nối");
   assert.equal((await w.scan()).status, 409);
-  assert.equal((await w.call("POST", "/admin/zalo/reconnect", { token: tk })).data.state, "connected");
-  z.session.h.onClosed("kicked"); assert.equal(w.sys.zalo.hasSavedSession(), false);
+  const id = w.sys.zalo.status().nicks[0].id; assert.equal((await w.call("POST", `/admin/zalo/nick/${id}/reconnect`, { token: tk })).status, 200); await wait(10); assert.equal(w.sys.zalo.connected, true);
+  z.session.h.onClosed("kicked"); assert.equal(w.sys.zalo.hasSavedSession(), false); assert.equal(w.sys.db.get("SELECT value FROM settings WHERE key='zalo_session'"), undefined);
   await w.stop();
 });
 
@@ -248,7 +248,7 @@ test("Tắt máy rồi bật lại: dữ liệu còn nguyên, lần quét dở �
   assert.equal((await w2.call("GET", "/admin/orders", { token: t2 })).data.counts.pending, 1);
   const scans = (await w2.call("GET", "/admin/scans", { token: t2 })).data; assert.equal(scans.total, 2); assert.equal(scans.scans[0].status, "interrupted");
   assert.equal((await w2.call("GET", "/auth/me", { token: w.tokens.super_admin })).status, 200, "phiên đăng nhập còn hiệu lực");
-  await w2.sys.zalo.reconnect(); assert.ok(w2.sys.zalo.connected, "dùng lại phiên Zalo đã lưu");
+  await w2.sys.zalo.start(); assert.ok(w2.sys.zalo.connected, "dùng lại phiên Zalo đã lưu");
   await w2.stop();
 });
 
@@ -409,23 +409,23 @@ test("Gọi điện thoại lấy tin cũ: Zalo chưa mở thì gọi lại, m�
   } finally { zca.Zalo.prototype.login = login; decoder.loadZProto = realLoad; }
 });
 
-test("Trang quản trị biết đang nối Zalo nào; đổi Zalo khác không làm mất kết nối cũ cho tới khi đăng nhập xong", async () => {
+test("Trang quản trị biết đang nối nick nào; thêm nick khác không đụng nick đang chạy, nick không ở trong nhóm nào thì báo", async () => {
   const w = await boot(), z = w.zalo, tk = w.tokens.super_admin, status = async () => (await w.call("GET", "/admin/zalo", { token: tk })).data;
   z.joined = [{ id: "A", name: "Nhóm A", member_count: 5 }]; await w.connect(); await w.addGroups(["A"]); await wait(10);
-  let v = await status(); assert.deepEqual([v.account.name, v.account.phone_tail, v.groups_missing, v.swap], ["Zalo Phụ Thử", "321", [], null]);
+  let v = await status(); assert.deepEqual([v.account.name, v.account.phone_tail, v.groups_missing, v.adding.state], ["Zalo Phụ Thử", "321", [], "done"]);
   z.steps = ["silent"]; z.phoneFail = "The phone did not answer the sync request, make sure it is online"; let go; z.phoneWait = new Promise(r => { go = r; });
   const run = (await w.call("POST", "/admin/zalo/phone-sync", { token: tk, body: { days: 3 } })).data; assert.match(run.text, /Zalo "Zalo Phụ Thử" \(số cuối 321\)/); go(); await w.sys.zalo.phonePromise;
   const end = (await w.call("GET", "/admin/zalo/phone-sync", { token: tk })).data; assert.equal(end.phone_side, true); assert.match(end.message, /Zalo Phụ Thử.*không trả lời/);
 
-  // Bỏ dở: Zalo cũ vẫn nghe tin.
-  z.autoLogin = false; const old = z.session; let r = await w.call("POST", "/admin/zalo/qr", { token: tk }); assert.equal(r.status, 200); await wait(5); v = await status(); assert.equal(v.state, "connected"); assert.equal(v.swap.state, "waiting_qr"); assert.match(v.swap.qr, /^data:image/);
-  await w.mk("recruiter", "0900000022"); assert.equal((await w.call("GET", "/admin/zalo", { token: w.tokens.recruiter })).data.swap.qr, null, "chỉ Super Admin thấy mã QR");
-  const drop = z.finish; await w.call("POST", "/admin/zalo/qr/cancel", { token: tk }); drop(); await wait(10); v = await status(); assert.deepEqual([v.state, v.swap, v.account.uid, old.stopped], ["connected", null, "1", false]);
+  // Bỏ dở: nick đang chạy vẫn nghe tin.
+  z.autoLogin = false; const old = z.session; let r = await w.call("POST", "/admin/zalo/qr", { token: tk }); assert.equal(r.status, 200); await wait(5); v = await status(); assert.equal(v.state, "connected"); assert.equal(v.adding.state, "waiting_qr"); assert.match(v.adding.qr, /^data:image/);
+  await w.mk("recruiter", "0900000022"); assert.equal((await w.call("GET", "/admin/zalo", { token: w.tokens.recruiter })).data.adding, null, "chỉ Super Admin thấy mã QR");
+  const drop = z.finish; await w.call("POST", "/admin/zalo/qr/cancel", { token: tk }); drop(); await wait(10); v = await status(); assert.deepEqual([v.state, v.adding, v.nicks.length, old.stopped], ["connected", null, 1, false]);
   old.h.onMessage(msg("A", order({ code: "MS 9101" }))); assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM zalo_messages").n, 1);
 
-  // Đăng nhập xong: chuyển hẳn sang Zalo mới, lỗi của lần gọi trước không còn, nhóm không thuộc Zalo mới được báo.
+  // Thêm nick thứ hai, khóa nick đầu: lỗi của lần gọi trước không còn, nhóm không nick nào có thì được báo.
   await w.call("POST", "/admin/zalo/qr", { token: tk }); await wait(5); z.account = { uid: "2", name: "Zalo Mới", phone_tail: null }; z.joined = [{ id: "B", name: "Nhóm B", member_count: 5 }]; z.finish(); await wait(20);
-  v = await status(); assert.deepEqual([v.state, v.account.name, v.swap, v.groups_missing, old.stopped], ["connected", "Zalo Mới", null, ["Nhóm A"], true]); assert.equal(w.sys.zalo.phoneStatus().state, "idle");
+  assert.equal(old.stopped, false); assert.equal(w.sys.zalo.phoneStatus().state, "idle"); v = await status(); await w.call("DELETE", `/admin/zalo/nick/${v.nicks[0].id}`, { token: tk }); v = await status(); assert.deepEqual([v.state, v.account.name, v.groups_missing, old.stopped], ["connected", "Zalo Mới", ["Nhóm A"], true]);
   // Zalo không trả tên khi nối lại: vẫn giữ tên đã biết.
   z.account = { uid: "2", name: "", phone_tail: null }; z.session.h.onClosed("network"); await wait(60); assert.equal((await status()).account.name, "Zalo Mới");
   await w.stop();
@@ -916,7 +916,7 @@ test("Nén dữ liệu gửi cho khách, trừ phần đăng nhập", async () =
 test("Nâng cấp dữ liệu cũ: đơn Zalo có sẵn nguồn là nhóm và người đăng, có bản sao trước khi nâng cấp", () => {
   const fs = require("fs"), path = require("path"), os = require("os"), { DatabaseSync } = require("node:sqlite"), { Database } = require("../server/db");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-nc-")), f = path.join(dir, "a.sqlite"); new Database(f).close();
-  const raw = new DatabaseSync(f); raw.exec("ALTER TABLE zalo_groups DROP COLUMN zalo_id; ALTER TABLE zalo_groups DROP COLUMN global_id; ALTER TABLE zalo_groups DROP COLUMN last_error; ALTER TABLE zalo_messages DROP COLUMN file_url; ALTER TABLE zalo_messages DROP COLUMN file_name; ALTER TABLE zalo_messages DROP COLUMN file_size; ALTER TABLE zalo_messages DROP COLUMN tries; DROP INDEX idx_scan_items_review; ALTER TABLE scan_items DROP COLUMN review; DROP TABLE tw_order_files; DROP TABLE tw_files; ALTER TABLE orders DROP COLUMN fee_internal; ALTER TABLE orders DROP COLUMN intake; DROP TABLE eu_scans; DROP TABLE eu_order_files; DROP TABLE eu_files; DROP TABLE eu_messages; DROP TABLE eu_groups; DROP TABLE eu_orders; DROP TABLE eu_fee_reads; DROP TABLE eu_fee_plans; ALTER TABLE users DROP COLUMN market; ALTER TABLE audit_logs DROP COLUMN market; DROP TABLE agent_questions; DROP TABLE daily_counts; DROP TABLE suggestions; DROP TABLE lead_events; DROP TABLE leads; ALTER TABLE users DROP COLUMN takes_leads; ALTER TABLE users DROP COLUMN last_lead_at; ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; ALTER TABLE orders DROP COLUMN supplier; ALTER TABLE zalo_groups DROP COLUMN supplier; ALTER TABLE orders DROP COLUMN salary_assumed; ALTER TABLE orders DROP COLUMN posted_at; ALTER TABLE orders DROP COLUMN closed_reason; DROP INDEX idx_scan_items_order; DROP INDEX idx_scan_items_dup; ALTER TABLE orders DROP COLUMN imported_by; UPDATE orders SET industry='Xây dựng'; PRAGMA user_version=1");
+  const raw = new DatabaseSync(f); raw.exec("DROP TABLE zalo_links; DROP INDEX idx_zalo_messages_ts; ALTER TABLE zalo_messages DROP COLUMN nick; ALTER TABLE zalo_groups DROP COLUMN zalo_id; ALTER TABLE zalo_groups DROP COLUMN global_id; ALTER TABLE zalo_groups DROP COLUMN last_error; ALTER TABLE zalo_messages DROP COLUMN file_url; ALTER TABLE zalo_messages DROP COLUMN file_name; ALTER TABLE zalo_messages DROP COLUMN file_size; ALTER TABLE zalo_messages DROP COLUMN tries; DROP INDEX idx_scan_items_review; ALTER TABLE scan_items DROP COLUMN review; DROP TABLE tw_order_files; DROP TABLE tw_files; ALTER TABLE orders DROP COLUMN fee_internal; ALTER TABLE orders DROP COLUMN intake; DROP TABLE eu_scans; DROP TABLE eu_order_files; DROP TABLE eu_files; DROP TABLE eu_messages; DROP TABLE eu_groups; DROP TABLE eu_orders; DROP TABLE eu_fee_reads; DROP TABLE eu_fee_plans; ALTER TABLE users DROP COLUMN market; ALTER TABLE audit_logs DROP COLUMN market; DROP TABLE agent_questions; DROP TABLE daily_counts; DROP TABLE suggestions; DROP TABLE lead_events; DROP TABLE leads; ALTER TABLE users DROP COLUMN takes_leads; ALTER TABLE users DROP COLUMN last_lead_at; ALTER TABLE orders DROP COLUMN source_name; ALTER TABLE orders DROP COLUMN source_officer; ALTER TABLE sessions DROP COLUMN hours; ALTER TABLE orders DROP COLUMN supplier; ALTER TABLE zalo_groups DROP COLUMN supplier; ALTER TABLE orders DROP COLUMN salary_assumed; ALTER TABLE orders DROP COLUMN posted_at; ALTER TABLE orders DROP COLUMN closed_reason; DROP INDEX idx_scan_items_order; DROP INDEX idx_scan_items_dup; ALTER TABLE orders DROP COLUMN imported_by; UPDATE orders SET industry='Xây dựng'; PRAGMA user_version=1");
   raw.exec("INSERT INTO orders (code,status,title,source,group_id,group_name,msg_id,item_index,sender_name,content_key,created_at,updated_at) VALUES ('MS 1','published','A','zalo','g','Nhóm A','m',0,'Người Đăng','k1','x','x'),('TW-1','pending','B','manual',NULL,'',NULL,NULL,'','k2','x','x')"); raw.close();
   const db = new Database(f); assert.deepEqual(db.all("SELECT code, source_name, source_officer FROM orders ORDER BY id").map(r => ({ ...r })), [{ code: "MS 1", source_name: "Nhóm A", source_officer: "Người Đăng" }, { code: "TW-1", source_name: "", source_officer: "" }]); db.close();
   assert.ok(fs.readdirSync(dir).some(x => x.includes("truoc-nang-cap-v1"))); fs.rmSync(dir, { recursive: true, force: true });
