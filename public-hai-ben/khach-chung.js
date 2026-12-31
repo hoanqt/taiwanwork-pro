@@ -69,10 +69,10 @@ const findOrder = id => ORDERS.concat(CHAT_ORDERS).find(o => o.id === Number(id)
 const whichOrder = (o, lead) => `<small>${esc(lead)}${o.code ? ` ${esc(o.code)}` : ""}</small><b>${esc(jobName(o))}</b><em><span>${esc(placeShort(o))}</span><i>${esc(payShort(o))}</i></em>`;
 
 // ===== So điều kiện của đơn với thông tin khách đã nhập =====
-const hasMe = () => !!(ME.who || ME.age || ME.height || ME.weight || ME_FLAGS.some(([k]) => ME[k]));
+const hasMe = (m = toi()) => !!(m.who || m.age || m.height || m.weight || ME_FLAGS.some(([k]) => m[k])); // toi() ở tim-hop.js: thông tin đã lưu cộng điều vừa nói trong ô tìm
 const WHO = { Nam: "Nam", "Nữ": "Nữ", couple: "Vợ chồng" };
 /** Mỗi dòng: tên điều kiện, đơn cần gì, kết quả ok (đạt), no (không đạt), ask (cần hỏi cán bộ), "" (khách chưa nhập). */
-function checks(o, me = ME) {
+function checks(o, me = toi()) {
   const rows = [], add = (name, need, state) => rows.push({ name, need, state }), w = me.who, mixed = o.gender === "Nam / Nữ";
   if (w === "couple") add("Vợ chồng", o.couple_friendly === true ? "Nhận vợ chồng" : o.couple_friendly === false ? "Không nhận vợ chồng" : o.gender ? `Tuyển ${o.gender.toLowerCase()}, chưa ghi vợ chồng` : UNKNOWN, o.couple_friendly === true ? "ok" : o.couple_friendly === false || (o.gender && !mixed) ? "no" : "ask");
   else add("Nam, nữ", o.gender || UNKNOWN, !w ? "" : !o.gender ? "ask" : mixed || o.gender === w ? "ok" : "no");
@@ -85,18 +85,10 @@ function checks(o, me = ME) {
   }
   const tri = (name, v, yes, no, mine, bad) => { if (known(v) || mine) add(name, v === true ? yes : v === false ? no : UNKNOWN, !mine ? "" : !known(v) ? "ask" : v === bad ? "no" : "ok"); };
   for (const [k, , name, field, yes, no, bad] of ME_FLAGS) tri(name, o[field], yes, no, me[k], bad);
+  const hoc = docThem(o).hoc, cua = S.edu || (hieuQ() || {}).edu; if (known(hoc) || cua) add("Học vấn", !known(hoc) ? UNKNOWN : hoc ? `Từ ${HIEU.HOC[hoc].toLowerCase()}` : HIEU.HOC[0], !cua ? "" : !known(hoc) ? "ask" : hoc <= cua ? "ok" : "no");
   return rows;
 }
-const fits = (o, me = ME) => !checks(o, me).some(r => r.state === "no");
-function fitLine(o) {
-  if (!hasMe()) return "";
-  const r = checks(o), no = r.filter(x => x.state === "no"), ok = r.filter(x => x.state === "ok"), ask = r.filter(x => x.state === "ask");
-  const isWho = x => x.name === "Nam, nữ" || x.name === "Vợ chồng", rest = a => a.filter(x => !isWho(x)).map(x => x.name.toLowerCase()).join(", "), who = (WHO[ME.who] || "").toLowerCase();
-  const line = (cls, i, t) => `<span class="hop ${cls}">${icon(i, 15)}${esc(t)}</span>`, both = (list, take, other) => cap([list.some(isWho) && `${take} ${who}`, rest(list) && `${other} ${rest(list)}`].filter(Boolean).join(", "));
-  if (no.length) return line("khong", "i-x", both(no, "không nhận", "chưa hợp"));
-  if (!ok.length) return line("", "i-hoi", `Hỏi lại ${ask.map(x => x.name.toLowerCase()).join(", ")}`);
-  return line("dat", "i-ok", both(ok, "nhận", "hợp"));
-}
+const fits = (o, me = toi()) => !checks(o, me).some(r => r.state === "no");
 
 // ===== Tìm và lọc, làm ngay trên máy khách nên bấm là ra, không chờ mạng =====
 /** Cùng một việc nhưng mỗi vùng gọi một kiểu. */
@@ -120,7 +112,8 @@ const countBy = (list, k) => { const c = {}; for (const o of list) c[o[k] || ""]
 
 const PAGE_SIZE = 12;
 let SHOWN = PAGE_SIZE;
-function set(patch) { Object.assign(S, patch); SHOWN = PAGE_SIZE; draw(); }
+/** Khách chọn nơi, chọn việc bằng tay thì ý cùng loại trong câu đang tìm nhường chỗ. */
+function set(patch) { for (const k in O_CAU) if (patch[k] && hieuQ()) for (const x of O_CAU[k]) BO_Y.k[x] = 1; Object.assign(S, patch); SHOWN = PAGE_SIZE; draw(); }
 const setIndustry = i => set({ industry: S.industry === i ? "" : i });
 const setLens = l => (l === "fit" && !hasMe() ? openMe() : set({ lens: l }));
 function toResults() { const el = document.querySelector(".tim-phai"), y = el.getBoundingClientRect().top + scrollY - (PHONE.matches ? 68 : 76); if (PHONE.matches || scrollY > y) scrollTo({ top: Math.max(0, y), behavior: "smooth" }); }
@@ -144,7 +137,7 @@ function drawJobs() {
   $("nghe").innerHTML = INDUSTRIES.filter(i => all[i]).sort((a, b) => all[b] - all[a]).map(i => `<button type="button" class="${S.industry === i ? "chon" : ""}${c[i] ? "" : " het"}" aria-pressed="${S.industry === i}" onclick="setIndustry('${esc(i)}')">${icon(`n-${NGHE[i] || "khac"}`, 28)}<span>${esc(i)}</span><i>${c[i] || 0}</i></button>`).join("");
 }
 function drawMeLine() {
-  const bits = [WHO[ME.who], ME.age && `${ME.age} tuổi`, ME.height && `cao ${ME.height} cm`, ME.weight && `${ME.weight} kg`, ...ME_FLAGS.map(([k, t]) => ME[k] && t.toLowerCase())].filter(Boolean);
+  const m = toi(), bits = [WHO[m.who], m.age && `${m.age} tuổi`, m.height && `cao ${m.height} cm`, m.weight && `${m.weight} kg`, ...ME_FLAGS.map(([k, t]) => m[k] && t.toLowerCase())].filter(Boolean);
   $("toi-dong").innerHTML = hasMe() ? `<button type="button" class="toi-co" onclick="openMe()">${icon("f-nguoi", 22)}<span><small>Đang tìm cho</small><b>${esc(cap(bits.join(", ")))}</b></span><em>Sửa</em></button>`
     : `<h2 class="nho">Anh/chị là</h2><div class="ai" role="group" aria-label="Anh/chị là">${Object.entries(WHO).map(([k, t]) => `<button type="button" onclick="openMe('${k}')">${t}</button>`).join("")}</div>`;
 }
@@ -153,7 +146,7 @@ function drawLens() {
   $("lens").innerHTML = Object.entries(LENS).filter(([k]) => k === "all" || k === "fit" || k === S.lens || n[k]).map(([k, [t]]) => `<button type="button" class="${S.lens === k ? "chon" : ""}" aria-pressed="${S.lens === k}" onclick="setLens('${k}')">${t}${k === "fit" && !hasMe() ? "" : ` <i>${n[k]}</i>`}</button>`).join("");
 }
 /** Mỗi điều kiện đang bật: [tên, cách tắt, khóa để đếm nếu tắt]. */
-const filterCount = () => NEEDS.filter(([k]) => S.needs[k]).length + (S.base ? 1 : 0) + (S.closed ? 1 : 0);
+const filterCount = () => NEEDS.filter(([k]) => S.needs[k]).length + onExtra().length + (S.base ? 1 : 0) + (S.closed ? 1 : 0);
 function openFilters() { drawFilters(); show("loc-sheet"); }
 function filterSet(p) { set(p); drawFilters(); }
 const toggleNeed = k => filterSet({ needs: { ...S.needs, [k]: !S.needs[k] } });
@@ -168,33 +161,33 @@ function toggleSave(id) {
   drawSavedCount(); if (VIEW === "toi") drawMine(); showToast(on ? "Đã lưu. Xem lại ở mục Của tôi" : "Đã bỏ lưu");
 }
 const drawSavedCount = () => document.querySelectorAll(".dem-luu").forEach(e => { e.textContent = SAVED.length; e.classList.toggle("hidden", !SAVED.length); });
-const tag = o => (o.status === "closed" ? `<span class="nhan het">${esc(o.closed_as || "Hết hạn")}</span>` : `${o.status === "urgent" ? '<span class="nhan gap">Tuyển gấp</span>' : ""}${isNew(o) ? '<span class="nhan moi">Mới</span>' : ""}`);
+const tag = o => (o.status === "closed" ? `<span class="nhan het">${esc(o.closed_as || "Hết hạn")}</span>` : `${o.status === "urgent" ? '<span class="nhan gap">Tuyển gấp</span>' : ""}${o.is_fast_flight ? '<span class="nhan bay">Bay nhanh</span>' : ""}${isNew(o) ? '<span class="nhan moi">Mới</span>' : ""}`);
 let LIST = [];
 const moreBtn = () => (LIST.length > SHOWN ? `<button type="button" class="btn btn-vien them" onclick="showMore()">Xem thêm ${Math.min(LIST.length - SHOWN, PAGE_SIZE)} đơn, còn ${LIST.length - SHOWN}</button>` : "");
 /** Thêm đơn vào cuối danh sách, không vẽ lại những đơn đang có. Lướt gần tới cuối thì tự thêm (watchMore), nút chỉ để phòng khi máy không tự thêm được. */
 function showMore() {
   const btn = document.querySelector("#orders-grid .them"); if (!btn) return;
-  btn.insertAdjacentHTML("beforebegin", LIST.slice(SHOWN, SHOWN + PAGE_SIZE).map(card).join("")); SHOWN += PAGE_SIZE; btn.outerHTML = moreBtn(); watchMore();
+  btn.insertAdjacentHTML("beforebegin", LIST.slice(SHOWN, SHOWN + PAGE_SIZE).map(cardAt(SHOWN)).join("")); SHOWN += PAGE_SIZE; btn.outerHTML = moreBtn(); watchMore();
 }
 const NEAR = "IntersectionObserver" in window ? new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) showMore(); }, { rootMargin: "0px 0px 1400px" }) : null;
 function watchMore() { if (!NEAR) return; NEAR.disconnect(); const b = document.querySelector("#orders-grid .them"); if (b) NEAR.observe(b); }
 /** Bên này chưa đăng đơn nào, khác với lọc không ra: đừng bảo khách bỏ bớt điều kiện. */
 const noJobs = () => !ORDERS.some(o => o.status !== "closed") && !S.closed;
 function drawList() {
-  const list = LIST = sorted(pick()), on = active(), chips = on.filter(x => x[2] !== "lens");
+  const list = LIST = xepHop(sorted(pick())), on = active(), chips = on.filter(x => x[2] !== "lens");
   const where = whereText(), what = S.industry ? ` ${S.industry.toLowerCase()}` : "";
-  $("orders-count-label").textContent = list.length ? `${list.length} đơn${what}${where}${S.closed ? " đã hết hạn" : ""}` : noJobs() ? "Chưa có đơn đang tuyển" : "Chưa có đơn khớp";
+  $("orders-count-label").textContent = list.length ? (ASK_AT >= 0 && ASK_AT < list.length ? (ASK_AT ? `${ASK_AT} đơn khớp${where}` : `${list.length} đơn cần hỏi thêm${where}`) : `${list.length} đơn${what}${where}${S.closed ? " đã hết hạn" : ""}`) : noJobs() ? "Chưa có đơn đang tuyển" : "Chưa có đơn khớp";
   document.body.classList.toggle("chua-don", noJobs());
   $("dang-loc").innerHTML = chips.length ? chips.map(([t], i) => `<button type="button" data-i="${i}" aria-label="Bỏ ${esc(t)}">${esc(t)}${icon("i-x", 14)}</button>`).join("") + (chips.length > 1 ? '<button type="button" class="xoa" data-i="all">Xóa hết</button>' : "") : "";
   $("dang-loc").onclick = e => { const b = e.target.closest("[data-i]"); if (b) b.dataset.i === "all" ? resetFilters() : chips[b.dataset.i][1](); };
-  $("orders-grid").innerHTML = list.slice(0, SHOWN).map(card).join("") + moreBtn(); watchMore();
+  $("orders-grid").innerHTML = list.slice(0, SHOWN).map(cardAt(0)).join("") + moreBtn(); watchMore(); drawIdeas(); demLoc(on, list.length);
   $("orders-empty").classList.toggle("hidden", list.length > 0); if (!list.length) drawEmpty(on);
 }
 /** Không có đơn khớp: chỉ ra bỏ điều kiện nào thì có bao nhiêu đơn, thay vì bắt khách mò. */
 function drawEmpty(on) {
   if (noJobs()) { $("orders-empty").innerHTML = `<h3>Đơn đi ${BEN.noi} đang được cập nhật</h3><p>Hiện chưa có đơn nào đang tuyển trên web. Anh/chị cần tư vấn thì để lại số, cán bộ sẽ gọi lại.</p><div class="bo-bot">${leadBtn(null, "page") || ""}<a class="btn btn-vien" href="${EU ? "/hai-ben" : "/hai-ben/chau-au"}">Xem đơn đi ${EU ? "Đài Loan" : "châu Âu"}</a></div>`; return; }
   const ways = (on.length > 1 ? on : []).map(([t, off, k]) => [t, off, pick(k).length]).filter(w => w[2]).sort((a, b) => b[2] - a[2]), box = $("orders-empty");
-  box.innerHTML = `<h3>${S.lens === "fit" ? "Chưa có đơn hợp hết điều kiện của anh/chị" : on.length > 1 ? "Chưa có đơn khớp hết các điều kiện này" : S.q ? `Chưa có đơn nào có chữ "${esc(S.q)}"` : "Chưa có đơn khớp"}</h3>${ways.length ? "<p>Bỏ bớt một điều kiện là có đơn:</p>" : `<p>Anh/chị thử ${S.q ? "chữ khác" : "bỏ bớt điều kiện"}, hoặc để cán bộ tìm giúp.</p>`}<div class="bo-bot">${ways.map(([t, , n], i) => `<button type="button" class="btn btn-vien" data-i="${i}">Bỏ ${esc(t)}: ${n} đơn</button>`).join("")}</div><div class="bo-bot">${leadBtn(null, "page") || ""}<button type="button" class="btn btn-vien" onclick="resetFilters()">Xem tất cả đơn</button></div>`;
+  box.innerHTML = `<h3>${S.lens === "fit" ? "Chưa có đơn hợp hết điều kiện của anh/chị" : on.length > 1 ? "Chưa có đơn khớp hết các điều kiện này" : S.q && !hieuQ() ? `Chưa có đơn nào có chữ "${esc(S.q)}"` : "Chưa có đơn khớp"}</h3>${ways.length ? "<p>Bỏ bớt một điều kiện là có đơn:</p>" : `<p>Anh/chị thử ${S.q ? "chữ khác" : "bỏ bớt điều kiện"}, hoặc để cán bộ tìm giúp.</p>`}<div class="bo-bot">${ways.map(([t, , n], i) => `<button type="button" class="btn btn-vien" data-i="${i}">Bỏ ${esc(t)}: ${n} đơn</button>`).join("")}</div><div class="bo-bot">${leadBtn(null, "page") || ""}<button type="button" class="btn btn-vien" onclick="resetFilters()">Xem tất cả đơn</button></div>`;
   box.onclick = e => { const b = e.target.closest("[data-i]"); if (b) ways[b.dataset.i][1](); };
 }
 function draw() {
@@ -212,7 +205,7 @@ function drawHints() {
 
 // ===== Thông tin của khách =====
 let DRAFT = {};
-function openMe(who) { DRAFT = { ...ME, ...(who ? { who } : {}) }; drawMeForm(); show("toi-sheet"); }
+function openMe(who) { DRAFT = { ...toi(), ...(who ? { who } : {}) }; drawMeForm(); show("toi-sheet"); }
 function drawMeForm() {
   const num = (k, t, unit, lo, hi, eg) => `<label>${t}<span><input class="input" name="${k}" type="number" inputmode="numeric" min="${lo}" max="${hi}" placeholder="${eg}" value="${DRAFT[k] || ""}"><i>${unit}</i></span></label>`;
   $("toi-form").innerHTML = `<div class="ai" role="group" aria-label="Anh/chị là">${Object.entries(WHO).map(([k, t]) => `<button type="button" data-who="${k}" aria-pressed="${DRAFT.who === k}" class="${DRAFT.who === k ? "chon" : ""}">${t}</button>`).join("")}</div>
@@ -239,7 +232,7 @@ function openDetail(id) {
   if (last(DETAIL) !== o.id) DETAIL.push(o.id);
   SEEN = [o.id, ...SEEN.filter(x => x !== o.id)].slice(0, 60); store.set(BEN.xem, SEEN);
   const c = document.querySelector(`#orders-grid [data-id="${o.id}"]`); if (c && !c.querySelector(".xem")) { let n = c.querySelector(".nhans"); if (!n) { n = document.createElement("div"); n.className = "nhans"; c.querySelector(".don-dau").after(n); } n.insertAdjacentHTML("beforeend", '<span class="nhan xem">Đã xem</span>'); }
-  drawDetail(); show("detail"); $("ct-body").scrollTop = 0;
+  demXem(o.id); drawDetail(); show("detail"); $("ct-body").scrollTop = 0;
 }
 function closeDetail() { if (DETAIL.length > 1) { DETAIL.pop(); drawDetail(); $("ct-body").scrollTop = 0; return sync(); } DETAIL.length = 0; hide("detail"); }
 const miniRow = o => `<button type="button" class="dong-don ${tone(o)}" onclick="openDetail(${o.id})"><span class="o-nghe">${jobIcon(o, 22)}</span><span><b>${esc(jobName(o))}</b><small>${esc(miniPlace(o))}</small></span><em>${miniPay(o)}</em></button>`;
@@ -258,7 +251,7 @@ const detailHead = (o, map, big, small) => `<header class="ct-dau ${tone(o)}">
       <div class="ct-nut"><button type="button" onclick="closeDetail()" aria-label="Quay lại">${icon("i-trai", 24)}</button><span></span><button type="button" onclick="shareOrder(${o.id})" aria-label="Gửi đơn này cho người khác">${icon("i-gui", 22)}</button>${saveBtn(o, "ct-luu")}</div>
       ${map}<div class="ct-noi" data-o="${EU ? "country" : "place"}"><b>${esc(big)}</b><span>${esc(small)}</span></div>
     </header>`;
-const fitSection = o => `<section><h3>${hasMe() ? "Anh/chị có đi được không?" : "Điều kiện"}</h3>
+const fitSection = o => `<section><h3>${hasMe() ? "Anh/chị có đi được không?" : "Điều kiện"}</h3>${o.status === "closed" ? "" : fitWhy(o)}
         <ul class="dk">${checks(o).map(r => `<li class="${r.state}" data-o="${O_DK[r.name] || ""}"><span>${r.name}</span><b class="${r.need === UNKNOWN ? "cho" : ""}">${esc(r.need)}</b>${r.state ? `<em>${icon(STATE[r.state][0], 16)}${STATE[r.state][1]}</em>` : ""}</li>`).join("")}</ul>
         ${o.status === "closed" ? "" : `<button type="button" class="btn btn-nhe so-toi" onclick="openMe()">${hasMe() ? "Sửa thông tin của tôi" : "Nhập tuổi, chiều cao để web so giúp"}</button>`}</section>`;
 const askSection = o => (AGENT_ON ? `<section><h3>Hỏi trợ lý về đơn này</h3><div class="chips">${[["Tôi có đủ điều kiện không?", "fit"], ...askList(o)].map(([t, k]) => `<button type="button" class="chip" onclick="askFromDetail(${o.id},'${esc(k)}')">${esc(t)}</button>`).join("")}</div></section>` : "");
@@ -269,7 +262,7 @@ const detailFoot = o => (o.status === "closed" ? `<p>${esc(o.closed_as || "Hết
 function drawMine() {
   const list = SAVED.map(s => findOrder(s.id) || s), seen = SEEN.filter(id => !saved(id)).map(findOrder).filter(Boolean).slice(0, 10);
   $("view-toi").innerHTML = `<h1>Của tôi</h1><div class="toi-the">${hasMe() ? "" : "<p>Nhập một lần, web nhớ để lần sau mở ra là thấy đơn hợp với anh/chị.</p>"}<div id="toi-the-dong"></div></div>
-    <h2>Đơn đã lưu</h2>${list.length ? `<div class="ds-gon">${list.map(o => (o.title ? `<div class="luu-dong${o.status === "closed" ? " dong" : ""}">${miniRow(o)}${o.status === "closed" ? tag(o) : ""}${saveBtn(o)}</div>` : `<div class="luu-dong dong"><p><b>${esc(o.t)}</b><small>${esc(o.p)}. Đơn không còn trên web.</small></p><button type="button" class="tim-nut chon" aria-label="Bỏ lưu" onclick="toggleSave(${o.id})">${icon("f-tim2", 23)}</button></div>`)).join("")}</div>` : `<p class="trong-nho">Chưa lưu đơn nào. Bấm hình trái tim ở đơn ưng ý, đơn sẽ nằm ở đây để so và hỏi sau.</p><button type="button" class="btn btn-brand" onclick="switchView('tim')">Tìm việc</button>`}
+    <h2>Đơn đã lưu</h2>${((l) => (l.length > 1 ? `<button type="button" class="btn btn-vien" onclick="openCompare([${l.slice(0, 3).map(o => o.id)}])">So sánh ${Math.min(3, l.length)} đơn lưu gần nhất</button>` : ""))(list.filter(o => o.title && o.status !== "closed"))}${list.length ? `<div class="ds-gon">${list.map(o => (o.title ? `<div class="luu-dong${o.status === "closed" ? " dong" : ""}">${miniRow(o)}${o.status === "closed" ? tag(o) : ""}${saveBtn(o)}</div>` : `<div class="luu-dong dong"><p><b>${esc(o.t)}</b><small>${esc(o.p)}. Đơn không còn trên web.</small></p><button type="button" class="tim-nut chon" aria-label="Bỏ lưu" onclick="toggleSave(${o.id})">${icon("f-tim2", 23)}</button></div>`)).join("")}</div>` : `<p class="trong-nho">Chưa lưu đơn nào. Bấm hình trái tim ở đơn ưng ý, đơn sẽ nằm ở đây để so và hỏi sau.</p><button type="button" class="btn btn-brand" onclick="switchView('tim')">Tìm việc</button>`}
     ${seen.length ? `<h2>Vừa xem</h2><div class="ds-gon">${seen.map(o => `<div class="luu-dong">${miniRow(o)}${saveBtn(o)}</div>`).join("")}</div>` : ""}
     <section class="cai cai-moi hidden"><img src="/hai-ben/app-192.png" width="52" height="52" alt=""><div><strong>Cài app ${TWApp.name}</strong><span>Mở nhanh từ màn hình điện thoại.</span></div><button type="button" class="btn btn-brand" onclick="installApp()">Cài app</button></section>
     <p class="nho-chu">Đơn đã lưu, đơn vừa xem và thông tin của anh/chị chỉ nằm trên máy này. ${SAVED.length || SEEN.length || hasMe() ? '<button type="button" class="link-btn" onclick="forget()">Xóa hết khỏi máy</button>' : ""}</p>`;
@@ -333,7 +326,7 @@ const leadBtn = (o, from = "order", cls = "btn btn-brand") => (LEAD_FORM.enabled
 function openLead(orderId, from = "page") {
   if (!LEAD_FORM.enabled) return openContact(orderId);
   const o = orderId ? findOrder(orderId) : null, c = LEAD_FORM.consent;
-  if (isOpen("call-modal")) hide("call-modal");
+  if (isOpen("call-modal")) hide("call-modal"); dem("form_mo");
   $("lead-title").textContent = "Tư Vấn Miễn Phí"; $("lead-body").innerHTML = `<form id="lead-form" class="lead" novalidate>
     <p class="lead-about">${o ? `Đơn: <strong>${esc(o.title)}</strong>` : "Cán bộ gọi lại, tư vấn đơn hợp với anh/chị."}</p>
     <label class="lead-f">Họ và tên<input class="input" name="name" autocomplete="name" maxlength="60" required></label>
@@ -540,27 +533,27 @@ function openVoiceFinder(about = null) {
   const tip = bubble("assistant", "Trình duyệt này chưa nghe được giọng nói. Mở web bằng Chrome hoặc Safari thì nói được, còn ở đây anh/chị chọn giúp tôi."); tip.classList.add("msg-wide"); chatForm();
   const box = $("chat-messages"); box.scrollTop = tip.parentElement.offsetTop - box.offsetTop - 12;
 }
-function voiceState(state, title, html) { $("vs-box").dataset.state = state; $("vs-state").textContent = title; if (html !== undefined) $("vs-text").innerHTML = html; $("vs-main").textContent = state === "error" ? "Nói lại" : "Nói xong"; $("vs-main").disabled = state === "done"; }
+function voiceState(state, title, html) { $("vs-box").dataset.state = state; $("vs-state").textContent = title; if (html !== undefined) $("vs-text").innerHTML = html; $("vs-main").textContent = state === "error" ? "Nói lại" : state === "edit" ? "Tìm" : "Nói xong"; document.querySelector(".vs-type").textContent = state === "edit" ? "Nói lại" : "Gõ chữ"; }
 function voiceFail(v, code) { if (VOICE !== v) return; v.failed = true; clearTimeout(v.timer); const [t, d] = VOICE_ERRORS[code] || ["Tôi chưa nghe được", "Bấm Nói lại, hoặc gõ chữ."]; voiceState("error", t, `<p class="vs-help">${esc(d)}</p>`); }
 function listen(about) {
   const rec = new SpeechRec(), v = VOICE = { rec, about, text: "", failed: false }, o = about && findOrder(about);
   rec.lang = "vi-VN"; rec.interimResults = true; rec.maxAlternatives = 1;
   $("vs-don").className = `hoi-don ${o ? tone(o) : "hidden"}`; $("vs-don").innerHTML = o ? `<p>${whichOrder(o, "Hỏi về đơn")}</p>` : "";
-  voiceState("wait", "Tôi đang nghe", `<p class="vs-help">Anh/chị nói bình thường, ví dụ</p>${(o ? ["Đơn này ăn ở thế nào?", "Tôi 35 tuổi có đi được không?"] : VOICE_EG).map(t => `<p class="vs-eg">${esc(t)}</p>`).join("")}`);
+  voiceState("wait", "Tôi đang nghe", `<p class="vs-help">Anh/chị nói bình thường, ví dụ</p>${(o ? ["Đơn này ăn ở thế nào?", "Tôi 35 tuổi có đi được không?"] : VOICE_EG).map(t => `<p class="vs-eg">${esc(t)}</p>`).join("")}<p class="vs-nho">Trình duyệt của anh/chị dùng dịch vụ nhận giọng nói của hãng (Google, Apple) để đổi lời nói thành chữ. Web này không ghi âm.</p>`);
   rec.onresult = e => { if (VOICE !== v) return; v.text = Array.from(e.results, r => r[0].transcript).join(" ").replace(/\s+/g, " ").trim(); if (v.text) voiceState("hear", $("vs-state").textContent, `<p class="vs-said">${esc(v.text)}</p>`); };
   rec.onstart = () => clearTimeout(v.timer);
   rec.onerror = e => { if (e.error !== "aborted") voiceFail(v, e.error); };
   rec.onend = () => {
     if (VOICE !== v || v.failed) return;
     if (!v.text) return voiceFail(v, "no-speech");
-    voiceState("done", "Đang tìm cho anh/chị"); setTimeout(() => { if (VOICE === v) sendVoice(v); }, 450);
+    v.edit = true; voiceState("edit", "Tôi nghe được thế này", `<textarea id="vs-sua" class="vs-sua" rows="3" maxlength="600" aria-label="Câu nghe được, sửa được">${esc(cap(v.text))}</textarea><p class="vs-help">Nghe nhầm thì chạm vào chữ để sửa, rồi bấm Tìm.</p>`); dem("noi");
   };
   v.timer = setTimeout(() => voiceFail(v, "not-allowed"), 20000); // có trình duyệt im lặng, không báo gì khi thiếu quyền micro
   try { rec.start(); } catch { voiceFail(v, ""); }
 }
 function closeVoice() { const v = VOICE; VOICE = null; if (v) { clearTimeout(v.timer); try { v.rec.abort(); } catch { /* đã dừng */ } } hide("voice-sheet"); }
-function voiceMain() { if (!VOICE) return; if (VOICE.failed) return listen(VOICE.about); VOICE.rec.stop(); }
-function voiceToTyping() { const about = VOICE && VOICE.about; closeVoice(); openChat(about); $("chat-input").focus(); }
+function voiceMain() { if (!VOICE) return; if (VOICE.edit) { const text = $("vs-sua").value.trim(); return text ? sendVoice({ text, about: VOICE.about }) : listen(VOICE.about); } if (VOICE.failed) return listen(VOICE.about); VOICE.rec.stop(); }
+function voiceToTyping() { const about = VOICE && VOICE.about; if (VOICE && VOICE.edit) return listen(about); closeVoice(); openChat(about); $("chat-input").focus(); }
 async function sendVoice({ text, about }) {
   closeVoice(); show("chat-drawer");
   if (!CHAT_READY) await setPersona(CHAT_PERSONA);
@@ -625,7 +618,7 @@ async function boot() {
   // Hai lệnh gọi cùng lúc: mạng chậm thì đỡ một lượt chờ.
   try { [m, list] = first ? [first.meta, first.list] : await Promise.all([api(BEN.meta), api(BEN.orders)]); }
   catch (err) { showNotice("Chưa tải được đơn hàng", err.message, true); $("orders-count-label").textContent = "Chưa tải được dữ liệu"; $("orders-grid").innerHTML = ""; return; }
-  useMeta(m); INDUSTRIES = m.industries; HOTLINES = m.hotlines || []; COMPANY = m.company || {}; LEAD_FORM = m.lead_form || { enabled: false }; ORDERS = list.orders || []; AGENT_ON = m.agent_enabled !== false; hay.clear();
+  useMeta(m); INDUSTRIES = m.industries; HOTLINES = m.hotlines || []; COMPANY = m.company || {}; LEAD_FORM = m.lead_form || { enabled: false }; ORDERS = list.orders || []; if (list.count > ORDERS.length) setTimeout(loadRest, 600, list.count); AGENT_ON = m.agent_enabled !== false; hay.clear();
   document.querySelectorAll(".brand-name").forEach(e => { e.textContent = m.site_name; }); $("footer-name").textContent = COMPANY.short ? `${m.site_name}, ${COMPANY.short}` : m.site_name;
   $("staff-link").classList.toggle("hidden", !list.staff);
   renderCompany(); drawCurrency(); drawSavedCount(); drawHints();
@@ -669,11 +662,11 @@ function hideInstall() { TWApp.hide(); hide("call-modal"); }
 showInstall();
 TWApp.onChange(showInstall);
 // Đang xem đơn, đang hỏi trợ lý hay đang lọc thì app không tự tải lại, chỉ hiện thanh mời cập nhật (install.js).
-TWApp.busy = () => OPEN.length > 0 || CHAT_HISTORY.length > 0 || active().some(x => x[2] !== "lens");
+TWApp.busy = () => OPEN.length > 0 || SO.length > 0 || CHAT_HISTORY.length > 0 || active().some(x => x[2] !== "lens");
 /** Mở lại app sau lúc nghỉ: lấy lại danh sách đơn, giữ nguyên chỗ đang xem. */
 TWApp.refresh = async () => {
   if (NO_SERVER) return; if (!ORDERS.length) return boot();
-  try { const r = await api(BEN.orders); ORDERS = r.orders || ORDERS; hay.clear(); SINCE = visit(); $("staff-link").classList.toggle("hidden", !r.staff); draw(); if (VIEW === "toi") drawMine(); if (DETAIL.length) drawDetail(); } catch { /* mất mạng thì giữ danh sách đang có */ }
+  try { const r = await api(BEN.orders); ORDERS = r.orders || ORDERS; if (r.count > ORDERS.length) loadRest(r.count); hay.clear(); SINCE = visit(); $("staff-link").classList.toggle("hidden", !r.staff); draw(); if (VIEW === "toi") drawMine(); if (DETAIL.length) drawDetail(); } catch { /* mất mạng thì giữ danh sách đang có */ }
 };
 
 let typing = null;
@@ -688,5 +681,5 @@ function start() {
   $("toi-form").addEventListener("input", e => { if (e.target.name) { DRAFT[e.target.name] = e.target.value; meCount(); } });
   $("toi-form").addEventListener("click", e => { const b = e.target.closest("[data-who],[data-k]"); if (!b) return; if (b.dataset.who) DRAFT.who = DRAFT.who === b.dataset.who ? "" : b.dataset.who; else DRAFT[b.dataset.k] = !DRAFT[b.dataset.k]; drawMeForm(); });
   PHONE.addEventListener("change", () => { sync(); draw(); });
-  drawNav(); drawCurrency(); setupDock(); setupPaste(); boot();
+  drawNav(); drawCurrency(); setupDock(); setupPaste(); boot(); if (window.HIEU) hieuXong(); else addEventListener("load", hieuXong, { once: true });
 }

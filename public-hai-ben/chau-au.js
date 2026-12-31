@@ -16,10 +16,16 @@ function payNotes(o) {
   const hour = hourPay(o), note = hour ? tidy(o.salary_note).slice(hour.length).replace(/^[\s;,]+/, "").replace(/^\(([^()]*)\)/, "$1") : tidy(o.salary_note); if (!note || note.length <= 90) return { hour, first: note, rest: [] };
   const all = note.split(/\s*;\s*/).filter(Boolean), top = Math.max(0, all.findIndex(x => /mức trên/i.test(x))); return { hour, first: all[top], rest: all.filter((_, i) => i !== top) };
 }
+/** Tin nói rõ con số là thu nhập (gồm làm thêm) hay lương cơ bản thì ghi đúng tên đó; không nói rõ thì chỉ ghi Lương. */
+const payName = o => { const t = plain(o.salary_note); return /thu nhap (?:tham khao|du kien)|muc tren la thu nhap/.test(t) ? "Thu nhập dự kiến" : /co ban|chua (?:tinh|gom) (?:lam them|tang ca)/.test(t) ? "Lương cơ bản" : "Lương"; };
 function payHtml(o) {
   const { hour, first } = payNotes(o);
-  return `<div class="luong" data-o="salary_min"><b>${esc(payMain(o))}</b><span>${hour ? "" : known(o.salary_min) ? `một tháng${inVnd(o) ? `, ${esc(showVnd(o) ? payEur(o) : payVnd(o))}` : ""}` : "Hỏi cán bộ"}</span></div>${first ? `<p class="luong-phu" data-o="salary_note">${esc(cap(first))}</p>` : ""}`;
+  return `<dl class="hai-luong"><div data-o="salary_min"><dt>${payName(o)}</dt><dd><b>${esc(payMain(o))}</b><span>${hour ? "" : known(o.salary_min) ? `một tháng${inVnd(o) ? `, ${esc(showVnd(o) ? payEur(o) : payVnd(o))}` : ""}` : "Hỏi cán bộ"}</span></dd></div></dl>${first && !/^(?:thu nhập (?:tham khảo|dự kiến)|cơ bản)$/i.test(first) ? `<p class="luong-phu" data-o="salary_note">${esc(cap(first))}</p>` : ""}`;
 }
+/** Chỉ so được lương trả bằng euro. Lương cơ bản thấp hơn mức khách mong thì chưa kết luận được, vì chưa tính làm thêm. */
+const duLuong = (o, v) => (o.currency !== "EUR" || !known(o.salary_min) ? null : (o.salary_max || o.salary_min) >= v ? true : payName(o) === "Lương cơ bản" ? null : false);
+const bangHieu = () => ({ eu: true, nuoc: [...COUNTRIES, ...farCountries()], nganh: INDUSTRIES, rate: EUR_TO_VND, nam: new Date().getFullYear() });
+const soRows = o => [[ "Lương", known(o.salary_min) || hourPay(o) ? `${payEur(o)}${payName(o) === "Lương" ? "" : `, ${payName(o).toLowerCase()}`}` : "", o.currency === "EUR" ? o.salary_max || o.salary_min || 0 : 0], ["Nơi làm", placeText(o)], ["Loại việc", o.industry], ["Chủ sử dụng", o.employer && tidy(o.employer)], ["Tuyển", peopleText(o)], ["Tuổi", cap(rangeText(o.age_min, o.age_max, "tuổi"))], ["Chiều cao", cap(minText(o.height_male, o.height_female, "cm"))], ["Hợp đồng", o.contract_text && cap(tidy(o.contract_text))], ["Giờ làm", o.hours_text && cap(tidy(o.hours_text))], ["Chỗ ở", o.housing_text && cap(tidy(o.housing_text))], ["Ăn uống", o.meal_text && cap(tidy(o.meal_text))], ["Dự kiến bay", o.depart_text && cap(tidy(o.depart_text))]];
 /** Các nghề của đơn: "Thợ hàn: 6 người; 968 euro/tháng" thành tên nghề và các ý sau. */
 const jobsOf = o => linesOf(o.jobs_text).map(l => { const m = /^([^:]{2,90}):\s*(.+)$/.exec(l); return m ? [cap(m[1]), m[2].split(/;\s*/).filter(Boolean)] : [cap(l), []]; });
 function setCurrency(m) { CURRENCY_MODE = m; store.set("hb_tien_eu", m); drawCurrency(); draw(); if (VIEW === "toi") drawMine(); if (DETAIL.length) drawDetail(); }
@@ -35,9 +41,9 @@ const jobName = o => cap(tidy(o.title).replace(/[….\s]+$/, ""));
 const ME_FLAGS = [["noExp", "Chưa có kinh nghiệm", "Kinh nghiệm", "experience_required", "Cần có kinh nghiệm", "Không cần kinh nghiệm", true]];
 
 // ===== Lọc và tìm =====
-const S = { country: "", city: "", industry: "", lens: "all", q: "", needs: {}, base: 0, closed: false, sort: "" };
+const S = { country: "", city: "", industry: "", lens: "all", q: "", needs: {}, base: 0, closed: false, sort: "", fee: 0, edu: 0, soon: 0, fly: 0 };
 const NEEDS = [["noExp", "Không cần kinh nghiệm", o => o.experience_required === false], ["couple", "Nhận vợ chồng", o => o.couple_friendly === true], ["home", "Miễn phí chỗ ở", o => /mien phi/.test(plain(o.housing_text))], ["extend", "Được gia hạn hợp đồng", o => /gia han/.test(plain(o.contract_text))]];
-const LENS = { all: ["Tất cả", () => true], fit: ["Hợp với tôi", o => hasMe() && fits(o)], new: ["Mới đăng", isNew], urgent: ["Tuyển gấp", o => o.status === "urgent"] };
+const LENS = { all: ["Tất cả", () => true], fit: ["Hợp với tôi", o => hasMe() && fits(o)], new: ["Mới đăng", isNew], urgent: ["Tuyển gấp", o => o.status === "urgent"], soon: ["Sắp thi tuyển", o => THEM.soon[1](o, 14) === true], open: ["Còn hạn", conHan], noexp: ["Không cần kinh nghiệm", o => o.experience_required === false] };
 const hayText = o => [o.code, o.title, o.country, o.city, BAN_DO[o.country] ? `${BAN_DO[o.country].r} châu Âu` : "nước khác", o.industry, o.employer, o.summary, o.jobs_text, o.requirements, o.housing_text];
 /** Các nước ngoài bản đồ đang có đơn tuyển. */
 const farCountries = () => [...new Set(ORDERS.filter(o => o.status !== "closed" && o.country && !BAN_DO[o.country]).map(o => o.country))];
@@ -45,19 +51,19 @@ const searchUnits = () => [...COUNTRIES, ...farCountries(), ...Object.keys(VUNG)
 const whereText = () => (S.city ? ` ở ${S.city}` : S.country ? ` đi ${S.country}` : "");
 /** skip: bỏ qua một điều kiện, để đếm số đơn nếu khách đổi điều kiện đó. */
 function pick(skip = "") {
-  const q = skip === "q" ? null : searcher(S.q);
+  const q = skip === "q" || hieuQ() ? null : searcher(S.q);
   return ORDERS.filter(o => (S.closed && skip !== "closed" ? o.status === "closed" : o.status !== "closed")
     && (skip === "lens" || LENS[S.lens][1](o)) && (skip === "country" || !S.country || o.country === S.country) && (skip === "country" || skip === "city" || !S.city || cityOf(o) === S.city)
     && (skip === "industry" || !S.industry || o.industry === S.industry) && (skip === "base" || !S.base || (o.currency === "EUR" && (o.salary_max || o.salary_min) >= S.base))
-    && NEEDS.every(([k, , f]) => skip === k || !S.needs[k] || f(o)) && (!q || q(o)));
+    && NEEDS.every(([k, , f]) => skip === k || !S.needs[k] || f(o)) && (!q || q(o)) && quaLoc(o, skip));
 }
 /** Xếp theo lương chỉ so được các đơn trả bằng euro, đơn trả tiền khác xếp sau. */
 function sorted(list) {
   const pay = o => (o.currency === "EUR" ? o.salary_max || o.salary_min || 0 : 0), late = (a, b) => String(b.published_at).localeCompare(String(a.published_at));
-  return list.slice().sort((a, b) => (S.sort === "pay" ? pay(b) - pay(a) : S.sort === "new" ? 0 : (b.status === "urgent") - (a.status === "urgent")) || late(a, b));
+  return list.slice().sort((a, b) => (sapXep() === "pay" ? pay(b) - pay(a) : S.sort === "new" ? 0 : (b.status === "urgent") - (a.status === "urgent")) || late(a, b));
 }
 const setCountry = c => set({ country: S.country === c ? "" : c, city: "" }), setCity = c => set({ city: S.city === c ? "" : c });
-function resetFilters() { $("f-q").value = ""; $("f-sort").value = ""; set({ country: "", city: "", industry: "", lens: "all", q: "", needs: {}, base: 0, closed: false, sort: "" }); if (isOpen("loc-sheet")) drawFilters(); }
+function resetFilters() { $("f-q").value = ""; $("f-sort").value = ""; set({ country: "", city: "", industry: "", lens: "all", q: "", needs: {}, base: 0, closed: false, sort: "", fee: 0, edu: 0, soon: 0, fly: 0 }); if (isOpen("loc-sheet")) drawFilters(); }
 
 // ===== Bản đồ chọn nơi làm =====
 /** Georgia nằm ngoài khung thường: chỉ khi có đơn ở đó mới nới khung, để bình thường bản đồ khỏi nhỏ đi. Nền chỉ vẽ tới x = 420. */
@@ -90,13 +96,14 @@ function drawMap() {
 const NGHE = { "Nông nghiệp": "trong", "Chăn nuôi": "nuoi", "Chế biến thực phẩm": "thucpham", "Công xưởng": "factory", "Cơ khí, thợ hàn": "han", "Xây dựng": "xay", "May mặc": "may", "Lái xe, kho vận": "xe", "Nhà hàng, khách sạn": "bep", "Chăm sóc người già": "holy", "Đơn hàng khác": "khac" };
 /** Mỗi điều kiện đang bật: [tên, cách tắt, khóa để đếm nếu tắt]. */
 function active() {
-  return [S.q && [`"${S.q}"`, () => { $("f-q").value = ""; set({ q: "" }); }, "q"], S.city ? [S.city, () => set({ city: "" }), "city"] : S.country && [S.country, () => set({ country: "" }), "country"], S.industry && [S.industry, () => set({ industry: "" }), "industry"],
-    ...NEEDS.filter(([k]) => S.needs[k]).map(([k, t]) => [t, () => set({ needs: { ...S.needs, [k]: false } }), k]), S.base && [`Lương từ ${num(S.base)} euro`, () => set({ base: 0 }), "base"], S.closed && ["Đơn đã ngừng tuyển", () => set({ closed: false }), "closed"], S.lens !== "all" && [LENS[S.lens][0], () => set({ lens: "all" }), "lens"]].filter(Boolean);
+  return [...qChips(), S.city ? [S.city, () => set({ city: "" }), "city"] : S.country && [S.country, () => set({ country: "" }), "country"], S.industry && [S.industry, () => set({ industry: "" }), "industry"],
+    ...NEEDS.filter(([k]) => S.needs[k]).map(([k, t]) => [t, () => set({ needs: { ...S.needs, [k]: false } }), k]), S.base && [`Lương từ ${num(S.base)} euro`, () => set({ base: 0 }), "base"], ...onExtra(), S.closed && ["Đơn đã ngừng tuyển", () => set({ closed: false }), "closed"], S.lens !== "all" && [LENS[S.lens][0], () => set({ lens: "all" }), "lens"]].filter(Boolean);
 }
 function drawFilters() {
   const n = (k, f) => pick(k).filter(f).length, chip = (on, t, act, c) => `<button type="button" class="chip${on ? " chon" : ""}" aria-pressed="${!!on}" onclick="${act}">${t}${known(c) ? ` <i>${c}</i>` : ""}</button>`, needs = NEEDS.map(([k, t, f]) => [k, t, n(k, f)]).filter(([k, , c]) => c || S.needs[k]);
   $("loc-body").innerHTML = `<h3>Điều kiện</h3><div class="chips">${needs.map(([k, t, c]) => chip(S.needs[k], t, `toggleNeed('${k}')`, c)).join("") || "<p>Các đơn đang khớp không ghi thêm điều kiện nào.</p>"}</div>
     <h3>Lương một tháng</h3><div class="chips">${[0, 700, 900, 1200].map(v => chip(S.base === v, v ? `Từ ${num(v)} euro` : "Tất cả", `filterSet({base:${v}})`)).join("")}</div>
+    ${extraFilters(chip)}
     <h3>Tình trạng</h3><div class="chips">${chip(!S.closed, "Đang tuyển", "filterSet({closed:false})")}${chip(S.closed, "Đã ngừng tuyển", "filterSet({closed:true,lens:'all'})")}</div>`;
   const c = pick().length; $("loc-xem").textContent = c ? `Xem ${c} đơn` : "Chưa có đơn khớp";
 }
@@ -108,10 +115,10 @@ function card(o) {
   return `<article class="don order-card ${tone(o)}${closed ? " dong" : ""}" data-id="${o.id}" onclick="openDetail(${o.id})">
     <div class="don-dau"><span class="o-nghe">${jobIcon(o)}</span><div><h3><button type="button" onclick="event.stopPropagation();openDetail(${o.id})">${esc(jobName(o))}</button></h3><p class="noi">${esc(placeText(o))}</p></div>${saveBtn(o)}</div>
     ${codeChip(o) || tag(o) || SEEN.includes(o.id) ? `<div class="nhans">${codeChip(o)}${tag(o)}${SEEN.includes(o.id) ? '<span class="nhan xem">Đã xem</span>' : ""}</div>` : ""}
-    ${payHtml(o)}
-    <div class="don-giua"><ul class="y">${fact("i-nguoi", who)}${fact("i-cty", o.employer && `Chủ sử dụng: ${tidy(o.employer)}`)}${fact("i-lich", o.contract_text && `Hợp đồng: ${tidy(o.contract_text)}`)}${fact("i-giuong", o.housing_text && tidy(o.housing_text))}</ul>${cardPic(o)}</div>
+    ${payHtml(o)}${staleLine(o)}
+    <div class="don-giua"><ul class="y">${fact("i-nguoi", who)}${fact("i-cty", o.employer && `Chủ sử dụng: ${tidy(o.employer)}`)}${fact("i-lich", o.contract_text && `Hợp đồng: ${tidy(o.contract_text)}`)}${fact("i-giuong", o.housing_text && tidy(o.housing_text))}${fact("i-tien", o.fee_text && `Phí: ${tidy(o.fee_text)}`)}${fact("i-lich", hanLine(o))}</ul>${cardPic(o)}</div>
     ${up.length ? `<p class="cho">Đang cập nhật: ${up.join(", ")}</p>` : ""}
-    <div class="don-chan">${fit || `<span class="hop">${esc(o.industry || "")}</span>`}${closed ? "" : `<span class="don-nut" onclick="event.stopPropagation()">${staffToken() || !PHONE.matches ? `<button type="button" class="btn btn-nhe" onclick="copyCTV(${o.id})">Copy tin</button>` : ""}${leadBtn(o, "order", "btn btn-nhat") || `<button type="button" class="btn btn-nhat" onclick="openContact(${o.id})">Liên hệ</button>`}</span>`}</div>
+    <div class="don-chan">${fit || `<span class="hop">${esc(o.industry || "")}</span>`}${cardTools(o)}</div>${cardButtons(o)}
   </article>`;
 }
 /** Đơn gần giống: cùng thành phố, cùng nước, cùng loại việc; đã nhập thông tin thì chỉ lấy đơn hợp. */
@@ -133,7 +140,7 @@ function drawDetail() {
   const papers = docsOf(o).length ? `<section data-o="docs_text"><h3>Giấy tờ hồ sơ yêu cầu</h3><ol class="giay">${docsOf(o).map(d => `<li>${esc(cap(d))}</li>`).join("")}</ol></section>` : (late.push(["Giấy tờ hồ sơ", "docs_text"]), "");
   const who = part("Ai tuyển", `${row("Đơn vị tuyển", supplierText(o), 0, "supplier")}${row("Chủ sử dụng", say(o.employer), 1, "employer")}${row("Nơi làm", placeText(o), 0, "city")}${row("Số phiếu chấp thuận", o.approval_no, 1, "approval_no")}${row(o.officer ? "Cán bộ phụ trách" : "Tư vấn", contactName(o), 0, "officer_id")}`);
   drawPanes(o, all, headGon(o, tone(o), map, "country", o.country || "Châu Âu", cityOf(o) || "Chưa rõ thành phố"), `
-      <div class="ct-ten">${codeChip(o) || tag(o) ? `<div class="nhans">${codeChip(o)}${tag(o)}</div>` : ""}<h2 id="ct-ten" data-o="title">${esc(jobName(o))}</h2>${payHtml(o)}</div>
+      <div class="ct-ten">${codeChip(o) || tag(o) ? `<div class="nhans">${codeChip(o)}${tag(o)}</div>` : ""}<h2 id="ct-ten" data-o="title">${esc(jobName(o))}</h2>${payHtml(o)}${staleLine(o)}</div>
       ${facts.length ? `<dl class="o-nhanh">${facts.map(([i, k, v, name]) => `<div data-o="${name}">${icon(i, 18)}<dt>${k}</dt><dd>${esc(cap(v))}</dd></div>`).join("")}</dl>` : ""}
       ${picLink(o, all)}
       ${jobs.length ? `<section data-o="jobs_text"><h3>${jobs.length > 1 ? `${jobs.length} nghề đang tuyển` : "Nghề đang tuyển"}</h3><ol class="nghe-ds">${jobs.map(([n, l]) => `<li><b>${esc(n)}</b>${l.map(x => `<span>${esc(cap(x))}</span>`).join("")}</li>`).join("")}</ol></section>` : ""}

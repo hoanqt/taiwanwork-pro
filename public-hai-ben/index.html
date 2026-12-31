@@ -87,7 +87,7 @@
       <div class="tim-bar">
         <form class="tim-o" role="search" onsubmit="event.preventDefault();document.activeElement.blur();toResults()">
           <svg class="ic" width="21" height="21" aria-hidden="true"><use href="#i-tim"/></svg>
-          <input id="f-q" type="search" enterkeyhint="search" autocomplete="off" aria-label="Tìm việc hoặc nơi làm" placeholder="Tìm việc, nơi làm, ví dụ: CNC" />
+          <input id="f-q" type="search" enterkeyhint="search" autocomplete="off" aria-label="Tìm việc hoặc nơi làm" placeholder="Ví dụ: nam 28 tuổi, điện tử" />
           <button type="button" id="q-xoa" class="hidden" onclick="clearSearch()" aria-label="Xóa chữ đang tìm"><svg class="ic" width="18" height="18" aria-hidden="true"><use href="#i-x"/></svg></button>
           <button type="button" id="q-anh" onclick="openPaste()" aria-label="Dán tin hoặc ảnh đơn để tìm" title="Dán tin hoặc ảnh đơn để tìm"><svg class="ic" width="23" height="23" aria-hidden="true"><use href="#i-anh"/></svg></button>
         </form>
@@ -111,6 +111,7 @@
         <div id="lens" class="lens" role="group" aria-label="Xem nhóm đơn"></div>
         <div class="kq"><h2 id="orders-count-label" aria-live="polite">Đang tải đơn hàng</h2>
           <select id="f-sort" aria-label="Sắp xếp" onchange="S.sort=this.value;draw()"><option value="">Gấp và mới trước</option><option value="new">Mới đăng trước</option><option value="pay">Thu nhập cao trước</option><option value="ot">Tăng ca nhiều trước</option></select></div>
+        <div id="hieu-dong" class="hieu-dong" aria-live="polite"></div>
         <div id="dang-loc" class="dang-loc"></div>
         <div id="orders-grid" class="ds"></div>
         <div id="orders-empty" class="trong hidden"></div>
@@ -139,6 +140,10 @@
 
   <!-- TÌM TỪ TIN, ẢNH CÓ SẴN: nội dung vẽ ở dan-don.js -->
   <div id="dan-sheet" class="phu phu-day hidden" role="dialog" aria-modal="true" aria-labelledby="dan-ten"><div class="tam"><div class="tam-dau"><strong id="dan-ten">Có sẵn tin hoặc ảnh đơn</strong><button type="button" class="nut-x" onclick="hide('dan-sheet')" aria-label="Đóng"><svg class="ic" width="22" height="22" aria-hidden="true"><use href="#i-x"/></svg></button></div><div id="dan-body" class="tam-than"></div></div></div>
+
+  <!-- SO SÁNH ĐƠN: vẽ ở tim-hop.js -->
+  <div id="so-sheet" class="phu phu-day hidden" role="dialog" aria-modal="true" aria-label="So sánh đơn"><div class="tam tam-so"><div class="tam-dau"><strong>So sánh đơn</strong><button type="button" class="nut-x" onclick="hide('so-sheet')" aria-label="Đóng"><svg class="ic" width="22" height="22" aria-hidden="true"><use href="#i-x"/></svg></button></div><div id="so-body" class="tam-than"></div></div></div>
+  <div id="so-khay" class="so-khay hidden" role="region" aria-label="Đơn đang chọn để so sánh"></div>
 
   <!-- THÔNG TIN CỦA KHÁCH: chỉ lưu trên máy này -->
   <div id="toi-sheet" class="phu phu-day hidden" role="dialog" aria-modal="true" aria-label="Thông tin của anh/chị"><div class="tam"><div class="tam-dau"><strong>Tìm đơn hợp với anh/chị</strong><button type="button" class="nut-x" onclick="hide('toi-sheet')" aria-label="Đóng"><svg class="ic" width="22" height="22" aria-hidden="true"><use href="#i-x"/></svg></button></div><form id="toi-form" class="tam-than" novalidate></form><div class="tam-chan"><button type="button" id="toi-xoa" class="btn btn-vien" onclick="clearMe()">Xóa</button><button type="submit" form="toi-form" id="toi-xem" class="btn btn-brand">Xem đơn hợp</button></div></div></div>
@@ -200,7 +205,9 @@
   <script src="./config.js"></script>
   <script src="./install.js"></script>
   <script src="./ban-do.js"></script>
+  <script src="./hieu-cau.js" defer></script>
   <script src="./khach-chung.js"></script>
+  <script src="./tim-hop.js"></script>
   <script src="./dan-don.js"></script>
   <script src="./anh-don.js"></script>
   <script src="./khach.js"></script>

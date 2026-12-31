@@ -11,7 +11,7 @@ const SWAP = [
   ['<small id="brand-sub">Đơn hàng đi Đài Loan</small>', '<small id="brand-sub">Đơn hàng đi châu Âu</small>'],
   ['data-tien="ntd" onclick="setCurrency(\'ntd\')">Đài tệ<', 'data-tien="eur" onclick="setCurrency(\'eur\')">Euro<'],
   ['<div class="tien-doi"', '<div class="tien-doi hidden"'],
-  ['placeholder="Tìm việc, nơi làm, ví dụ: CNC"', 'placeholder="Tìm việc, nước, ví dụ: Hy Lạp"'],
+  ['placeholder="Ví dụ: nam 28 tuổi, điện tử"', 'placeholder="Ví dụ: nam 30 tuổi, Hy Lạp"'],
   ['viewBox="50 62 172 316"', 'viewBox="4 34 352 290"'],
   ['<option value="pay">Thu nhập cao trước</option><option value="ot">Tăng ca nhiều trước</option>', '<option value="pay">Lương cao trước</option>'],
   ['aria-label="Trợ lý tư vấn đơn hàng Đài Loan"', 'aria-label="Trợ lý tư vấn đơn hàng châu Âu"'],
