@@ -185,6 +185,26 @@ Chủ dự án yêu cầu 18:02 ngày 27/12/2026: "cho nhiều tài khoản zalo
 - Đã thử bằng trình duyệt khổ 320, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** hai nick Zalo thật chạy cùng lúc; đổi nick trong app Zalo trên điện thoại có làm web mất nick trước không; nhiều nick cùng một mạng có bị Zalo để ý không; sức máy Mi 9T Pro khi giữ nhiều nick.
 - Quay về bản trước: `node scripts/dong-bo.js quay-ve ban-luu-2026-12-31`. Bản đó chỉ giữ một nick (nick đang chạy đầu danh sách).
 
+## Chỉ giữ hai Super Admin ở web hai tab (31/12/2026)
+Chủ dự án yêu cầu 18:43, 18:49 và 18:50 ngày 31/12/2026: chỉ hai tài khoản do chủ dự án nêu là Super Admin, các tài khoản còn lại hạ xuống cán bộ bên Đài Loan, nhờ Claude tự sửa.
+- `server/role-request.js` làm một lần trên máy đang giữ web, chỉ ở web hai tab: hạ một tài khoản ngay; tài khoản còn lại chờ tới khi một trong hai Super Admin được giữ đăng nhập được, để không ai bị khóa ngoài. Quá 14 ngày thì thôi. Không có tên hay số điện thoại trong mã. Xong việc thì xóa tệp này và ca thử của nó.
+- Claude hiểu "cán bộ" là Nhân viên tuyển dụng. Đổi lại ở mục Tài khoản lúc nào cũng được, có ghi nhật ký.
+- Sửa kèm, cả hai web dùng chung mã: hạ một Super Admin xuống vai trò khác trong trang Tài khoản trước đây bị từ chối vì không có ô chọn bên làm việc; nay đổi vai trò là hiện ô đó.
+- Không nhìn được từ xa là đã hạ xong chưa: chủ dự án xem trong mục Tài khoản. Tài khoản web chính là danh sách riêng, chưa đụng tới.
+
+## Khóa nguồn đơn theo cán bộ, web hai tab (31/12/2026)
+Lần 1 trong loạt nâng cấp web hai tab. Chủ dự án duyệt 18:28 ngày 31/12/2026: "Mỗi cán bộ chỉ xem nhóm Zalo, người gửi, tin gốc, tệp gốc của đơn mình"; đơn trùng với người khác chỉ báo có khả năng trùng; đơn chưa giao ai chỉ Super Admin và quản lý được cấp quyền xem nguồn; khách vẫn thấy tên cán bộ và nhà máy. **Lên web với khóa để tắt**; chỉ bật khi đã giao người cho các đơn chưa ai phụ trách và chủ dự án đồng ý. Các lần sau phải hỏi lại, xem `AGENTS.md`.
+- **Có tác dụng ngay, không chờ bật khóa:** nhân viên, biên tập không tự nhận đơn của người khác hay đơn chưa giao, không gỡ tệp gốc của đơn người khác. Nhân viên không sửa được đơn chờ duyệt đã có người phụ trách.
+- **Chỉ khi bật khóa** (Cài đặt → Khóa nguồn đơn theo cán bộ): đơn của người khác hiện "Thuộc cán bộ khác", đơn chưa có chủ hiện "Chưa giao cho ai"; phần tuyển dụng như khách thấy, kèm mã đơn. Tìm, lọc, đếm, Excel, trợ lý, nhật ký cũng bị che theo. Phí nội bộ và ghi chú nội bộ của đơn người khác cũng ẩn (Claude chọn).
+- **Giao người phụ trách** (menu Quản trị, chỉ Super Admin): danh sách đơn và nhóm Zalo chưa có chủ, chọn nhiều rồi giao một lần. Giao nhóm thì đơn của nhóm chưa giao riêng cũng thuộc người đó, trang khách không đổi.
+- **Tài khoản:** hai ô mới là Xem nguồn đơn của mọi cán bộ, và Xem tên, số điện thoại khách của mọi cán bộ. Đổi vai trò thì hai ô này tự tắt.
+- **Nhật ký:** ghi ai mở nguồn đơn nào, mở hay tải tệp gốc nào, ai bị từ chối.
+- Super Admin luôn thấy hết, nên khi mọi tài khoản đều là Super Admin thì khóa không che ai.
+- Người tự nhập hay tải đơn lên mà đơn chưa giao ai thì đơn đó tính là của họ. Quản lý chưa được cấp Xem nguồn thì khi bật khóa không thêm, nối lại nhóm Zalo và không quyết định đơn trùng giữa hai cán bộ khác.
+- Web chính giữ nguyên: không có khóa, không có mục Giao người phụ trách.
+- Đã thử: `tests/khoa-nguon.test.js` với ba cán bộ, đủ hai bên, và trình duyệt khổ 390, 1366. **Chưa thử:** dữ liệu và tài khoản thật, vì phiên trên mây không đăng nhập được web thật.
+- Có vướng: tắt công tắc khóa là trở lại như trước.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.

@@ -566,3 +566,6 @@ table.cmp.khac td:not(:first-child) { background: #fef3c7; font-weight: 600; } .
 }
 /* Điện thoại hẹp: số đơn một hàng, nút một hàng */
 @media (max-width: 359px) { .gz-n, .gz-b { grid-column: 2 / -1; justify-content: flex-start; } }
+/* Giao người phụ trách cho nhiều đơn, nhóm một lượt */
+.check.gn { padding: 10px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; } .gn .pill-s { margin-right: 4px; }
+.gn-b { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; } .gn-b .f { flex: 1 1 240px; } .gn-b .err { flex-basis: 100%; }

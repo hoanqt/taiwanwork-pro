@@ -26,6 +26,7 @@ const { modelFromEnv } = require("./agent/llm");
 const { loadSecretKey } = require("./security");
 const { lendHub } = require("./zalo/shared");
 const { SourceLock } = require("./source-lock");
+const { roleRequest } = require("./role-request");
 
 /** Mã thiết lập một lần, để người lạ không tạo được Super Admin đầu tiên. */
 class SetupCode {
@@ -86,11 +87,12 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   ] });
   let timers = [];
   const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
+  const askedRoles = roleRequest({ db, users, log: info });
   const jobs = {
     hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
     /** Bản ảnh đơn cho khách xem, cả hai bên. Chờ web chạy ổn rồi mới làm, vì tệp cũ phải đọc chữ lại để soi phí, số điện thoại. */
     pictures: () => safe("làm ảnh đơn cho khách", () => { intake.guest.resume(); if (two) euIntake.guest.resume(); }),
-    minute: () => safe("tự lấy đơn", () => auto.tick())
+    minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) safe("hạ vai trò theo yêu cầu", askedRoles); }
   };
   return {
     config, db, audit, settings, users, lock, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, auto, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
