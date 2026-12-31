@@ -10,9 +10,9 @@ const { ocr } = require("./tep-mau");
 const PASS = "mat-ma-thu-8642";
 const PEOPLE = [["ql", "Quản Lý Đài", "0900000012", "manager", "dai_loan"], ["cb", "Cán Bộ Đài", "0900000011", "recruiter", "dai_loan"], ["xem", "Người Xem", "0900000013", "viewer", "dai_loan"], ["au", "Cán Bộ Âu", "0900000021", "recruiter", "chau_au"], ["auQL", "Quản Lý Âu", "0900000022", "manager", "chau_au"]];
 
-async function moWeb(t, { allow = [] } = {}) {
+async function moWeb(t, { allow = [], pushSend } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-mo-")), errors = [], zalo = new FakeZalo();
-  const sys = createSystem({ ...loadConfig({ WEB: "hai-ben" }), dataDir: dir }, { adapter: zalo, model: null, ocr, env: {}, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
+  const sys = createSystem({ ...loadConfig({ WEB: "hai-ben" }), dataDir: dir }, { adapter: zalo, model: null, ocr, env: {}, pushSend, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
   const server = createApp(sys).listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
   const w = { sys, dir, zalo, tk: {}, u: {}, root: `http://127.0.0.1:${server.address().port}/hai-ben` };
   w.call = async (method, url, { as, body, raw } = {}) => {
