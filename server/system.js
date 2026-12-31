@@ -34,6 +34,8 @@ const { RequestService } = require("./requests");
 const { FeeRates } = require("./fee-rates");
 const { splitFast } = require("./fast-flight");
 const { TicketService } = require("./tickets");
+const { CareService } = require("./care");
+const { PushService } = require("./push");
 const { VisitCounter } = require("./visits");
 const { fillHealth } = require("./health");
 const { OrderHistory } = require("./order-history");
@@ -63,7 +65,7 @@ function applyPending(file, settings, audit, log) {
 }
 
 /** Ghép các phần của hệ thống. adapter, model và ocr (đọc chữ trong ảnh) có thể thay khi kiểm thử. */
-function createSystem(config, { adapter, model, ocr = null, log = console.error, info = log === console.error ? console.log : () => {}, env = process.env, zaloOptions = {} } = {}) {
+function createSystem(config, { adapter, model, ocr = null, log = console.error, info = log === console.error ? console.log : () => {}, env = process.env, zaloOptions = {}, pushSend } = {}) {
   fs.mkdirSync(config.dataDir, { recursive: true });
   const db = new Database(path.join(config.dataDir, "taiwanwork.sqlite"));
   const secretKey = loadSecretKey(config);
@@ -79,8 +81,10 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   if (history) { history.rebuild(); splitFast({ db, settings, audit, history }); }
   const asks = two ? new RequestService({ db, audit, users, lock, orders: { dai_loan: orders, chau_au: euOrders }, secretKey }) : null; // yêu cầu phối hợp, chỉ có ở web hai tab
   const feeRates = two ? new FeeRates({ db, audit, services: { dai_loan: orders, chau_au: euOrders } }) : null; // bảng phí báo cho khách, chỉ có ở web hai tab
-  const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup, lock });
-  const tickets = two ? new TicketService({ db, audit, settings, orders: { dai_loan: orders, chau_au: euOrders }, users, secretKey, backup, lock }) : null, visits = two ? new VisitCounter({ db, services: { dai_loan: orders, chau_au: euOrders } }) : null; // phiếu hỗ trợ, phản ánh; đếm lượt xem không ghi ai
+  const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup, lock, two });
+  const tickets = two ? new TicketService({ db, audit, settings, orders: { dai_loan: orders, chau_au: euOrders }, users, secretKey, backup, lock, leads }) : null, visits = two ? new VisitCounter({ db, services: { dai_loan: orders, chau_au: euOrders } }) : null; // phiếu hỗ trợ, phản ánh; đếm lượt xem không ghi ai
+  const care = two ? new CareService({ db, audit, settings, users, leads, tickets, asks, secretKey, backup }) : null, push = two ? new PushService({ db, settings, users, secretKey, log, ...(pushSend ? { send: pushSend } : {}) }) : null; // việc hôm nay, báo về điện thoại
+  if (two) { leads.linked = [care, tickets]; for (const x of [leads, tickets, asks, care]) x.tell = (...a) => push.tell(...a); }
   const groups = new GroupService({ db, audit, orders, users }), euGroups = new GroupService({ db, audit, orders: euOrders, users, side: "chau_au" });
   if (two) { groups.other = euGroups; euGroups.other = groups; }
   if (!adapter) { const { ZcaAdapter } = require("./zalo/zca-adapter"); adapter = new ZcaAdapter(); }
@@ -112,13 +116,13 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
   const askedRoles = roleRequest({ db, users, log: info });
   const jobs = {
-    hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); if (tickets) { tickets.purge(); tickets.forgetCopies(); } }); if (visits) safe("dọn số đếm cũ", () => visits.purge()); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => { users.purgeSessions(); if (signIn) signIn.purge(); }); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
+    hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); if (two) { tickets.purge(); tickets.forgetCopies(); care.purge(); care.forgetCopies(); push.sweep(); } }); if (visits) safe("dọn số đếm cũ", () => visits.purge()); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => { users.purgeSessions(); if (signIn) signIn.purge(); }); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
     /** Bản ảnh đơn cho khách xem, cả hai bên. Chờ web chạy ổn rồi mới làm, vì tệp cũ phải đọc chữ lại để soi phí, số điện thoại. */
     pictures: () => safe("làm ảnh đơn cho khách", () => { intake.guest.resume(); if (two) euIntake.guest.resume(); }),
-    minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); } }
+    minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); safe("nhắc việc", () => { leads.remind(); tickets.remind(); care.remind(); }); } }
   };
   return {
-    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, visits, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
+    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, push, visits, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
     /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
     link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },

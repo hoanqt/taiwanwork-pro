@@ -19,7 +19,9 @@ const boss = u => u.role === "super_admin", manages = u => boss(u) || can(u, "gr
 
 class RequestService {
   /** orders: { dai_loan, chau_au } là kho đơn của từng bên. */
-  constructor({ db, audit, users, lock, orders, secretKey, now = Date.now }) { Object.assign(this, { db, audit, users, lock, orders, key: secretKey, now }); }
+  constructor({ db, audit, users, lock, orders, secretKey, now = Date.now }) { Object.assign(this, { db, audit, users, lock, orders, key: secretKey, now, tell: () => {} }); }
+  /** Báo về điện thoại những người đang phải trả lời câu này. Câu báo không có tên đơn hay tên người hỏi. */
+  _ring(id) { const a = this.db.get("SELECT * FROM order_asks WHERE id=?", id), o = a && this._order(a.side, a.order_id); if (o) this.tell(this.db.all("SELECT * FROM users WHERE status='active'").filter(u => this._mine(u, a, o)).map(u => u.id), "ask_new", a.side); }
   _iso(t = this.now()) { return new Date(t).toISOString(); }
   _seal(text) { return text ? encrypt(this.key, text) : ""; }
   _open(text) { if (!text) return ""; try { return decrypt(this.key, text); } catch { return "(không mở được, sai khóa)"; } }
@@ -87,13 +89,14 @@ class RequestService {
     if (!this.lock.active || this.lock.sees(side, o)) throw new AppError(409, "Anh/chị đang xem được nguồn của đơn này nên không cần gửi yêu cầu phối hợp.", "NOT_HIDDEN");
     if (o.status === "archived") throw new AppError(409, "Đơn này đã lưu trữ, không gửi yêu cầu phối hợp được.");
     const text = this._text(question, MAX_Q, "Hãy ghi câu hỏi.");
-    this.db.tx(() => {
+    const id_new = this.db.tx(() => {
       const open = this.db.all("SELECT side, order_id FROM order_asks WHERE from_id=? AND status='open'", user.id);
       if (open.some(a => a.side === side && a.order_id === o.id)) throw new AppError(409, "Anh/chị đã hỏi về đơn này và đang chờ trả lời.", "ASKED");
       if (open.length >= MAX_OPEN) throw new AppError(409, `Anh/chị đang có ${MAX_OPEN} câu hỏi chờ trả lời. Chờ trả lời hoặc bỏ bớt rồi gửi tiếp.`);
-      this.db.insert("order_asks", { side, order_id: o.id, from_id: user.id, urgent: urgent === true ? 1 : 0, question_enc: this._seal(text), created_at: this._iso() });
-      this._log(user, "Gửi yêu cầu phối hợp", side, o, urgent === true ? { muc_do: "Gấp" } : null);
+      const made = this.db.insert("order_asks", { side, order_id: o.id, from_id: user.id, urgent: urgent === true ? 1 : 0, question_enc: this._seal(text), created_at: this._iso() });
+      this._log(user, "Gửi yêu cầu phối hợp", side, o, urgent === true ? { muc_do: "Gấp" } : null); return made;
     });
+    this._ring(id_new);
     return this.ofOrder(user, side, o.id);
   }
 
@@ -120,6 +123,7 @@ class RequestService {
   /** Hai người cùng bấm một lúc thì chỉ người đầu được ghi. */
   _end(user, a, o, action, patch) {
     this.db.tx(() => { if (!this.db.update("order_asks", patch, "id=? AND status='open' AND pool=?", a.id, a.pool)) throw new AppError(409, "Câu hỏi này vừa có người xử lý. Hãy tải lại trang."); this._log(user, SAID[action], a.side, o); });
+    if (action === "pass") this._ring(a.id); else if (action !== "withdraw") this.tell([a.from_id], "ask_done", a.side);
     return { ok: true };
   }
 }

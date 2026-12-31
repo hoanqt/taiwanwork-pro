@@ -647,6 +647,21 @@ const MIGRATIONS = [
   CREATE INDEX idx_tickets_side ON tickets(side, status, due_at);
   CREATE TABLE ticket_events (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE, at TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', user_name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, text_enc TEXT NOT NULL DEFAULT '');
   CREATE INDEX idx_ticket_events ON ticket_events(ticket_id);
+  `,
+  // Chăm sóc khách ở web hai tab (lần 8): khách muốn liên hệ bằng gì, ai nhập thay, nhắc việc, máy nhận báo. told_for: đã báo cho hạn nào rồi, để không báo hai lần.
+  `
+  ALTER TABLE leads ADD COLUMN has_zalo INTEGER NOT NULL DEFAULT -1;
+  ALTER TABLE leads ADD COLUMN contact_by TEXT NOT NULL DEFAULT '';
+  ALTER TABLE leads ADD COLUMN entered_by TEXT NOT NULL DEFAULT '';
+  ALTER TABLE leads ADD COLUMN consent_how TEXT NOT NULL DEFAULT '';
+  ALTER TABLE leads ADD COLUMN told_for TEXT NOT NULL DEFAULT '';
+  ALTER TABLE tickets ADD COLUMN told_for TEXT NOT NULL DEFAULT '';
+  CREATE TABLE staff_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, version INTEGER NOT NULL DEFAULT 1, side TEXT NOT NULL, user_id TEXT NOT NULL, by_id TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', text_enc TEXT NOT NULL DEFAULT '', lead_id INTEGER, ticket_id INTEGER,
+    due_at TEXT NOT NULL, done_at TEXT, told_for TEXT NOT NULL DEFAULT '', erased_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_staff_tasks ON staff_tasks(user_id, done_at, due_at);
+  CREATE TABLE push_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, mark TEXT NOT NULL UNIQUE, data_enc TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, ok_at TEXT);
   `
 ];
 

@@ -7,7 +7,7 @@ const { MARKETS } = require("./permissions");
 
 const DAY = 86400e3, KEEP_DAYS = 400, vnDate = t => new Date(t + 7 * 3600e3).toISOString().slice(0, 10);
 /** Con số chung của cả trang. */
-const KEYS = { form_mo: "Mở form Đăng ký tư vấn", noi: "Tìm bằng giọng nói", so_sanh: "So sánh đơn", tim: "Lượt tìm", tim_0: "Tìm không ra đơn nào", chup: "Chụp tờ rơi", phan_anh: "Mở khung phản ánh" };
+const KEYS = { form_mo: "Mở form Đăng ký tư vấn", form_ten: "Đã điền tên", form_so: "Đã điền số điện thoại", form_ok: "Đã tích ô đồng ý", noi: "Tìm bằng giọng nói", so_sanh: "So sánh đơn", tim: "Lượt tìm", tim_0: "Tìm không ra đơn nào", chup: "Chụp tờ rơi", phan_anh: "Mở khung phản ánh" };
 /** Con số của từng đơn. lien_he, form_gui do máy chủ tự đếm lúc trả số hay nhận khách, trang khách không gửi được. */
 const OF_ORDER = { xem: "Xem đơn", zalo: "Bấm Nhắn Zalo" }, OF_SERVER = { lien_he: "Bấm Liên hệ", form_gui: "Gửi Đăng ký tư vấn" };
 /** Bộ lọc: tên trong S, NEEDS của trang khách và tên dễ hiểu. Chữ L đứng đầu là nút lọc nhanh trên danh sách (LENS). */
@@ -44,7 +44,7 @@ class VisitCounter {
       const orders = new Map(); for (const p of [...Object.keys(OF_ORDER), ...Object.keys(OF_SERVER)]) for (const [id, n] of each(p)) orders.set(id, { ...(orders.get(id) || {}), [p]: n });
       const list = [...orders].map(([id, x]) => { const o = this.services[side].byId(Number(id)); return o && { id: o.id, title: o.title, code: o.code, live: o.status === "published", xem: x.xem || 0, zalo: x.zalo || 0, lien_he: x.lien_he || 0, form_gui: x.form_gui || 0 }; }).filter(Boolean).sort((a, b) => b.xem - a.xem || b.id - a.id);
       const loc = new Map(Object.values(LOC).map(name => [name, 0])); for (const [k, n] of each("loc")) if (LOC[k]) loc.set(LOC[k], loc.get(LOC[k]) + n);
-      return { id: side, name: MARKETS[side], total: { xem: sum("xem"), zalo: sum("zalo"), lien_he: sum("lien_he"), form_mo: of("form_mo"), form_gui: sum("form_gui"), tim: of("tim"), tim_0: of("tim_0"), noi: of("noi"), so_sanh: of("so_sanh"), chup: of("chup") },
+      return { id: side, name: MARKETS[side], total: { xem: sum("xem"), zalo: sum("zalo"), lien_he: sum("lien_he"), form_mo: of("form_mo"), form_ten: of("form_ten"), form_so: of("form_so"), form_ok: of("form_ok"), form_gui: sum("form_gui"), tim: of("tim"), tim_0: of("tim_0"), noi: of("noi"), so_sanh: of("so_sanh"), chup: of("chup") },
         orders: list.slice(0, 10), quiet: list.filter(o => o.live && o.xem >= 10 && !o.zalo && !o.lien_he && !o.form_gui).slice(0, 5), filters: [...loc].map(([name, n]) => ({ name, n })).filter(f => f.n).sort((a, b) => b.n - a.n) };
     }) };
   }

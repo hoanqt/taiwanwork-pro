@@ -13,6 +13,7 @@ const { RateLimiter } = require("./security");
 const { eachOrder, bulkEdit } = require("./order-list");
 const { DuplicateService, duplicateRoutes } = require("./duplicates");
 const { requestRoutes } = require("./requests");
+const { careRoutes } = require("./care-routes");
 const { feeRateRoutes } = require("./fee-rates");
 const { proofRoutes } = require("./clashes");
 const { finderRoutes } = require("./finder");
@@ -44,7 +45,7 @@ const str = v => (typeof v === "string" ? v : "");
  * other: web hai tab đang chạy riêng ({ handle, running }), web chính chỉ chuyển yêu cầu /hai-ben sang đó. wire: đường nối nội bộ với web kia, xem wire.js.
  */
 function createApp(s, { other = null, wire = null } = {}) {
-  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, visits, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
+  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, push, visits, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
   const web = config.web, two = web.markets.length > 1, sidesOf = u => users.sidesOf(u);
   const newApp = () => { const a = express(); a.disable("x-powered-by"); a.set("trust proxy", "loopback, linklocal, uniquelocal"); return a; }, app = newApp();
   const routes = [];
@@ -57,7 +58,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     lead: new RateLimiter({ max: 40, windowMs: 60 * 60e3 }), leadPhone: new RateLimiter({ max: 6, windowMs: 24 * 60 * 60e3 }), leadAll: new RateLimiter({ max: 400, windowMs: 60 * 60e3 }),
     apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), screen: new RateLimiter({ max: 12, windowMs: 15 * 60e3 }), pasted: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), claude: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), activate: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }), staffFile: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }),
     // Khách dán chữ, dán ảnh để tìm đơn: đọc một ảnh tốn sức máy giữ web nên giới hạn theo người và theo cả web.
-    find: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }), offsiteFiles: new RateLimiter({ max: 900, windowMs: 15 * 60e3 }), counts: new RateLimiter({ max: 240, windowMs: 10 * 60e3 }), complaint: new RateLimiter({ max: 6, windowMs: 60 * 60e3 }), complaintAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), findPic: new RateLimiter({ max: 8, windowMs: 10 * 60e3 }), findPicAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), staffFind: new RateLimiter({ max: 200, windowMs: 10 * 60e3 })
+    find: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }), offsiteFiles: new RateLimiter({ max: 900, windowMs: 15 * 60e3 }), pushTest: new RateLimiter({ max: 10, windowMs: 10 * 60e3 }), counts: new RateLimiter({ max: 240, windowMs: 10 * 60e3 }), complaint: new RateLimiter({ max: 6, windowMs: 60 * 60e3 }), complaintAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), findPic: new RateLimiter({ max: 8, windowMs: 10 * 60e3 }), findPicAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), staffFind: new RateLimiter({ max: 200, windowMs: 10 * 60e3 })
   };
   const limit = (name, key) => { const l = limits[name]; if (l.blocked(key)) throw new AppError(429, "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMIT"); l.hit(key); };
 
@@ -155,8 +156,8 @@ function createApp(s, { other = null, wire = null } = {}) {
   // Khách để lại số. Ô "website" là bẫy cho máy gửi rác: người thật không thấy ô này.
   route("POST", "/public/leads", "public", req => {
     const b = { ...req.body, market: sideOf(req.body?.market) }; limit("lead", req.ip);
-    if (!str(b.website)) { const { phone } = leads.check(b); limit("leadPhone", phone); limit("leadAll", "all"); leads.create(b); hit("lead"); tally(b.market, "form_gui", b.order_id); }
-    return { message: "Đã nhận thông tin. Cán bộ sẽ gọi lại theo giờ anh/chị chọn." };
+    if (!str(b.website)) { const { phone } = leads.check(b); limit("leadPhone", phone); limit("leadAll", "all"); const done = leads.create(b), message = "Đã nhận thông tin. Cán bộ sẽ gọi lại theo giờ anh/chị chọn."; hit("lead"); tally(b.market, "form_gui", b.order_id); return { message, ...(two ? leads.welcome(done, b.order_id ? (b.market === "chau_au" ? euOrders : orders).publicById(b.order_id) && (b.market === "chau_au" ? euOrders : orders).byId(b.order_id) : null) : {}) }; }
+    return { message: "Đã nhận thông tin. Cán bộ sẽ gọi lại theo giờ anh/chị chọn.", ...(two ? { officer: "", pass: "" } : {}) };
   });
   // ===== Bên Châu Âu, chỉ có ở web hai tab. eu_enabled tắt thì khách mở link /hai-ben được đưa về web chính =====
   const euOn = () => settings.get("eu_enabled") === true;
@@ -189,6 +190,7 @@ function createApp(s, { other = null, wire = null } = {}) {
       const b = req.body || {}; if (str(b.website)) return { code: "" };
       tickets.check(b); limit("complaint", req.ip); limit("complaintAll", "all"); return tickets.fromGuest(sideOf(b.market), b);
     });
+    careRoutes(route, { leads, tickets, care, push, settings, audit, limit, sideOf });
     route("GET", "/admin/visits", "insight.view", req => visits.report(sidesOf(req.user), Number(req.query.days) || 7), { side: "both" });
   }
   if (finder) finderRoutes(route, finder, { limit, hit, raw: size => express.raw({ type: "application/octet-stream", limit: size }), sideOf, users });
@@ -231,6 +233,8 @@ function createApp(s, { other = null, wire = null } = {}) {
   /** Đơn mà chữ và ảnh ghi khác nhau, chờ người phụ trách chọn. */
   const clashNote = (side, page) => { const l = clashes ? clashes.waiting(side) : []; return l.length ? [{ text: `${l.length} đơn có số liệu trong ảnh khác với chữ: ${l.slice(0, 5).map(o => o.code).join(", ")}${l.length > 5 ? "..." : ""}. Mở đơn, xem mục Căn cứ từng ô để chọn.`, page, bad: l.some(o => o.status === "published") }] : []; };
   const strangers = u => { const n = signIn && can(u, "users.manage") ? signIn.waiting() : 0; return n ? [{ text: `${n} lần đăng nhập từ máy lạ, chờ anh/chị xem có đúng người không.`, page: "users", bad: true }] : []; };
+  /** Phiếu hỗ trợ quá hạn, chưa giao ai. Chỉ web hai tab. */
+  const ticketNote = (u, side) => { if (!two || !can(u, "leads.own")) return []; const n = tickets.summary(u, side); return [n.late && { text: `${n.late} phiếu hỗ trợ đã quá hạn xử lý.`, page: "phieu", bad: true }, n.unassigned && { text: `${n.unassigned} phiếu hỗ trợ chưa có người xử lý.`, page: "phieu", bad: true }].filter(Boolean); };
   const nickTrouble = () => zalo.status().nicks.filter(n => n.stuck).map(n => ({ text: `Nick Zalo ${n.name}: ${n.message}`, page: "zalo" }));
   /** Đơn đủ thông tin tới đâu. So các cán bộ với nhau thì chỉ quản lý được xem nguồn mới thấy. */
   const infoFor = (user, service, side) => service.infoStats(can(user, "groups.manage") && lock.all() ? new Map(users.listFor([side]).map(u => [u.id, u.name])) : null);
@@ -246,6 +250,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     if (guests && guests.late) warnings.unshift({ text: `${guests.late} khách đã quá giờ hẹn gọi lại.`, page: "leads", bad: true });
     if (guests && guests.expiring) warnings.push({ text: `${guests.expiring} khách sẽ bị xóa thông tin trong 7 ngày tới vì chưa ghi nhận lần liên hệ mới.`, page: "leads" });
     if (guests && guests.unassigned) warnings.push({ text: `${guests.unassigned} khách chưa có cán bộ chăm sóc, hoặc cán bộ đã bị khóa.`, page: "leads" });
+    warnings.unshift(...ticketNote(req.user, "dai_loan"));
     const ideas = can(req.user, "insight.decide") ? insight.waiting() : 0;
     if (ideas) warnings.push({ text: `${ideas} đề xuất cải thiện web đang chờ anh/chị duyệt.`, page: "insight" });
     warnings.unshift(...strangers(req.user), ...clashNote("dai_loan", "orders"));
@@ -317,6 +322,7 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("GET", "/admin/eu/overview", "orders.view", req => {
     const guests = leads.summary(req.user, "chau_au"), all = euOrders.list({ status: "published", size: 1000 }).orders, unread = can(req.user, "fees.view") ? euFees.unread(req.user) : 0, warnings = [];
     if (guests && guests.late) warnings.push({ text: `${guests.late} khách đã quá giờ hẹn gọi lại.`, page: "leads", bad: true });
+    warnings.push(...ticketNote(req.user, "chau_au"));
     if (unread) warnings.push({ text: `${unread} quy trình đóng phí mới cập nhật, anh/chị chưa đọc.`, page: "eufees", bad: true });
     if (guests && guests.unassigned) warnings.push({ text: `${guests.unassigned} khách chưa có cán bộ chăm sóc.`, page: "leads" });
     const bare = all.filter(o => !o.ctv_note).length; if (bare) warnings.push({ text: `${bare} đơn đang đăng chưa có ghi chú gửi cộng tác viên, trợ lý chưa trả lời kỹ được.`, page: "euorders" });
@@ -434,10 +440,10 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("POST", "/admin/applications/:id/reject", "users.manage", req => { users.rejectApplication(req.user, req.params.id, str(req.body?.reason)); return { ok: true }; });
 
   // ===== Cài đặt, nhật ký, sao lưu =====
-  route("GET", "/admin/settings", "settings.manage", () => { const { complaint_form, flyer_camera, ...all } = settings.all(), { eu_enabled, eur_to_vnd, source_lock, ...own } = all; return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; }, { side: "both" });
+  route("GET", "/admin/settings", "settings.manage", () => { const { complaint_form, flyer_camera, lead_v2, ...all } = settings.all(), { eu_enabled, eur_to_vnd, source_lock, ...own } = all; return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; }, { side: "both" });
   route("PATCH", "/admin/settings", "settings.manage", req => {
     if (!two && req.body) delete req.body.source_lock; // khóa nguồn đơn chỉ có ở web hai tab
-    if (req.body) for (const k of ["complaint_form", "flyer_camera"]) delete req.body[k]; // chờ chủ dự án duyệt câu chữ, chưa cho bật ở Cài đặt
+    if (req.body) for (const k of ["complaint_form", "flyer_camera", "lead_v2"]) delete req.body[k]; // phải đọc câu chữ rồi mới bật, xem GUEST_PARTS ở care-routes.js
     if (req.body && "source_lock" in req.body && !can(req.user, "lock.manage")) { if (req.body.source_lock !== settings.get("source_lock")) throw new AppError(403, "Chỉ Super Admin bật, tắt được khóa nguồn đơn.", "FORBIDDEN"); delete req.body.source_lock; }
     const before = settings.all(), after = settings.update(req.body || {}), changed = Object.keys(req.body || {}).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
     if (changed.length) audit.write(req.user, "Đổi cài đặt", changed.join(", "), Object.fromEntries(changed.map(k => [k, before[k]])), Object.fromEntries(changed.map(k => [k, after[k]])));

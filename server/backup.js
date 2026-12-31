@@ -16,8 +16,10 @@ function wipeTicket(run, id, at) {
   run("UPDATE tickets SET name_enc='', phone_enc='', phone_tail='', text_enc='', result_enc='', consent_text='', status='done', erased_at=?, updated_at=? WHERE id=?", at, at, id);
   run("UPDATE ticket_events SET text_enc='' WHERE ticket_id=?", id);
 }
+/** Xóa chữ của một việc đã nhắc, vì cán bộ có thể ghi tên khách trong đó. */
+function wipeTask(run, id, at) { run("UPDATE staff_tasks SET text_enc='', done_at=COALESCE(done_at, ?), erased_at=?, updated_at=? WHERE id=?", at, at, at, id); }
 /** Những bảng có thông tin của khách: tên bảng và cách xóa. */
-const PEOPLE = { lead: ["leads", wipeLead], ticket: ["tickets", wipeTicket] };
+const PEOPLE = { lead: ["leads", wipeLead], ticket: ["tickets", wipeTicket], task: ["staff_tasks", wipeTask] };
 
 class BackupService {
   constructor({ db, dir, keep = 14 }) {
@@ -99,4 +101,4 @@ class BackupService {
   }
 }
 
-module.exports = { BackupService, wipeLead, wipeTicket };
+module.exports = { BackupService, wipeLead, wipeTicket, wipeTask };

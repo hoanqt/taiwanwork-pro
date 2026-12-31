@@ -45,6 +45,8 @@ const DEFAULTS = {
   /** Chỉ web hai tab, tắt tới khi chủ dự án duyệt câu chữ: khách gửi phản ánh trên web (tickets.js), nút mở thẳng camera để chụp tờ rơi (dan-don.js). */
   complaint_form: false,
   flyer_camera: false,
+  /** Chỉ web hai tab, cũng tắt tới khi chủ dự án duyệt câu chữ: đăng ký tư vấn bản ngắn và cán bộ nhập khách thay (leads.js). Bật ở Cài đặt → Phần chờ duyệt câu chữ. */
+  lead_v2: false,
   agent_enabled: true,
   /** Lưu câu hỏi đã che thông tin riêng để thống kê, và cho Claude chạy theo lịch đọc báo cáo ẩn danh (server/insight.js). Tắt thì câu trong chính sách trên web tự đổi theo. */
   save_questions: true,
@@ -83,6 +85,7 @@ const VALIDATORS = {
   lead_keep_months: v => int(v, 1, 60, "Số tháng giữ thông tin khách"),
   complaint_form: v => v === true,
   flyer_camera: v => v === true,
+  lead_v2: v => v === true,
   agent_enabled: v => v === true,
   save_questions: v => v === true,
   claude_report: v => v === true,
