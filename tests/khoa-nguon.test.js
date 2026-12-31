@@ -1,7 +1,7 @@
 /** Khóa nguồn đơn theo cán bộ, web hai tab (server/source-lock.js). Dữ liệu ở ba-can-bo.js: nguồn của ai mang dấu của người đó, nên chỉ cần tìm dấu trong mọi câu trả lời của máy chủ. */
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("fs"), os = require("os"), path = require("path"), { execFileSync } = require("child_process");
+const fs = require("fs"), os = require("os"), path = require("path"), zlib = require("zlib");
 const { FakeZalo } = require("./zalo-gia");
 const { docx, ocr } = require("./tep-mau");
 const { createSystem } = require("../server/system");
@@ -10,6 +10,15 @@ const { loadConfig } = require("../server/config");
 
 const { PASS, KEYS, SIDES, mark, lock, ok, boot } = require("./ba-can-bo");
 
+/** Chữ của mọi tệp con trong tệp Excel, đọc theo mục lục cuối tệp nén. Không gọi chương trình unzip vì Windows không có. */
+function unzip(b) {
+  const end = b.lastIndexOf("PK\x05\x06", undefined, "latin1"), out = []; let at = b.readUInt32LE(end + 16);
+  for (let i = b.readUInt16LE(end + 10); i > 0; i--) {
+    const how = b.readUInt16LE(at + 10), size = b.readUInt32LE(at + 20), name = b.readUInt16LE(at + 28), more = b.readUInt16LE(at + 30), note = b.readUInt16LE(at + 32), head = b.readUInt32LE(at + 42), from = head + 30 + b.readUInt16LE(head + 26) + b.readUInt16LE(head + 28), raw = b.subarray(from, from + size);
+    out.push((how ? zlib.inflateRawSync(raw) : raw).toString()); at += 46 + name + more + note;
+  }
+  assert.ok(out.length > 3); return out.join("\n");
+}
 /** Gọi mọi đường dẫn đọc của trang quản trị thay mặt một người, trả về { đường dẫn: nội dung }. Tệp Excel thì đọc chữ bên trong. */
 async function sweep(w, x, as) {
   const eu = x.side === "chau_au", out = {}, orders = [...Object.values(x.hand), ...Object.values(x.read), ...Object.values(x.zalo), ...(x.more || [])], files = Object.values(x.file), dup = ok(await w.call("GET", `${x.at}/duplicates?all=1`, { as: "sa" })).items.map(i => i.key);
@@ -18,7 +27,7 @@ async function sweep(w, x, as) {
     const vals = !/:/.test(u) ? [""] : /duplicates\/:key/.test(u) ? dup : /\/files\/:id/.test(u) ? files : /scans\/:id/.test(u) ? x.scans : /orders\/:id/.test(u) ? orders : [];
     for (const v of vals) { const url = u.replace(/:id|:key/, v).replace(/:n|:file/g, "1"), full = url + (/orders$/.test(url) ? "?status=all&size=100" : /files$/.test(url) ? "?size=50" : /audit$/.test(url) ? `?market=${x.side}` : "");
       const y = await w.call("GET", full, { as }); let text = Buffer.isBuffer(y.data) ? y.data.toString("latin1") : JSON.stringify(y.data);
-      if (/xlsx/.test(url) && y.status === 200) { const f = path.join(w.dir, "x.xlsx"); fs.writeFileSync(f, y.data); text = execFileSync("unzip", ["-p", f]).toString(); }
+      if (/xlsx/.test(url) && y.status === 200) text = unzip(y.data);
       if (/\/content$/.test(url)) text = y.status === 200 ? `TEPGOC_${KEYS.find(k => x.file[k] === Number(v))}` : text;
       out[full] = { status: y.status, text }; }
   }
