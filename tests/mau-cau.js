@@ -100,5 +100,9 @@ module.exports = [
   ["eu", "tài xế xe đầu kéo", {industry: "Lái xe, kho vận"}],
   ["eu", "phụ bếp hungary 28 tuổi", {industry: "Nhà hàng, khách sạn", country: "Hungary", age: 28}],
   ["eu", "bồ đào nha hái dâu", {country: "Bồ Đào Nha", industry: "Nông nghiệp"}],
-  ["eu", "lương bao nhiêu một tháng", {}]
+  ["eu", "lương bao nhiêu một tháng", {}],
+  ["dl", "chị 40 tuổi muốn làm nông", {who: "Nữ", age: 40, industry: "Nông nghiệp"}],
+  ["dl", "anh 35 tuổi biết lái máy xúc", {who: "Nam", age: 35}],
+  ["eu", "muốn đi Anh 30 tuổi", {country: "Anh", age: 30}],
+  ["dl", "chị ơi em 22 tuổi cao m sáu", {age: 22, height: 160}]
 ];

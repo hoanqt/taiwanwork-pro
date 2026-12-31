@@ -264,6 +264,18 @@ Lần 6 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả 
 - Đã thử: `tests/soi-don.test.js`, `tests/chep-tep.test.js`, trình duyệt khổ 320, 390, 1366 cả hai web. **Chưa thử:** điện thoại thật, iPhone; thời gian đọc một ảnh trên Mi 9T Pro (trên máy thử từ 1 đến 10 giây, máy đó sẽ lâu hơn; cán bộ thấy số giây sau mỗi lần đọc); máy Windows thật nhận tệp.
 - Quay về bản trước được, lịch sử và sổ đơn trùng vẫn nằm lại trong dữ liệu.
 
+## Tìm việc bằng câu nói, so sánh đơn, đếm lượt xem, web hai tab (01/01/2027)
+Lần 7 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả hai phần" lúc 01:22 ngày 01/01/2027. Web chính, nick Zalo không đổi.
+- **Khách gõ như nói:** "nữ 38 tuổi cao m52 muốn làm nông" là ra đơn, kèm các ý web đã hiểu, bấm X để bỏ từng ý. Nói bằng giọng thì hiện câu nghe được để sửa trước khi tìm. Trợ lý hiểu cùng cách.
+- **Mỗi đơn** ghi đạt mấy điều kiện, chưa hợp vì sao, điều gì đơn chưa ghi. Hai nút Đăng ký tư vấn, Nhắn Zalo ngay trên thẻ. So sánh 2 đến 3 đơn. Lọc thêm chi phí, học vấn, lịch thi, ngày bay. Tin đăng quá 10 ngày thì nhắc hỏi lại cán bộ.
+- **Bay nhanh** tách khỏi **Tuyển gấp**; đơn cũ được sửa một lần, có ghi nhật ký.
+- **Quá 600 đơn** vẫn xem hết. **Google:** trang `/hai-ben/danh-sach`, `/hai-ben/chau-au/danh-sach` và `/hai-ben/sitemap.xml`. Chủ dự án muốn Google tìm nhanh hơn thì tự gửi địa chỉ sitemap trong Google Search Console, việc này cần tài khoản Google của công ty.
+- **Lượt xem, liên hệ** (quản trị, mục Khách hàng, ai có quyền xem Khách hỏi gì): đơn nào xem nhiều, đơn nào nhiều người xem mà chưa ai liên hệ, khách hay lọc gì. Chỉ là con số, không biết ai xem.
+- **Đang tắt, chờ duyệt câu chữ:** lối gửi Phản ánh, khiếu nại và nút Chụp tờ rơi. Chưa bật thì khách bấm Phản ánh vẫn ra số hotline.
+- Nhãn "đã xác minh" không làm vì cần phần gốc của lần 5.
+- **Đo:** 102 câu mẫu tự đặt, đúng cả 102; câu ngoài thực tế sẽ thấp hơn. Máy giả lập điện thoại yếu, mạng 4G: mở trang 0,51 giây (trước 0,50), mở lại 0,26 (trước 0,26), tìm 0,19 (trước 0,15), lọc như cũ.
+- Đã thử: `tests/hieu-cau.test.js`, `tests/tim-viec.test.js`, trình duyệt khổ 320, 390, 1366 và chữ to. **Chưa thử:** điện thoại thật, iPhone, giọng nói thật, camera thật.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.

@@ -686,5 +686,5 @@ function start() {
   $("toi-form").addEventListener("input", e => { if (e.target.name) { DRAFT[e.target.name] = e.target.value; meCount(); } });
   $("toi-form").addEventListener("click", e => { const b = e.target.closest("[data-who],[data-k]"); if (!b) return; if (b.dataset.who) DRAFT.who = DRAFT.who === b.dataset.who ? "" : b.dataset.who; else DRAFT[b.dataset.k] = !DRAFT[b.dataset.k]; drawMeForm(); });
   PHONE.addEventListener("change", () => { sync(); draw(); });
-  drawNav(); drawCurrency(); setupDock(); setupPaste(); boot(); if (window.HIEU) hieuXong(); else addEventListener("load", hieuXong, { once: true });
+  drawNav(); drawCurrency(); setupDock(); boot(); if (document.readyState === "complete") taiSau(); else addEventListener("load", () => setTimeout(taiSau, 30), { once: true });
 }

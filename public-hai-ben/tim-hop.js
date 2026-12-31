@@ -142,3 +142,9 @@ async function loadRest(total) {
 }
 /** Phần hiểu câu tải xong sau trang: vẽ lại nếu đang cần tới nó. Câu mang từ tab bên kia sang nằm sau dấu #, không gửi lên máy chủ. */
 function hieuXong() { const m = /^#tim=(.+)$/.exec(location.hash); if (m) { try { $("f-q").value = decodeURIComponent(m[1]).slice(0, 200); } catch { /* link hỏng */ } history.replaceState(history.state, "", location.pathname); } if ($("f-q").value || DETAIL.length) { draw(); if (DETAIL.length) drawDetail(); } }
+/** Phần hiểu câu, dán tin và ảnh, phản ánh không cần cho lần hiện đầu nên tải sau khi trang đã hiện đơn. Khách bấm sớm hơn thì tải xong là chạy luôn. */
+let SAU = null;
+function taiSau() {
+  return SAU || (SAU = Promise.all([...document.querySelectorAll('script[type="text/x-sau"]')].map(s => new Promise(ok => { const n = document.createElement("script"); n.onload = n.onerror = ok; n.src = s.src; s.replaceWith(n); }))).then(() => { if (typeof setupPaste === "function") setupPaste(); if (window.HIEU) hieuXong(); }));
+}
+for (const f of ["openPaste", "pickPic", "openComplaint"]) { const cho = window[f] = (...a) => taiSau().then(() => { if (window[f] !== cho) window[f](...a); }); }

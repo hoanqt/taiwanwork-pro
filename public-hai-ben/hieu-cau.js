@@ -97,6 +97,8 @@
   const HOC = ["Không yêu cầu", "Tiểu học", "Cấp 2", "Cấp 3", "Trung cấp", "Cao đẳng", "Đại học"];
   /** Chữ nối, chữ xưng hô, chữ đã hiểu ở trên: không đem đi tìm trong đơn. */
   const THUA = new Set("toi em anh chi minh tui chau con co chu bac ong ba me chong vo nguoi nha be ban tim kiem viec don hang di lam muon can thich mong cho o tai ben den toi voi va hay hoac thi la ma nhung nay do kia nao gi sao the vay a ah nhe nha ha oi vang duoc dc khong ko hong chua co con cua mot cac nhung may bao nhieu luong thu nhap thang ngay tren duoi tu khoang tam hon it nhat phi thap cao nang tuoi nam nu nien sinh kinh nghiem hinh xam bay nhanh dau cung tang ca nhieu so nuoc mien loan dai chau au sap thi tuyen roi ve qua sang nghe giup hoi nua luon rat hop nhau dung nhang nhe quen phong tro dinh phu vua dang ra vao len xuong chung mot lan bi neu khi de tot nghiep hoc cap het bang quoc han lai theo ca minh tuan nhan vo lay thay biet noi xin chao trong ngoai cong ty".split(" "));
+  /** "chị 40 tuổi", "anh 35 tuổi": người nói tự xưng, chỉ nhận khi viết đủ dấu và số tuổi đi liền sau. "Đi Anh 30 tuổi" là nước Anh. */
+  const XUNG = /(?<!(?:đi|sang|nước|qua|ở|bên|làm))\s(?:(anh|chú)|chị|cô|dì)\s(?:năm nay\s)?\d{2}\s?tuổi/u;
   const co = (f, n) => { const k = bo(n).replace(/^tp\. /, ""); return k.length > 1 && (` ${f} `).replace(/[,.]/g, " ").includes(` ${k} `); };
   /**
    * bang: { eu, mien: {tên miền: [huyện]}, nuoc: [...], nganh: [...], rate, nam }. Trả về null khi câu không có điều kiện nào.
@@ -104,7 +106,7 @@
    */
   function hieu(text, bang) {
     const f = chuan(text), g = f.replace(/\b(?:dai|viet|mien|phia|ho|quang|ha) nam\b|\bnam dau\b/g, " "), ai = {}, loc = {}, moi = [], ghi = (nhom, k, v, t) => { nhom[k] = v; moi.push([nhom === ai ? "ai" : "loc", k, t]); };
-    if (/\bvo chong\b/.test(f)) ghi(ai, "who", "couple", "Vợ chồng"); else { const nam = /\bnam\b/.test(g), nu = /\bnu\b/.test(g); if (nam !== nu) ghi(ai, "who", nam ? "Nam" : "Nữ", nam ? "Nam" : "Nữ"); }
+    if (/\bvo chong\b/.test(f)) ghi(ai, "who", "couple", "Vợ chồng"); else { const nam = /\bnam\b/.test(g), nu = /\bnu\b/.test(g); const x = nam || nu ? null : XUNG.exec(` ${String(text).normalize("NFC").toLowerCase()}`); if (nam !== nu || x) ghi(ai, "who", nam || (x && x[1]) ? "Nam" : "Nữ", nam || (x && x[1]) ? "Nam" : "Nữ"); }
     const y = /\bsinh (?:nien )?(19[5-9]\d|20[01]\d)\b/.exec(f) || /\bsinh nien (\d{2})\b/.exec(f), a = /\b(\d{2}) ?(?:tuoi|t)\b/.exec(f.replace(/\b(?:cu|ba|ong) (?:\w+ )?\d{2} tuoi\b/g, " ")) || /\btuoi (?:la )?(\d{2})\b/.exec(f) || /\b(?:nam|nu|em|toi|minh|chau|nien nay) (\d{2})\b(?! ?(?:kg|ky|ki|can|cm|trieu|tr|k|nghin|ngan|nguoi|gio|thang|ngay|nien|[.,]\d))/.exec(f);
     const n = Number(y ? y[1] : 0), age = a ? Number(a[1]) : y ? bang.nam - (n < 100 ? (n > 30 ? 1900 + n : 2000 + n) : n) : 0; if (age >= 16 && age <= 65) ghi(ai, "age", age, `${age} tuổi`);
     const h = /\b1? ?m ?(\d{2})\b/.exec(f) || /\b1[.,](\d{2}) ?m?\b(?! ?(?:trieu|tr|euro|k))/.exec(f), h1 = /\b1m(\d)\b/.exec(f) || /\bcao (?:khoang |tam )?m ?(\d)\b/.exec(f), hc = /\b(1[3-9]\d) ?(?:cm|phan)\b/.exec(f) || /\bcao (?:khoang |tam )?(1[3-9]\d)\b/.exec(f), cao = h ? 100 + Number(h[1]) : h1 ? 100 + Number(h1[1]) * 10 : hc ? Number(hc[1]) : 0; if (cao >= 130 && cao <= 200) ghi(ai, "height", cao, `Cao ${cao} cm`);
