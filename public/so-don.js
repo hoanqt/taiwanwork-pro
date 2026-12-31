@@ -9,7 +9,7 @@ window.TWSoDon = T => {
 
   // ---------- Bảng so từng ô ----------
   const say = (c, k, o) => (k === "officer_id" ? o.officer_name || "Chưa giao ai" : k === "supplier" ? SUPPLIER[o[k]] || "Chưa rõ" : blank(o[k]) ? "Chưa ghi" : c.tris.includes(k) || YES_NO.includes(k) ? (Number(o[k]) ? "Có" : "Không") : k === "docs" && Array.isArray(o[k]) ? o[k].join("\n") || "Chưa ghi" : typeof o[k] === "number" ? nf(o[k]) : o[k]);
-  const MANY = 6;
+  const MANY = 6, LOCKED = "Có khả năng trùng với đơn của cán bộ khác. Super Admin hoặc quản lý được xem nguồn sẽ so và quyết định.";
   /** heads: tên hai cột. Ô khác nhau hiện trước và tô màu, ô giống nhau gập lại. few: chỉ bày sẵn mấy chỗ khác đầu tiên, còn lại bấm mới mở. */
   function table(c, mine, old, heads, few = false) {
     const rows = Object.entries(c.names).filter(([k]) => k in old).map(([k, l]) => ({ l, a: String(say(c, k, mine)), b: String(say(c, k, old)) })).filter(r => r.a !== "Chưa ghi" || r.b !== "Chưa ghi"), diff = rows.filter(r => r.a !== r.b), same = rows.filter(r => r.a === r.b);
@@ -17,7 +17,7 @@ window.TWSoDon = T => {
     return `${diff.length ? `<p class="cmp-n"><strong>${diff.length} chỗ khác nhau</strong></p>${draw(few && diff.length > MANY + 1 ? diff.slice(0, MANY) : diff, " khac")}${few && diff.length > MANY + 1 ? `<details><summary>Xem thêm ${diff.length - MANY} chỗ khác nhau</summary>${draw(diff.slice(MANY), " khac")}</details>` : ""}` : '<p class="cmp-n"><strong>Các ô chính giống hệt nhau.</strong></p>'}${same.length ? `<details><summary>Xem ${same.length} ô giống nhau</summary>${draw(same, "")}</details>` : ""}`;
   }
   /** Đơn này từ đâu ra: nguồn, người đăng, ngày, ai phụ trách. */
-  const from = v => [v.source_name && `Nguồn: ${v.source_name}`, v.poster && `Người đăng tin: ${v.poster}`, v.posted_at && `Tin đăng ${when(v.posted_at)}`, v.published_at && v.status === "published" && `Lên web ${when(v.published_at)}`, v.id && `Phụ trách: ${v.officer_name || "chưa giao ai"}`].filter(Boolean);
+  const from = v => v.source_hidden ? [`Nguồn: ${v.source_hidden}`, v.id && v.officer_name && `Phụ trách: ${v.officer_name}`].filter(Boolean) : [v.source_name && `Nguồn: ${v.source_name}`, v.poster && `Người đăng tin: ${v.poster}`, v.posted_at && `Tin đăng ${when(v.posted_at)}`, v.published_at && v.status === "published" && `Lên web ${when(v.published_at)}`, v.id && `Phụ trách: ${v.officer_name || "chưa giao ai"}`].filter(Boolean);
   /** Ảnh, tệp của đơn, bấm là xem to. Ảnh nhỏ được tải sau khi khung đã hiện (fill). */
   const pics = list => (list.length ? `<div class="sd-a">${list.slice(0, 4).map(f => `<button type="button" data-tep="${f.id}" data-k="${esc(f.kind)}" data-n="${esc(f.name)}" aria-label="Xem ${esc(f.name)}">${esc(f.kind.toUpperCase())}</button>`).join("")}${list.length > 4 ? `<span class="muted">và ${list.length - 4} tệp</span>` : ""}</div>` : "");
   function fill(el) {
@@ -28,13 +28,13 @@ window.TWSoDon = T => {
   const raw = (v, head) => (v.order && v.order.raw_text ? `<details><summary>${esc(head)}: tin gốc</summary><pre class="raw">${esc(v.order.raw_text)}</pre></details>` : "");
   /** p: { score, mine, old }, mỗi bên có thông tin nguồn và order là nội dung đơn. */
   const pair = (p, first, few = false) => { const l = p.old.order && p.old.order.is_filled ? "Đơn đã tuyển xong" : LIVE[p.old.status] || "Đơn đã có"; return `<div class="sd-2">${card(p.mine, first)}${card(p.old, l)}</div>${table(cfg(), p.mine.order, p.old.order, [first, l], few)}${raw(p.mine, first)}${raw(p.old, l)}`; };
-  const side = o => { const s = o.origin || {}; return { id: o.id, code: o.code, title: o.title, status: o.status, source_name: s.source_name, poster: s.poster, posted_at: s.posted_at || o.created_at, published_at: o.published_at, officer_name: o.officer_name, again: s.again || [], order: o }; };
+  const side = o => { const s = o.origin || {}; return { id: o.id, code: o.code, title: o.title, status: o.status, source_name: s.source_name, poster: s.poster, posted_at: s.posted_at || o.created_at, published_at: o.published_at, officer_name: o.officer_name, again: s.again || [], source_hidden: o.source_hidden || "", order: o }; };
 
   // ---------- Hộp so sánh, bấm là quyết định luôn ----------
   /** key: "o12" là đơn số 12, "i34" là tin trùng trong nhóm Zalo. done(việc vừa chọn, đơn) được gọi sau khi máy chủ làm xong. */
   async function open(key, done = () => {}) {
-    const c = cfg(), url = `${c.api}/duplicates/${key}`, p = await api("GET", url), can = p.waiting && may("orders.publish"), live = p.old.status === "published";
-    const d = dialog({ title: `Giống nhau ${p.score}%`, body: pair(p, "Đơn trùng"), foot: can ? `<button class="btn ${p.score === 100 ? "btn-brand" : "btn-outline"}" value="keep">${live ? "Giữ đơn đang đăng" : "Giữ đơn cũ"}, bỏ đơn trùng</button><button class="btn btn-outline" value="edit">Sửa rồi đăng</button><button class="btn ${p.score === 100 ? "btn-outline" : "btn-brand"}" value="publish">Vẫn đăng đơn này</button>` : '<button type="button" class="btn btn-outline" data-close>Đóng</button>',
+    const c = cfg(), url = `${c.api}/duplicates/${key}`, p = await api("GET", url), can = p.waiting && !p.locked && may("orders.publish"), live = p.old.status === "published";
+    const d = dialog({ title: `${p.locked ? "Có khả năng trùng, giống" : "Giống nhau"} ${p.score}%`, body: `${p.locked ? `<p class="muted">${LOCKED}</p>` : ""}${pair(p, "Đơn trùng")}`, foot: can ? `<button class="btn ${p.score === 100 ? "btn-brand" : "btn-outline"}" value="keep">${live ? "Giữ đơn đang đăng" : "Giữ đơn cũ"}, bỏ đơn trùng</button><button class="btn btn-outline" value="edit">Sửa rồi đăng</button><button class="btn ${p.score === 100 ? "btn-outline" : "btn-brand"}" value="publish">Vẫn đăng đơn này</button>` : '<button type="button" class="btn btn-outline" data-close>Đóng</button>',
       onSubmit: async (_f, how) => {
         const r = await api("POST", url, { action: how }); toast(r.action === "keep" ? "Đã bỏ đơn trùng, giữ đơn cũ." : r.action === "publish" ? "Đã đăng thành đơn riêng." : r.note || "Mở đơn để sửa."); await done(r.action, r.order);
       } });
@@ -59,11 +59,11 @@ window.TWSoDon = T => {
       await draw();
     };
     const draw = async () => {
-      const i = pos(), n = data.items.length, one = data.items[i], sure = data.items.filter(x => x.same), sig = JSON.stringify([key, data.total, data.near, one]); if (sig === shown) return;
+      const i = pos(), n = data.items.length, one = data.items[i], sure = data.items.filter(x => x.same && !x.locked), sig = JSON.stringify([key, data.total, data.near, one]); if (sig === shown) return;
       const p = await api("GET", `${at()}/${key}`).catch(() => null); if (!ok() || key !== one.key) return; shown = sig;
       const live = one.old.status === "published", keep = `<button class="btn ${one.same ? "btn-brand" : "btn-outline"}" data-act="sdo" data-h="keep">${live ? "Giữ đơn đang đăng" : "Giữ đơn cũ"}, bỏ đơn này</button>`, post = `<button class="btn ${one.same ? "btn-outline" : "btn-brand"}" data-act="sdo" data-h="publish">Đăng thành đơn riêng</button>`;
       const nav = n > 1 ? `<div class="row sd-nav"><button class="btn btn-outline btn-sm" data-act="sdgo" data-d="-1" ${i ? "" : "disabled"}>Cặp trước</button><span class="muted">${i + 1}/${nf(n)}</span><button class="btn btn-outline btn-sm" data-act="sdgo" data-d="1" ${i < n - 1 ? "" : "disabled"}>Cặp sau</button></div>` : "";
-      const foot = !p ? "" : pub ? `<div class="row sd-b">${one.same ? keep + post : post + keep}<button class="btn btn-outline" data-act="sdo" data-h="edit">Sửa rồi đăng</button></div>` : '<p class="muted">Quản lý hoặc biên tập sẽ quyết định.</p>';
+      const foot = !p ? "" : one.locked ? `<p class="muted">${LOCKED}</p>` : pub ? `<div class="row sd-b">${one.same ? keep + post : post + keep}<button class="btn btn-outline" data-act="sdo" data-h="edit">Sửa rồi đăng</button></div>` : '<p class="muted">Quản lý hoặc biên tập sẽ quyết định.</p>';
       el.innerHTML = `<div class="head"><h2>Đơn trùng cần so (${nf(n)})</h2>${nav}</div>
         <p class="sd-m"><b>${one.score ? `Giống ${one.score}%` : "Có thể trùng"}</b> <span class="muted">${one.same ? "Từ 95% trở lên web không tự đăng, kể cả khi đang bật Tự động đăng." : "Chỉ gần giống, có thể là đơn khác. Xem các chỗ khác nhau rồi chọn."}</span></p>${p ? pair(p, "Đơn mới lấy về", true) : '<p class="muted">Cặp này vừa có người xử lý.</p>'}
         ${foot}${pub && sure.length > 1 ? `<button class="link sd-all" data-act="sdall">Giữ hết đơn cũ, bỏ ${nf(sure.length)} đơn trùng từ ${data.same}%</button>` : ""}`;

@@ -37,9 +37,9 @@ test("Cán bộ bên này gọi mọi đường dẫn của bên kia đều bị
   const go = async (side, as) => { for (const r of w.app.locals.routes.filter(r => r.side === side && r.access !== "public")) { const x = await w.call(r.method, url(r), { as, body: r.method === "GET" ? undefined : {} }); assert.equal(x.status, 403, `${as} ${r.method} ${r.url} trả ${x.status}`); } };
   await go("chau_au", "dl"); await go("chau_au", "dlQL"); await go("dai_loan", "au"); await go("dai_loan", "auQL");
   // Đường dẫn dùng chung phải nằm trong danh sách này: thêm mới thì phải tự lọc theo bên rồi mới ghi vào đây.
-  assert.deepEqual(w.app.locals.routes.filter(r => r.side === "both" && r.url.startsWith("/api/admin/")).map(r => `${r.method} ${r.url}`).sort(), ["DELETE /api/admin/leads/:id", "GET /api/admin/audit", "GET /api/admin/leads", "GET /api/admin/leads/:id", "GET /api/admin/leads/count", "GET /api/admin/leads/export.xlsx", "GET /api/admin/meta", "PATCH /api/admin/leads/:id", "POST /api/admin/other-web"]);
-  // Nick Zalo và lối sang web kia: chỉ Super Admin, quản lý của bên nào cũng bị từ chối.
-  for (const r of w.app.locals.routes.filter(r => /other-web|zalo\/(nick|qr|screen|pasted)/.test(r.url) && !/public/.test(r.url))) for (const as of ["dl", "dlQL", "au", "auQL"]) assert.equal((await w.call(r.method, url(r), { as, body: {} })).status, 403, `${as} ${r.url}`);
+  assert.deepEqual(w.app.locals.routes.filter(r => r.side === "both" && r.url.startsWith("/api/admin/")).map(r => `${r.method} ${r.url}`).sort(), ["DELETE /api/admin/leads/:id", "GET /api/admin/audit", "GET /api/admin/leads", "GET /api/admin/leads/:id", "GET /api/admin/leads/count", "GET /api/admin/leads/export.xlsx", "GET /api/admin/meta", "GET /api/admin/orphans", "PATCH /api/admin/leads/:id", "POST /api/admin/orphans", "POST /api/admin/other-web"]);
+  // Nick Zalo, giao đơn chưa có chủ và lối sang web kia: chỉ Super Admin, quản lý của bên nào cũng bị từ chối.
+  for (const r of w.app.locals.routes.filter(r => /other-web|orphans|zalo\/(nick|qr|screen|pasted)/.test(r.url) && !/public/.test(r.url))) for (const as of ["dl", "dlQL", "au", "auQL"]) assert.equal((await w.call(r.method, url(r), { as, body: r.method === "GET" ? undefined : {} })).status, 403, `${as} ${r.url}`);
 });
 
 test("Hai bên không biết ai đăng đơn của nhau; Super Admin và Quản lý web thấy tất cả", async t => {
@@ -189,5 +189,5 @@ test("Trang quản trị: các tệp nạp đúng thứ tự, mục nào cũng g
   const order = ["so-don.js", "xem-tep.js", "don-hang.js", "don-dai-loan.js", "nhom-zalo.js", "nap-don.js", "nguon-don.js", "quan-ly-au.js", "admin.js"].map(f => html.indexOf(`src="./${f}"`)); assert.ok(order[0] > 0); assert.deepEqual(order, [...order].sort((a, b) => a - b));
   const box = { window: {} }; require("vm").runInNewContext(read("quan-ly-au.js"), box); const au = box.window.TWQuanLyAu({ DON: { add: c => assert.equal(c.side, "chau_au") } }); assert.deepEqual(Object.keys(au.VIEW), ["euoverview", "euorders", "eufees"]);
   const pages = [...js.slice(js.indexOf("const PAGES = ["), js.indexOf("const SIDE_KEY")).matchAll(/\["(\w+)", "[^"]+", "([\w.]+)", "(dai_loan|chau_au|hai_ben)", "(?:don|khach|quantri)"\]/g)], { PERMISSIONS } = require("../server/permissions");
-  assert.equal(pages.length, 15); for (const [, id, perm, side] of pages) { assert.ok(PERMISSIONS[perm], perm); assert.equal(side === "chau_au", id.startsWith("eu"), id); }
+  assert.equal(pages.length, 16); for (const [, id, perm, side] of pages) { assert.ok(PERMISSIONS[perm], perm); assert.equal(side === "chau_au", id.startsWith("eu"), id); }
 });

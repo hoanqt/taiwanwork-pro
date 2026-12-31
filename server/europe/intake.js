@@ -43,7 +43,7 @@ class EuIntake extends FileIntake {
   /** trigger "auto": web tự lấy, mỗi ngày gom vào một dòng lịch sử. fetch false: chỉ đọc các tin đã nghe được, không hỏi Zalo. */
   scan(actor, { window = "new", group_ids, trigger = "manual", fetch = true } = {}) {
     if (!WINDOWS[window]) throw new AppError(400, "Khoảng thời gian quét không hợp lệ."); if (this.live) throw new AppError(409, "Web đang lấy đơn rồi. Chờ xong lần này.", "SCAN_RUNNING");
-    let groups = this.groups.active(); if (Array.isArray(group_ids) && group_ids.length) { const want = new Set(group_ids.map(String)); groups = groups.filter(g => want.has(g.id)); }
+    const every = this.groups.active(); let groups = every.filter(g => this.lock.seesGroup(g)); if (every.length && !groups.length) throw new AppError(403, "Anh/chị chưa phụ trách nhóm Zalo nào đang dùng. Nhờ Super Admin giao nhóm.", "NO_GROUPS"); if (Array.isArray(group_ids) && group_ids.length) { const want = new Set(group_ids.map(String)); groups = groups.filter(g => want.has(g.id)); }
     if (!groups.length) throw new AppError(409, "Chưa có nhóm Zalo nào đang dùng. Hãy thêm nhóm trước.", "NO_GROUPS");
     if (fetch && !this.zalo.connected) throw new AppError(409, "Chưa kết nối Zalo nên không lấy được đơn. Nhờ Super Admin nối Zalo.", "ZALO_NOT_CONNECTED");
     const auto = trigger === "auto", old = auto ? this.db.get("SELECT * FROM eu_scans WHERE user_name=? AND status<>'running' ORDER BY id DESC LIMIT 1", AUTO_NAME) : null, today = old && vnToday(Date.parse(old.started_at)) === vnToday(this.now()) ? old : null, past = today ? JSON.parse(today.report_json || "{}") : {};
@@ -51,7 +51,7 @@ class EuIntake extends FileIntake {
     if (actor) this.audit.write(actor, "Bắt đầu quét đơn", `Lần quét châu Âu #${id}`, null, { nhom: groups.map(g => g.name), khoang: WINDOWS[window] }, SIDE);
     const list = past.groups || []; for (const g of groups) if (!list.some(x => x.id === g.id)) list.push({ id: g.id, name: g.name, note: "", ...empty() });
     const L = this.live = { id, auto, fetch, phase: "fetch", index: 0, total: groups.length, group: groups[0].name, done: 0, todo: 0, cancel: false, later: null, groups: list, items: past.items || [] };
-    this.promise = this._scan(actor, L, groups, window).then(() => this._finish(L, L.cancel ? "cancelled" : "done"), err => { this.log("Quét nhóm châu Âu lỗi:", err.message); if (!this.closed) this._finish(L, "error", "Lỗi hệ thống khi quét. Đơn đã tạo vẫn giữ."); }).finally(() => { this.live = null; }).then(() => ({ later: L.later }));
+    this.promise = this.lock.system(() => this._scan(actor, L, groups, window)).then(() => this._finish(L, L.cancel ? "cancelled" : "done"), err => { this.log("Quét nhóm châu Âu lỗi:", err.message); if (!this.closed) this._finish(L, "error", "Lỗi hệ thống khi quét. Đơn đã tạo vẫn giữ."); }).finally(() => { this.live = null; }).then(() => ({ later: L.later }));
     return this.scanView(id);
   }
   _finish(L, status, message = "") {
@@ -107,13 +107,17 @@ class EuIntake extends FileIntake {
     if (r.status === "error") { c.error++; item({ result: "error", title: name, reason: r.note }, { kind }); } else if (r.status === "none") { c.ignored++; if (kind === "file") item({ result: "none", title: name, reason: r.note }, { kind }); }
   }
 
-  scanView(id) {
+  /** Nguồn đơn đang khóa: chỉ thấy phần của các nhóm mình phụ trách, số tổng cũng chỉ tính các nhóm đó. */
+  scanView(id) { const v = this._scanView(id); if (!v.open) throw this.lock._no("Lần quét này không có nhóm nào anh/chị phụ trách.", SIDE, `Lần quét châu Âu #${v.id}`); delete v.open; return v; }
+  _scanView(id) {
     const s = this.db.get("SELECT * FROM eu_scans WHERE id=?", Number(id) || 0); if (!s) throw new AppError(404, "Không tìm thấy lần quét."); const L = this.live && this.live.id === s.id ? this.live : null;
-    const { groups = [], items = [] } = L || JSON.parse(s.report_json || "{}"), total = empty(); for (const g of groups) for (const k of Object.keys(total)) total[k] += g[k];
-    return { id: s.id, status: s.status, auto: s.user_name === AUTO_NAME, window_name: WINDOWS[s.window] || "", user_name: s.user_name, message: s.message, started_at: s.started_at, finished_at: s.finished_at, total, groups, items,
-      progress: L ? { phase: L.phase, group: L.group, done: L.done, todo: L.todo, percent: L.phase === "fetch" ? Math.round(30 * L.index / L.total) : 30 + Math.round(70 * L.done / Math.max(1, L.todo)) } : null };
+    let { groups = [], items = [] } = L || JSON.parse(s.report_json || "{}"); const total = empty(), k = this.lock, all = k.all(), me = !all && !!k._ctx.user && k._ctx.user.name === s.user_name;
+    if (!all) { const shut = groups.filter(g => !k.seesGroup(this.groups.byId(g.id))); groups = groups.filter(g => !shut.includes(g)); const open = new Set(groups.map(g => g.name).filter(n => !shut.some(x => x.name === n))); items = items.filter(i => open.has(i.group) || (i.order_id && i.result === "pending" && k.sees(SIDE, this.orders.byId(i.order_id)))); }
+    for (const g of groups) for (const k of Object.keys(total)) total[k] += g[k];
+    return { id: s.id, status: s.status, auto: s.user_name === AUTO_NAME, window_name: WINDOWS[s.window] || "", user_name: all || me || s.user_name === AUTO_NAME ? s.user_name : "Cán bộ khác", open: all || groups.length > 0 || items.length > 0, message: s.message, started_at: s.started_at, finished_at: s.finished_at, total, groups, items,
+      progress: L ? { phase: L.phase, group: all || groups.some(g => g.name === L.group) ? L.group : "", done: L.done, todo: L.todo, percent: L.phase === "fetch" ? Math.round(30 * L.index / L.total) : 30 + Math.round(70 * L.done / Math.max(1, L.todo)) } : null };
   }
-  scans({ size = 10 } = {}) { return this.db.all("SELECT id FROM eu_scans ORDER BY id DESC LIMIT ?", size).map(s => { const { items, ...v } = this.scanView(s.id); return v; }); }
+  scans({ size = 10 } = {}) { return this.db.all("SELECT id FROM eu_scans ORDER BY id DESC LIMIT ?", this.lock.all() ? size : 200).map(s => { const { items, ...v } = this._scanView(s.id); return v; }).filter(v => v.open).slice(0, size).map(({ open, ...v }) => v); }
 
   async stop() { if (this.live) this.live.cancel = true; await super.stop(); await Promise.allSettled([this.promise].filter(Boolean)); }
 }

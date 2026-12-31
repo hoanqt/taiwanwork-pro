@@ -8,8 +8,8 @@ window.TWNguonDon = T => {
   let state = { by: "group", q: "" };
 
   return async function page(m, arg, ok) {
-    if (arg) state = { ...state, ...arg }; const c = DON.SIDES[T.side()], base = `${c.api}/groups`, can = may("groups.manage"); let r = null, g = { groups: [], zalo: {} };
-    m.innerHTML = `<div class="head"><h1>Nguồn đơn</h1>${can ? '<button class="btn btn-brand" data-act="add">Thêm nhóm Zalo</button>' : ""}</div><div id="sw"></div><div class="tabs" role="tablist">${Object.entries(TAB).map(([k, l]) => `<button role="tab" aria-selected="${k === state.by}" data-act="tab" data-s="${k}">${l}</button>`).join("")}</div>
+    if (arg) state = { ...state, ...arg }; const c = DON.SIDES[T.side()], base = `${c.api}/groups`, can = may("groups.manage"), lock = T.meta().lock, all = !lock || lock.open; let r = null, g = { groups: [], zalo: {} };
+    m.innerHTML = `<div class="head"><h1>Nguồn đơn</h1>${can && all ? '<button class="btn btn-brand" data-act="add">Thêm nhóm Zalo</button>' : ""}</div><div id="sw"></div><div class="tabs" role="tablist">${Object.entries(TAB).map(([k, l]) => `<button role="tab" aria-selected="${k === state.by}" data-act="tab" data-s="${k}">${l}</button>`).join("")}</div>
       <input class="input" id="sq" type="search" placeholder="Tìm tên nhóm hoặc tên người..." value="${esc(state.q)}" aria-label="Tìm nguồn"><div class="panel ng" id="sl"><p class="muted">Đang tải...</p></div>`;
     const load = async () => { const got = await Promise.all([api("GET", `${c.api}/sources?${new URLSearchParams(state)}`), may("scan.view") ? api("GET", base).catch(() => g) : g]); if (!ok()) return; [r, g] = got; draw(); };
     const group = x => g.groups.find(y => `g:${y.id}` === x.key), byId = id => g.groups.find(x => x.id === id);
@@ -23,7 +23,8 @@ window.TWNguonDon = T => {
     const draw = () => {
       const on = g.zalo.state === "connected", none = g.groups.filter(x => !x.supplier).length, b = $('[data-act="add"]', m); if (b) b.disabled = !on;
       $("#sw").innerHTML = `${can && !on ? `<div class="warn bad"><span>${esc(g.zalo.message || "Chưa kết nối Zalo nên chưa thêm được nhóm.")}</span><button class="btn btn-outline btn-sm" data-act="link">Xem kết nối Zalo</button></div>` : ""}${can && none ? `<div class="warn"><span>${none} nhóm chưa chọn đơn do ai tuyển. Khách đang thấy "Đang cập nhật" ở các đơn của nhóm đó.</span></div>` : ""}`;
-      $("#sl").innerHTML = r.rows.map(row).join("") || `<p class="muted" style="margin:0;">${state.q ? "Không tìm thấy nguồn nào." : "Chưa có nguồn nào. Bấm Thêm nhóm Zalo để chọn nhóm có đơn hàng."}</p>`;
+      const kin = all ? "" : `<p class="muted">Chỉ hiện nguồn của đơn anh/chị phụ trách.${r.hidden ? ` ${nf(r.hidden)} đơn khác thuộc cán bộ khác hoặc chưa giao cho ai.` : ""}</p>`;
+      $("#sl").innerHTML = kin + (r.rows.map(row).join("") || `<p class="muted" style="margin:0;">${state.q ? "Không tìm thấy nguồn nào." : all ? "Chưa có nguồn nào. Bấm Thêm nhóm Zalo để chọn nhóm có đơn hàng." : "Chưa có đơn nào."}</p>`);
     };
     const see = f => go(c.page, { ...DON.NO_FILTER, status: "all", ...f }), patch = async (id, body, say) => { await NZ.patch(id, body); toast(say); await load(); };
     act(m, {

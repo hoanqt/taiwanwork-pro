@@ -58,7 +58,7 @@ class UserService {
       id: u.id, phone: u.phone, name: u.name, role: u.role, role_name: roleName(u), market: seesAll(u) ? "all" : u.market, status: u.status,
       must_change_password: !!u.must_change_password, title: u.title, facebook_url: u.facebook_url,
       regions: JSON.parse(u.regions_json), bio: u.bio, working_hours: u.working_hours,
-      show_public: !!u.show_public, takes_leads: !!u.takes_leads, last_login_at: u.last_login_at, created_at: u.created_at
+      show_public: !!u.show_public, takes_leads: !!u.takes_leads, ...(this.markets.length > 1 ? { see_sources: !!u.see_sources, see_personal: !!u.see_personal } : {}), last_login_at: u.last_login_at, created_at: u.created_at
     };
   }
   publicView(u) {
@@ -240,6 +240,9 @@ class UserService {
       if (patch.working_hours !== undefined) next.working_hours = String(patch.working_hours).trim().slice(0, 60);
       if (patch.show_public !== undefined) next.show_public = patch.show_public === true ? 1 : 0;
       if (patch.takes_leads !== undefined) next.takes_leads = patch.takes_leads === true ? 1 : 0;
+      // Hai quyền riêng của web hai tab (source-lock.js). Đổi vai trò hay đổi bên thì thu lại, muốn giữ phải cấp lại.
+      const grants = this.markets.length > 1 ? ["see_sources", "see_personal"] : [], moved = (patch.role !== undefined && patch.role !== cur.role) || (patch.market !== undefined && patch.market !== cur.market);
+      for (const k of grants) { const v = patch[k] !== undefined ? (patch[k] === true ? 1 : 0) : moved ? 0 : cur[k]; if (v !== cur[k]) next[k] = v; }
       if (patch.role !== undefined && patch.role !== cur.role) {
         if (!ROLES[patch.role]) throw new AppError(400, "Vai trò không hợp lệ.");
         if (id === actor.id) throw new AppError(403, "Bạn không thể tự đổi vai trò của mình.");
@@ -263,7 +266,7 @@ class UserService {
       if (this._activeAdmins() < 1) throw new AppError(409, "Phải còn ít nhất một Super Admin đang hoạt động.", "LAST_ADMIN");
       if (next.status === "locked") this.db.run("DELETE FROM sessions WHERE user_id=?", id);
       const before = {}; for (const k of Object.keys(next)) before[k] = cur[k];
-      const action = next.status === "locked" ? "Khóa tài khoản" : next.status === "active" ? "Mở khóa tài khoản" : next.role ? "Đổi vai trò" : next.market ? "Đổi bên làm việc" : "Sửa tài khoản";
+      const action = next.status === "locked" ? "Khóa tài khoản" : next.status === "active" ? "Mở khóa tài khoản" : next.role ? "Đổi vai trò" : next.market ? "Đổi bên làm việc" : next.see_sources !== undefined || next.see_personal !== undefined ? "Đổi quyền xem nguồn, dữ liệu cá nhân của tài khoản" : "Sửa tài khoản";
       this.audit.write(actor, action, `${cur.name} (${cur.phone})`, before, next, sideOf(next.market || cur.market));
       return this.staffView(this.byId(id));
     });

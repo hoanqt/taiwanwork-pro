@@ -12,7 +12,7 @@ window.TWXemTep = T => {
   async function put(el, at, { id, kind, name }) {
     const base = `${at}/files/${id}`; say(el, "Đang mở tệp gốc...");
     try {
-      if (PIC.includes(kind)) { const src = await load(`${base}/content`); el.innerHTML = `<img class="ndimg" src="${src}" alt="Tệp gốc: ${esc(name)}">`; return; }
+      if (PIC.includes(kind)) { const src = await load(`${base}/content?xem=1`); el.innerHTML = `<img class="ndimg" src="${src}" alt="Tệp gốc: ${esc(name)}">`; return; }
       const v = await api("GET", `${base}/view`); if (!el.isConnected) return;
       if (v.pages) {
         el.innerHTML = Array.from({ length: v.pages }, (_, i) => `<div class="tep-t" data-n="${i + 1}"><p class="muted">Trang ${i + 1}/${v.pages}</p></div>`).join("");

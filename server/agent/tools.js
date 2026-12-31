@@ -64,6 +64,8 @@ function askSender(missing, order) {
 }
 
 function buildTools({ orders, db, settings, users, now }) {
+  /** Tên nhóm Zalo chỉ nói với người được xem nguồn của nhóm đó. */
+  const seesGroup = id => orders.lock.seesGroup(db.get("SELECT officer_id FROM zalo_groups WHERE id=?", id));
   const findPublic = code => {
     const c = String(code || "").trim().toUpperCase().replace(/^MS[\s\-:.]*/, "MS ");
     return orders.queryPublic({}).find(o => o.code === c || String(o.id) === c.replace(/^#/, "")) || null;
@@ -162,7 +164,7 @@ function buildTools({ orders, db, settings, users, now }) {
         const pend = () => orders.listStaff({ status: "pending", size: 500 }).orders, live = () => orders.listStaff({ status: "published", size: 1000 }).orders;
         const list = { cho_duyet: pend, thieu_thong_tin: () => pend().filter(o => o.missing.length), nghi_trung: () => pend().filter(o => o.similar), sap_het_han: () => live().filter(o => o.deadline && o.deadline <= soon), luong_thap: () => [...live(), ...pend()].filter(o => wageWarning(o, now())) }[loai]();
         ctx.staff_orders = list.slice(0, 10).map(o => ({ id: o.id, code: o.code, title: o.title, status: o.status }));
-        return { tong: list.length, don: list.slice(0, 10).map(o => ({ ma_don: o.code, ten: o.title, nhom: o.group_name || "nhập tay", thieu: o.missing, giong_don: o.similar ? `${o.similar.code} (${o.similar.score}%)` : undefined, han_nop: o.deadline ? dmy(o.deadline) : undefined, canh_bao_luong: wageWarning(o, now()) || undefined })) };
+        return { tong: list.length, don: list.slice(0, 10).map(o => ({ ma_don: o.code, ten: o.title, nhom: o.source_hidden || o.group_name || "nhập tay", thieu: o.missing, giong_don: o.similar ? `${o.similar.code} (${o.similar.score}%)` : undefined, han_nop: o.deadline ? dmy(o.deadline) : undefined, canh_bao_luong: wageWarning(o, now()) || undefined })) };
       }
     },
     ket_qua_quet: {
@@ -171,13 +173,13 @@ function buildTools({ orders, db, settings, users, now }) {
       run() {
         const s = db.get("SELECT * FROM scans WHERE status<>'running' ORDER BY id DESC LIMIT 1");
         if (!s) return { chua_co: true, ghi_chu: "Hệ thống chưa có lần quét nào." };
-        const groups = db.all("SELECT * FROM scan_groups WHERE scan_id=? ORDER BY position", s.id).map(g => {
+        const groups = db.all("SELECT * FROM scan_groups WHERE scan_id=? ORDER BY position", s.id).filter(g => seesGroup(g.group_id)).map(g => {
           const c = Object.fromEntries(db.all("SELECT result, COUNT(*) AS n FROM scan_items WHERE scan_id=? AND group_id=? GROUP BY result", s.id, g.group_id).map(r => [r.result, r.n]));
           const n = k => c[k] || 0;
           return { nhom: g.group_name, trang_thai: g.status, loi: g.note || undefined, tin_da_doc: g.messages, don_quet_duoc: n("published") + n("duplicate") + n("pending") + n("expired") + n("error"), da_dang: n("published"), trung: n("duplicate"), cho_duyet: n("pending"), het_han: n("expired"), don_loi: n("error") };
         });
         const sum = k => groups.reduce((t, g) => t + g[k], 0);
-        return { luc: s.finished_at, nguoi_quet: s.user_name, trang_thai: s.status, tong: { don_quet_duoc: sum("don_quet_duoc"), da_dang: sum("da_dang"), trung: sum("trung"), cho_duyet: sum("cho_duyet"), het_han: sum("het_han"), don_loi: sum("don_loi") }, nhom: groups };
+        return { luc: s.finished_at, nguoi_quet: orders.lock.all() || orders.lock.is(s.user_id) || !s.user_id ? s.user_name : "Cán bộ khác", trang_thai: s.status, tong: { don_quet_duoc: sum("don_quet_duoc"), da_dang: sum("da_dang"), trung: sum("trung"), cho_duyet: sum("cho_duyet"), het_han: sum("het_han"), don_loi: sum("don_loi") }, nhom: groups };
       }
     },
     tong_quan: {
@@ -193,7 +195,7 @@ function buildTools({ orders, db, settings, users, now }) {
         const old = pend.filter(o => t - Date.parse(o.created_at) > 48 * 3600e3); if (old.length) add("cần làm", `${old.length} đơn chờ duyệt quá 2 ngày`, "orders");
         const scan = tools.ket_qua_quet.run({}, ctx);
         for (const g of scan.nhom || []) if (g.trang_thai === "error" || g.trang_thai === "partial") add("cần làm", `Nhóm "${g.nhom}" quét lỗi: ${g.loi || "không rõ"}`, "scan");
-        const quiet = db.all("SELECT name FROM zalo_groups g WHERE status='active' AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.group_id=g.id AND o.created_at>=?)", new Date(t - 7 * 86400e3).toISOString());
+        const quiet = db.all("SELECT id, name FROM zalo_groups g WHERE status='active' AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.group_id=g.id AND o.created_at>=?)", new Date(t - 7 * 86400e3).toISOString()).filter(g => seesGroup(g.id));
         if (quiet.length) add("nên xem", `${quiet.length} nhóm không có đơn mới trong 7 ngày: ${quiet.slice(0, 5).map(g => g.name).join(", ")}`, "groups");
         if (can(ctx.user.role, "users.manage")) { const n = users.pendingApplications(); if (n) add("cần làm", `${n} hồ sơ đăng ký cán bộ chờ duyệt`, "users"); }
         return { don_dang_tuyen: c.published, cho_duyet: c.pending, da_dong: c.closed, luu_tru: c.archived, lan_quet_gan_nhat: scan.chua_co ? "chưa có" : scan.tong, viec_can_xu_ly: tasks };

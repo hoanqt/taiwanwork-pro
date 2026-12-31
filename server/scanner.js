@@ -20,7 +20,7 @@ const tick = () => new Promise(r => setImmediate(r));
 class ScanService {
   /** intake: kho tệp và cách đọc chữ trong ảnh của bên Đài Loan, dùng cho ảnh gửi trong nhóm. */
   constructor({ db, audit, settings, orders, groups, zalo, intake = null, now = Date.now, onLog = () => {}, onInfo = () => {} }) {
-    Object.assign(this, { db, audit, settings, orders, groups, zalo, intake, now, onLog, onInfo });
+    Object.assign(this, { db, audit, settings, orders, groups, zalo, intake, lock: orders.lock, now, onLog, onInfo });
     this.live = null; this.promise = null;
     // Máy chủ tắt giữa chừng: lần quét đang dở được đánh dấu lại, phần đã xử lý vẫn giữ.
     const n = db.run("UPDATE scans SET status='interrupted', finished_at=?, message='Máy chủ khởi động lại khi đang quét' WHERE status='running'", new Date().toISOString()).changes;
@@ -103,7 +103,8 @@ class ScanService {
   }
 
   _pick(groupIds) {
-    const active = this.groups.active();
+    const all = this.groups.active(), active = all.filter(g => this.lock.seesGroup(g));
+    if (all.length && !active.length) throw new AppError(403, "Anh/chị chưa phụ trách nhóm Zalo nào đang dùng. Nhờ Super Admin giao nhóm.", "NO_GROUPS");
     if (!active.length) throw new AppError(409, "Chưa có nhóm Zalo nào đang dùng. Hãy thêm nhóm trước khi quét.", "NO_GROUPS");
     if (!Array.isArray(groupIds) || !groupIds.length) return active;
     const set = new Set(groupIds.map(String)); const picked = active.filter(g => set.has(g.id));
@@ -137,7 +138,7 @@ class ScanService {
       });
     } catch (err) { if (isUniqueError(err)) throw new AppError(409, "Web đang lấy đơn rồi. Chờ xong lần này.", "SCAN_RUNNING"); throw err; }
     const L = this.live = { id, auto, fetch, by: actor ? actor.name : AUTO, later: null, files: 0, phase: "fetch", index: 0, groupName: groups[0].name, total: groups.length, fetched: 0, processed: 0, toProcess: 0, started: Date.now(), phaseStarted: Date.now(), cancel: false };
-    this.promise = this._run(id, groups, window, autoPublish).catch(err => {
+    this.promise = this.lock.system(() => this._run(id, groups, window, autoPublish)).catch(err => {
       this.onLog("Quét lỗi:", err);
       this.db.update("scans", { status: "error", finished_at: new Date().toISOString(), message: "Lỗi hệ thống khi quét. Phần đã xử lý vẫn được giữ." }, "id=?", id);
       this.db.run("UPDATE scan_groups SET status='error' WHERE scan_id=? AND status IN ('waiting','fetching','fetched','processing')", id);
@@ -329,21 +330,23 @@ class ScanService {
   }
 
   // ---------- Xem kết quả ----------
-  view(id) {
+  /** Nguồn đơn đang khóa: chỉ thấy phần của các nhóm mình phụ trách, số tổng cũng chỉ tính các nhóm đó. */
+  view(id) { const v = this._view(id); if (!v.open) throw this.lock._no("Lần quét này không có nhóm nào anh/chị phụ trách.", "dai_loan", `Lần quét #${v.id}`); delete v.open; return v; }
+  _view(id) {
     const s = this.db.get("SELECT * FROM scans WHERE id=?", Number(id) || 0);
-    if (!s) throw new AppError(404, "Không tìm thấy lần quét.");
+    if (!s) throw new AppError(404, "Không tìm thấy lần quét."); const L = this.lock, all = L.all(), mine = !all && L.is(s.user_id);
     const counts = new Map();
     for (const r of this.db.all("SELECT group_id, result, COUNT(*) AS n FROM scan_items WHERE scan_id=? GROUP BY group_id, result", s.id)) counts.set(`${r.group_id}|${r.result}`, r.n);
     const total = zero();
-    const groups = this.db.all("SELECT * FROM scan_groups WHERE scan_id=? ORDER BY position", s.id).map(g => {
+    const groups = this.db.all("SELECT * FROM scan_groups WHERE scan_id=? ORDER BY position", s.id).filter(g => all || L.seesGroup(this.groups.byId(g.group_id))).map(g => {
       const c = zero();
       for (const k of ["messages", "ignored", "images"]) c[k] = g[k];
       for (const k of RESULTS) { c[k] = counts.get(`${g.group_id}|${k}`) || 0; c.found += c[k]; }
       for (const k of Object.keys(total)) total[k] += c[k];
       return { group_id: g.group_id, name: g.group_name, status: g.status, note: g.note, ...c };
     });
-    const out = { id: s.id, status: s.status, trigger: s.trigger, window: s.window, window_name: WINDOWS[s.window], auto_publish: !!s.auto_publish, user_name: s.user_name, started_at: s.started_at, finished_at: s.finished_at, message: s.message, duration_ms: s.finished_at && s.trigger !== "auto" ? Date.parse(s.finished_at) - Date.parse(s.started_at) : null, estimated_ms: s.estimated_ms, groups, total, progress: null };
-    if (this.live && this.live.id === s.id) out.progress = this._progress();
+    const out = { id: s.id, status: s.status, trigger: s.trigger, window: s.window, window_name: WINDOWS[s.window], auto_publish: !!s.auto_publish, user_name: all || mine || !s.user_id ? s.user_name : "Cán bộ khác", started_at: s.started_at, finished_at: s.finished_at, message: s.message, duration_ms: s.finished_at && s.trigger !== "auto" ? Date.parse(s.finished_at) - Date.parse(s.started_at) : null, estimated_ms: s.estimated_ms, groups, total, progress: null, open: all || mine || groups.length > 0 };
+    if (this.live && this.live.id === s.id) { out.progress = this._progress(); if (!groups.some(g => g.name === out.progress.group_name)) out.progress.group_name = ""; }
     return out;
   }
 
@@ -362,18 +365,24 @@ class ScanService {
     return { phase: L.phase, group_index: L.index + 1, group_total: L.total, group_name: L.groupName, fetched: L.fetched, processed: L.processed, to_process: L.toProcess, elapsed_ms: Date.now() - L.started, eta_ms: eta === null ? null : Math.round(eta), percent: Math.min(99, percent), cancelling: L.cancel };
   }
 
-  current() { return this.live ? this.view(this.live.id) : null; }
+  current() { if (!this.live) return null; const { open, ...v } = this._view(this.live.id); return v; }
 
   list({ page = 1, size = 20 } = {}) {
+    if (!this.lock.all()) { const mine = this.db.all("SELECT id FROM scans ORDER BY id DESC LIMIT 400").map(r => this._view(r.id)).filter(v => v.open).map(({ open, ...v }) => v); return { total: mine.length, page, size, scans: mine.slice((page - 1) * size, page * size) }; }
     return { total: this.db.get("SELECT COUNT(*) AS n FROM scans").n, page, size, scans: this.db.all("SELECT id FROM scans ORDER BY id DESC LIMIT ? OFFSET ?", size, (page - 1) * size).map(r => this.view(r.id)) };
   }
 
   items(id, { group = "", result = "", page = 1, size = 50 } = {}) {
     if (result && !RESULTS.includes(result)) throw new AppError(400, "Loại kết quả không hợp lệ.");
     const w = "i.scan_id=? AND (?='' OR i.group_id=?) AND (?='' OR i.result=?)", a = [Number(id) || 0, group, group, result, result];
+    if (!this.lock.all()) {
+      const L = this.lock, mine = this._items(w, a, 5000, 0).filter(i => L.seesGroup(this.groups.byId(i.group_id)) || (i.order_id && L.sees("dai_loan", this.orders.byId(i.order_id)))).map(i => ({ ...i, reason: L.reason(i.reason) }));
+      return { total: mine.length, page, size, items: mine.slice((page - 1) * size, page * size) };
+    }
     return { total: this.db.get(`SELECT COUNT(*) AS n FROM scan_items i WHERE ${w}`, ...a).n, page, size,
-      items: this.db.all(`SELECT i.*, g.group_name, o.code AS order_code, o.status AS order_status, d.code AS dup_code, d.title AS dup_title, d.status AS dup_status FROM scan_items i JOIN scan_groups g ON g.scan_id=i.scan_id AND g.group_id=i.group_id LEFT JOIN orders o ON o.id=i.order_id LEFT JOIN orders d ON d.id=i.duplicate_of WHERE ${w} ORDER BY i.id LIMIT ? OFFSET ?`, ...a, size, (page - 1) * size) };
+      items: this._items(w, a, size, (page - 1) * size) };
   }
+  _items(w, a, size, from) { return this.db.all(`SELECT i.*, g.group_name, o.code AS order_code, o.status AS order_status, d.code AS dup_code, d.title AS dup_title, d.status AS dup_status FROM scan_items i JOIN scan_groups g ON g.scan_id=i.scan_id AND g.group_id=i.group_id LEFT JOIN orders o ON o.id=i.order_id LEFT JOIN orders d ON d.id=i.duplicate_of WHERE ${w} ORDER BY i.id LIMIT ? OFFSET ?`, ...a, size, from); }
 
   /** Tin đã xử lý và quá 60 ngày thì xóa; đơn đã tạo vẫn giữ. */
   purgeMessages(days = 60) { return Number(this.db.run("DELETE FROM zalo_messages WHERE processed_at IS NOT NULL AND ts < ?", this.now() - days * 86400e3).changes); }

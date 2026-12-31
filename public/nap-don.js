@@ -25,7 +25,7 @@ window.TWNapDon = T => {
     const run = async () => {
       for (const r of rows) {
         r.state = "sending"; onRow(r);
-        try { const f = await fit(r.file); if (f.size > MAX_MB * 1e6) throw new Error(`Tệp lớn hơn ${MAX_MB} MB.`); const x = await api("POST", `${at}/files?${new URLSearchParams({ name: r.name, ...(together ? { hold: 1 } : {}), ...meta })}`, f, { raw: true }); Object.assign(r, { state: "sent", id: x.file.id, again: x.again }); }
+        try { const f = await fit(r.file); if (f.size > MAX_MB * 1e6) throw new Error(`Tệp lớn hơn ${MAX_MB} MB.`); const x = await api("POST", `${at}/files?${new URLSearchParams({ name: r.name, ...(together ? { hold: 1 } : {}), ...meta })}`, f, { raw: true }); if (!x.file) throw new Error(x.message); Object.assign(r, { state: "sent", id: x.file.id, again: x.again }); }
         catch (err) { Object.assign(r, { state: "failed", error: err.message }); }
         r.file = null; onRow(r);
       }

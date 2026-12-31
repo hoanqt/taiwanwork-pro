@@ -98,7 +98,7 @@ class ZaloService {
     return { connected: on.length > 0, many: all.length > 1, auto: this.settings.get("zalo_auto"), of };
   }
   /** Tên nhóm đang dùng mà không nick nào của web tham gia: không bao giờ có tin. null = chưa biết. */
-  _missing(side) { const r = this.reach(side); if (!r.connected || [...r.of.values()].some(x => x.state === "unknown")) return null; return this._side(side).active().filter(g => r.of.get(g.id)?.state === "out").map(g => g.name); }
+  _missing(side) { const r = this.reach(side); if (!r.connected || [...r.of.values()].some(x => x.state === "unknown")) return null; const s = this._side(side); return s.active().filter(g => s.lock.seesGroup(g) && r.of.get(g.id)?.state === "out").map(g => g.name); }
 
   _ids(nick) { const v = this.seen.get(nick); return v ? v.joined : null; }
   /** Nick đọc một nhóm: nick đang nối đầu tiên có trong nhóm. */
@@ -155,7 +155,7 @@ class ZaloService {
   lostGroups(side) {
     const on = this._on(), known = on.map(n => ({ nick: n.id, name: n.name, list: this.seen.get(n.id)?.list })).filter(x => x.list); if (!known.length || known.length < on.length) return [];
     // Nick của nhóm chỉ đang rớt mạng thì chờ nó, chưa mời nối nhóm sang nick khác.
-    const of = this.reach(side).of; return this._side(side).lost(known).filter(x => !["connecting", "off", "error"].includes(of.get(x.id)?.state));
+    const of = this.reach(side).of, s = this._side(side); return s.lost(known).filter(x => s.lock.seesGroup(s.byId(x.id))).filter(x => !["connecting", "off", "error"].includes(of.get(x.id)?.state));
   }
 
   // ---------- Tin nhóm ----------
@@ -223,7 +223,8 @@ class ZaloService {
   phoneStatus(side = "dai_loan") {
     const { sides = [side], results = {}, nick, ...p } = this.phone;
     if (!sides.includes(side)) return p.state === "running" ? { state: "running", other_side: true, text: "Điện thoại đang gửi tin cũ cho phần việc khác. Chờ vài phút rồi thử lại." } : { state: "idle", text: "" };
-    const mine = results[side] || {}; return { ...p, ...(nick ? { nick } : {}), ...mine, text: p.step ? PHONE_STEPS[p.step](this._who(nick)) : mine.message || p.message || "" };
+    // Câu báo có tên nhóm: người không được xem nguồn thì chỉ thấy số.
+    const mine = results[side] || {}, open = this._side(side).lock.all(), say = t => (open ? t : String(t).replace(/ Trong \d+ ngày qua điện thoại không có tin của:.*$/su, "")); return { ...p, ...(nick ? { nick } : {}), ...mine, ...(mine.message ? { message: say(mine.message) } : {}), text: p.step ? PHONE_STEPS[p.step](this._who(nick)) : say(mine.message || p.message || "") };
   }
   /** Người dùng vừa mở Zalo trên điện thoại: gọi lại ngay. opening: vừa bấm nút mở Zalo ngay trên máy này, chờ Zalo hiện lên rồi mới gọi. */
   callAgain(side = "dai_loan", { opening = false } = {}) {

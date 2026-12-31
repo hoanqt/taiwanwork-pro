@@ -25,6 +25,7 @@ const { Agent } = require("./agent");
 const { modelFromEnv } = require("./agent/llm");
 const { loadSecretKey } = require("./security");
 const { lendHub } = require("./zalo/shared");
+const { SourceLock } = require("./source-lock");
 
 /** Mã thiết lập một lần, để người lạ không tạo được Super Admin đầu tiên. */
 class SetupCode {
@@ -55,10 +56,10 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const audit = new AuditLog(db), settings = new Settings(db);
   applyPending(path.join(config.dataDir, "cai-dat-cho.json"), settings, audit, log);
   const web = config.web, two = web.markets.includes("chau_au"), users = new UserService({ db, audit, markets: web.markets });
-  const orders = new OrderService({ db, audit, settings, users });
+  const lock = new SourceLock({ db, settings, audit, on: two }), orders = new OrderService({ db, audit, settings, users, lock });
   const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
-  const euOrders = new EuOrderService({ db, audit, settings, users }), euFees = new EuFeeService({ db, audit, users }), euAgent = new EuAgent({ orders: euOrders, fees: euFees, settings });
-  const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup });
+  const euOrders = new EuOrderService({ db, audit, settings, users, lock }), euFees = new EuFeeService({ db, audit, users }), euAgent = new EuAgent({ orders: euOrders, fees: euFees, settings });
+  const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup, lock });
   const groups = new GroupService({ db, audit, orders, users }), euGroups = new GroupService({ db, audit, orders: euOrders, users, side: "chau_au" });
   if (two) { groups.other = euGroups; euGroups.other = groups; }
   if (!adapter) { const { ZcaAdapter } = require("./zalo/zca-adapter"); adapter = new ZcaAdapter(); }
@@ -92,7 +93,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
     minute: () => safe("tự lấy đơn", () => auto.tick())
   };
   return {
-    config, db, audit, settings, users, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, auto, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
+    config, db, audit, settings, users, lock, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, auto, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
     /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
     link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },

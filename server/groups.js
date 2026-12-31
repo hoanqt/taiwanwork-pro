@@ -1,6 +1,7 @@
 const { AppError } = require("./errors");
 const { SUPPLIERS } = require("./constants");
 const { normalizeVi } = require("./parser");
+const { NO_LOCK } = require("./source-lock");
 
 /** Mỗi bên giữ nhóm, tin và đơn ở bảng riêng. Tên bảng chỉ lấy từ đây, không bao giờ từ bên ngoài. */
 const TABLES = {
@@ -16,7 +17,7 @@ const bare = id => String(id || "").replace(/^g/, ""), nameKey = s => normalizeV
  */
 class GroupService {
   /** other: nhóm của bên kia. Một nhóm Zalo chỉ thuộc một bên, để đơn không vào cả hai nơi. */
-  constructor({ db, audit, orders, users, side = "dai_loan" }) { Object.assign(this, { db, audit, orders, users, side, T: TABLES[side] }); this.zalo = null; this.other = null; }
+  constructor({ db, audit, orders, users, side = "dai_loan" }) { Object.assign(this, { db, audit, orders, users, side, T: TABLES[side], lock: orders.lock || NO_LOCK }); this.zalo = null; this.other = null; }
 
   isActive(id) { return !!this.db.get(`SELECT 1 AS x FROM ${this.T.groups} WHERE id=? AND status='active'`, String(id)); }
   byId(id) { return this.db.get(`SELECT * FROM ${this.T.groups} WHERE id=?`, String(id)); }
@@ -71,6 +72,7 @@ class GroupService {
   }
   /** Người quản lý xác nhận các nhóm trùng tên đúng là nhóm cũ. */
   async reattach(actor, ids) {
+    this.lock.needAll("Nối lại nhóm Zalo cần quyền Xem nguồn. Nhờ Super Admin.", this.side);
     const all = this._merge(await this.zalo.joinedGroups()), want = new Set((Array.isArray(ids) ? ids : []).map(String)), pick = this.zalo.lostGroups(this.side).filter(x => x.match && (!want.size || want.has(x.id)));
     if (!pick.length) throw new AppError(409, "Không còn nhóm nào cần nối lại. Hãy tải lại trang.");
     return this.db.tx(() => { for (const x of pick) this._attach(actor, x.id, all.find(m => m.id === x.match.id)); return { linked: pick.length }; });
@@ -79,7 +81,7 @@ class GroupService {
 
   list() {
     const z = this.zalo ? this.zalo.reach(this.side) : { connected: false, many: false, auto: false, of: new Map() }, twins = new Map(); for (const id of this.twins()) twins.set(id, (twins.get(id) || 0) + 1);
-    return this._rows().map(g => ({ ...g, twin_count: twins.get(g.id) || 0, ...this._state(g, z) }));
+    return this._rows().filter(g => this.lock.seesGroup(g)).map(g => ({ ...g, twin_count: twins.get(g.id) || 0, ...this._state(g, z) }));
   }
   /** Lỗi ở lần lấy tin gần nhất của một nhóm; chuỗi rỗng là lấy được. */
   setError(id, text = "") { this.db.run(`UPDATE ${this.T.groups} SET last_error=? WHERE id=? AND last_error<>?`, text, id, text); }
@@ -121,11 +123,13 @@ class GroupService {
 
   /** Nhóm mà các nick đang nối tham gia, kèm nick nào ở trong đó. Nhóm của bên kia không hiện ra, vì hai bên không xem việc của nhau. */
   async available({ refresh = false } = {}) {
+    this.lock.needAll("Xem danh sách nhóm của các nick Zalo cần quyền Xem nguồn. Nhờ Super Admin.", this.side);
     return this._merge(await this.zalo.joinedGroups({ refresh })).filter(m => !m.taken).map(m => ({ id: m.id, name: m.name, member_count: m.member_count, added: !!m.own, nicks: [...new Set(m.via.map(v => v.name))] })).sort((a, b) => a.name.localeCompare(b.name, "vi"));
   }
 
   /** Chỉ thêm được nhóm mà một nick đang nối thật sự tham gia. */
   async add(actor, ids, officerId) {
+    this.lock.needAll("Thêm nhóm Zalo cần quyền Xem nguồn. Nhờ Super Admin.", this.side);
     if (!Array.isArray(ids) || !ids.length) throw new AppError(400, "Hãy chọn ít nhất một nhóm.");
     const officer = this._officer(officerId), all = this._merge(await this.zalo.joinedGroups());
     const picked = [...new Set([...new Set(ids.map(String))].map(id => { const m = all.find(x => x.via.some(v => v.id === id)); if (!m) throw new AppError(400, "Có nhóm không nằm trong các nick Zalo đang nối. Hãy tải lại danh sách nhóm."); if (m.taken) throw new AppError(409, `Nhóm ${m.name} đang do bên khác dùng nên không thêm được. Nhờ Super Admin xem lại.`, "OTHER_SIDE"); return m; }))];
@@ -151,7 +155,7 @@ class GroupService {
   update(actor, id, { status, officer_id, supplier }) {
     return this.db.tx(() => {
       const g = this.byId(id);
-      if (!g || g.status === "removed") throw new AppError(404, "Không tìm thấy nhóm.");
+      if (!g || g.status === "removed") throw new AppError(404, "Không tìm thấy nhóm."); this.lock.needGroup(this.side, g);
       const next = {};
       if (officer_id !== undefined) next.officer_id = this._officer(officer_id);
       if (status !== undefined) { if (!["active", "paused"].includes(status)) throw new AppError(400, "Trạng thái nhóm không hợp lệ."); next.status = status; }
@@ -166,7 +170,7 @@ class GroupService {
   remove(actor, id, { archive_orders = true } = {}) {
     return this.db.tx(() => {
       const g = this.byId(id);
-      if (!g || g.status === "removed") throw new AppError(404, "Không tìm thấy nhóm.");
+      if (!g || g.status === "removed") throw new AppError(404, "Không tìm thấy nhóm."); this.lock.needGroup(this.side, g);
       const archived = archive_orders ? Number(this.orders.archiveGroup(g.id, g.name)) : 0;
       this.db.run(`DELETE FROM ${this.T.messages} WHERE group_id=?`, g.id); this.db.run("DELETE FROM zalo_links WHERE side=? AND group_id=?", this.side, g.id);
       this.db.update(this.T.groups, { status: "removed", updated_at: new Date().toISOString() }, "id=?", g.id);

@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const { AppError } = require("./errors");
 const { can } = require("./permissions");
+const { NO_LOCK } = require("./source-lock");
 
 /** Từ mức này trở lên coi là cùng một đơn: không bao giờ tự đăng, phải có người so với đơn đang có rồi mới quyết định. */
 const SAME = 95;
@@ -17,36 +18,41 @@ const keepApart = (old, key) => key + (String(old || "").match(APART) || [""])[0
  */
 class DuplicateService {
   /** files: kho tệp của bên này, để đặt ảnh hai đơn cạnh nhau. */
-  constructor({ orders, scanner = null, files = null }) { Object.assign(this, { orders, scanner, files }); }
+  constructor({ orders, scanner = null, files = null, side = "dai_loan" }) { Object.assign(this, { orders, scanner, files, side, lock: orders.lock || NO_LOCK }); }
 
+  /**
+   * Nguồn đơn đang khóa thì mỗi người chỉ thấy cặp có đơn của mình. Đơn kia của người khác: chỉ báo có khả năng trùng (chủ dự án chọn ngày 31/12/2026),
+   * không nói nguồn, và để người thấy được cả hai quyết định. Việc so trùng thì máy vẫn so trên mọi đơn.
+   */
+  _open(p) { const L = this.lock; if (L.all()) return { any: true, both: true }; const a = L.sees(this.side, p.raw), b = L.sees(this.side, p.old); return { any: a || b, both: a && b }; }
   /** Đơn đang có, nói rõ ở nguồn nào, ai đăng, ngày nào, ai phụ trách. */
   _side(v) {
     const s = v.origin || {};
-    return { id: v.id || null, code: v.code || "", title: v.title, status: v.status, source_name: s.source_name || "", poster: s.poster || "", posted_at: s.posted_at || v.posted_at || v.created_at || null, published_at: v.published_at || null, officer_name: v.officer_name || "", how: s.how || "", again: (s.again || []).slice(0, 5) };
+    return { id: v.id || null, code: v.code || "", title: v.title, status: v.status, source_name: s.source_name || "", poster: s.poster || "", posted_at: s.posted_at || v.posted_at || v.created_at || null, published_at: v.published_at || null, officer_name: v.officer_name || "", how: s.how || "", again: (s.again || []).slice(0, 5), ...(v.source_hidden ? { source_hidden: v.source_hidden } : {}) };
   }
 
   /** least: SAME là các đơn phải so trước khi đăng, 0 là thêm cả đơn gần giống. */
   _pairs(least = SAME) {
     const out = [];
-    for (const o of this.orders.waitingTwins(least)) { const t = this.orders.twinOf(o), old = t && this.orders.byId(t.id); if (old && ["published", "pending"].includes(old.status)) out.push({ key: `o${o.id}`, score: t.score, mine: this.orders.staffView(o), old }); }
-    if (this.scanner) for (const i of this.scanner.waitingTwins()) { const old = this.orders.byId(i.duplicate_of); if (old) out.push({ key: `i${i.id}`, score: 100, mine: this.scanner.twinView(i), old }); }
-    return out;
+    for (const o of this.orders.waitingTwins(least)) { const t = this.orders.twinOf(o), old = t && this.orders.byId(t.id); if (old && ["published", "pending"].includes(old.status)) out.push({ key: `o${o.id}`, score: t.score, raw: o, mine: this.orders.staffView(o), old }); }
+    if (this.scanner) for (const i of this.scanner.waitingTwins()) { const old = this.orders.byId(i.duplicate_of); if (old) out.push({ key: `i${i.id}`, score: 100, raw: { group_id: i.group_id, source: "zalo" }, mine: this.scanner.twinView(i), old }); }
+    return out.map(p => ({ ...p, open: this._open(p) })).filter(p => p.open.any);
   }
   count() { return this._pairs().length; }
   /** all: kèm các đơn gần giống, đứng sau các đơn trùng từ 95%. total chỉ đếm đơn trùng từ 95%. */
   list({ all = false } = {}) {
-    const rows = this._pairs(all ? 0 : SAME).map(p => ({ key: p.key, score: p.score, same: p.score >= SAME, mine: this._side(p.mine), old: this._side(this.orders.staffView(p.old)) })), total = rows.filter(r => r.same).length;
+    const rows = this._pairs(all ? 0 : SAME).map(p => ({ key: p.key, score: p.score, ...(p.open.both ? {} : { locked: true }), same: p.score >= SAME, mine: this._side(p.mine), old: this._side(this.orders.staffView(p.old)) })), total = rows.filter(r => r.same).length;
     return { total, near: rows.length - total, same: SAME, items: rows.sort((a, b) => b.same - a.same || String(b.mine.posted_at).localeCompare(String(a.mine.posted_at))).slice(0, 100) };
   }
 
   _find(key) {
     const m = /^([oi])(\d{1,12})$/.exec(String(key)), gone = () => new AppError(404, "Đơn trùng này đã có người xử lý. Hãy tải lại trang."); if (!m) throw gone();
-    if (m[1] === "o") { const o = this.orders.byId(m[2]), t = o && this.orders.twinOf(o), old = t && this.orders.byId(t.id); if (!old) throw gone(); return { kind: "o", o, old, score: t.score, mine: this.orders.staffView(o) }; }
+    if (m[1] === "o") { const o = this.orders.byId(m[2]), t = o && this.orders.twinOf(o), old = t && this.orders.byId(t.id); if (!old) throw gone(); return { kind: "o", o, raw: o, old, score: t.score, mine: this.orders.staffView(o) }; }
     const i = this.scanner && this.scanner.twinItem(m[2]), old = i && this.orders.byId(i.duplicate_of); if (!old) throw gone();
-    return { kind: "i", item: i, old, score: 100, mine: this.scanner.twinView(i) };
+    return { kind: "i", item: i, raw: { group_id: i.group_id, source: "zalo", code: old.code, id: old.id }, old, score: 100, mine: this.scanner.twinView(i) };
   }
   /** Hai đơn đặt cạnh nhau, đủ mọi ô, để cán bộ so. */
-  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old); return { key, score: p.score, waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine, files: this._files(p.kind === "o" ? p.o.id : 0) }, old: { ...this._side(old), order: old, files: this._files(old.id) } }; }
+  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old), open = this._open(p); if (!open.any) this.lock.need(this.side, p.old); return { key, score: p.score, ...(open.both ? {} : { locked: true }), waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine, files: this._files(p.kind === "o" ? p.o.id : 0) }, old: { ...this._side(old), order: old, files: this._files(old.id) } }; }
   _files(id) { return this.files && id ? this.files.filesOf(id).filter(f => f.on_disk).map(({ id: file, name, kind }) => ({ id: file, name, kind })) : []; }
 
   /**
@@ -55,7 +61,7 @@ class DuplicateService {
    */
   decide(actor, key, action) {
     if (!["keep", "publish", "edit"].includes(action)) throw new AppError(400, "Thao tác không hợp lệ.");
-    const p = this._find(key), ref = `${p.old.code} (#${p.old.id})`;
+    const p = this._find(key), ref = `${p.old.code} (#${p.old.id})`; this.lock.needBoth(this.side, p.raw, p.old);
     if (p.kind === "o") {
       if (p.o.status !== "pending") throw new AppError(409, "Đơn này không còn ở Chờ duyệt. Hãy tải lại trang.");
       if (action === "keep") return { action, order: this.orders.dropTwin(actor, p.o, `Trùng ${p.score}% đơn ${ref}, giữ đơn đang có`) };

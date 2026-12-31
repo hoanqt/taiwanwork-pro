@@ -564,6 +564,18 @@ const MIGRATIONS = [
   ALTER TABLE zalo_messages ADD COLUMN nick TEXT NOT NULL DEFAULT '';
   ALTER TABLE eu_messages ADD COLUMN nick TEXT NOT NULL DEFAULT '';
   CREATE INDEX idx_zalo_messages_ts ON zalo_messages(group_id, ts);
+  `,
+  // Khóa nguồn đơn theo cán bộ (source-lock.js). created_id: tài khoản đã nhập tay, dán hay tải tệp ra đơn. Đơn cũ chỉ có tên nên chỉ nối khi tên đó khớp đúng một tài khoản đã có từ trước đơn; còn lại để trống, không đoán.
+  // see_sources: được xem nguồn của mọi đơn; see_personal: được xem đủ tên, số điện thoại khách của cán bộ khác. Super Admin cấp cho từng người.
+  `
+  ALTER TABLE users ADD COLUMN see_sources INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN see_personal INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE orders ADD COLUMN created_id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_orders ADD COLUMN created_id TEXT NOT NULL DEFAULT '';
+  UPDATE orders SET created_id=(SELECT MIN(id) FROM users u WHERE u.name=orders.created_by AND u.created_at<=orders.created_at)
+    WHERE source<>'zalo' AND created_by<>'' AND (SELECT COUNT(*) FROM users u WHERE u.name=orders.created_by)=1 AND EXISTS (SELECT 1 FROM users u WHERE u.name=orders.created_by AND u.created_at<=orders.created_at);
+  UPDATE eu_orders SET created_id=(SELECT MIN(id) FROM users u WHERE u.name=eu_orders.created_by AND u.created_at<=eu_orders.created_at)
+    WHERE source<>'zalo' AND created_by<>'' AND (SELECT COUNT(*) FROM users u WHERE u.name=eu_orders.created_by)=1 AND EXISTS (SELECT 1 FROM users u WHERE u.name=eu_orders.created_by AND u.created_at<=eu_orders.created_at);
   `
 ];
 

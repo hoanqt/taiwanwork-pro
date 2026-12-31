@@ -37,7 +37,7 @@ const str = v => (typeof v === "string" ? v : "");
  * other: web hai tab đang chạy riêng ({ handle, running }), web chính chỉ chuyển yêu cầu /hai-ben sang đó. wire: đường nối nội bộ với web kia, xem wire.js.
  */
 function createApp(s, { other = null, wire = null } = {}) {
-  const { config, users, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, auto, scanner, settings, audit, backup, agent, insight, move, offsite, setup } = s;
+  const { config, users, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, lock, groups, zalo, auto, scanner, settings, audit, backup, agent, insight, move, offsite, setup } = s;
   const web = config.web, two = web.markets.length > 1, sidesOf = u => users.sidesOf(u);
   const newApp = () => { const a = express(); a.disable("x-powered-by"); a.set("trust proxy", "loopback, linklocal, uniquelocal"); return a; }, app = newApp();
   const routes = [];
@@ -96,7 +96,11 @@ function createApp(s, { other = null, wire = null } = {}) {
       if (side !== "both" && !inMarket(req.user, side)) return next(new AppError(403, `Phần này của bên ${MARKETS[side]}, tài khoản của bạn không xem được.`, "OTHER_SIDE"));
       next();
     };
-    const run = async (req, res, next) => { try { const out = await handler(req, res); if (out !== undefined && !res.headersSent) res.json(out); } catch (err) { next(err); } };
+    // Mọi việc của một yêu cầu chạy thay mặt đúng người đang đăng nhập, để phần khóa nguồn đơn biết che gì. Bị khóa nguồn từ chối thì ghi nhật ký.
+    const run = async (req, res, next) => {
+      try { const out = await lock.as(req.user, () => handler(req, res)); if (out !== undefined && !res.headersSent) res.json(out); }
+      catch (err) { if (err.denied) lock.tell(req.user, err.code === "SOURCE_LOCKED" ? "Bị từ chối xem nguồn đơn" : "Bị từ chối sửa đơn của người khác", err.denied.target, err.denied.side); next(err); }
+    };
     api[method.toLowerCase()](url, guard, ...(body ? [body] : []), run);
   }
 
@@ -196,11 +200,11 @@ function createApp(s, { other = null, wire = null } = {}) {
     return { leads: guests, sides: bothSides(req.user), orders: orders.counts(), groups: groups.active().length, zalo: zalo.status(), last_scan: last, applications: can(req.user.role, "users.manage") ? users.pendingApplications() : null, auto_publish: c.auto_publish, zalo_auto: c.zalo_auto, warnings, agent_ai: !!agent.model };
   });
   // Số điện thoại đồng nghiệp chỉ trả cho người quản lý nhóm hoặc tài khoản; vai trò khác thấy tên và 3 số cuối để khỏi chọn nhầm người trùng tên.
-  route("GET", "/admin/meta", "auth", req => ({ markets: two ? MARKETS : null, eu: two && inMarket(req.user, "chau_au") ? { ...EU, COUNTRY_KEYS: undefined, CITY_KEYS: undefined, INDUSTRY_KEYS: undefined, enabled: euOn() } : null, roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.listFor(sidesOf(req.user)).filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, market: u.market, care: can(u.role, "leads.own"), phone: can(req.user.role, "groups.manage") ? u.phone : `...${u.phone.slice(-3)}` })), order_sources: inMarket(req.user, "dai_loan") ? orders.sources.hints() : null, eu_order_sources: two && inMarket(req.user, "chau_au") ? euOrders.sources.hints() : null }), { side: "both" });
+  route("GET", "/admin/meta", "auth", req => ({ markets: two ? MARKETS : null, eu: two && inMarket(req.user, "chau_au") ? { ...EU, COUNTRY_KEYS: undefined, CITY_KEYS: undefined, INDUSTRY_KEYS: undefined, enabled: euOn() } : null, roles: ROLES, regions: REGIONS, industries: INDUSTRIES, genders: GENDERS, required_choices: REQUIRED_CHOICES, windows: WINDOWS, officers: users.listFor(sidesOf(req.user)).filter(u => u.status === "active").map(u => ({ id: u.id, name: u.name, market: u.market, care: can(u.role, "leads.own"), phone: can(req.user.role, "groups.manage") ? u.phone : `...${u.phone.slice(-3)}` })), order_sources: inMarket(req.user, "dai_loan") ? orders.sources.hints() : null, eu_order_sources: two && inMarket(req.user, "chau_au") ? euOrders.sources.hints() : null, ...(two ? { lock: { on: lock.active, open: lock.all() } } : {}) }), { side: "both" });
 
   // ===== Đơn hàng =====
   /** Ghi thêm mỗi đơn trong danh sách có mấy ảnh, tệp đính kèm. */
-  const withFiles = (r, files) => { const ids = r.orders.map(o => o.id), n = files.countOf(ids), held = files.guest.heldOf(ids); return { ...r, orders: r.orders.map(o => ({ ...o, n_files: n.get(o.id) || 0, n_held: held.get(o.id) || 0 })) }; };
+  const withFiles = (r, files) => { const ids = r.orders.map(o => o.id), n = files.countOf(ids), held = files.guest.heldOf(ids); return { ...r, orders: r.orders.map(o => ({ ...o, n_files: o.source_hidden ? 0 : n.get(o.id) || 0, n_held: o.source_hidden ? 0 : held.get(o.id) || 0 })) }; };
   const listQuery = q => ({ status: str(q.status) || "all", q: str(q.q), source: str(q.source), poster: str(q.poster), importer: str(q.importer), officer: str(q.officer), gap: str(q.gap), page: page(q.page), size: page(q.size || 20, 100) });
   /**
    * Hai bên cùng một cách làm việc, mỗi bên một kho đơn và một kho tệp: sửa nhiều đơn một lúc, nạp đơn từ tệp và tin dán.
@@ -221,17 +225,17 @@ function createApp(s, { other = null, wire = null } = {}) {
     route("POST", `${base}/files/read`, "orders.create", (req, res) => { const r = files.start(req.body?.ids); res.status(202); return r; });
     route("GET", `${base}/files`, "orders.view", req => files.files({ ids: str(req.query.ids), page: page(req.query.page), size: page(req.query.size || 20, 100) }));
     // Tệp gốc luôn được tải về hoặc hiện như ảnh, không bao giờ mở như một trang của web này.
-    route("GET", `${base}/files/:id/content`, "orders.view", (req, res) => { const { file, data } = files.content(req.params.id); res.set({ "Content-Type": file.mime, "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`, "Content-Security-Policy": "sandbox; default-src 'none'" }); res.send(data); });
-    route("GET", `${base}/files/:id/view`, "orders.view", req => files.view(req.params.id));
+    route("GET", `${base}/files/:id/content`, "orders.view", (req, res) => { const { file, data } = files.content(req.params.id); lock.sawFile(req.user, files.side, file, { down: req.query.xem !== "1" }); res.set({ "Content-Type": file.mime, "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`, "Content-Security-Policy": "sandbox; default-src 'none'" }); res.send(data); });
+    route("GET", `${base}/files/:id/view`, "orders.view", async req => { const v = await files.view(req.params.id); lock.sawFile(req.user, files.side, files._file(req.params.id)); return v; });
     route("GET", `${base}/files/:id/page/:n`, "orders.view", async (req, res) => { const png = await files.page(req.params.id, req.params.n); res.set({ "Content-Type": "image/png", "Content-Security-Policy": "sandbox; default-src 'none'" }); res.send(png); });
     // Đọc lại đơn từ tệp hay tin gốc: chỉ trả về các ô để người duyệt xem, lưu hay không là việc của họ.
     route("POST", `${base}/orders/:id/reread`, "orders.create", (req, res) => { limit("files", req.user.id); const r = files.reread(req.params.id); res.status(202); return r; });
     route("GET", `${base}/orders/:id/reread`, "orders.create", req => files.rereadView(req.params.id));
     route("DELETE", `${base}/files/:id`, "orders.archive", req => files.remove(req.user, req.params.id));
     // Ảnh, PDF đính kèm của đơn: thêm, bỏ, cho khách xem hay không. Bản ảnh khách sẽ thấy lấy ở khach/:n.
-    route("GET", `${base}/files/:id/khach/:n`, "orders.view", (req, res) => sendPic(res, files.guest.image(req.params.id, req.params.n)));
+    route("GET", `${base}/files/:id/khach/:n`, "orders.view", (req, res) => lock.needFile(files.side, files._file(req.params.id)) || sendPic(res, files.guest.image(req.params.id, req.params.n)));
     route("POST", `${base}/orders/:id/files`, "orders.edit_unpublished", (req, res) => { limit("files", req.user.id); res.status(201); return files.attach(req.user, req.params.id, req.body, str(req.query.name)); }, { body: express.raw({ type: "application/octet-stream", limit: "20mb" }) });
-    route("GET", `${base}/orders/:id/files`, "orders.view", req => { if (!service.byId(req.params.id)) throw new AppError(404, "Không tìm thấy đơn hàng."); return { files: files.filesOf(Number(req.params.id)) }; });
+    route("GET", `${base}/orders/:id/files`, "orders.view", req => { const o = service.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); lock.need(files.side, o); return { files: files.filesOf(Number(req.params.id)) }; });
     route("POST", `${base}/orders/:id/files/:file/khach`, "orders.edit_unpublished", req => files.showFile(req.user, req.params.id, req.params.file, req.body?.show));
     route("DELETE", `${base}/orders/:id/files/:file`, "orders.edit_unpublished", req => files.detach(req.user, req.params.id, req.params.file));
     route("POST", `${base}/intake/paste`, "orders.create", (req, res) => { const r = files.paste(req.user, req.body?.text, chosen(req.body || {})); res.status(201); return r; });
@@ -245,7 +249,7 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("GET", "/admin/orders", "orders.view", req => ({ ...withFiles(orders.listStaff({ ...listQuery(req.query), group: str(req.query.group) }), intake), counts: orders.counts() }));
   // Nguồn đơn: chỉ cán bộ đã đăng nhập. Khách không bao giờ thấy tên nhóm, người đăng hay người lấy về.
   route("GET", "/admin/sources", "orders.view", req => orders.sources.list({ by: str(req.query.by), q: str(req.query.q) }));
-  route("GET", "/admin/orders/:id", "orders.view", req => { const o = orders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return { order: { ...orders.staffView(o), files: intake.filesOf(o.id) } }; });
+  route("GET", "/admin/orders/:id", "orders.view", req => { const o = orders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); lock.sawOrder(req.user, "dai_loan", o); return { order: { ...orders.staffView(o), files: intake.filesOf(o.id) } }; });
   // Xem như khách trước khi đăng: chỉ trả về bản khách sẽ thấy, không lưu.
   route("POST", "/admin/orders/preview", "orders.view", req => ({ order: orders.asGuest(req.body || {}) }));
   route("POST", "/admin/orders", "orders.create", (req, res) => { res.status(201); return { order: orders.createManual(req.user, req.body || {}) }; });
@@ -267,10 +271,10 @@ function createApp(s, { other = null, wire = null } = {}) {
     if (!euOn()) warnings.push({ text: "Link web hai tab đang tắt, khách chưa thấy đơn châu Âu. Super Admin bật ở Cài đặt.", page: can(req.user.role, "settings.manage") ? "settings" : "euorders" });
     return { sides: bothSides(req.user), orders: euOrders.counts(), leads: guests, fees_unread: unread, warnings };
   });
-  workRoutes("/admin/eu", euOrders, euIntake, { fill: true }); duplicateRoutes(route, "/admin/eu", new DuplicateService({ orders: euOrders, files: euIntake }));
+  workRoutes("/admin/eu", euOrders, euIntake, { fill: true }); duplicateRoutes(route, "/admin/eu", new DuplicateService({ orders: euOrders, files: euIntake, side: "chau_au" }));
   route("GET", "/admin/eu/orders", "orders.view", req => ({ ...withFiles(euOrders.list({ ...listQuery(req.query), country: str(req.query.country) }), euIntake), counts: euOrders.counts() }));
   route("GET", "/admin/eu/sources", "orders.view", req => euOrders.sources.list({ by: str(req.query.by), q: str(req.query.q) }));
-  route("GET", "/admin/eu/orders/:id", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); const g = o.group_id ? euGroups.byId(o.group_id) : null; return { order: { ...euOrders.detail(o), group_name: g ? g.name : "", files: euIntake.filesOf(o.id) }, fee_plan: o.fee_plan_id && can(req.user.role, "fees.view") ? euFees.list(req.user).find(p => p.id === o.fee_plan_id) || null : null }; });
+  route("GET", "/admin/eu/orders/:id", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); lock.sawOrder(req.user, "chau_au", o); const g = o.group_id && lock.sees("chau_au", o) ? euGroups.byId(o.group_id) : null; return { order: { ...euOrders.detail(o), group_name: g ? g.name : "", files: euIntake.filesOf(o.id) }, fee_plan: o.fee_plan_id && can(req.user.role, "fees.view") ? euFees.list(req.user).find(p => p.id === o.fee_plan_id) || null : null }; });
   route("GET", "/admin/eu/orders/:id/ctv", "orders.view", req => { const o = euOrders.byId(req.params.id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return { text: euOrders.ctvMessage(o, { link: o.status === "published" && euOn() ? `${req.secure ? "https" : req.protocol}://${req.get("host")}${HAI_BEN}/chau-au/don/${o.id}` : "", sender: `${req.user.name}, ${req.user.phone}` }) }; });
   route("POST", "/admin/eu/orders/preview", "orders.view", req => ({ order: euOrders.asGuest(req.body || {}) }));
   route("POST", "/admin/eu/orders", "orders.create", (req, res) => { res.status(201); return { order: euOrders.create(req.user, req.body || {}) }; });
@@ -344,7 +348,7 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("POST", "/admin/scans", "scan.run", (req, res) => { const v = scanner.start(req.user, req.body || {}); res.status(202); return v; });
   route("GET", "/admin/scans/current", "scan.view", () => ({ scan: scanner.current() }));
   route("GET", "/admin/scans", "scan.view", req => scanner.list({ page: page(req.query.page), size: page(req.query.size || 10, 50) }));
-  route("GET", "/admin/scans/export.xlsx", "scan.view", async (_req, res) => { const buf = await scansToXlsx(scanner.list({ size: 200 }).scans); res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="lich-su-quet.xlsx"' }); res.send(buf); });
+  route("GET", "/admin/scans/export.xlsx", "scan.view", async (req, res) => { const { scans, total } = scanner.list({ size: 200 }), buf = await scansToXlsx(scans); if (lock.on) audit.write(req.user, "Xuất lịch sử quét ra Excel", `${Math.min(total, 200)} lần quét`, null, null, "dai_loan"); res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="lich-su-quet.xlsx"' }); res.send(buf); });
   route("GET", "/admin/scans/:id", "scan.view", req => scanner.view(req.params.id));
   route("GET", "/admin/scans/:id/items", "scan.view", req => scanner.items(req.params.id, { group: str(req.query.group), result: str(req.query.result), page: page(req.query.page), size: page(req.query.size || 50, 100) }));
   route("POST", "/admin/scans/:id/cancel", "scan.run", req => scanner.cancel(req.user, req.params.id));
@@ -360,8 +364,9 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("POST", "/admin/applications/:id/reject", "users.manage", req => { users.rejectApplication(req.user, req.params.id, str(req.body?.reason)); return { ok: true }; });
 
   // ===== Cài đặt, nhật ký, sao lưu =====
-  route("GET", "/admin/settings", "settings.manage", () => { const all = settings.all(), { eu_enabled, eur_to_vnd, ...own } = all; return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; });
+  route("GET", "/admin/settings", "settings.manage", () => { const all = settings.all(), { eu_enabled, eur_to_vnd, source_lock, ...own } = all; return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; });
   route("PATCH", "/admin/settings", "settings.manage", req => {
+    if (!two && req.body) delete req.body.source_lock; // khóa nguồn đơn chỉ có ở web hai tab
     const before = settings.all(), after = settings.update(req.body || {}), changed = Object.keys(req.body || {}).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
     if (changed.length) audit.write(req.user, "Đổi cài đặt", changed.join(", "), Object.fromEntries(changed.map(k => [k, before[k]])), Object.fromEntries(changed.map(k => [k, after[k]])));
     if (changed.includes("zalo_auto") && after.zalo_auto) auto.live(true); // vừa bật lại thì lấy luôn, không chờ tới giờ
@@ -369,9 +374,21 @@ function createApp(s, { other = null, wire = null } = {}) {
     if (changed.includes("expire_days")) orders.closeExpired();
     agent.enabled = euAgent.enabled = after.agent_enabled;
     if (changed.includes("save_questions")) insight.purge();
-    return { settings: after };
+    if (!two) delete after.source_lock; return { settings: after };
   });
-  route("GET", "/admin/audit", "audit.view", req => audit.list({ q: str(req.query.q), page: page(req.query.page), size: 50, markets: sidesOf(req.user).filter(m => !MARKETS[req.query.market] || m === req.query.market) }), { side: "both" });
+  route("GET", "/admin/audit", "audit.view", req => { const r = audit.list({ q: str(req.query.q), page: page(req.query.page), size: 50, markets: sidesOf(req.user).filter(m => !MARKETS[req.query.market] || m === req.query.market), open: lock.all() }); return { ...r, rows: lock.logRows(r.rows) }; }, { side: "both" });
+  // Đơn, nhóm chưa có chủ, cho Super Admin giao một lượt trước khi bật khóa nguồn đơn. Chỉ có ở web hai tab.
+  if (two) {
+    route("GET", "/admin/orphans", "settings.manage", () => ({ on: lock.active, ...lock.people(), sides: ["dai_loan", "chau_au"].map(m => ({ name: MARKETS[m], ...lock.orphans(m) })) }), { side: "both" });
+    route("POST", "/admin/orphans", "settings.manage", req => {
+      const { side, officer_id, groups: gs = [], orders: os = [] } = req.body || {}; if (!MARKETS[side]) throw new AppError(400, "Hãy chọn bên Đài Loan hoặc Châu Âu."); if (!officer_id) throw new AppError(400, "Hãy chọn người phụ trách.");
+      if (!Array.isArray(gs) || !Array.isArray(os) || !(gs.length + os.length) || gs.length > 100 || os.length > 500) throw new AppError(400, "Hãy chọn nhóm hoặc đơn cần giao."); users.assertOfficer(str(officer_id), side);
+      const eu = side === "chau_au", service = eu ? euOrders : orders, groupsOf = eu ? euGroups : groups, bad = []; let done = 0;
+      for (const id of new Set(gs)) try { groupsOf.update(req.user, str(id), { officer_id }); done++; } catch (err) { if (!err.status) throw err; bad.push(err.message); }
+      for (const id of new Set(os)) try { service.assign(req.user, id, officer_id); done++; } catch (err) { if (!err.status) throw err; bad.push(err.message); }
+      return { done, failed: bad.length, errors: [...new Set(bad)].slice(0, 5), side: { name: MARKETS[side], ...lock.orphans(side) } };
+    }, { side: "both" });
+  }
   route("GET", "/admin/backups", "backup.manage", () => ({ backups: backup.list() }));
   route("POST", "/admin/backups", "backup.manage", req => { const b = backup.create(); audit.write(req.user, "Tạo bản sao lưu", b.name); return b; });
   route("GET", "/admin/backups/:name", "backup.manage", (req, res) => new Promise((ok, fail) => { const f = backup.path(req.params.name); audit.write(req.user, "Tải bản sao lưu", req.params.name); res.download(f, req.params.name, err => (err && !res.headersSent ? fail(err) : ok())); }));

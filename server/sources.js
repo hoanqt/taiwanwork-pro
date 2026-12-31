@@ -1,4 +1,5 @@
 const { normalizeVi } = require("./parser");
+const { NO_LOCK } = require("./source-lock");
 
 const key = s => normalizeVi(String(s || "")).replace(/\s+/g, " ").trim();
 const AUTO = "Tự động quét";
@@ -13,14 +14,15 @@ const VIEWS = ["group", "poster", "importer"];
  * (người bấm quét, hoặc người dán, nhập tay), người thêm nhóm vào web, và những nơi khác cũng đăng lại đúng tin đó.
  */
 class SourceService {
-  constructor({ db, side = "dai_loan" }) { this.db = db; this.side = side; this.T = TABLES[side]; }
+  constructor({ db, side = "dai_loan", lock = NO_LOCK }) { this.db = db; this.side = side; this.lock = lock; this.T = TABLES[side]; }
 
   /** Đọc một lần cho cả danh sách: thông tin nhóm và các lần đăng lại. id: chỉ cần của một đơn. */
   index(id = null) {
     const groups = new Map(this.db.all(`SELECT * FROM ${this.T.groups}`).map(g => [g.id, g])), again = new Map(), names = new Map([...groups.values()].filter(g => g.status !== "removed").map(g => [key(g.name), g.id])); if (this.side !== "dai_loan") return { groups, again, names };
     const rows = this.db.all(`SELECT i.duplicate_of AS id, i.group_id, i.sender_name, MAX(i.msg_ts) AS ts, COUNT(DISTINCT i.msg_id || '|' || i.item_index) AS n FROM scan_items i JOIN orders o ON o.id=i.duplicate_of
       WHERE i.result='duplicate' AND (o.group_id IS NOT i.group_id OR o.msg_id IS NOT i.msg_id) AND (? IS NULL OR i.duplicate_of=?) GROUP BY i.duplicate_of, i.group_id, i.sender_name ORDER BY ts DESC`, id, id);
-    for (const r of rows) { if (!again.has(r.id)) again.set(r.id, []); again.get(r.id).push({ group_id: r.group_id, group_name: groups.get(r.group_id)?.name || "Nhóm đã gỡ", poster: r.sender_name, at: r.ts ? new Date(r.ts).toISOString() : null, times: r.n }); }
+    // Đơn của mình mà nhóm của cán bộ khác cũng đăng: không nói tên nhóm đó.
+    for (const r of rows) { if (!this.lock.seesGroup(groups.get(r.group_id))) continue; if (!again.has(r.id)) again.set(r.id, []); again.get(r.id).push({ group_id: r.group_id, group_name: groups.get(r.group_id)?.name || "Nhóm đã gỡ", poster: r.sender_name, at: r.ts ? new Date(r.ts).toISOString() : null, times: r.n }); }
     return { groups, again, names };
   }
 
@@ -39,10 +41,13 @@ class SourceService {
     };
   }
 
+  /** Lọc theo nguồn, người đăng, người lấy về, nhóm: chỉ tìm trong những đơn người đang xem được thấy nguồn, để không dò ra được nguồn của người khác. */
+  visible(o, f) { return !(f.source || f.poster || f.importer || f.group) || this.lock.sees(this.side, o); }
   match(s, f) { return (!f.source || s.source_key === f.source) && (!f.poster || s.poster_key === f.poster) && (!f.importer || s.importer_key === f.importer); }
 
   /** Gợi ý khi nhập nguồn: các nguồn đã dùng gần đây, để cả công ty ghi thống nhất một tên. */
   hints() {
+    if (!this.lock.all()) { const seen = this.db.all(`SELECT * FROM ${this.T.orders} WHERE source_name<>'' OR source_officer<>'' ORDER BY id DESC`).filter(o => this.lock.sees(this.side, o)), pick = k => [...new Set(seen.map(o => o[k]).filter(Boolean))].slice(0, 60); return { names: pick("source_name"), officers: pick("source_officer") }; }
     const recent = col => this.db.all(`SELECT ${col} AS v FROM ${this.T.orders} WHERE ${col}<>'' GROUP BY ${col} ORDER BY MAX(id) DESC LIMIT 60`).map(r => r.v);
     return { names: recent("source_name"), officers: recent("source_officer") };
   }
@@ -53,10 +58,10 @@ class SourceService {
     const idx = this.index(), rows = new Map(), nq = key(q).split(" ").filter(Boolean);
     const F = { group: ["source_key", "source_name"], poster: ["poster_key", "poster"], importer: ["importer_key", "importer"] }, side = { group: ["poster", "importer"], poster: ["group", "importer"], importer: ["group", "poster"] }[by];
     const row = (k, name) => { if (!rows.has(k)) rows.set(k, { key: k, name, total: 0, published: 0, pending: 0, closed: 0, archived: 0, last_at: "", tally: { group: new Map(), poster: new Map(), importer: new Map() } }); return rows.get(k); };
-    const facet = { group: new Map(), poster: new Map(), importer: new Map() }, bump = (m, k, name) => { const x = m.get(k) || { key: k, name, n: 0 }; x.n++; m.set(k, x); };
-    if (by === "group") for (const g of idx.groups.values()) if (g.status !== "removed") row(`g:${g.id}`, g.name);
+    let hidden = 0; const facet = { group: new Map(), poster: new Map(), importer: new Map() }, bump = (m, k, name) => { const x = m.get(k) || { key: k, name, n: 0 }; x.n++; m.set(k, x); };
+    if (by === "group") for (const g of idx.groups.values()) if (g.status !== "removed" && this.lock.seesGroup(g)) row(`g:${g.id}`, g.name);
     for (const o of this.db.all(`SELECT * FROM ${this.T.orders} ORDER BY id DESC`)) {
-      const s = this.of(o, idx), r = row(s[F[by][0]], s[F[by][1]]), at = s.posted_at || s.imported_at;
+      if (!this.lock.sees(this.side, o)) { hidden++; continue; } const s = this.of(o, idx), r = row(s[F[by][0]], s[F[by][1]]), at = s.posted_at || s.imported_at;
       r.total++; r[o.status]++; if (at > r.last_at) r.last_at = at;
       for (const v of VIEWS) { bump(facet[v], s[F[v][0]], s[F[v][1]]); if (v !== by) bump(r.tally[v], s[F[v][0]], s[F[v][1]]); }
     }
@@ -67,7 +72,7 @@ class SourceService {
     });
     if (nq.length) out = out.filter(r => { const text = key([r.name, r.added_by, ...Object.values(r.sides).flat().map(x => x.name)].join(" ")); return nq.every(w => text.includes(w)); });
     out.sort((a, b) => last(a) - last(b) || b.total - a.total || a.name.localeCompare(b.name, "vi"));
-    return { by, rows: out, facets: Object.fromEntries(VIEWS.map(v => [v, sorted(facet[v])])) };
+    return { by, rows: out, ...(hidden ? { hidden } : {}), facets: Object.fromEntries(VIEWS.map(v => [v, sorted(facet[v])])) };
   }
 }
 

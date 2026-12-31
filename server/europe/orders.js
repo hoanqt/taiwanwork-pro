@@ -10,6 +10,7 @@ const { normalizeVi, stripContacts } = require("../parser");
 const { SourceService, searchText } = require("../sources");
 const { listPage, isFilled } = require("../order-list");
 const { SAME, isApart, apartKey, keepApart, assertCompared } = require("../duplicates");
+const { NO_LOCK } = require("../source-lock");
 const { INDUSTRIES, CURRENCIES, inEurope, countryName, moneyName } = require("./constants");
 
 const SIDE = "chau_au";
@@ -114,7 +115,7 @@ function euSimilarity(a, b) {
 }
 
 class EuOrderService {
-  constructor({ db, audit, settings, users, now = Date.now }) { Object.assign(this, { db, audit, settings, users, now }); this.sources = new SourceService({ db, side: SIDE }); }
+  constructor({ db, audit, settings, users, lock = NO_LOCK, now = Date.now }) { Object.assign(this, { db, audit, settings, users, lock, now }); this.sources = new SourceService({ db, side: SIDE, lock }); }
 
   byId(id) { return this.db.get("SELECT * FROM eu_orders WHERE id=?", Number(id) || 0); }
   _need(id) { const o = this.byId(id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return o; }
@@ -143,11 +144,11 @@ class EuOrderService {
   create(actor, data) {
     const o = cleanInput(data), publish = data.publish === true; this._check(o);
     if (publish && !can(actor.role, "orders.publish")) throw new AppError(403, "Vai trò của bạn không được đăng đơn. Hãy lưu ở mục Chờ duyệt.");
-    if (publish) { this._ready(o); assertCompared(this._liveTwin(o), data.compared === true); }
+    if (publish) { this._ready(o); this._compared({ ...o, source: "manual", created_id: actor.id }, data.compared === true); }
     try {
       return this.db.tx(() => {
         const key = data.compared === true && this._taken(contentKey(o)) ? apartKey(contentKey(o)) : contentKey(o), now = this._iso(), n = this.db.get("SELECT COALESCE(MAX(id),0)+1 AS n FROM eu_orders").n;
-        const id = this.db.insert("eu_orders", { ...o, code: o.code || `CA-${String(n).padStart(5, "0")}`, content_key: key, status: publish ? "published" : "pending", created_by: actor.name, published_by: publish ? actor.name : "", published_at: publish ? now : null, created_at: now, updated_at: now }), row = this.byId(id);
+        const id = this.db.insert("eu_orders", { ...o, code: o.code || `CA-${String(n).padStart(5, "0")}`, content_key: key, status: publish ? "published" : "pending", created_by: actor.name, created_id: actor.id, published_by: publish ? actor.name : "", published_at: publish ? now : null, created_at: now, updated_at: now }), row = this.byId(id);
         this._log(actor, publish ? "Tạo và đăng đơn" : "Tạo đơn chờ duyệt", row, null, o); return this.staffView(row);
       });
     } catch (err) { throw this._dup(err, o); }
@@ -169,7 +170,7 @@ class EuOrderService {
     const found = twin ? { order: same, score: 100 } : this._near(o, from.together), near = found && found.order; if (near) warnings.push(found.score >= SAME ? `Giống ${found.score}% đơn ${near.code}. So hai đơn trước khi đăng.` : `Gần giống đơn ${near.code}${found.boss ? ": cùng chủ, cùng nơi" : ` (${found.score}%)`}. Kiểm tra xem có phải một đơn không.`);
     return this.db.tx(() => {
       const now = this._iso(), n = this.db.get("SELECT COALESCE(MAX(id),0)+1 AS n FROM eu_orders").n;
-      const id = this.db.insert("eu_orders", { ...o, code: `CA-${String(n).padStart(5, "0")}`, content_key: twin ? apartKey(contentKey(o)) : contentKey(o), status: "pending", source: from.source, group_id: from.group_id || "", sender_name: from.sender_name || "", posted_at: from.posted_at || null, raw_text: raw, read_json: JSON.stringify({ warnings, leftover: (parsed.leftover || []).slice(0, 40), near: near ? near.id : null, score: found ? found.score : null }), created_by: actor ? actor.name : from.by || "Quét Zalo", created_at: now, updated_at: now }), row = this.byId(id);
+      const id = this.db.insert("eu_orders", { ...o, code: `CA-${String(n).padStart(5, "0")}`, content_key: twin ? apartKey(contentKey(o)) : contentKey(o), status: "pending", source: from.source, group_id: from.group_id || "", sender_name: from.sender_name || "", posted_at: from.posted_at || null, raw_text: raw, read_json: JSON.stringify({ warnings, leftover: (parsed.leftover || []).slice(0, 40), near: near ? near.id : null, score: found ? found.score : null }), created_by: actor ? actor.name : from.by || "Quét Zalo", created_id: actor && from.source !== "zalo" ? actor.id : "", created_at: now, updated_at: now }), row = this.byId(id);
       this._log(actor, "Đọc đơn từ " + { file: "tệp", paste: "tin dán", zalo: "nhóm Zalo" }[from.source], row, null, o); return { result: "pending", order: row, reason: "" };
     });
   }
@@ -202,6 +203,8 @@ class EuOrderService {
   /** least: 0 là kể cả đơn mới chỉ gần giống, hay cùng chủ cùng nơi. */
   waitingTwins(least = SAME) { return this.db.all("SELECT * FROM eu_orders WHERE status='pending' AND read_json LIKE '%\"near\":%' ORDER BY id DESC").filter(o => { const t = this.twinOf(o); return t && t.score >= least; }); }
   dropTwin(actor, o, reason) { return this.db.tx(() => { this.db.update("eu_orders", { status: "archived", version: o.version + 1, updated_at: this._iso() }, "id=?", o.id); this._log(actor, "Bỏ đơn trùng", o, { status: o.status }, { status: "archived", reason }); return this.staffView(this.byId(o.id)); }); }
+  /** Đăng một đơn giống đơn đang đăng: phải so hai đơn rồi, và người so phải thấy được nguồn của cả hai. */
+  _compared(o, compared) { const twin = this._liveTwin(o); assertCompared(twin, compared); if (twin && twin.score >= SAME) this.lock.needBoth(SIDE, o, twin.order); }
   _liveTwin(o) { return isApart(o) && !json(o.read_json).near ? null : this._near(o, [o.id || 0], { least: SAME, live: true }); }
   /** Gỡ nhóm Zalo thì đơn lấy từ nhóm vào Lưu trữ. */
   archiveGroup(groupId) { return this.db.run("UPDATE eu_orders SET status='archived', closed_reason='', version=version+1, updated_at=? WHERE group_id=? AND source='zalo' AND status<>'archived'", this._iso(), String(groupId)).changes; }
@@ -216,7 +219,7 @@ class EuOrderService {
   note(actor, action, o, detail) { this._log(actor, action, o, null, detail ? { tep: detail } : null); }
 
   update(actor, id, patch) {
-    const cur = this._need(id), own = this.assertCanEdit(actor, cur);
+    const cur = this._need(id), own = this.assertCanEdit(actor, cur); this.lock.guardEdit(actor, SIDE, cur, patch);
     if (own && patch.officer_id !== undefined && patch.officer_id !== actor.id) throw new AppError(403, "Đổi người phụ trách là việc của quản lý.", "FORBIDDEN");
     if (own && (patch.supplier || "") === (cur.supplier || "")) delete patch.supplier;
     if (own && patch.supplier !== undefined) throw new AppError(403, "Chọn đơn vị tuyển là việc của quản lý.", "FORBIDDEN");
@@ -234,13 +237,19 @@ class EuOrderService {
     } catch (err) { throw this._dup(err, merged); }
   }
 
+  /** Giao người phụ trách, không đụng tới ô nào khác: đơn đang đăng mà còn thiếu thông tin vẫn giao được. */
+  assign(actor, id, officerId) {
+    const o = this.byId(id); if (!o || o.status === "archived") throw new AppError(404, "Có đơn không còn trong danh sách. Hãy tải lại trang."); this.users.assertOfficer(officerId, SIDE); this.lock.guardEdit(actor, SIDE, o, { officer_id: officerId }); if (o.officer_id === officerId) return;
+    this.db.tx(() => { this.db.update("eu_orders", { officer_id: officerId, version: o.version + 1, updated_at: new Date(this.now()).toISOString() }, "id=?", o.id); this._log(actor, "Sửa đơn", o, { officer_id: o.officer_id }, { officer_id: officerId }); });
+  }
+
   /** close: "Đã tuyển xong", đơn rời khỏi web khách ngay. Quản lý, biên tập làm với mọi đơn; nhân viên tuyển dụng chỉ làm với đơn mình phụ trách (chủ dự án chọn ngày 27/12/2026). */
   setStatus(actor, id, action, { compared = false } = {}) {
     return this.db.tx(() => {
       const o = this._need(id), step = { publish: [["pending", "closed"], "published", "Đăng đơn"], close: [isFilled(o) ? [] : ["published", "closed"], "closed", FILLED], archive: [["published", "pending", "closed"], "archived", "Lưu trữ đơn"], restore: [["archived"], "pending", "Khôi phục đơn"] }[action];
       if (!step) throw new AppError(400, "Thao tác không hợp lệ."); if (!step[0].includes(o.status)) throw new AppError(409, "Trạng thái đơn đã thay đổi, hãy tải lại trang.");
       if (action === "close" && !this.canFill(actor, o)) throw new AppError(403, "Anh/chị chỉ đánh dấu tuyển xong được đơn mình phụ trách.", "FORBIDDEN");
-      if (action === "publish") { this._ready(o); if (o.status === "pending") assertCompared(this._liveTwin(o), compared); } const now = this._iso();
+      if (action === "publish") { this._ready(o); if (o.status === "pending") this._compared(o, compared); } const now = this._iso();
       try { this.db.update("eu_orders", { status: step[1], closed_reason: "", ...(action === "publish" ? { published_by: actor.name, published_at: now } : {}), version: o.version + 1, updated_at: now }, "id=?", o.id); } catch (err) { throw this._dup(err, o); }
       this._log(actor, step[2], o, { status: o.status }, { status: step[1] }); if (action === "publish" && this.guest) this.guest.ensure(o.id); return this.staffView(this.byId(o.id));
     });
@@ -267,17 +276,17 @@ class EuOrderService {
   /** Tìm và lọc như bên Đài Loan: source, poster, importer là khóa lấy từ trang Nguồn đơn; officer, gap xem server/order-list.js. */
   list({ q = "", country = "", source = "", poster = "", importer = "", ...f } = {}) {
     const names = new Map(this.db.all("SELECT id, name FROM users").map(u => [u.id, u.name])), idx = this.sources.index(), find = normalizeVi(q).split(/\s+/).filter(Boolean);
-    let rows = this.db.all("SELECT * FROM eu_orders WHERE (?='' OR country=?) ORDER BY COALESCE(posted_at, created_at) DESC, id DESC", country, country).map(o => [o, this.sources.of(o, idx)]).filter(([, s]) => this.sources.match(s, { source, poster, importer }));
-    if (find.length) rows = rows.filter(([o, s]) => { const t = normalizeVi(`${o.code} #${o.id} ${o.title} ${o.employer} ${o.country} ${o.city} ${o.industry} ${o.approval_no} ${o.created_by} ${searchText(s)} ${names.get(o.officer_id) || ""} ${o.ctv_note}`); return find.every(w => t.includes(w)); });
-    const { rows: shown, ...r } = listPage(rows, f, o => this._gaps(o), { split: true }), done = this._filledBy(shown.map(([o]) => o)); return { ...r, countries: this.countries(), orders: shown.map(([o, s]) => ({ ...this.staffView(o, names, s), group_name: idx.groups.get(o.group_id)?.name || "", ...(done.has(o.id) ? { filled: done.get(o.id) } : {}) })) };
+    let rows = this.db.all("SELECT * FROM eu_orders WHERE (?='' OR country=?) ORDER BY COALESCE(posted_at, created_at) DESC, id DESC", country, country).map(o => [o, this.sources.of(o, idx)]).filter(([o, s]) => this.sources.visible(o, { source, poster, importer }) && this.sources.match(s, { source, poster, importer }));
+    if (find.length) rows = rows.filter(([o, s]) => { const t = normalizeVi(`${o.code} #${o.id} ${o.title} ${o.employer} ${o.country} ${o.city} ${o.industry} ${o.approval_no} ${this.lock.sees(SIDE, o) ? `${o.created_by} ${searchText(s)}` : ""} ${names.get(o.officer_id) || ""} ${o.ctv_note}`); return find.every(w => t.includes(w)); });
+    const { rows: shown, ...r } = listPage(rows, f, o => this._gaps(o), { split: true }), done = this._filledBy(shown.map(([o]) => o)); return { ...r, countries: this.countries(), orders: shown.map(([o, s]) => ({ ...this.staffView(o, names, s), group_name: this.lock.sees(SIDE, o) ? idx.groups.get(o.group_id)?.name || "" : "", ...(done.has(o.id) ? { filled: done.get(o.id) } : {}) })) };
   }
   _gaps(o) { return [this.missing(o).length && "missing", !o.officer_id && "officer", !o.fee_text && !o.fee_internal && !o.fee_plan_id && "fee", !o.supplier && "supplier", o.status === "pending" && json(o.read_json).near && "similar"].filter(Boolean); }
   staffView(o, names = null, origin = this.sources.of(o, this.sources.index())) {
-    const { content_key, raw_text, read_json, ...rest } = o, read = o.status === "pending" ? json(read_json) : {}, near = read.near ? this.byId(read.near) : null, u = o.officer_id ? (names ? names.get(o.officer_id) : (this.users.byId(o.officer_id) || {}).name) : "";
-    return { ...rest, is_filled: isFilled(o), officer_name: u || "", missing: this.missing(o), advised: this.advised(o), pay: payText(o), docs: docItems(o), origin, source_label: SOURCES[o.source] || "", warnings: read.warnings || [], similar: near ? { id: near.id, code: near.code, title: near.title, status: near.status, is_filled: isFilled(near), score: read.score || null } : null };
+    const { content_key, raw_text, read_json, created_id, ...rest } = o, read = o.status === "pending" ? json(read_json) : {}, near = read.near ? this.byId(read.near) : null, u = o.officer_id ? (names ? names.get(o.officer_id) : (this.users.byId(o.officer_id) || {}).name) : "";
+    return this.lock.view(SIDE, o, { ...rest, is_filled: isFilled(o), officer_name: u || "", missing: this.missing(o), advised: this.advised(o), pay: payText(o), docs: docItems(o), origin, source_label: SOURCES[o.source] || "", warnings: read.warnings || [], similar: near ? { id: near.id, code: near.code, title: near.title, status: near.status, is_filled: isFilled(near), score: read.score || null } : null });
   }
   /** Mở một đơn: thêm tin gốc và những dòng trợ lý chưa xếp được, để cán bộ so lại. */
-  detail(o) { const done = this._filledBy([o]).get(o.id); return { ...this.staffView(o), ...(done ? { filled: done } : {}), raw_text: o.raw_text, leftover: json(o.read_json).leftover || [] }; }
+  detail(o) { const done = this._filledBy([o]).get(o.id); return { ...this.staffView(o), ...(done ? { filled: done } : {}), ...(this.lock.sees(SIDE, o) ? { raw_text: o.raw_text, leftover: json(o.read_json).leftover || [] } : { raw_text: "", leftover: [] }) }; }
 
   // ---------- Khách, cộng tác viên ----------
   /** pics: ảnh, PDF khách được xem, xem GuestFiles.open(). Không có tên người đăng, ghi chú, quy trình phí. staff: kèm mã đơn, chỉ cho cán bộ bên Châu Âu. topics: tên các mục có trong ghi chú, để khách biết hỏi trợ lý được gì. */

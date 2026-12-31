@@ -23,9 +23,10 @@ class AuditLog {
     });
   }
 
-  list({ q = "", page = 1, size = 50, markets = ["dai_loan"] } = {}) {
+  list({ q = "", page = 1, size = 50, markets = ["dai_loan"], open = true } = {}) {
     const like = `%${String(q).trim()}%`;
-    const where = "(? = '%%' OR user_name LIKE ? OR action LIKE ? OR target LIKE ?) AND market IN (SELECT value FROM json_each(?))";
+    // open = false: người đọc không được xem nguồn đơn, nên tìm theo tên nhóm, tên tệp cũng không ra.
+    const where = `(? = '%%' OR user_name LIKE ? OR action LIKE ? OR (target LIKE ? ${open ? "" : "AND target GLOB '*#[0-9]*)'"})) AND market IN (SELECT value FROM json_each(?))`;
     const args = [like, like, like, like, JSON.stringify(markets)];
     const total = this.db.get(`SELECT COUNT(*) AS n FROM audit_logs WHERE ${where}`, ...args).n;
     const rows = this.db.all(

@@ -11,6 +11,7 @@ const { encrypt, decrypt } = require("./security");
 const { companyInfo, hotlines } = require("./settings");
 const { wipeLead } = require("./backup");
 const { KEEP_DAYS } = require("./insight");
+const { NO_LOCK } = require("./source-lock");
 
 const STATUS = { new: "Mới", called: "Đã gọi", appointment: "Hẹn", applied: "Nộp hồ sơ", passed: "Trúng tuyển", stopped: "Dừng" };
 /** Giờ khách muốn được gọi: [tên, bắt đầu, kết thúc] theo phút trong ngày, giờ Việt Nam. */
@@ -76,7 +77,7 @@ function dueAt(slot, now, minutes) {
 }
 
 class LeadService {
-  constructor({ db, audit, settings, orders, euOrders = null, users, secretKey, backup = null, now = Date.now }) { Object.assign(this, { db, audit, settings, orders, euOrders, users, key: secretKey, backup, now }); }
+  constructor({ db, audit, settings, orders, euOrders = null, users, secretKey, backup = null, lock = NO_LOCK, now = Date.now }) { Object.assign(this, { db, audit, settings, orders, euOrders, users, lock, key: secretKey, backup, now }); }
   /** Đơn của hai bên nằm ở hai bảng, số thứ tự có thể trùng nhau, nên luôn tra theo bên. */
   _order(market, id) { return id ? (market === "chau_au" ? this.euOrders : this.orders).byId(id) : null; }
 
@@ -131,10 +132,13 @@ class LeadService {
     const sides = marketsOf(actor).filter(m => !only || m === only), where = ["l.market IN (SELECT value FROM json_each(?))", [JSON.stringify(sides)]];
     return can(actor.role, "leads.all") ? where : [`${where[0]} AND l.officer_id=?`, [...where[1], actor.id]];
   }
+  /** Khách của cán bộ khác: khóa nguồn đơn đang bật thì quản lý phải được cấp quyền Xem dữ liệu cá nhân mới thấy tên, số. Khách chưa có người chăm sóc thì vẫn thấy để chia. */
+  _private(l, actor, names) { return !this.lock.seesPeople(actor) && !!l.officer_id && l.officer_id !== actor.id && this._works(names.get(l.officer_id), l); }
   _late(l) { return ["new", "appointment"].includes(l.status) && !!l.due_at && l.due_at < this._iso(); }
   /** Số đầy đủ chỉ trả cho cán bộ của khách. Quản lý bấm mở từng khách mới thấy số, và lần mở được ghi nhật ký. */
   _view(l, actor, names, { full = false } = {}) {
     const mine = l.officer_id === actor.id, show = full || mine, u = names.get(l.officer_id);
+    if (!l.erased_at && this._private(l, actor, names)) return { ...this._view({ ...l, erased_at: "x" }, actor, names), name: "Khách của cán bộ khác", erased: false, locked: true };
     return {
       id: l.id, market: l.market, version: l.version, status: l.status, status_name: STATUS[l.status], name: l.erased_at ? "(đã xóa thông tin)" : this._open(l.name_enc), phone: l.erased_at ? "" : show ? this._open(l.phone_enc) : `...${l.phone_tail}`, phone_full: show && !l.erased_at,
       call_slot: (SLOTS[l.call_slot] || SLOTS.asap)[0], order_id: l.order_id, order_title: l.order_title, source_name: SOURCES[l.source] || "", who: l.who, want_news: !!l.want_news, officer_id: l.officer_id, officer_name: u ? u.name : "", officer_off: !!l.officer_id && !this._works(u, l),
@@ -149,7 +153,8 @@ class LeadService {
   _works(u, l) { return !!u && u.status === "active" && inMarket(u, l.market); }
   _get(actor, id) {
     const [w, a] = this._scope(actor), l = this.db.get(`SELECT l.* FROM leads l WHERE l.id=? AND ${w}`, Number(id) || 0, ...a);
-    if (!l) throw new AppError(404, "Không tìm thấy khách này trong danh sách của bạn."); return l;
+    if (!l) throw new AppError(404, "Không tìm thấy khách này trong danh sách của bạn.");
+    if (!l.erased_at && this._private(l, actor, this._names())) throw this.lock._no("Khách này do cán bộ khác chăm sóc. Cần xem thì nhờ Super Admin cấp quyền Xem dữ liệu cá nhân.", l.market, `Khách #${l.id}`); return l;
   }
 
   list(actor, { status = "todo", officer = "", q = "", page = 1, size = 20, market = "" } = {}) {
@@ -162,7 +167,8 @@ class LeadService {
     const pick = { todo, late: l => this._late(l), expiring: l => this._expiring(l), unassigned: l => alive(l) && off(l), all: () => true }[status] || (l => l.status === status);
     rows = rows.filter(pick); if (officer) rows = rows.filter(l => l.officer_id === officer);
     const text = String(q).trim().toLowerCase(), digits = text.replace(/\D/g, "");
-    if (text) rows = rows.filter(l => (digits.length >= 3 && !l.erased_at && this._open(l.phone_enc).endsWith(digits)) || (!l.erased_at && this._open(l.name_enc).toLowerCase().includes(text)) || l.order_title.toLowerCase().includes(text) || String(l.id) === text.replace(/^#/, ""));
+    const open = l => !l.erased_at && !this._private(l, actor, names);
+    if (text) rows = rows.filter(l => (digits.length >= 3 && open(l) && this._open(l.phone_enc).endsWith(digits)) || (open(l) && this._open(l.name_enc).toLowerCase().includes(text)) || l.order_title.toLowerCase().includes(text) || String(l.id) === text.replace(/^#/, ""));
     // Việc cần gọi: ai tới hạn trước đứng trước.
     if (["todo", "late", "new", "appointment"].includes(status)) rows.sort((x, y) => String(x.due_at || "9").localeCompare(String(y.due_at || "9")));
     return { total: rows.length, page, size, counts, now, statuses: STATUS, can_all: can(actor.role, "leads.all"), form_open: formOpen(this.settings.all()), leads: rows.slice((page - 1) * size, page * size).map(l => this._view(l, actor, names)), ...(can(actor.role, "leads.all") ? { report: this.report(30, market ? [market].filter(m => inMarket(actor, m)) : marketsOf(actor)) } : {}) };
@@ -232,7 +238,7 @@ class LeadService {
   }
 
   exportRows(actor, market = "") {
-    const [w, a] = this._scope(actor, market), names = this._names(), rows = this.db.all(`SELECT l.* FROM leads l WHERE l.erased_at IS NULL AND ${w} ORDER BY l.id DESC`, ...a);
+    const [w, a] = this._scope(actor, market), names = this._names(), rows = this.db.all(`SELECT l.* FROM leads l WHERE l.erased_at IS NULL AND ${w} ORDER BY l.id DESC`, ...a).filter(l => !this._private(l, actor, names));
     this.audit.write(actor, "Xuất danh sách khách ra Excel", `${rows.length} khách`, null, null, market || "dai_loan");
     return rows.map(l => { const v = this._view(l, actor, names, { full: true }); return [l.id, l.created_at, v.name, v.phone, v.status_name, v.officer_name || "Chưa chia", v.order_title, v.call_slot, l.due_at, l.first_call_at, v.source_name, v.want_news ? "Có" : "Không", l.consent_at]; });
   }
