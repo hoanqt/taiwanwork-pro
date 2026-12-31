@@ -1,7 +1,7 @@
 {
   "id": "/hai-ben",
-  "name": "Đơn hàng đi Đài Loan và châu Âu",
-  "short_name": "TW Đài Âu",
+  "name": "Đơn Hàng XKLĐ",
+  "short_name": "Đơn Hàng XKLĐ",
   "description": "Tìm đơn hàng đi làm việc tại Đài Loan và châu Âu, hỏi trợ lý bằng giọng nói.",
   "lang": "vi",
   "start_url": "/hai-ben",

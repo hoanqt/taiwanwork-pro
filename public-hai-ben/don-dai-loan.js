@@ -5,7 +5,7 @@ window.TWDonDaiLoan = (T, DON) => {
   const places = o => { const cur = o.county || (o.region ? `r:${o.region}` : ""); return Object.entries(T.meta().regions).map(([r, list]) => `<optgroup label="${esc(r)}">${opt(`r:${r}`, `${r}, chưa rõ huyện`, cur)}${list.map(c => opt(c, c, cur)).join("")}</optgroup>`).join(""); };
   const FIELD = { region: "place" };
   return DON.add({
-    side: "dai_loan", api: "/admin", page: "orders", intake: "scan", hints: "order_sources", title: "Đơn hàng", start: "pending", first: "company_name",
+    side: "dai_loan", api: "/admin", page: "orders", pics: true, intake: "scan", hints: "order_sources", title: "Đơn hàng", start: "pending", first: "company_name",
     tris: ["accepts_tattoo", "accepts_short", "couple_friendly", "accepts_returnee", "experience_required"], nulls: ["industry", "gender", "deadline", "interview_date", "officer_id"],
     names: { title: "Tên đơn", company_name: "Nhà máy", region: "Khu vực", county: "Huyện", location_detail: "Địa điểm chi tiết", industry: "Ngành nghề", gender: "Giới tính", total_slots: "Số lượng", age_min: "Tuổi từ", age_max: "Tuổi đến", base_salary_ntd: "Lương cơ bản", overtime_text: "Tăng ca", housing_text: "Ăn ở", fee_internal: "Phí nội bộ", fee_text: "Phí báo khách", supplier: "Đơn vị tuyển", officer_id: "Cán bộ phụ trách", deadline: "Hạn nộp", interview_date: "Ngày phỏng vấn", requirements: "Yêu cầu", summary: "Nội dung công việc" },
     /** Khi chép thành đơn mới chỉ giữ những ô thường giống nhau giữa hai đơn. */

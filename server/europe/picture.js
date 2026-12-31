@@ -87,6 +87,8 @@ function tablesOf(img) {
   const { w, h } = img, pad = Math.max(6, w / 120); const hr = rulesOf(img, true, Math.max(40, w / 18)), vr = rulesOf(img, false, Math.max(22, w / 44)); let H = hr.long, V = vr.long;
   // Ảnh cắt lấy một hàng của bảng: mép trên và mép dưới của ảnh là đường kẻ.
   if (V.some(l => l.a <= 3 && l.b >= h - 4)) for (const p of [0, h - 1]) if (!H.some(l => Math.abs(l.p - p) <= pad)) { const l = { a: 0, b: w - 1, p, lo: p, hi: p, n: w, runs: [] }; H.push(l); hr.runs.push(l); }
+  // Nét chữ của tựa đề nằm thẳng hàng với đường dọc thì bị nối vào đầu đường đó: giữa hai khúc có chỗ hở thì cắt về đường ngang gần nhất.
+  V = V.map(l => { const mid = H.map(o => o.p).filter(p => p > l.a + pad && p < l.b - pad).sort((x, y) => x - y), free = e => e > 3 && e < h - 4 && !H.some(o => Math.abs(o.p - e) <= pad), first = mid[0], last = mid[mid.length - 1]; return mid.length ? { ...l, a: free(l.a) && seen(l.runs, l.a, first) < 0.9 ? first : l.a, b: free(l.b) && seen(l.runs, last, l.b) < 0.9 ? last : l.b } : l; });
   // Đường của bảng phải chạm ít nhất hai đường theo chiều kia, hoặc chạy ra tới mép ảnh khi ảnh chỉ cắt một góc bảng. Gạch chân, nét chữ, cạnh đồ vật trong ảnh thì không.
   for (let n = -1; n !== H.length + V.length;) {
     n = H.length + V.length; const at = (l, others, size) => [...others.filter(o => o.p >= l.a - pad && o.p <= l.b + pad && l.p >= o.a - pad && l.p <= o.b + pad).map(o => o.p), ...(l.a <= 3 ? [l.a] : []), ...(l.b >= size - 4 ? [l.b] : [])];

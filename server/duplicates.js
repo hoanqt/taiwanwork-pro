@@ -16,7 +16,8 @@ const keepApart = (old, key) => key + (String(old || "").match(APART) || [""])[0
  * orders phải có: byId, staffView, twinOf(đơn) trả { id, score }, waitingTwins(), setStatus, dropTwin.
  */
 class DuplicateService {
-  constructor({ orders, scanner = null }) { this.orders = orders; this.scanner = scanner; }
+  /** files: kho tệp của bên này, để đặt ảnh hai đơn cạnh nhau. */
+  constructor({ orders, scanner = null, files = null }) { Object.assign(this, { orders, scanner, files }); }
 
   /** Đơn đang có, nói rõ ở nguồn nào, ai đăng, ngày nào, ai phụ trách. */
   _side(v) {
@@ -24,16 +25,18 @@ class DuplicateService {
     return { id: v.id || null, code: v.code || "", title: v.title, status: v.status, source_name: s.source_name || "", poster: s.poster || "", posted_at: s.posted_at || v.posted_at || v.created_at || null, published_at: v.published_at || null, officer_name: v.officer_name || "", how: s.how || "", again: (s.again || []).slice(0, 5) };
   }
 
-  _pairs() {
+  /** least: SAME là các đơn phải so trước khi đăng, 0 là thêm cả đơn gần giống. */
+  _pairs(least = SAME) {
     const out = [];
-    for (const o of this.orders.waitingTwins()) { const t = this.orders.twinOf(o), old = t && this.orders.byId(t.id); if (old && ["published", "pending"].includes(old.status)) out.push({ key: `o${o.id}`, score: t.score, mine: this.orders.staffView(o), old }); }
+    for (const o of this.orders.waitingTwins(least)) { const t = this.orders.twinOf(o), old = t && this.orders.byId(t.id); if (old && ["published", "pending"].includes(old.status)) out.push({ key: `o${o.id}`, score: t.score, mine: this.orders.staffView(o), old }); }
     if (this.scanner) for (const i of this.scanner.waitingTwins()) { const old = this.orders.byId(i.duplicate_of); if (old) out.push({ key: `i${i.id}`, score: 100, mine: this.scanner.twinView(i), old }); }
     return out;
   }
   count() { return this._pairs().length; }
-  list() {
-    const rows = this._pairs().map(p => ({ key: p.key, score: p.score, mine: this._side(p.mine), old: this._side(this.orders.staffView(p.old)) }));
-    return { total: rows.length, same: SAME, items: rows.sort((a, b) => String(b.mine.posted_at).localeCompare(String(a.mine.posted_at))).slice(0, 100) };
+  /** all: kèm các đơn gần giống, đứng sau các đơn trùng từ 95%. total chỉ đếm đơn trùng từ 95%. */
+  list({ all = false } = {}) {
+    const rows = this._pairs(all ? 0 : SAME).map(p => ({ key: p.key, score: p.score, same: p.score >= SAME, mine: this._side(p.mine), old: this._side(this.orders.staffView(p.old)) })), total = rows.filter(r => r.same).length;
+    return { total, near: rows.length - total, same: SAME, items: rows.sort((a, b) => b.same - a.same || String(b.mine.posted_at).localeCompare(String(a.mine.posted_at))).slice(0, 100) };
   }
 
   _find(key) {
@@ -43,7 +46,8 @@ class DuplicateService {
     return { kind: "i", item: i, old, score: 100, mine: this.scanner.twinView(i) };
   }
   /** Hai đơn đặt cạnh nhau, đủ mọi ô, để cán bộ so. */
-  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old); return { key, score: p.score, waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine }, old: { ...this._side(old), order: old } }; }
+  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old); return { key, score: p.score, waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine, files: this._files(p.kind === "o" ? p.o.id : 0) }, old: { ...this._side(old), order: old, files: this._files(old.id) } }; }
+  _files(id) { return this.files && id ? this.files.filesOf(id).filter(f => f.on_disk).map(({ id: file, name, kind }) => ({ id: file, name, kind })) : []; }
 
   /**
    * keep: giữ đơn đang có, bỏ đơn trùng (đơn thì vào Lưu trữ, tin thì thôi không hỏi lại).
@@ -78,7 +82,7 @@ function assertCompared(twin, compared) {
 }
 
 const duplicateRoutes = (route, base, dup) => {
-  route("GET", `${base}/duplicates`, "orders.view", () => dup.list());
+  route("GET", `${base}/duplicates`, "orders.view", req => dup.list({ all: req.query.all === "1" }));
   route("GET", `${base}/duplicates/:key`, "orders.view", req => dup.compare(req.params.key));
   route("POST", `${base}/duplicates/keep-all`, "orders.publish", req => dup.keepAll(req.user, req.body?.keys));
   route("POST", `${base}/duplicates/:key`, "orders.publish", req => dup.decide(req.user, req.params.key, req.body?.action));

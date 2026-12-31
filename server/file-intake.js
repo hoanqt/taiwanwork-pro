@@ -11,27 +11,31 @@ const { can } = require("./permissions");
 const { kindOf, MAX_BYTES } = require("./europe/reader");
 const { viewOf, pageOf } = require("./file-view");
 const { normalizeVi } = require("./parser");
+const { personalPaper } = require("./europe/parser");
+const { GuestFiles, SHOWS } = require("./europe/guest-files");
 
 const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", bmp: "image/bmp", pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", doc: "application/msword", txt: "text/plain; charset=utf-8" };
 /** Tên bảng chỉ lấy từ đây, không bao giờ từ bên ngoài. */
 const TABLES = { dai_loan: { files: "tw_files", links: "tw_order_files", orders: "orders" }, chau_au: { files: "eu_files", links: "eu_order_files", orders: "eu_orders" } };
-const DAY = 86400e3, MAX_WAITING = 40, KEEP_DAYS = 60;
+const DAY = 86400e3, MAX_WAITING = 40, KEEP_DAYS = 60, MAX_PER_ORDER = 20;
 const NOT_JOB = "Không thấy đơn hàng nào trong nội dung này.", PAPER = "Đây là giấy tờ cá nhân, không phải thông báo tuyển dụng. Web đã xóa, không giữ lại.";
 const nothing = note => ({ status: "none", note, items: [] });
 const cleanName = name => String(name || "").replace(/[\u0000-\u001f\\/:*?"<>|]+/g, " ").trim().slice(-160), shaOf = buf => crypto.createHash("sha256").update(buf).digest("hex");
 const line = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
 class FileIntake {
-  constructor({ db, audit, settings, users, orders, reader, dir, side, now = Date.now, log = () => {} }) {
+  constructor({ db, audit, settings, users, orders, reader, dir, side, pics, now = Date.now, log = () => {} }) {
     Object.assign(this, { db, audit, settings, users, orders, reader, dir, side, now, log, T: TABLES[side] }); this.queue = []; this.working = null; this.closed = false; this.again = new Map();
-    db.run(`UPDATE ${this.T.files} SET status='waiting' WHERE status='reading'`); // web tắt giữa chừng thì đọc lại
+    this.guest = orders.guest = new GuestFiles({ db, files: this, reader, settings, log, pics });
+    // Web tắt giữa chừng thì đọc lại. Tệp từ nhóm Zalo thì lần quét sau tải lại, bản dở này để dọn.
+    db.run(`UPDATE ${this.T.files} SET status=CASE source WHEN 'zalo' THEN 'none' ELSE 'waiting' END WHERE status='reading' OR (status='waiting' AND source='zalo')`);
   }
   /** Gọi khi web đã chạy: đọc nốt các tệp đang chờ. */
   resume() { for (const f of this.db.all(`SELECT id FROM ${this.T.files} WHERE status='waiting' AND source='upload' ORDER BY id`)) this.queue.push([f.id]); this._work(); }
   _iso(t = this.now()) { return new Date(t).toISOString(); }
   _path(f) { return path.join(this.dir, `${f.id}.${f.kind}`); }
   _file(id) { const f = this.db.get(`SELECT * FROM ${this.T.files} WHERE id=?`, Number(id) || 0); if (!f) throw new AppError(404, "Không tìm thấy tệp."); return f; }
-  _set(id, row) { this.db.update(this.T.files, { ...row, updated_at: this._iso() }, "id=?", id); }
+  _set(id, row) { this.db.update(this.T.files, { ...row, ...(row.status === "waiting" ? { guest_json: "" } : {}), updated_at: this._iso() }, "id=?", id); } // đọc lại tệp thì soi lại từ đầu
   /** Lớp con viết. from: { source, source_name, source_officer, officer_id... }. Trả về { status: "done" | "none", note, items: [{ result, order_id, code, title, reason }] }. */
   read() { throw new Error("Chưa viết read()"); }
 
@@ -59,10 +63,51 @@ class FileIntake {
   }
   _drop(f) { this._erase(f); this._set(f.id, { on_disk: 0 }); }
   /** Xóa tệp gốc và mọi bản làm từ nó. */
-  _erase(f) { fs.rmSync(this._path(f), { force: true }); }
-  /** Lớp con dùng nếu cần: chữ vừa đọc được của một tệp, và lúc tệp đã gắn vào đơn. */
-  _seen() {}
-  _linked() {}
+  _erase(f) { fs.rmSync(this._path(f), { force: true }); this.guest.wipe(f.id); }
+
+  // ---------- Tệp đính kèm của đơn: cán bộ thêm bao nhiêu ảnh cũng được, khách xem bản ảnh làm riêng ----------
+  _names(orderId) { return this.db.all(`SELECT f.*, l.result AS link FROM ${this.T.files} f JOIN ${this.T.links} l ON l.file_id=f.id WHERE l.order_id=? ORDER BY f.id`, orderId); }
+  /** Tệp của đơn, kèm tình trạng với khách. Chưa có bản cho khách thì bắt đầu làm. */
+  filesOf(orderId) { this.guest.ensure(orderId); const v = this.guest.views(orderId); return this._names(orderId).map(f => ({ id: f.id, name: f.name, kind: f.kind, size: f.size, on_disk: !!f.on_disk, source: f.source, guest: v.get(f.id) })); }
+  /** Số tệp của nhiều đơn: Map số đơn -> số tệp. */
+  countOf(ids) { return ids.length ? new Map(this.db.all(`SELECT order_id, COUNT(*) AS n FROM ${this.T.links} l JOIN ${this.T.files} f ON f.id=l.file_id WHERE f.on_disk=1 AND order_id IN (${ids.map(() => "?").join(",")}) GROUP BY order_id`, ...ids).map(r => [r.order_id, r.n])) : new Map(); }
+  _editable(actor, orderId) { const o = this.orders.byId(orderId); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); this.orders.assertCanEdit(actor, o); return o; }
+  /** show: true cho khách xem, false không cho xem, null để web tự quyết. */
+  showFile(actor, orderId, fileId, show) {
+    const o = this._editable(actor, orderId), f = this._file(fileId), was = this.guest.views(o.id).get(f.id); if (!was) throw new AppError(404, "Tệp này không thuộc đơn."); if (![true, false, null].includes(show)) throw new AppError(400, "Lựa chọn không hợp lệ.");
+    if (show && was.state === "khong") throw new AppError(409, was.note || "Tệp này khách không xem được."); this.guest.choose(o.id, f.id, show);
+    this.orders.note(actor, show === false ? "Không cho khách xem tệp" : show ? "Cho khách xem tệp" : "Để web tự chọn tệp cho khách xem", o, f.name); return { files: this.filesOf(o.id) };
+  }
+  /** Đính kèm thêm ảnh, PDF vào một đơn đã có. Không đọc ra đơn mới, chỉ soi rồi cho khách xem. */
+  attach(actor, orderId, buf, name) {
+    const o = this._editable(actor, orderId); if (!Buffer.isBuffer(buf) || !buf.length) throw new AppError(400, "Tệp trống."); if (buf.length > MAX_BYTES) throw new AppError(413, `Tệp quá lớn, tối đa ${MAX_BYTES / 1e6} MB.`);
+    const clean = cleanName(name), T = this.T; if (!SHOWS.includes(kindOf(buf, clean))) throw new AppError(400, "Chỉ đính kèm được ảnh hoặc PDF. Tệp Word, Excel thì lưu thành PDF rồi đính kèm."); if (this._names(o.id).length >= MAX_PER_ORDER) throw new AppError(409, `Đơn này đã có ${MAX_PER_ORDER} tệp. Hãy bỏ bớt tệp cũ.`);
+    const old = this.db.get(`SELECT * FROM ${T.files} WHERE sha=? AND on_disk=1 AND status IN ('done','none') ORDER BY id DESC LIMIT 1`, shaOf(buf)), f = old || this._store(buf, { name: clean, source: "upload", status: "done", user_id: actor.id, created_by: actor.name });
+    this.db.tx(() => { if (old && old.status === "none") this._set(old.id, { status: "done", note: "" }); this.db.run(`INSERT OR IGNORE INTO ${T.links} (file_id,order_id,result) VALUES (?,?,'pending')`, f.id, o.id); this.orders.note(actor, "Đính kèm tệp vào đơn", o, f.name); }); return { files: this.filesOf(o.id) };
+  }
+  /** Bỏ tệp khỏi đơn. Tệp không còn đơn nào dùng thì xóa hẳn. */
+  detach(actor, orderId, fileId) {
+    const o = this._editable(actor, orderId), f = this._file(fileId), T = this.T; if (!this.db.run(`DELETE FROM ${T.links} WHERE order_id=? AND file_id=?`, o.id, f.id).changes) throw new AppError(404, "Tệp này không thuộc đơn.");
+    if (!this.db.get(`SELECT 1 AS x FROM ${T.links} WHERE file_id=?`, f.id)) { this._erase(f); this.db.run(`DELETE FROM ${T.files} WHERE id=?`, f.id); } this.orders.note(actor, "Bỏ tệp khỏi đơn", o, f.name); return { files: this.filesOf(o.id) };
+  }
+  /** Tệp hóa ra là hộ chiếu, căn cước: xóa ngay, gỡ khỏi đơn. */
+  dropPaper(f) { this.db.tx(() => { this.db.run(`DELETE FROM ${this.T.links} WHERE file_id=?`, f.id); this._drop(f); this._set(f.id, { status: "none", note: PAPER }); }); }
+
+  // ---------- Ảnh, tệp gửi trong nhóm Zalo ----------
+  /** Tải các tệp trong mấy tin này về kho. fail: câu báo lỗi; lost: tin nào tải hỏng vì mạng, lần sau nên thử lại. */
+  async pull(zalo, g, links) {
+    const files = [], fail = [], lost = [];
+    for (const x of links) {
+      try { if (x.file_size > MAX_BYTES) throw Object.assign(new Error("Tệp quá lớn"), { code: "TOO_BIG" }); files.push(this._store(await zalo.download(x.file_url, MAX_BYTES), { name: x.file_name, source: "zalo", group_id: g.id, sender_name: x.sender_name, posted_at: this._iso(x.ts), created_by: "Quét Zalo" })); }
+      catch (err) { if (this.closed) return null; if (!err.status) this.log(`Tải tệp trong nhóm ${g.name} lỗi:`, err.message); fail.push(err.code === "TOO_BIG" ? `Tệp lớn hơn ${MAX_BYTES / 1e6} MB nên không tải.` : err.status ? err.message : "Không tải được tệp từ Zalo. Mở Zalo tải tệp về rồi kéo thả vào trang Lấy đơn, phần Ảnh, tệp."); if (err.code !== "TOO_BIG" && !err.status) lost.push(x); }
+    }
+    return this.closed ? null : { files, fail, lost };
+  }
+  /** Chữ trong ảnh có phải chính là đơn này không: ảnh chụp lại tin chữ, hay ảnh nhà máy có vài chữ. Ảnh nhiều đơn, hoặc rõ là đơn khác, thì không. */
+  _about(text, order, ocr) {
+    if (personalPaper(text)) return false; const list = this.parts(text, { ocr, refTs: this.now() }); if (list.length !== 1) return !list.length;
+    const { score, apart } = this.orders.likeness(list[0].values, order); return score >= 50 || (!score && !apart);
+  }
 
   /** Nhận tệp rồi trả lời ngay, việc đọc chạy nền: đọc một ảnh mất vài giây tới vài chục giây. hold: chờ các trang còn lại của cùng một thông báo. */
   upload(actor, buf, name, { hold = false, ...meta } = {}) {
@@ -93,19 +138,24 @@ class FileIntake {
     const texts = [], notes = []; let ocr = false, failed = "";
     for (const f of files) {
       this._set(f.id, { status: "reading" });
-      try { const r = await this.reader.read(fs.readFileSync(this._path(f)), f.name); if (this.closed) return null; if (r.text) texts.push(r.text); if (r.ocr) ocr = true; if (r.note) notes.push(r.note); this._set(f.id, { ocr: r.ocr ? 1 : 0 }); this._seen(f, r.text); }
+      try { const r = await this.reader.read(fs.readFileSync(this._path(f)), f.name); if (this.closed) return null; if (r.text) texts.push(r.text); if (r.ocr) ocr = true; if (r.note) notes.push(r.note); this._set(f.id, { ocr: r.ocr ? 1 : 0 }); this.guest.seen(f, r.text); }
       catch (err) { if (this.closed) return null; if (!(err instanceof AppError)) this.log(`Đọc tệp #${f.id} lỗi:`, err.message); failed = err.code === "ENOENT" ? "Tệp không còn trên máy giữ web." : err instanceof AppError ? err.message : "Không đọc được tệp này."; this._set(f.id, { status: "error", note: failed }); }
     }
     const good = files.filter(f => this._file(f.id).status === "reading"), text = texts.join("\f"), open = r => r.status === "none" && !r.final; let r = nothing("");
     this.db.tx(() => {
-      if (text) r = this.read(actor, text, from, { ocr });
+      const near = from.near ? this.orders.byId(from.near) : null, join = () => ({ status: "done", note: "", joined: true, items: [{ result: "pending", order_id: near.id, code: near.code, title: near.title, reason: "" }] });
+      if (near && text && this._about(text, near, ocr)) r = join(); else if (text) r = this.read(actor, text, from, { ocr });
       if (open(r) && caption) { const c = this.read(actor, caption, from); if (c.status === "done") r = c; }
+      // Ảnh không có đơn riêng mà gửi sát một tin tuyển dụng của cùng người đó: là ảnh kèm theo đơn.
+      if (near && open(r)) r = join();
       if (open(r) && notes.length) r.note = notes[0];
       for (const f of good) { this._set(f.id, { status: r.status, note: [r.note, r.status === "done" ? notes[0] : ""].filter(Boolean).join(" ") }); this.db.run(`DELETE FROM ${this.T.links} WHERE file_id=?`, f.id); for (const i of r.items) this.db.run(`INSERT OR IGNORE INTO ${this.T.links} (file_id,order_id,result) VALUES (?,?,?)`, f.id, i.order_id, i.result); }
+      if (r.joined) this.orders.note(null, "Đính ảnh trong nhóm Zalo vào đơn", near, `${good.length} tệp`);
+      if (r.joined) for (const f of good) if (this.db.get(`SELECT 1 AS x FROM ${this.T.links} l JOIN ${this.T.files} x ON x.id=l.file_id WHERE l.order_id=? AND x.sha=? AND x.id<?`, near.id, f.sha, f.id)) { this.db.run(`DELETE FROM ${this.T.links} WHERE file_id=?`, f.id); this._drop(f); this._set(f.id, { status: "none" }); } // ảnh này đơn đã có rồi
     });
     // Tệp tải lên mà không ra đơn thì giữ lại để người nạp xem và đọc lại, trừ giấy tờ cá nhân. Tệp trong nhóm Zalo thì xóa ngay.
     if (r.status === "none") for (const f of good) if (r.note === PAPER || f.source === "zalo") this._drop(f);
-    this._linked(r.items.map(i => i.order_id)); if (failed && !good.length) return { status: "error", note: failed, items: [] }; return r;
+    for (const id of new Set(r.items.map(i => i.order_id))) this.guest.ensure(id); if (failed && !good.length) return { status: "error", note: failed, items: [] }; return r;
   }
 
   /** Lớp con viết: tách chữ thành từng đơn và đọc vào các ô, không tạo đơn. Trả về [{ raw, values }]. */
@@ -116,7 +166,7 @@ class FileIntake {
    */
   reread(id) {
     const o = this.orders.byId(id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); const old = this.again.get(o.id); if (old && old.status === "reading") return this.rereadView(o.id);
-    const files = this.filesOf(o.id).filter(f => f.on_disk).map(f => this._file(f.id)); if (!files.length && !o.raw_text) throw new AppError(409, "Đơn này nhập tay, không có tệp hay tin gốc để đọc lại.");
+    const files = this._names(o.id).filter(f => f.on_disk); if (!files.length && !o.raw_text) throw new AppError(409, "Đơn này nhập tay, không có tệp hay tin gốc để đọc lại.");
     const job = { status: "reading", at: this.now(), from: files.length ? "file" : "text" }; this.again.set(o.id, job); for (const [k, j] of this.again) if (j.status !== "reading" && this.now() - j.at > 10 * 60e3) this.again.delete(k);
     job.done = this._reread(o, files).then(r => Object.assign(job, { status: "done", ...r }), err => { if (!(err instanceof AppError)) this.log(`Đọc lại đơn #${o.id} lỗi:`, err.message); Object.assign(job, { status: "error", note: err instanceof AppError ? err.message : "Không đọc lại được. Hãy thử lại sau." }); }); return this.rereadView(o.id);
   }
@@ -141,7 +191,6 @@ class FileIntake {
     return { total, page, size, waiting: this._waiting(), pending: this.orders.counts().pending, files: this.db.all(`SELECT * FROM ${T} WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, size, (page - 1) * size).map(f => this.fileView(f)) };
   }
   _waiting() { return this.db.get(`SELECT COUNT(*) AS n FROM ${this.T.files} WHERE status IN ('waiting','reading') AND source='upload'`).n; }
-  filesOf(orderId) { return this.db.all(`SELECT f.* FROM ${this.T.files} f JOIN ${this.T.links} l ON l.file_id=f.id WHERE l.order_id=? ORDER BY f.id`, orderId).map(f => ({ id: f.id, name: f.name, kind: f.kind, size: f.size, on_disk: !!f.on_disk })); }
   content(id) { const f = this._file(id); try { return { file: f, data: fs.readFileSync(this._path(f)) }; } catch { throw new AppError(404, "Tệp gốc không còn trên máy giữ web."); } }
   /** Xem tệp gốc ngay trong trang quản trị: tệp Word, Excel thành chữ và bảng, PDF thành ảnh từng trang. */
   async view(id) { const { file: f, data } = this.content(id); return { file: { id: f.id, name: f.name, kind: f.kind, size: f.size }, ...await viewOf(this.reader, data, f.kind) }; }
@@ -157,7 +206,7 @@ class FileIntake {
     for (const name of fs.existsSync(this.dir) ? fs.readdirSync(this.dir) : []) if (!this.db.get(`SELECT 1 AS x FROM ${T.files} WHERE id=?`, parseInt(name, 10) || 0)) fs.rmSync(path.join(this.dir, name), { force: true });
     return n;
   }
-  async stop() { this.closed = true; this.queue = []; await this.reader.stop(); await Promise.allSettled([this.working, ...[...this.again.values()].map(j => j.done)].filter(Boolean)); }
+  async stop() { this.closed = this.guest.closed = true; this.queue = []; await this.reader.stop(); await this.guest.stop(); await Promise.allSettled([this.working, ...[...this.again.values()].map(j => j.done)].filter(Boolean)); }
 }
 
 /** Những ô đọc ra được, để điền lại vào màn hình sửa đơn. Ô không thấy trong tin thì bỏ qua, số ngoài khoảng hợp lý cũng bỏ. */

@@ -48,7 +48,7 @@ function showNotice(title, text, retry) {
   $("site-notice").classList.remove("hidden");
 }
 let toastTimer = null;
-function showToast(msg) { const el = $("toast"); el.textContent = msg; el.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add("hidden"), 3000); }
+function showToast(msg, ms = 3000) { const el = $("toast"); el.textContent = msg; el.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add("hidden"), ms); }
 
 // ===== Chữ trong đơn =====
 /** Tin tuyển dụng không ghi thì nói thẳng là đang cập nhật, không đoán. */
@@ -271,7 +271,7 @@ function drawMine() {
   $("view-toi").innerHTML = `<h1>Của tôi</h1><div class="toi-the">${hasMe() ? "" : "<p>Nhập một lần, web nhớ để lần sau mở ra là thấy đơn hợp với anh/chị.</p>"}<div id="toi-the-dong"></div></div>
     <h2>Đơn đã lưu</h2>${list.length ? `<div class="ds-gon">${list.map(o => (o.title ? `<div class="luu-dong${o.status === "closed" ? " dong" : ""}">${miniRow(o)}${o.status === "closed" ? tag(o) : ""}${saveBtn(o)}</div>` : `<div class="luu-dong dong"><p><b>${esc(o.t)}</b><small>${esc(o.p)}. Đơn không còn trên web.</small></p><button type="button" class="tim-nut chon" aria-label="Bỏ lưu" onclick="toggleSave(${o.id})">${icon("f-tim2", 23)}</button></div>`)).join("")}</div>` : `<p class="trong-nho">Chưa lưu đơn nào. Bấm hình trái tim ở đơn ưng ý, đơn sẽ nằm ở đây để so và hỏi sau.</p><button type="button" class="btn btn-brand" onclick="switchView('tim')">Tìm việc</button>`}
     ${seen.length ? `<h2>Vừa xem</h2><div class="ds-gon">${seen.map(o => `<div class="luu-dong">${miniRow(o)}${saveBtn(o)}</div>`).join("")}</div>` : ""}
-    <section id="install-card" class="cai hidden"><img src="/hai-ben/app-192.png" width="52" height="52" alt=""><div><strong>Cài app ${esc(document.querySelector(".brand-name").textContent)}</strong><span>Mở nhanh từ màn hình điện thoại.</span></div><button type="button" class="btn btn-brand" onclick="installApp()">Cài app</button></section>
+    <section class="cai cai-moi hidden"><img src="/hai-ben/app-192.png" width="52" height="52" alt=""><div><strong>Cài app ${TWApp.name}</strong><span>Mở nhanh từ màn hình điện thoại.</span></div><button type="button" class="btn btn-brand" onclick="installApp()">Cài app</button></section>
     <p class="nho-chu">Đơn đã lưu, đơn vừa xem và thông tin của anh/chị chỉ nằm trên máy này. ${SAVED.length || SEEN.length || hasMe() ? '<button type="button" class="link-btn" onclick="forget()">Xóa hết khỏi máy</button>' : ""}</p>`;
   drawMeLine(); $("toi-the-dong").innerHTML = $("toi-dong").innerHTML; showInstall();
 }
@@ -279,7 +279,7 @@ function forget() { ME = {}; SAVED = []; SEEN = []; for (const k of ["hb_toi", B
 
 // ===== Các tấm mở chồng lên trang. Nút Quay lại của máy đóng tấm trên cùng, không thoát app. =====
 const OPEN = [];
-const CLOSERS = { detail: () => closeDetail(), "voice-sheet": () => closeVoice() };
+const CLOSERS = { detail: () => closeDetail(), "voice-sheet": () => closeVoice(), "anh-xem": () => closePic() };
 const isOpen = id => OPEN.includes(id);
 let LAST_FOCUS = null;
 function show(id) {
@@ -655,12 +655,15 @@ function drawOfficers() {
 }
 
 // ===== Cài app trên điện thoại =====
-const showInstall = () => { const c = $("install-card"); if (c) c.classList.toggle("hidden", !TWApp.phone() || TWApp.installed() || TWApp.done); };
+// Lời mời nằm cố định ở thanh dưới và cuối trang Của tôi, không tự bật lên. Máy tính, app đã cài hoặc khách đã bấm ẩn thì không hiện.
+const showInstall = () => { const off = !TWApp.phone() || TWApp.installed() || TWApp.done; document.querySelectorAll(".cai-moi").forEach(e => e.classList.toggle("hidden", off)); };
 async function installApp() {
   const r = await TWApp.install(); if (r === "thoi") return;
   if (r === "xong") return showToast("Đang cài. Mở app từ màn hình điện thoại.");
-  $("call-title").textContent = "Cài app trên điện thoại"; $("call-modal-body").innerHTML = r; show("call-modal");
+  $("call-title").textContent = `Cài app ${TWApp.name}`; $("call-modal-body").innerHTML = `<p>Miễn phí, không phải vào App Store hay CH Play.</p>${r}<button type="button" class="link-btn" onclick="hideInstall()">Đã cài rồi, ẩn mục Cài app</button>`; show("call-modal");
 }
+function hideInstall() { TWApp.hide(); hide("call-modal"); }
+showInstall();
 TWApp.onChange(showInstall);
 // Đang xem đơn, đang hỏi trợ lý hay đang lọc thì app không tự tải lại, chỉ hiện thanh mời cập nhật (install.js).
 TWApp.busy = () => OPEN.length > 0 || CHAT_HISTORY.length > 0 || active().some(x => x[2] !== "lens");

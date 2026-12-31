@@ -1,12 +1,12 @@
 /**
- * Trang Lấy đơn, dùng chung cho hai bên: quét nhóm Zalo, nạp ảnh và tệp, dán tin. Nạp sau don-hang.js.
+ * Trang Lấy đơn, dùng chung cho hai bên: nhóm Zalo (nhom-zalo.js), nạp ảnh và tệp, dán tin, tin và ảnh vừa được chia sẻ từ Zalo sang app. Nạp sau nhom-zalo.js.
  * Trình duyệt chỉ gửi tệp và hiện kết quả. Đọc chữ, tách đơn, kiểm tra quyền đều ở máy chủ (server/scanner.js, server/file-intake.js).
  */
 window.TWNapDon = T => {
-  const { $, $$, esc, nf, when, dur, may, opt, api, toast, dialog, confirmBox, badge, act, st, S, go, DON } = T;
+  const { $, $$, esc, nf, when, may, opt, api, toast, dialog, confirmBox, badge, act, st, go, DON } = T;
   const ACCEPT = "image/*,.pdf,.doc,.docx,.xlsx,.txt,.csv", MAX_MB = 20, SIDE_PX = 2600, KIND = { png: "Ảnh", jpg: "Ảnh", webp: "Ảnh", bmp: "Ảnh", pdf: "PDF", docx: "Word", doc: "Word", xlsx: "Excel", txt: "Chữ" };
   const base = () => DON.SIDES[T.side()].api;
-  let tab = "zalo", mode = "new", local = [], seq = 0, sending = Promise.resolve(), text = ""; const given = {};
+  let tab = null, local = [], seq = 0, sending = Promise.resolve(), text = ""; const given = {};
   const size = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`), isPic = f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|heic|heif)$/i.test(f.name);
 
   // ---------- Gửi tệp ----------
@@ -49,13 +49,15 @@ window.TWNapDon = T => {
   const localRow = r => `<div class="nd"><div class="nd-h"><span class="ndk" aria-hidden="true">Tệp</span><div class="nd-n"><strong>${esc(r.name)}</strong><div class="muted">${r.state === "failed" ? st("error", "Chưa nhận") : st("running", r.state === "wait" ? "Chờ gửi" : "Đang gửi")}</div>${r.error ? `<p class="err" style="margin:4px 0 0;">${esc(r.error)}</p>` : ""}</div>${r.state === "failed" ? `<button class="btn btn-outline btn-sm" data-act="hide" data-k="${r.key}">Bỏ qua</button>` : ""}</div></div>`;
 
   // ---------- Trang ----------
-  const TABS = () => [...(may("scan.view") ? [["zalo", "Nhóm Zalo"]] : []), ["tep", "Ảnh, tệp"], ["dan", "Dán tin"]];
+  const TABS = got => [...(got ? [["chia", got.length ? `Vừa nhận (${got.length})` : "Vừa nhận"]] : []), ...(may("scan.view") ? [["zalo", "Nhóm Zalo"]] : []), ["tep", "Ảnh, tệp"], ["dan", "Dán tin"]];
   async function page(m, arg, ok) {
-    if (arg && arg.tab) tab = arg.tab; if (arg && arg.mode) mode = arg.mode; if (arg && arg.text) text = arg.text; if (!TABS().some(x => x[0] === tab)) tab = "tep"; const c = DON.SIDES[T.side()], add = may("orders.create");
+    const c = DON.SIDES[T.side()], add = may("orders.create"), have = add ? await shelf() : []; if (!ok()) return; if (arg && arg.tab) tab = arg.tab;
+    // Mục Vừa nhận chỉ có khi có gì để xem, hoặc vừa chia sẻ mà không nhận được, để nói vì sao.
+    const got = have.length || (arg && arg.tab === "chia") ? have : null, tabs = TABS(got); if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
     m.innerHTML = `<div class="head"><h1>Lấy đơn</h1>${add ? '<button class="btn btn-outline" data-act="hand">Nhập tay</button>' : ""}</div>
-      <div class="big-tabs" role="tablist">${TABS().map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-act="tab" data-t="${k}">${l}</button>`).join("")}</div><div id="nd"></div>
+      <div class="big-tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-act="tab" data-t="${k}">${l}</button>`).join("")}</div><div id="nd"></div>
       <section class="panel hidden" id="trung" aria-live="polite"></section>
-      <section class="panel" id="moi" aria-live="polite"><p class="muted" style="margin:0;">Đang tải đơn chờ duyệt...</p></section>`;
+      <section class="panel" id="moi" aria-live="polite"><p class="muted" style="margin:0;">Đang tải đơn chờ duyệt...</p></section><div id="nd2"></div>`;
     // Đơn vừa lấy về nằm ngay dưới, để lấy xong là kiểm tra và đăng luôn mà không phải sang trang khác.
     let wait = { orders: [], ids: [], total: 0 }, pane = {}; const known = new Map();
     const twins = T.SO.box($("#trung"), ok, () => Promise.all([list(), pane.refresh && pane.refresh()])), pend = () => Promise.all([list(), twins.load()]);
@@ -64,8 +66,8 @@ window.TWNapDon = T => {
       $("#moi").innerHTML = `<div class="head"><h2>Đơn chờ duyệt${r.total ? ` (${nf(r.total)})` : ""}</h2>${r.total ? `<div class="row"><button class="btn btn-outline btn-sm" data-act="all">Xem tất cả</button><button class="btn btn-brand btn-sm" data-act="queue">Duyệt lần lượt</button></div>` : ""}</div>${DON.rows(r.orders) || '<p class="muted" style="margin:0;">Không còn đơn nào chờ duyệt. Lấy đơn mới ở khung trên.</p>'}`;
     };
     const refresh = async () => { await Promise.all([pend(), pane.refresh && pane.refresh()]); };
-    const acts = { ...DON.rowActs(() => ({ orders: [...known.values()], ids: wait.ids, queue: true }), refresh), tab: d => go(c.intake, { tab: d.t }), hand: () => DON.create({}, { done: refresh }), all: () => go(c.page, { ...DON.NO_FILTER, status: "pending" }), queue: () => DON.open(wait.ids[0], { ids: wait.ids, queue: true, done: refresh }), ...twins.acts };
-    act(m, acts); pane = { zalo: zaloTab, tep: fileTab, dan: pasteTab }[tab]($("#nd"), m, { ok, add, c, known, pend, refresh, acts });
+    const acts = { ...DON.rowActs(() => ({ orders: [...known.values()], ids: wait.ids, queue: true }), refresh), tab: d => go(c.intake, { tab: d.t }), hand: () => DON.create({}, { done: refresh }), all: () => go(c.page, { ...DON.NO_FILTER, status: "pending" }), queue: () => DON.open(wait.ids[0], { ids: wait.ids, queue: true, done: refresh }), ...twins.acts, ins: T.installActs.ins };
+    act(m, acts); const X = { ok, add, c, known, pend, refresh, acts }; pane = tab === "zalo" ? T.NZ.tab($("#nd"), $("#nd2"), X, arg || {}) : { tep: fileTab, dan: pasteTab, chia: shareTab }[tab]($("#nd"), X, got);
     await Promise.all([pend(), pane.ready]);
   }
 
@@ -79,7 +81,7 @@ window.TWNapDon = T => {
   const NO_ADD = '<div class="warn"><span>Tài khoản của anh/chị chỉ xem được, không nạp được đơn.</span></div>';
 
   // ---------- Ảnh, tệp ----------
-  function fileTab(el, m, X) {
+  function fileTab(el, X) {
     const { ok, add, c } = X, touch = !matchMedia("(hover: hover)").matches; let pg = 1, last = "", t = null, data = { files: [], total: 0, size: 10, waiting: 0 }, pending = null; const later = ms => { clearTimeout(t); if (ok()) t = setTimeout(load, ms); };
     el.innerHTML = `${add ? `<div class="panel"><div class="tha" id="tha"><strong>${touch ? "Chọn ảnh, PDF, Word, Excel có đơn hàng" : "Kéo thả ảnh, PDF, Word, Excel vào đây"}</strong><label class="btn btn-brand big" for="tep">Chọn ảnh hoặc tệp</label><input type="file" id="tep" class="an" multiple accept="${ACCEPT}"><p class="muted">Web đọc chữ trong tệp rồi tách từng đơn, để ở Chờ duyệt cho anh/chị kiểm tra. Tối đa ${MAX_MB} MB một tệp.${touch ? "" : " Chép ảnh rồi bấm Ctrl+V cũng được."}</p></div>
         <label class="check"><input type="checkbox" id="gop"> <span>Các ảnh chọn cùng lúc là nhiều trang của <strong>một</strong> thông báo</span></label>${giveBox()}</div>` : NO_ADD}<div class="panel hidden" id="dsb"><h2>Tệp đã nạp</h2><div id="ds" aria-live="polite"></div></div>`; keepGiven(el);
@@ -105,7 +107,7 @@ window.TWNapDon = T => {
   }
 
   // ---------- Dán tin ----------
-  function pasteTab(el, m, X) {
+  function pasteTab(el, X) {
     const { add, c } = X, clip = !!(navigator.clipboard && navigator.clipboard.readText); if (!add) { el.innerHTML = NO_ADD; return {}; }
     el.innerHTML = `<div class="panel">${clip ? '<button class="btn btn-zalo big" data-act="clip">Dán tin vừa sao chép từ Zalo</button>' : ""}<div class="f" style="margin:12px 0;"><label for="dan">Tin tuyển dụng</label><textarea class="textarea" id="dan" rows="8" maxlength="100000" placeholder="Trong Zalo: nhấn giữ tin, chọn Sao chép, rồi dán vào đây. Một lần dán nhiều đơn cũng được."></textarea></div>${giveBox()}<div class="row" style="margin-top:14px;"><button class="btn btn-brand big" data-act="read">Đọc tin</button></div><div id="kq" role="status"></div></div>`; keepGiven(el);
     const ta = $("#dan"); ta.value = text; ta.oninput = () => { text = ta.value; };
@@ -120,95 +122,72 @@ window.TWNapDon = T => {
     return {};
   }
 
-  // ---------- Nhóm Zalo ----------
-  const COLS = [["found", "Quét được", ""], ["published", "Đã đăng", "published"], ["duplicate", "Trùng", "duplicate"], ["pending", "Chờ duyệt", "pending"], ["expired", "Hết hạn", "expired"], ["error", "Lỗi", "error"]];
-  function scanTable(v) {
-    const num = (n, g, r) => (n ? `<button class="link" data-act="items" data-scan="${v.id}" data-group="${esc(g)}" data-result="${r}">${nf(n)}</button>` : "0");
-    const line = (g, id) => `<td class="n" data-l="Tin đã đọc">${nf(g.messages)}</td>${COLS.map(([k, l, r]) => `<td class="n" data-l="${l}">${num(g[k], id, r)}</td>`).join("")}`;
-    return `<div class="tablewrap"><table class="t stack"><thead><tr><th>Nhóm</th><th class="n">Tin đã đọc</th>${COLS.map(c => `<th class="n">${c[1]}</th>`).join("")}<th>Trạng thái</th></tr></thead><tbody>${v.groups.map(g => `<tr><td class="name"><strong>${esc(g.name)}</strong>${g.note ? `<div class="muted">${esc(g.note)}</div>` : ""}${g.images ? `<div class="muted">${g.images} ảnh không có chữ. Lưu ảnh về rồi nạp ở mục Ảnh, tệp</div>` : ""}</td>${line(g, g.group_id)}<td data-l="Trạng thái">${st(g.status)}</td></tr>`).join("")}<tr class="sum"><td class="name">TỔNG ${v.groups.length} nhóm</td>${line(v.total, "")}<td></td></tr></tbody></table></div>`;
+  // ---------- Tin, ảnh vừa chia sẻ từ Zalo sang app (Android) ----------
+  // sw.js giữ những gì vừa nhận ngay trên điện thoại này. Người dùng xem, bấm Lấy đơn thì mới gửi lên web; gửi xong thì xóa khỏi máy, để quá một ngày cũng xóa.
+  const BOX = "tin-chia-se", HOLD = 24 * 3600e3, going = new Set(), pinnable = f => isPic(f) || /\.pdf$/i.test(f.name);
+  async function shelf() {
+    const home = new URL("./chia-se/", location.href).pathname, out = [];
+    try {
+      const box = await caches.open(BOX);
+      for (const q of await box.keys()) {
+        const path = new URL(q.url).pathname; if (!path.startsWith(home) || going.has(q.url)) continue; const [at, n] = path.slice(home.length).split("-").map(Number); if (!(Date.now() - at < HOLD)) { await box.delete(q); continue; }
+        const r = await box.match(q), name = r.headers.get("X-Ten"); out.push(name === null ? { key: q.url, at, n, text: await r.text() } : { key: q.url, at, n, file: new File([await r.blob()], decodeURIComponent(name), { type: r.headers.get("Content-Type") || "" }) });
+      }
+    } catch { /* máy chặn lưu thì coi như chưa nhận gì */ }
+    return out.sort((a, b) => a.at - b.at || a.n - b.n);
   }
-  const RES = { published: "Đã đăng", duplicate: "Trùng, không đăng", pending: "Chờ duyệt", expired: "Hết hạn, không đăng", error: "Lỗi" };
-  async function showItems({ scan, group, result }, p = 1) {
-    const r = await api("GET", `/admin/scans/${scan}/items?group=${encodeURIComponent(group)}&result=${result}&page=${p}`), more = r.total > r.page * r.size;
-    const d = dialog({ title: `${result ? RES[result] : "Tất cả đơn quét được"} (${nf(r.total)})`, body: r.items.map(i => `<div class="qi"><div class="row">${st(i.result, RES[i.result])}<span class="muted">${esc(i.group_name)} • ${esc(i.sender_name)} • ${when(i.msg_ts)}</span></div><strong>${esc(i.title)}</strong>${i.reason ? `<div class="muted">${esc(i.reason)}</div>` : ""}<div class="row">${i.order_id ? `<button type="button" class="btn btn-outline btn-sm" data-open="${i.order_id}">Mở đơn ${esc(i.order_code)}</button>` : ""}${i.duplicate_of ? `<button type="button" class="btn btn-outline btn-sm" data-so="i${i.id}">So với đơn ${esc(i.dup_code)}</button><button type="button" class="btn btn-outline btn-sm" data-open="${i.duplicate_of}">Mở đơn ${esc(i.dup_code)}</button>` : ""}</div><details><summary class="muted">Tin gốc</summary><pre class="raw">${esc(i.excerpt)}</pre></details></div>`).join("") || "Không có đơn nào.",
-      foot: more || p > 1 ? `${p > 1 ? '<button type="button" class="btn btn-outline" data-pg="-1">Trang trước</button>' : ""}${more ? '<button type="button" class="btn btn-outline" data-pg="1">Trang sau</button>' : ""}` : "" });
-    $("form", d).onclick = e => { const o = e.target.closest("[data-open]"), g = e.target.closest("[data-pg]"), c = e.target.closest("[data-so]"); if (c) T.SO.open(c.dataset.so, () => T.go(T.page())).catch(err => toast(err.message)); if (o) { d.close(); DON.open(o.dataset.open).catch(err => toast(err.message)); } if (g) showItems({ scan, group, result }, p + Number(g.dataset.pg)); };
+  const drop = async list => { try { const box = await caches.open(BOX); await Promise.all(list.map(x => box.delete(x.key))); } catch { /* máy chặn lưu */ } };
+  /** Ảnh nhỏ để xem lại. Trang quản trị chỉ cho hiện ảnh dạng data: nên thu nhỏ trước, không thì vài chục ảnh gốc làm máy chậm. */
+  async function thumb(f) {
+    if (!isPic(f)) return ""; try { const b = await createImageBitmap(f, { imageOrientation: "from-image" }), k = Math.min(1, 260 / Math.max(b.width, b.height)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k)); c.getContext("2d").drawImage(b, 0, 0, c.width, c.height); b.close(); return c.toDataURL("image/jpeg", 0.8); } catch { return ""; }
   }
-  const WHAT = { pending: ["pending", "Đơn mới"], duplicate: ["closed", "Đã có"], none: ["closed", "Không có đơn"], error: ["error", "Lỗi"] }, KW = { text: "Tin chữ", image: "Ảnh", file: "Tệp" }, EU_COLS = [["messages", "Tin"], ["files", "Ảnh, tệp"], ["orders", "Đơn mới"], ["duplicate", "Đã có"], ["error", "Lỗi"]];
-  /** Hai bên quét bằng hai bộ máy khác nhau (bên Châu Âu đọc cả ảnh, tệp trong nhóm). Chỗ khác nhau gom hết vào đây. */
-  const SCAN = {
-    dai_loan: {
-      windows: () => Object.entries(T.meta().windows), running: async () => (await api("GET", "/admin/scans/current")).scan, list: async () => (await api("GET", "/admin/scans?size=10")).scans, view: id => api("GET", `/admin/scans/${id}`), table: scanTable, about: "Đọc tin chữ trong các nhóm đang dùng.",
-      line: t => `${nf(t.found)} đơn: ${nf(t.pending)} chờ duyệt, ${nf(t.published)} tự đăng, ${nf(t.duplicate)} đã có${t.expired ? `, ${nf(t.expired)} hết hạn` : ""}${t.error ? `, ${nf(t.error)} lỗi` : ""}`,
-      live: v => { const p = v.progress; return { title: `Đang quét nhóm ${p.group_index}/${p.group_total}: ${p.group_name}`, percent: p.percent, stopping: p.cancelling, text: `${p.percent}% • đã chạy ${dur(p.elapsed_ms)}${p.eta_ms === null ? "" : ` • còn khoảng ${dur(p.eta_ms)}`} • ${p.phase === "fetch" ? `đang tải tin từ Zalo (${nf(p.fetched)} tin)` : `đang đọc tin ${nf(p.processed)}/${nf(p.to_process)}`}` }; }
-    },
-    chau_au: {
-      windows: () => [["new", "Từ lần quét trước"], ["24h", "24 giờ qua"], ["7d", "7 ngày qua"], ["30d", "30 ngày qua"]], view: id => api("GET", `/admin/eu/scans/${id}`), list: async () => (await api("GET", "/admin/eu/scans")).scans, about: "Đọc tin chữ, ảnh, PDF, Word, Excel trong nhóm. Ảnh hộ chiếu, căn cước và ảnh không có đơn thì web xóa ngay.",
-      running: async () => { const r = await api("GET", "/admin/eu/scans"); if (!r.live) return null; const v = await api("GET", `/admin/eu/scans/${r.live}`); return v.status === "running" ? v : null; },
-      line: t => `${nf(t.messages)} tin, trong đó ${nf(t.files)} ảnh và tệp: ${nf(t.orders)} đơn chờ duyệt, ${nf(t.duplicate)} đã có${t.error ? `, ${nf(t.error)} lỗi` : ""}`,
-      table: v => `<div class="tablewrap"><table class="t stack"><thead><tr><th>Nhóm</th>${EU_COLS.map(x => `<th class="n">${x[1]}</th>`).join("")}</tr></thead><tbody>${v.groups.map(g => `<tr><td class="name"><strong>${esc(g.name)}</strong>${g.note ? `<div class="muted">${esc(g.note)}</div>` : ""}</td>${EU_COLS.map(([k, l]) => `<td class="n" data-l="${l}">${nf(g[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${(v.items || []).map(i => `<div class="qi"><div class="row">${st(...WHAT[i.result])}${i.order_id ? `<button class="link" data-act="open" data-id="${i.order_id}">${esc(i.code)} – ${esc(i.title)}</button>` : `<strong>${esc(i.title || KW[i.kind])}</strong>`}</div><div class="muted">${esc(KW[i.kind])} • ${esc(i.group)}${i.sender ? ` • ${esc(i.sender)}` : ""} • ${when(i.at)}${i.reason ? `<br>${esc(i.reason)}` : ""}</div></div>`).join("")}`,
-      live: v => { const p = v.progress; return { title: `${p && p.phase === "fetch" ? "Đang lấy tin" : "Đang đọc"}: ${p ? p.group : ""}`, percent: p ? p.percent : 100, text: `${p && p.phase === "read" ? `Đã đọc ${nf(p.done)}/${nf(p.todo)} tin. ` : ""}Mỗi ảnh mất vài giây tới vài chục giây. Đóng trang này web vẫn đọc tiếp.` }; }
-    }
-  };
-
-  const STEPS = who => [`Mở sẵn Zalo ${who} trên điện thoại, để màn hình sáng.`, "Chọn số ngày rồi bấm <strong>Gọi Zalo đồng bộ tin cũ</strong> ở dưới.", "Trong Zalo hiện hộp <strong>Đồng bộ tin nhắn</strong>, bấm <strong>Đồng bộ ngay</strong>.", "Web nhận tin, chờ tới khi báo đã lấy xong.", "Web tự quét đơn trong nhóm. Muốn quét lại thì chọn <strong>Tin web đã nhận</strong>, bấm <strong>Quét đơn</strong>."];
-  const AT = { calling: 0, silent: 0, sleeping: 0, relink: 1, confirm: 2, receiving: 3 };
-  function zaloTab(el, m, X) {
-    const { ok, c } = X, Q = SCAN[c.side], can = may("scan.run"), old = may("groups.manage"), touch = matchMedia("(max-width: 860px)").matches; let timer = null, watching = null, phoneT = null, shown = "", ran = false, active = [], linked = false, shared = false, who = "", zp = null; const later = ms => { clearTimeout(timer); if (ok()) timer = setTimeout(poll, ms); };
-    el.innerHTML = `<div class="panel zl" id="zl"><p class="muted" style="margin:0;">Đang xem Zalo...</p></div><div id="live"></div><div id="startbox"></div><details class="panel" id="lsu"><summary>Lịch sử quét</summary><div id="hist"></div></details>`;
-    const box = () => {
-      const days = [1, 2, 3, 7, 14];
-      $("#startbox").innerHTML = !active.length ? `<div class="panel"><h2>Chưa có nhóm nào</h2><p class="muted">Chọn nhóm Zalo có đơn hàng để web đọc.</p>${old ? '<button class="btn btn-brand" data-act="groups">Thêm nhóm Zalo</button>' : "<p>Nhờ quản lý thêm nhóm ở mục Nguồn đơn.</p>"}</div>`
-        : `<div class="panel">${old ? `<div class="hai" role="radiogroup" aria-label="Lấy tin nào">${[["new", "Tin web đã nhận", "Đăng từ lúc nối Zalo. Quét được ngay"], ["old", "Tin những ngày trước", "Phải đồng bộ từ điện thoại trước"]].map(([k, l, s]) => `<label><input type="radio" name="mode" value="${k}" ${mode === k ? "checked" : ""}><span><strong>${l}</strong><small>${s}</small></span></label>`).join("")}</div>` : ""}
-          <div data-m="new" ${mode === "new" || !old ? "" : "hidden"}><details class="nhom" id="gl"><summary>Đọc <strong id="gn">tất cả ${active.length} nhóm đang dùng</strong></summary><label class="check"><input type="checkbox" id="all" checked> <strong>Tất cả nhóm</strong></label>${active.map(x => `<label class="check"><input type="checkbox" class="g" value="${esc(x.id)}" checked> <span>${esc(x.name)} <span class="muted">${x.last_scan_at ? `quét ${when(x.last_scan_at)}` : "chưa quét lần nào"}</span></span></label>`).join("")}${old ? '<button class="link" data-act="groups">Thêm, bớt nhóm</button>' : ""}</details>
-            <div class="pdays rong" role="radiogroup" aria-label="Khoảng thời gian">${Q.windows().map(([k, l]) => `<label><input type="radio" name="win" value="${esc(k)}" ${k === "new" ? "checked" : ""}><span>${esc(l)}</span></label>`).join("")}</div>
-            ${can ? `<button class="btn btn-brand big" data-act="start" ${linked ? "" : "disabled"}>Quét đơn</button>` : ""}<p class="muted" id="est">${linked ? Q.about : "Nối Zalo ở khung trên trước đã."}</p></div>
-          ${old ? `<div data-m="old" id="phone" ${mode === "old" ? "" : "hidden"}><p class="muted">Zalo chỉ đưa tin cũ khi anh/chị đồng ý trên điện thoại đang đăng nhập ${who || "Zalo đã nối"}. Làm lần lượt:</p>
-            <ol class="buoc" id="buoc">${STEPS(who).map(x => `<li>${x}</li>`).join("")}</ol><div class="pdays" role="radiogroup" aria-label="Lấy tin của mấy ngày">${days.map(d => `<label><input type="radio" name="pd" value="${d}" ${d === 3 ? "checked" : ""}><span>${d} ngày</span></label>`).join("")}</div><button class="btn btn-brand big" data-act="phone" ${linked ? "" : "disabled"}>Gọi Zalo đồng bộ tin cũ</button><div id="pst" role="status" aria-live="polite"></div>
-            <p class="muted">Chỉ lấy tin của ${active.length} nhóm đang dùng, không lấy chat riêng.</p></div>` : ""}</div>`;
+  /** Đính lần lượt vào một đơn. Trả về những tệp chưa đính được, để còn nguyên trong mục Vừa nhận. */
+  async function pin(at, id, list, say) {
+    const bad = []; for (const [i, x] of list.entries()) { say(`Đang đính ảnh ${i + 1}/${list.length}...`); try { await api("POST", `${at}/orders/${id}/files?name=${encodeURIComponent(x.file.name)}`, await fit(x.file), { raw: true }); await drop([x]); } catch (err) { bad.push(x); toast(`${x.file.name}: ${err.message}`); } } return bad;
+  }
+  function chooseOrder(c, done) {
+    const d = dialog({ title: "Đính vào đơn nào?", body: '<input class="input" id="cd-q" type="search" placeholder="Tìm nghề, công ty, mã đơn..." aria-label="Tìm đơn"><div class="chon" id="cd-l" aria-live="polite"></div>', foot: '<button type="button" class="btn btn-outline" data-close>Thôi</button>' }), q = $("#cd-q", d), box = $("#cd-l", d); let t = null, run = 0;
+    const load = async () => { const my = ++run, r = await api("GET", `${c.api}/orders?${new URLSearchParams({ q: q.value.trim(), size: 15 })}`).catch(err => { toast(err.message); return null; }); if (!r || my !== run || !box.isConnected) return; const list = r.orders.filter(o => o.status !== "archived"); box.innerHTML = list.map(o => `<button type="button" class="cd" data-id="${o.id}"><strong>${esc(o.title)}</strong><span class="muted">${esc(o.code)} • ${esc(T.S[o.status] || o.status)}${o.n_files ? ` • ${o.n_files} ảnh, tệp` : ""}</span></button>`).join("") || '<p class="muted">Không tìm thấy đơn nào.</p>'; };
+    q.oninput = () => { clearTimeout(t); t = setTimeout(load, 300); }; box.onclick = e => { const b = e.target.closest("[data-id]"); if (b) { d.close(); done(Number(b.dataset.id)); } }; load();
+  }
+  function shareTab(el, X, got) {
+    const { c, ok } = X; if (!got.length) { el.innerHTML = `<div class="panel"><h2>Chưa nhận được gì</h2><p class="muted">Quay lại Zalo và chia sẻ lại một lần nữa.</p>${T.NZ.how()}</div>`; return {}; }
+    let items = got; const sides = T.sides(), files = () => items.filter(x => x.file), words = got.filter(x => x.text).map(x => x.text).join("\n\n");
+    el.innerHTML = `<div class="panel"><h2>Vừa nhận từ điện thoại này</h2>${sides.length > 1 ? `<div class="f"><span class="cs-l">Đơn thuộc bên nào?</span><div class="cs-b" role="group" aria-label="Đơn thuộc bên nào">${sides.map(([s, n]) => `<button type="button" data-act="ben" data-s="${s}" aria-pressed="${s === c.side}">${esc(n)}</button>`).join("")}</div></div>` : ""}
+      ${words ? '<div class="f" id="cs-t"><label for="cs-c">Tin nhắn, sửa được trước khi lấy đơn</label><textarea class="textarea" id="cs-c" rows="7" maxlength="100000"></textarea></div>' : ""}<ul class="ahs" id="cs-a"></ul><label class="check" id="cs-g"><input type="checkbox" id="cs-1"> <span></span></label>
+      ${giveBox()}<div class="row cs-n"><button class="btn btn-brand big" data-act="lay">Lấy đơn</button><button class="btn btn-outline" data-act="dinh">Đính ảnh vào đơn đang có</button><button class="btn btn-outline" data-act="bo">Bỏ hết</button></div><div id="kq" role="status"></div></div>`; keepGiven(el);
+    const ta = $("#cs-c"), one = $("#cs-1"), say = t => { const b = $('[data-act="lay"]', el); if (b) b.textContent = t || "Lấy đơn"; }, hasText = () => !!ta && ta.isConnected && !!ta.value.trim(), small = new Map(); if (ta) ta.value = words; one.checked = !!words;
+    const next = () => (tab = may("scan.view") ? "zalo" : "tep"), leave = () => go(c.intake, { tab: next() });
+    /** Lấy hết rồi: báo gọn, đơn mới hiện ngay ở khung Đơn chờ duyệt bên dưới. */
+    const finish = said => { next(); $('.big-tabs [data-t="chia"]').textContent = TABS([])[0][1]; el.innerHTML = `<div class="panel"><div class="warn okbox"><strong>${said}</strong></div></div>`; };
+    const draw = () => {
+      const list = files(); $("#cs-a").innerHTML = list.map(x => `<li class="ah"><span class="ah-p">${small.get(x.key) ? `<img src="${small.get(x.key)}" alt="">` : `<b>${/\.(\w+)$/.exec(x.file.name)?.[1].toUpperCase().slice(0, 4) || "Tệp"}</b>`}</span><small>${esc(x.file.name)}</small><button type="button" class="link" data-act="bo1" data-k="${esc(x.key)}">Bỏ</button></li>`).join("");
+      $("#cs-g").classList.toggle("hidden", !(hasText() ? list.length : list.length > 1)); $("#cs-g span").textContent = hasText() ? "Tin và các ảnh này là của cùng một đơn" : "Các ảnh này là nhiều trang của một thông báo"; $('[data-act="dinh"]', el).classList.toggle("hidden", !list.some(x => pinnable(x.file))); $('.big-tabs [data-t="chia"]').textContent = TABS(items)[0][1];
     };
-    const picked = () => $$(".g", el).filter(x => x.checked).map(x => x.value);
-    const est = async () => { const e = $("#est"), b = $('[data-act="start"]', el), ids = picked(); if (!e || !b || !linked) return; b.disabled = !ids.length; $("#gn").textContent = ids.length === active.length ? `tất cả ${active.length} nhóm đang dùng` : `${ids.length}/${active.length} nhóm`; if (!ids.length) { e.textContent = "Hãy chọn ít nhất một nhóm."; return; } if (c.side !== "dai_loan" || !can) return; const r = await api("POST", "/admin/scans/estimate", { group_ids: ids }).catch(() => null); if (r && r.estimated_ms && e.isConnected) e.innerHTML = `Dự kiến xong trong khoảng <strong>${dur(r.estimated_ms)}</strong>.`; };
-    const hist = list => { const past = list.filter(v => v.status !== "running"); $("#hist").innerHTML = `${c.side === "dai_loan" && past.length ? '<div class="row"><button class="btn btn-outline btn-sm" data-act="xlsx">Tải Excel</button></div>' : ""}${past.map(v => `<details class="ndh" data-scan="${v.id}"><summary>${st(v.status)} <strong>${when(v.started_at)}</strong> • ${esc(v.user_name)} • ${Q.line(v.total)}</summary><div class="its"></div></details>`).join("") || '<p class="muted" style="margin:0;">Chưa có lần quét nào.</p>'}`; $$("[data-scan]", el).forEach(d => { d.ontoggle = async () => { if (!d.open || d.dataset.on) return; d.dataset.on = 1; const v = await Q.view(d.dataset.scan).catch(() => null); if (v && d.isConnected) $(".its", d).innerHTML = `${v.message ? `<p class="muted">${esc(v.message)}</p>` : ""}${Q.table(v)}`; }; }); };
-    const live = v => { const p = Q.live(v); $("#live").innerHTML = `<div class="panel live" aria-live="polite"><div class="head" style="margin-bottom:0;"><h2 style="margin:0;">${esc(p.title)}</h2>${can ? `<button class="btn btn-danger btn-sm" data-act="cancel" data-id="${v.id}" ${p.stopping ? "disabled" : ""}>${p.stopping ? "Đang dừng..." : "Dừng"}</button>` : ""}</div><div class="bar" role="progressbar" aria-valuenow="${p.percent}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.percent}%"></i></div><p style="margin:0;"><strong>${Q.line(v.total)}</strong><br><span class="muted">${esc(p.text)}</span></p></div>`; $("#startbox").classList.add("hidden"); };
-    async function poll() {
-      if (!ok()) return; const v = await Q.running().catch(() => undefined); if (!ok()) return; if (v === undefined) return later(4000); if (v) { watching = v.id; live(v); return later(1500); }
-      if (watching) {
-        const d = await Q.view(watching).catch(() => null); watching = null; if (!ok()) return; $("#startbox").classList.remove("hidden");
-        if (d) $("#live").innerHTML = `<div class="panel"><div class="warn ${d.status === "done" ? "okbox" : "bad"}" style="margin:0;"><span><strong>${d.status === "done" ? "Quét xong." : `${S[d.status]}.`}</strong> ${Q.line(d.total)}.${d.message ? `<br>${esc(d.message)}` : ""}</span></div><details style="margin-top:10px;"><summary>Xem từng nhóm</summary>${Q.table(d)}</details></div>`;
-        X.pend(); Q.list().then(l => ok() && hist(l)).catch(() => { /* lần sau tải lại */ });
-      } later(8000);
-    }
-    // Tiến trình lấy tin cũ: hỏi máy chủ mỗi giây một lần cho đến khi điện thoại gửi xong hoặc báo lỗi.
-    const drawPhone = p => {
-      const e = $("#pst"), now = !p ? -1 : p.state === "running" && !p.other_side ? AT[p.step] ?? 1 : p.state === "done" ? 4 : -1; $$("#buoc li", el).forEach((x, i) => { x.className = now < 0 ? "" : i < now || (p.step === "calling" && i === 1) ? "xong" : i === now ? "dang" : ""; }); if (!e || !p || (p.state === "idle" && !p.text)) return; const run = p.state === "running", wait = run && !p.other_side && p.step !== "receiving", onPhone = T.phone(), swap = !may("zalo.connect") ? "" : shared ? `<a class="btn btn-outline btn-sm" href="${T.otherZalo()}">Đổi Zalo ở web chính</a>` : '<button class="btn btn-outline btn-sm" data-act="zqr">Nối Zalo khác</button>', sig = JSON.stringify([p.state, p.step, p.text, p.message]); $('[data-act="phone"]', el).disabled = run || !linked;
-      if (sig !== shown || !e.innerHTML) {
-        shown = sig; const ask = AT[p.step] === 0, help = wait ? `${ask ? `<div class="row wide">${onPhone ? T.openZalo("Mở Zalo trên máy này") : ""}<button class="btn btn-brand" data-act="again">Zalo đã mở, gọi lại ngay</button></div>` : onPhone ? T.openZalo("Mở Zalo trên máy này") : ""}<div class="wide muted">Hộp hỏi chỉ hiện trên điện thoại đang đăng nhập Zalo ${who}, kể cả khi anh/chị bấm từ máy tính. ${onPhone ? "Zalo mở ra mà là tài khoản khác hoặc đòi đăng nhập thì cầm đúng điện thoại kia, hoặc nối Zalo của máy này:" : "Không còn dùng Zalo đó thì nối Zalo khác:"} ${swap}</div>`
-          : p.state === "error" && p.phone_side ? `<ol class="ins-steps wide"><li>Mở Zalo trên điện thoại, vào <strong>Cá nhân</strong> xem có đúng là ${who} không.</li><li>Đúng rồi: để Zalo mở trên màn hình, quay lại bấm nút lần nữa.</li><li>Khác tài khoản: ${swap || "nhờ Super Admin nối Zalo của máy này."}</li></ol>` : "";
-        e.innerHTML = `<div class="warn${p.state === "error" ? " bad" : p.state === "done" ? " okbox" : ""}"><span>${esc(p.text || p.message)} <span class="muted" id="pwait" aria-hidden="true"></span></span>${help}</div>`;
-      } const w = $("#pwait"); if (w) w.textContent = run && p.started_at ? `Đã chờ ${dur(Date.now() - Date.parse(p.started_at))}.` : "";
-    };
-    const pollPhone = async () => { clearTimeout(phoneT); if (!ok()) return; const p = await api("GET", `${c.api}/zalo/phone-sync`).catch(() => null); if (!ok()) return; clearTimeout(phoneT); drawPhone(p); if (!p || p.state === "running") { ran ||= !!p; phoneT = setTimeout(pollPhone, 1000); } else if (p.state === "done" && ran) { ran = false; poll(); X.pend(); } };
-    const setMode = k => { mode = k; $$("[data-m]", el).forEach(x => { x.hidden = x.dataset.m !== k; }); };
-    m.onchange = e => { const x = e.target; if (x.name === "mode") return setMode(x.value); if (x.id === "all") $$(".g", el).forEach(y => { y.checked = x.checked; }); else if (x.classList.contains("g")) $("#all").checked = $$(".g", el).every(y => y.checked); else return; est(); };
-    const setup = async () => {
-      const [g, phone, list, run] = await Promise.all([api("GET", `${c.api}/groups`), old ? api("GET", `${c.api}/zalo/phone-sync`).catch(() => null) : null, Q.list(), Q.running().catch(() => null)]); if (!ok()) return;
-      active = g.groups.filter(x => x.status === "active"); linked = g.zalo.state === "connected"; shared = g.zalo.shared === "on"; who = linked && g.zalo.account ? T.zaloName(g.zalo.account) : ""; if (phone && phone.state === "running") { mode = "old"; ran = true; }
-      const heard = linked && g.zalo.heard ? `<p class="muted">Từ ${when(new Date(g.zalo.heard.since).toISOString())} nghe được ${nf(g.zalo.heard.group)} tin nhóm, trong đó ${nf(g.zalo.heard.kept)} tin của nhóm đang dùng.</p>` : ""; zp = T.zaloPanel($("#zl"), ok, { note: `${heard}${T.zaloGuide()}`, changed: () => go(c.intake) }); Object.assign(acts, zp.acts); zp.tick(); box(); hist(list); est();
-      if (g.zalo.phone_reader === "error" && $("#phone")) $("#phone").insertAdjacentHTML("afterbegin", '<div class="warn bad"><span>Zalo vừa đổi cách gửi tin cũ nên phần này tạm hỏng. Tin mới vẫn đọc được.</span></div>');
-      if (phone) { drawPhone(phone); if (phone.state === "running") pollPhone(); } if (run) { watching = run.id; live(run); } later(run ? 1200 : 8000);
-      // Vừa từ Zalo quay lại thì cập nhật ngay, không đợi nhịp hỏi máy chủ đã bị điện thoại làm chậm.
-      const back = () => { if (!ok()) return document.removeEventListener("visibilitychange", back); if (!document.hidden) { if (linked && old) pollPhone(); zp.tick(); } }; document.addEventListener("visibilitychange", back);
-    };
-    const acts = X.acts; Object.assign(acts, {
-      groups: () => go(T.sourcesPage(), { by: "group" }), items: showItems, xlsx: () => T.download("/admin/scans/export.xlsx", "lich-su-quet.xlsx"), cancel: async d => { live(await api("POST", `${c.api}/scans/${d.id}/cancel`)); toast("Đang dừng. Đơn đã tạo vẫn giữ."); },
-      start: async () => { const v = await api("POST", `${c.api}/scans`, { group_ids: $("#all").checked ? [] : picked(), window: $("input[name=win]:checked", el).value }); watching = v.id; live(v); later(600); },
-      again: async () => { drawPhone(await api("POST", `${c.api}/zalo/phone-sync/again`, {})); toast("Đang gọi lại. Nhìn vào Zalo trên điện thoại."); },
-      phone: async () => { drawPhone(await api("POST", `${c.api}/zalo/phone-sync`, { days: Number($("input[name=pd]:checked", el).value) })); ran = true; phoneT = setTimeout(pollPhone, 300); }
+    draw(); for (const x of files()) thumb(x.file).then(u => { if (u && ok()) { small.set(x.key, u); draw(); } });
+    /** Gửi tệp để web đọc ra đơn, rồi sang mục Ảnh, tệp xem kết quả. Chỉ xóa khỏi máy những tệp web đã nhận. */
+    const read = (list, together) => { list.forEach(x => going.add(x.key)); const back = new Map(list.map(x => [x.file, x])), sent = []; send(list.map(x => x.file), { together, meta: { ...chosen() }, onRow: r => { if (r.file) r.from = back.get(r.file); else if (r.state === "sent" && r.from) sent.push(r.from); } }).then(async () => { await drop(sent); list.forEach(x => going.delete(x.key)); }); };
+    const pinTo = async id => { const list = files().filter(x => pinnable(x.file)), bad = await pin(c.api, id, list, say); say(""); items = items.filter(x => !list.includes(x) || bad.includes(x)); if (!ok()) return; if (files().length || hasText()) draw(); else finish(`Đã đính ${list.length} ảnh, tệp vào đơn.`); await X.pend(); await DON.open(id, { done: X.refresh }); };
+    Object.assign(X.acts, {
+      ben: d => (d.s === c.side ? undefined : T.setSide(d.s, () => DON.SIDES[d.s].intake)), bo1: async d => { await drop([{ key: d.k }]); items = items.filter(x => x.key !== d.k); return files().length || hasText() ? draw() : leave(); },
+      bo: async () => { await drop(items); toast("Đã bỏ. Muốn lấy lại thì chia sẻ lại từ Zalo."); return leave(); }, dinh: () => chooseOrder(c, id => pinTo(id).catch(err => toast(err.message))),
+      lay: async () => {
+        const list = files(), together = one.checked && !$("#cs-g").classList.contains("hidden"), away = same => { read(list, same); return go(c.intake, { tab: "tep" }); }, noText = async () => { await drop(items.filter(x => x.text)); items = files(); };
+        if (!hasText()) { if (!list.length) throw new Error("Không còn gì để lấy đơn."); return away(together); }
+        let r; say("Đang đọc tin...");
+        try { r = await api("POST", `${c.api}/intake/paste`, { text: ta.value, ...chosen() }); }
+        catch (err) { if (!list.length || ![400, 422].includes(err.status)) throw err; await noText(); toast("Tin chữ không có đơn nên web chỉ đọc ảnh."); return away(together); }
+        finally { say(""); }
+        const made = r.items.filter(i => i.result === "pending"), old = r.items.filter(i => i.result !== "pending" && i.order); r.items.forEach(i => i.order && X.known.set(i.order.id, i.order)); await noText(); if (!ok()) return; $("#cs-t").remove(); await X.pend();
+        if (list.length && !together) return away(false);
+        if (list.length && made.length === 1) return pinTo(made[0].order_id);
+        const said = made.length ? `Đã tạo ${made.length} đơn chờ duyệt${old.length ? `, ${old.length} đơn đã có từ trước` : ""}.` : "Đơn này đã có trên web nên không tạo thêm.", seen = old.length ? DON.rows(old.map(i => i.order), { mixed: true }) : "";
+        if (!list.length) { finish(said); $(".panel", el).insertAdjacentHTML("beforeend", seen); if (made.length === 1) await DON.open(made[0].order_id, { done: X.refresh }); return; }
+        // Tin ra nhiều đơn, hoặc đơn đã có từ trước: không tự đoán ảnh của đơn nào, để người dùng chọn.
+        draw(); $("#kq", el).innerHTML = `<div class="warn" style="margin-top:14px;"><span><strong>${said}</strong> Ảnh vẫn còn ở trên, bấm Đính ảnh vào đơn đang có để chọn đơn.</span></div>${seen}`;
+      }
     });
-    // Bấm mở Zalo ngay trên máy này: báo web gọi lại sau hai giây, lúc Zalo vừa hiện lên, để hộp hỏi ra liền.
-    el.addEventListener("click", e => { if (ran && e.target.closest(".btn-zalo[href]")) api("POST", `${c.api}/zalo/phone-sync/again`, { opening: true }).catch(() => { /* web vẫn tự gọi lại theo nhịp */ }); });
-    return { ready: setup() };
+    return {};
   }
 
   // ---------- Đính kèm tệp trong khung chat với trợ lý ----------
@@ -228,5 +207,5 @@ window.TWNapDon = T => {
     form.addEventListener("paste", e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); push(f); } });
   }
 
-  return { page, chat, busy, scanTable, showItems };
+  return { page, chat, busy };
 };

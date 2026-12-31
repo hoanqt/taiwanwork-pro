@@ -78,7 +78,7 @@ test("Máy đã nhường web: không mở lại web được, bản chạy th�
   const t = await start({ port: 0, env: { DATA_DIR: dir } });
   try {
     assert.equal(t.system.zalo.hasSavedSession(), false); assert.equal((await (await fetch(`http://127.0.0.1:${t.port}/api/health`)).json()).zalo, false);
-    await assert.rejects(async () => t.system.zalo.startQr({ id: null, name: "x" }), /không nối Zalo/);
+    await t.system.zalo.manage({ id: null, name: "x" }, "qr"); await new Promise(r => setTimeout(r, 20)); const { adding } = await t.system.zalo.view({ full: true }); assert.equal(adding.state, "error"); assert.match(adding.message, /không nối Zalo/);
   } finally { t.server.close(); t.server.closeAllConnections(); await t.system.stop(); }
   const old = new Database(path.join(dir, "taiwanwork.sqlite")); assert.ok(old.get("SELECT value FROM settings WHERE key='zalo_session'"), "dữ liệu gốc còn nguyên"); old.close(); fs.rmSync(dir, { recursive: true, force: true });
 });

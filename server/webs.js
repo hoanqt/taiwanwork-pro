@@ -2,17 +2,16 @@
  * Hai web tách hẳn (chủ dự án chọn ngày 26/12/2026): mỗi web một thư mục giao diện, một kho dữ liệu, một tiến trình.
  *   chinh    link chính "/", thư mục public/, chỉ đơn Đài Loan, dữ liệu data/
  *   hai-ben  link "/hai-ben", thư mục public-hai-ben/, tab Đài Loan và Châu Âu, dữ liệu data/hai-ben/
- * Hai web dùng chung một tài khoản Zalo do web chính giữ (zalo/shared.js); nhóm đang dùng, tin và đơn vẫn của riêng từng web.
+ * Hai web dùng chung các nick Zalo do web chính giữ (zalo/shared.js) và nói chuyện qua một đường nối nội bộ (wire.js); nhóm đang dùng, tin và đơn vẫn của riêng từng web.
  * Web chính mở web hai tab như một chương trình con và chuyển mọi yêu cầu /hai-ben sang đó. Web hai tab hỏng, tắt hay đang khởi động lại thì web chính vẫn chạy.
  */
 const fs = require("fs");
 const path = require("path");
 const http = require("http");
-const crypto = require("crypto");
 const { spawn } = require("child_process");
 const { Database } = require("./db");
 const { BackupService } = require("./backup");
-const { ZaloLender } = require("./zalo/shared");
+const { Wire } = require("./wire");
 
 const DB = "taiwanwork.sqlite", FILES = ["tep-dai-loan", "tep-chau-au"];
 const twoDir = dataDir => path.join(dataDir, "hai-ben");
@@ -60,11 +59,11 @@ function forward(port) {
   };
 }
 
-/** Web chính giữ web hai tab luôn chạy. Chết thì chờ một lát rồi mở lại, không đụng tới web chính. zalo: kết nối Zalo của web chính, cho web hai tab dùng nhờ. */
+/** Web chính giữ web hai tab luôn chạy. Chết thì chờ một lát rồi mở lại, không đụng tới web chính. wire: đường nối nội bộ giữa hai web. */
 class OtherWeb {
-  constructor({ config, zalo = null, ready = () => true, log = console.error, info = console.log, onMessage = () => {}, waits = [2, 5, 15, 60], every = 5000 }) {
-    Object.assign(this, { config, ready, log, info, onMessage, waits, every }); this.child = null; this.port = 0; this.fails = 0; this.stopping = false; this.timer = null; this.pass = null;
-    this.lender = zalo && new ZaloLender(zalo, m => this.send({ zalo: m }));
+  constructor({ config, ready = () => true, log = console.error, info = console.log, waits = [2, 5, 15, 60], every = 5000 }) {
+    Object.assign(this, { config, ready, log, info, waits, every }); this.child = null; this.port = 0; this.fails = 0; this.stopping = false; this.timer = null; this.pass = null;
+    this.wire = new Wire(m => this.send({ wire: m }));
     this.handle = (req, res) => (this.pass ? this.pass(req, res) : resting(req, res));
   }
   get running() { return !!this.pass; }
@@ -77,26 +76,20 @@ class OtherWeb {
     catch (err) { this.log("Chưa tạo được dữ liệu cho web hai tab, sẽ thử lại:", err.message); return later(60e3); }
     const began = Date.now(), env = { ...process.env, WEB: "hai-ben", PORT: "0", HOST: "127.0.0.1", DATA_DIR: twoDir(this.config.dataDir), HOST_DATA_DIR: this.config.dataDir };
     const child = this.child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(__dirname, "index.js"), "hai-ben"], { cwd: this.config.root, env, windowsHide: true, stdio: ["ignore", "inherit", "inherit", "ipc"] });
-    child.on("message", m => { if (m && m.port) { this.port = m.port; this.pass = forward(m.port); this.info("Web hai tab đang chạy ở /hai-ben"); } else if (m && m.zalo) { if (this.lender) this.lender.handle(m.zalo); } else this.onMessage(m); });
+    child.on("message", m => { if (m && m.port) { this.port = m.port; this.pass = forward(m.port); this.info("Web hai tab đang chạy ở /hai-ben"); } else if (m && m.wire) this.wire.handle(m.wire); });
     child.on("error", err => this.log("Không mở được web hai tab:", err.message));
     child.once("close", code => {
-      this.child = this.pass = null; if (this.stopping) return;
+      this.child = this.pass = null; this.wire.drop(); if (this.stopping) return;
       this.fails = Date.now() - began > 10 * 60e3 ? 0 : this.fails; const wait = this.waits[Math.min(this.fails++, this.waits.length - 1)];
       this.log(`Web hai tab đã dừng (mã ${code}), mở lại sau ${wait} giây. Web chính vẫn chạy.`); later(wait * 1000);
     });
   }
-  send(m) { if (this.child && this.child.connected) this.child.send(m); }
+  /** Trả về false khi web hai tab không chạy. */
+  send(m) { const on = !!this.child && this.child.connected; if (on) this.child.send(m); return on; }
   async stop() {
     this.stopping = true; clearTimeout(this.timer); this.pass = null; const c = this.child; if (!c) return;
     const end = new Promise(r => c.once("close", r)); this.send("dung"); const t = setTimeout(() => c.kill("SIGKILL"), 7000); await end; clearTimeout(t);
   }
 }
 
-/** Mỗi web ghi dấu tài khoản Zalo mình đang nối, để web kia không quét trùng: một tài khoản mở ở hai nơi thì Zalo cắt nơi đang chạy. Chỉ ghi dấu, không ghi số hay tên. */
-const ZALO_MARK = "zalo-dang-noi.txt", mark = uid => crypto.createHash("sha256").update(`taiwanwork:${uid}`).digest("hex");
-function zaloGuard(mine, other, name) {
-  const read = d => { try { return fs.readFileSync(path.join(d, ZALO_MARK), "utf8").trim(); } catch { return ""; } };
-  return { name, taken: uid => !!other && read(other) === mark(uid), use: uid => fs.writeFileSync(path.join(mine, ZALO_MARK), mark(uid)), free: () => fs.rmSync(path.join(mine, ZALO_MARK), { force: true }) };
-}
-
-module.exports = { OtherWeb, prepareTwo, twoDir, forward, resting, zaloGuard };
+module.exports = { OtherWeb, prepareTwo, twoDir, forward, resting };

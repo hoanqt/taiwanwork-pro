@@ -1,5 +1,5 @@
 /**
- * So hai đơn giống nhau, dùng chung cho hai bên: khung "Đơn trùng từ 95%" ở trang Lấy đơn, hộp so sánh khi bấm Đăng một đơn trùng.
+ * So hai đơn giống nhau, dùng chung cho hai bên: khung Đơn trùng ở trang Lấy đơn (từng cặp một, xong cặp này tự sang cặp kế), hộp so sánh khi bấm Đăng một đơn trùng.
  * Nạp trước don-hang.js. Đơn nào là trùng, ai được quyết định đều do máy chủ trả lời (server/duplicates.js); ở đây chỉ bày hai đơn cạnh nhau.
  */
 window.TWSoDon = T => {
@@ -9,28 +9,36 @@ window.TWSoDon = T => {
 
   // ---------- Bảng so từng ô ----------
   const say = (c, k, o) => (k === "officer_id" ? o.officer_name || "Chưa giao ai" : k === "supplier" ? SUPPLIER[o[k]] || "Chưa rõ" : blank(o[k]) ? "Chưa ghi" : c.tris.includes(k) || YES_NO.includes(k) ? (Number(o[k]) ? "Có" : "Không") : k === "docs" && Array.isArray(o[k]) ? o[k].join("\n") || "Chưa ghi" : typeof o[k] === "number" ? nf(o[k]) : o[k]);
-  /** heads: tên hai cột. Ô khác nhau hiện trước và tô màu, ô giống nhau gập lại. */
-  function table(c, mine, old, heads) {
+  const MANY = 6;
+  /** heads: tên hai cột. Ô khác nhau hiện trước và tô màu, ô giống nhau gập lại. few: chỉ bày sẵn mấy chỗ khác đầu tiên, còn lại bấm mới mở. */
+  function table(c, mine, old, heads, few = false) {
     const rows = Object.entries(c.names).filter(([k]) => k in old).map(([k, l]) => ({ l, a: String(say(c, k, mine)), b: String(say(c, k, old)) })).filter(r => r.a !== "Chưa ghi" || r.b !== "Chưa ghi"), diff = rows.filter(r => r.a !== r.b), same = rows.filter(r => r.a === r.b);
     const draw = (list, cls) => `<table class="t cmp${cls}"><thead><tr><th></th><th>${esc(heads[0])}</th><th>${esc(heads[1])}</th></tr></thead><tbody>${list.map(r => `<tr><td>${esc(r.l)}</td><td>${esc(r.a)}</td><td>${esc(r.b)}</td></tr>`).join("")}</tbody></table>`;
-    return `${diff.length ? `<p class="cmp-n"><strong>${diff.length} chỗ khác nhau</strong></p>${draw(diff, " khac")}` : '<p class="cmp-n"><strong>Các ô chính giống hệt nhau.</strong></p>'}${same.length ? `<details><summary>Xem ${same.length} ô giống nhau</summary>${draw(same, "")}</details>` : ""}`;
+    return `${diff.length ? `<p class="cmp-n"><strong>${diff.length} chỗ khác nhau</strong></p>${draw(few && diff.length > MANY + 1 ? diff.slice(0, MANY) : diff, " khac")}${few && diff.length > MANY + 1 ? `<details><summary>Xem thêm ${diff.length - MANY} chỗ khác nhau</summary>${draw(diff.slice(MANY), " khac")}</details>` : ""}` : '<p class="cmp-n"><strong>Các ô chính giống hệt nhau.</strong></p>'}${same.length ? `<details><summary>Xem ${same.length} ô giống nhau</summary>${draw(same, "")}</details>` : ""}`;
   }
   /** Đơn này từ đâu ra: nguồn, người đăng, ngày, ai phụ trách. */
   const from = v => [v.source_name && `Nguồn: ${v.source_name}`, v.poster && `Người đăng tin: ${v.poster}`, v.posted_at && `Tin đăng ${when(v.posted_at)}`, v.published_at && v.status === "published" && `Lên web ${when(v.published_at)}`, v.id && `Phụ trách: ${v.officer_name || "chưa giao ai"}`].filter(Boolean);
-  const card = (v, head) => `<div class="sd-c"><span class="sd-h">${esc(head)}</span><strong>${v.code ? `${esc(v.code)} – ` : ""}${esc(v.title)}</strong><ul>${from(v).map(x => `<li>${esc(x)}</li>`).join("")}${(v.again || []).length ? `<li>Cũng thấy ở: ${v.again.slice(0, 3).map(a => esc(a.group_name)).join(", ")}</li>` : ""}</ul></div>`;
+  /** Ảnh, tệp của đơn, bấm là xem to. Ảnh nhỏ được tải sau khi khung đã hiện (fill). */
+  const pics = list => (list.length ? `<div class="sd-a">${list.slice(0, 4).map(f => `<button type="button" data-tep="${f.id}" data-k="${esc(f.kind)}" data-n="${esc(f.name)}" aria-label="Xem ${esc(f.name)}">${esc(f.kind.toUpperCase())}</button>`).join("")}${list.length > 4 ? `<span class="muted">và ${list.length - 4} tệp</span>` : ""}</div>` : "");
+  function fill(el) {
+    const at = cfg().api;
+    for (const b of $$(".sd-a [data-tep]", el)) { b.onclick = () => T.TEP.open(at, { id: b.dataset.tep, kind: b.dataset.k, name: b.dataset.n }); T.TEP.thumb(b, at, { id: b.dataset.tep, kind: b.dataset.k }); }
+  }
+  const card = (v, head) => `<div class="sd-c"><span class="sd-h">${esc(head)}</span><strong>${v.code ? `${esc(v.code)} – ` : ""}${esc(v.title)}</strong><ul>${from(v).map(x => `<li>${esc(x)}</li>`).join("")}${(v.again || []).length ? `<li>Cũng thấy ở: ${v.again.slice(0, 3).map(a => esc(a.group_name)).join(", ")}</li>` : ""}</ul>${pics(v.files || [])}</div>`;
   const raw = (v, head) => (v.order && v.order.raw_text ? `<details><summary>${esc(head)}: tin gốc</summary><pre class="raw">${esc(v.order.raw_text)}</pre></details>` : "");
   /** p: { score, mine, old }, mỗi bên có thông tin nguồn và order là nội dung đơn. */
-  const pair = (p, first) => { const l = LIVE[p.old.status] || "Đơn đã có"; return `<div class="sd-2">${card(p.mine, first)}${card(p.old, l)}</div>${table(cfg(), p.mine.order, p.old.order, [first, l])}${raw(p.mine, first)}${raw(p.old, l)}`; };
+  const pair = (p, first, few = false) => { const l = p.old.order && p.old.order.is_filled ? "Đơn đã tuyển xong" : LIVE[p.old.status] || "Đơn đã có"; return `<div class="sd-2">${card(p.mine, first)}${card(p.old, l)}</div>${table(cfg(), p.mine.order, p.old.order, [first, l], few)}${raw(p.mine, first)}${raw(p.old, l)}`; };
   const side = o => { const s = o.origin || {}; return { id: o.id, code: o.code, title: o.title, status: o.status, source_name: s.source_name, poster: s.poster, posted_at: s.posted_at || o.created_at, published_at: o.published_at, officer_name: o.officer_name, again: s.again || [], order: o }; };
 
   // ---------- Hộp so sánh, bấm là quyết định luôn ----------
   /** key: "o12" là đơn số 12, "i34" là tin trùng trong nhóm Zalo. done(việc vừa chọn, đơn) được gọi sau khi máy chủ làm xong. */
   async function open(key, done = () => {}) {
     const c = cfg(), url = `${c.api}/duplicates/${key}`, p = await api("GET", url), can = p.waiting && may("orders.publish"), live = p.old.status === "published";
-    dialog({ title: `Giống nhau ${p.score}%`, body: pair(p, "Đơn trùng"), foot: can ? `<button class="btn ${p.score === 100 ? "btn-brand" : "btn-outline"}" value="keep">${live ? "Giữ đơn đang đăng" : "Giữ đơn cũ"}, bỏ đơn trùng</button><button class="btn btn-outline" value="edit">Sửa rồi đăng</button><button class="btn ${p.score === 100 ? "btn-outline" : "btn-brand"}" value="publish">Vẫn đăng đơn này</button>` : '<button type="button" class="btn btn-outline" data-close>Đóng</button>',
+    const d = dialog({ title: `Giống nhau ${p.score}%`, body: pair(p, "Đơn trùng"), foot: can ? `<button class="btn ${p.score === 100 ? "btn-brand" : "btn-outline"}" value="keep">${live ? "Giữ đơn đang đăng" : "Giữ đơn cũ"}, bỏ đơn trùng</button><button class="btn btn-outline" value="edit">Sửa rồi đăng</button><button class="btn ${p.score === 100 ? "btn-outline" : "btn-brand"}" value="publish">Vẫn đăng đơn này</button>` : '<button type="button" class="btn btn-outline" data-close>Đóng</button>',
       onSubmit: async (_f, how) => {
         const r = await api("POST", url, { action: how }); toast(r.action === "keep" ? "Đã bỏ đơn trùng, giữ đơn cũ." : r.action === "publish" ? "Đã đăng thành đơn riêng." : r.note || "Mở đơn để sửa."); await done(r.action, r.order);
       } });
+    fill(d);
   }
   /** Đơn đang gõ, chưa có trên máy chủ, trùng với đơn số oldId: xem hai đơn rồi mới lưu thành đơn riêng. yes(): lưu lại với dấu đã so. */
   async function draft(mine, oldId, score, label, yes) {
@@ -39,18 +47,33 @@ window.TWSoDon = T => {
   }
 
   // ---------- Khung đơn trùng ở trang Lấy đơn ----------
-  const line = (v, l) => `<div class="sd-l"><span>${l}</span><strong>${v.code ? `${esc(v.code)} – ` : ""}${esc(v.title)}</strong><small>${esc([v.source_name, v.poster, v.posted_at && when(v.posted_at), v.id && v.status !== "pending" && (v.officer_name ? `${v.officer_name} phụ trách` : "chưa giao ai")].filter(Boolean).join(" • "))}</small></div>`;
-  /** Vẽ vào el, trả { load, acts }. changed(): đơn vừa đổi, trang ngoài tải lại phần của mình. */
+  /** Vẽ vào el, trả { load, acts }. Hai đơn nằm cạnh nhau ngay trong trang, quyết định xong thì hiện cặp kế tiếp. changed(): đơn vừa đổi, trang ngoài tải lại phần của mình. */
   function box(el, ok, changed) {
-    let data = { items: [], total: 0 }; const pub = may("orders.publish"), at = () => `${cfg().api}/duplicates`;
-    const after = async (how, o) => { await Promise.all([load(), changed()]); if (how === "edit" && o) await T.DON.open(o.id, { done: async () => { await Promise.all([load(), changed()]); } }); };
+    let data = { items: [], total: 0, near: 0 }, key = "", shown = "";
+    const pub = may("orders.publish"), at = () => `${cfg().api}/duplicates`, pos = () => Math.max(0, data.items.findIndex(x => x.key === key));
+    const again = () => Promise.all([load(), changed()]), after = async (how, o) => { await again(); if (how === "edit" && o) await T.DON.open(o.id, { done: again }); };
     const load = async () => {
-      const r = await api("GET", at()).catch(() => null); if (!r || !ok()) return; data = r; el.classList.toggle("hidden", !r.total);
-      el.innerHTML = r.total ? `<div class="head"><h2>Đơn trùng từ ${r.same}%, chờ duyệt (${nf(r.total)})</h2>${pub && r.total > 1 ? '<button class="btn btn-outline btn-sm" data-act="sdall">Giữ hết đơn cũ</button>' : ""}</div><p class="muted">Web không tự đăng các đơn này, kể cả khi đang bật Tự động đăng. So với đơn đã có rồi chọn.</p><ul class="sd">${r.items.map(p => `<li><b class="sd-p">${p.score}%</b>${line(p.mine, "Đơn trùng")}${line(p.old, LIVE[p.old.status] || "Đơn đã có")}<div class="row"><button class="btn btn-brand btn-sm" data-act="sd" data-k="${p.key}">So sánh</button>${pub ? `<button class="btn btn-outline btn-sm" data-act="sdkeep" data-k="${p.key}">Bỏ đơn trùng</button>` : ""}</div></li>`).join("")}</ul>` : "";
+      const r = await api("GET", `${at()}?all=1`).catch(() => null); if (!r || !ok()) return; const was = pos(); data = r; el.classList.toggle("hidden", !r.items.length);
+      if (!r.items.length) { key = shown = ""; el.innerHTML = ""; return; }
+      if (!r.items.some(x => x.key === key)) key = r.items[Math.min(was, r.items.length - 1)].key;
+      await draw();
     };
-    return { load, count: () => data.total, acts: {
-      sd: d => open(d.k, after), sdkeep: async d => { await api("POST", `${at()}/${d.k}`, { action: "keep" }); toast("Đã bỏ đơn trùng, giữ đơn cũ."); await after("keep"); },
-      sdall: () => T.confirmBox(`Bỏ ${nf(data.items.length)} đơn trùng?`, "Đơn cũ trên web giữ nguyên. Đơn trùng đã tạo thì chuyển vào Lưu trữ, khôi phục lại được.", "Bỏ các đơn trùng", async () => { const r = await api("POST", `${at()}/keep-all`, { keys: data.items.map(x => x.key) }); toast(`Đã bỏ ${nf(r.ok)} đơn trùng.`); await after("keep"); })
+    const draw = async () => {
+      const i = pos(), n = data.items.length, one = data.items[i], sure = data.items.filter(x => x.same), sig = JSON.stringify([key, data.total, data.near, one]); if (sig === shown) return;
+      const p = await api("GET", `${at()}/${key}`).catch(() => null); if (!ok() || key !== one.key) return; shown = sig;
+      const live = one.old.status === "published", keep = `<button class="btn ${one.same ? "btn-brand" : "btn-outline"}" data-act="sdo" data-h="keep">${live ? "Giữ đơn đang đăng" : "Giữ đơn cũ"}, bỏ đơn này</button>`, post = `<button class="btn ${one.same ? "btn-outline" : "btn-brand"}" data-act="sdo" data-h="publish">Đăng thành đơn riêng</button>`;
+      const nav = n > 1 ? `<div class="row sd-nav"><button class="btn btn-outline btn-sm" data-act="sdgo" data-d="-1" ${i ? "" : "disabled"}>Cặp trước</button><span class="muted">${i + 1}/${nf(n)}</span><button class="btn btn-outline btn-sm" data-act="sdgo" data-d="1" ${i < n - 1 ? "" : "disabled"}>Cặp sau</button></div>` : "";
+      const foot = !p ? "" : pub ? `<div class="row sd-b">${one.same ? keep + post : post + keep}<button class="btn btn-outline" data-act="sdo" data-h="edit">Sửa rồi đăng</button></div>` : '<p class="muted">Quản lý hoặc biên tập sẽ quyết định.</p>';
+      el.innerHTML = `<div class="head"><h2>Đơn trùng cần so (${nf(n)})</h2>${nav}</div>
+        <p class="sd-m"><b>${one.score ? `Giống ${one.score}%` : "Có thể trùng"}</b> <span class="muted">${one.same ? "Từ 95% trở lên web không tự đăng, kể cả khi đang bật Tự động đăng." : "Chỉ gần giống, có thể là đơn khác. Xem các chỗ khác nhau rồi chọn."}</span></p>${p ? pair(p, "Đơn mới lấy về", true) : '<p class="muted">Cặp này vừa có người xử lý.</p>'}
+        ${foot}${pub && sure.length > 1 ? `<button class="link sd-all" data-act="sdall">Giữ hết đơn cũ, bỏ ${nf(sure.length)} đơn trùng từ ${data.same}%</button>` : ""}`;
+      fill(el);
+    };
+    const SAID = { keep: "Đã bỏ đơn trùng, giữ đơn cũ.", publish: "Đã đăng thành đơn riêng." };
+    return { load, count: () => data.items.length, acts: {
+      sdgo: async d => { key = data.items[Math.min(data.items.length - 1, Math.max(0, pos() + Number(d.d)))].key; await draw(); },
+      sdo: async d => { const r = await api("POST", `${at()}/${key}`, { action: d.h }); toast(SAID[r.action] || r.note || "Mở đơn để sửa."); await after(r.action, r.order); },
+      sdall: () => { const keys = data.items.filter(x => x.same).map(x => x.key); T.confirmBox(`Bỏ ${nf(keys.length)} đơn trùng?`, "Đơn cũ trên web giữ nguyên. Đơn trùng đã tạo thì chuyển vào Lưu trữ, khôi phục lại được.", "Bỏ các đơn trùng", async () => { const r = await api("POST", `${at()}/keep-all`, { keys }); toast(`Đã bỏ ${nf(r.ok)} đơn trùng.`); await after("keep"); }); }
     } };
   }
 

@@ -6,19 +6,24 @@
   const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const embedded = /Zalo|FBAN|FBAV|FB_IAB|Instagram|Messenger|TikTok|musical_ly/i.test(ua); // trình duyệt nằm trong app khác, không cài được
   const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  // Nhớ là máy này đã cài ("cai") hoặc khách đã bấm ẩn lời mời ("an"). App của khách và app quản lý nhớ riêng.
+  const NOTE = `hb_da_cai${/admin\.html/.test(location.pathname) ? "_ql" : ""}`, noted = () => { try { return localStorage.getItem(NOTE) || ""; } catch { return ""; } }, note = v => { TWApp.done = !!v; try { if (v) localStorage.setItem(NOTE, v); else localStorage.removeItem(NOTE); } catch { /* máy chặn lưu thì lần sau hiện lại */ } tell(); };
   let ask = null; const subs = [], tell = () => subs.forEach(f => f());
-  addEventListener("beforeinstallprompt", e => { e.preventDefault(); ask = e; tell(); });
-  addEventListener("appinstalled", () => { ask = null; TWApp.done = true; tell(); });
+  // Trình duyệt chỉ báo cài được khi máy chưa có app: đã cài rồi gỡ ra thì lời mời hiện lại.
+  addEventListener("beforeinstallprompt", e => { e.preventDefault(); ask = e; if (noted() === "cai") note(""); else tell(); });
+  addEventListener("appinstalled", () => { ask = null; note("cai"); });
 
   const list = a => `<ol class="ins-steps">${a.map(x => `<li>${x}</li>`).join("")}</ol>`;
   const SHARE_ICON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 6.500 12 3l4 3.500M6 11H5v10h14V11h-1"/></svg>';
   window.TWApp = {
-    ios, embedded, installed, done: false,
+    ios, embedded, installed, done: !!noted(), hide: () => note("an"),
+    /** Tên app ngoài màn hình điện thoại, trùng với app.webmanifest. */
+    name: "Đơn Hàng XKLĐ",
     /** Trang tự khai: đang làm dở thì trả true (không tự tải lại), và việc cần làm khi mở lại app sau lúc nghỉ lâu. */
     busy: () => false, refresh: () => {},
     phone: () => /Android/i.test(ua) || ios,
     /** Link mở app Zalo. Android: không mở được thì sang trang Zalo trên CH Play (có nút Mở), không im lặng như link zalo:// thường. */
-    zalo: /Android/i.test(ua) ? `intent://#Intent;scheme=zalo;package=com.zing.zalo;S.browser_fallback_url=${encodeURIComponent("https://play.google.com/store/apps/details?id=com.zing.zalo")};end` : "zalo://",
+    zalo: /Android/i.test(ua) ? `intent://zaloapp.com#Intent;scheme=zalo;package=com.zing.zalo;S.browser_fallback_url=${encodeURIComponent("https://play.google.com/store/apps/details?id=com.zing.zalo")};end` : "zalo://",
     onChange: f => subs.push(f),
     /** Trả về "xong" nếu trình duyệt tự cài, ngược lại là các bước bằng chữ để trang hiện ra. */
     async install() {

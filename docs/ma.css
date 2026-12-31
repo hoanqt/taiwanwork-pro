@@ -1,0 +1,15 @@
+/* Trang /ma: máy thứ hai hiện mã QR để điện thoại quét bằng camera. Chữ và mã đều lớn vì đang nhìn từ máy khác sang. */
+@font-face { font-family: Signika; src: url("chu-latin.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: Signika; src: url("chu-viet.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+1EA0-1EF9, U+20AB; }
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: #eef3f4; color: #0a2a32; font: 400 18px/1.5 Signika, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; overflow-wrap: break-word; }
+main { width: 100%; max-width: 520px; padding: 28px 24px; border-radius: 16px; background: #fff; border: 1px solid #d5e0e2; }
+h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.25; }
+p { margin: 0 0 14px; } .mo { color: #4c646b; font-size: 16px; } ol { margin: 0 0 14px; padding-left: 24px; } li + li { margin-top: 6px; }
+label { display: block; margin-bottom: 6px; font-weight: 600; }
+input { width: 100%; padding: 12px 14px; border: 2px solid #8fa7ad; border-radius: 12px; background: #fff; color: inherit; font: 600 32px/1.2 inherit; font-family: inherit; letter-spacing: .22em; text-align: center; }
+button { width: 100%; min-height: 54px; margin-top: 14px; border: 0; border-radius: 12px; background: #0c414d; color: #fff; font: inherit; font-weight: 600; cursor: pointer; } button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid #f0a92b; outline-offset: 2px; }
+.loi { margin: 14px 0 0; padding: 12px 14px; border-radius: 10px; background: #fbe9e5; color: #8a2114; } .loi:empty { display: none; }
+.qr { display: block; width: min(100%, 380px); aspect-ratio: 1; margin: 4px auto 18px; padding: 14px; border: 1px solid #d5e0e2; border-radius: 14px; background: #fff; image-rendering: pixelated; }
+.tin { padding: 14px 16px; border-radius: 12px; background: #e3eef0; font-weight: 600; } .tin.xong { background: #dff3ea; color: #0b5a42; }

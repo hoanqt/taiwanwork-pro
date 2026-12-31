@@ -26,6 +26,16 @@ for (const site of SITES) {
     assert.equal(ids("miền nam"), "1,3,6"); assert.equal(ids("nuôi heo"), "4"); assert.equal(ids("hàn"), "5", "hàn không ra kiểm hàng"); assert.equal(ids("đóng gói đài trung"), "2"); assert.equal(ids("khongco"), ""); assert.equal(ids(""), "1,2,3,4,5,6");
   });
 
+  test("App cài ra màn hình tên là Đơn Hàng XKLĐ; lời mời nằm sẵn trên thanh dưới, ẩn khi là máy tính, đã cài hoặc khách bấm ẩn", () => {
+    const m = JSON.parse(read("app.webmanifest")), html = read("index.html"), main = read(site.parts[0][0]), NAME = "Đơn Hàng XKLĐ"; assert.deepEqual([m.name, m.short_name], [NAME, NAME]); assert.ok(html.includes(`apple-mobile-web-app-title" content="${NAME}"`));
+    const bar = html.slice(html.indexOf('<nav class="day"'), html.indexOf("</nav>", html.indexOf('<nav class="day"'))); assert.match(bar, /class="cai-moi hidden" onclick="installApp\(\)"/, "ẩn sẵn, chỉ hiện khi máy cài được"); assert.match(main, /\nshowInstall\(\);/);
+    /** Mở trang trên một máy: trả về phần cài app và hàm báo sự kiện của trình duyệt. */
+    const open = (ua, kept = {}, standalone = false, path = "/") => { const on = {}, box = { navigator: { userAgent: ua, platform: "", maxTouchPoints: 0 }, location: { hostname: "x", pathname: path }, matchMedia: () => ({ matches: standalone }), document: { documentElement: { dataset: {} } }, localStorage: { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }, removeItem: k => { delete kept[k]; } }, addEventListener: (n, f) => { on[n] = f; }, isSecureContext: false }; box.window = box; vm.runInNewContext(read("install.js"), box); return { app: box.TWApp, fire: (n, e = {}) => on[n]({ preventDefault() {}, ...e }), shown: () => box.TWApp.phone() && !box.TWApp.installed() && !box.TWApp.done }; };
+    const AND = "Mozilla/5.0 (Linux; Android 11) Chrome/140 Mobile", kept = {}; assert.equal(open(AND).app.name, NAME); assert.equal(open(AND).shown(), true); assert.equal(open("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)").shown(), true); assert.equal(open("Mozilla/5.0 (Windows NT 10.0)").shown(), false); assert.equal(open(AND, {}, true).shown(), false, "đang mở trong app");
+    let w = open(AND, kept); w.fire("appinstalled"); assert.equal(w.shown(), false); assert.equal(open(AND, kept).shown(), false, "đã cài thì lần sau không mời nữa"); assert.equal(open(AND, kept, false, "/admin.html").shown(), true, "app quản lý nhớ riêng");
+    w = open(AND, kept); w.fire("beforeinstallprompt"); assert.equal(w.shown(), true, "đã gỡ app thì mời lại"); w.app.hide(); w = open(AND, kept); w.fire("beforeinstallprompt"); assert.equal(w.shown(), false, "khách đã bấm ẩn thì thôi");
+  });
+
   test("So điều kiện: đơn không ghi thì báo hỏi cán bộ, không đoán là đạt hay không đạt", () => {
     const T = load([]), o = don({ gender: "Nam", age_min: 20, age_max: 40, height_male: 165 }), st = (x, me) => Object.fromEntries([...T.checks(x, me)].map(r => [r.name, r.state]));
     assert.deepEqual(st(o, { who: "Nam", age: 30, height: 168, weight: 60 }), { "Nam, nữ": "ok", "Tuổi": "ok", "Chiều cao": "ok", "Cân nặng": "ask" });

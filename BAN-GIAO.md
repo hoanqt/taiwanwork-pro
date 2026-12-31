@@ -1,6 +1,6 @@
 # Bàn giao dự án "website XKLĐ"
 
-Cập nhật 27/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là hiện trạng và việc còn dở. Xong việc nào thì sửa lại tệp này.
+Cập nhật 31/12/2026. `AGENTS.md` là quy tắc cố định; tệp này là hiện trạng và việc còn dở. Xong việc nào thì sửa lại tệp này.
 
 ## Hiện trạng
 - Web thật có hai web tách riêng: web chính https://donhangxkld.dpdns.org và web hai tab https://donhangxkld.dpdns.org/hai-ben, trang quản trị của mỗi web thêm `/admin.html`. Xem mục Bên Châu Âu và link web hai tab.
@@ -86,7 +86,7 @@ Chủ dự án yêu cầu 26/12/2026: đơn châu Âu có tab riêng, phía cán
 - Cả hai chạy trên cùng điện thoại, không tốn thêm tiền. Web chính mở web hai tab như chương trình con; web hai tab tắt thì khách thấy trang "Web đang mở lại" và nó tự bật lại sau 2, 5, 15 rồi 60 giây, web chính không bị ảnh hưởng. Web chính tắt hoặc điện thoại tắt thì cả hai link đều tắt, vì chung một điện thoại và một đường ra internet.
 - Lúc tách, web hai tab chép một lần từ web chính: đơn hàng, tài khoản kèm mật khẩu, nhóm Zalo, cài đặt, nhật ký, tệp đơn. Không chép: khách để lại số, phiên đăng nhập, phiên Zalo, tin Zalo, câu hỏi, số lượt xem. Từ đó đơn, tài khoản, mật khẩu, cài đặt của hai web đi riêng; đơn mới nhập ở web nào chỉ hiện ở web đó, hai đơn khác nhau ở hai web có thể trùng mã tự đánh.
 - Khách hỏi đơn châu Âu trước lúc tách vẫn nằm ở web chính, Super Admin thấy. Cán bộ bên Châu Âu chỉ đăng nhập được ở web hai tab.
-- 05:20 ngày 27/12/2026 chủ dự án yêu cầu **một nick Zalo dùng cho cả hai web, dữ liệu vẫn tách riêng**. Đã làm: chỉ nối Zalo ở web chính, web hai tab tự dùng chung, không phải quét gì. Mỗi web tự chọn nhóm ở mục Nguồn đơn, tự quét, tự lưu tin và đơn; nhóm thêm ở cả hai web thì đơn ra ở cả hai, mỗi nơi một bản riêng. Các nhóm Đài Loan đã được chép sang web hai tab lúc tách nên web đó cũng quét các nhóm này; không muốn thì tạm dừng nhóm ở Nguồn đơn của web hai tab. Zalo ở web chính rớt hay bị khóa thì cả hai web cùng không có tin mới; muốn tránh thì web hai tab vẫn nối được Zalo riêng.
+- (Từ 31/12/2026 thay bằng nhiều nick dùng chung, xem mục Nhiều nick Zalo cùng quét đơn.) 05:20 ngày 27/12/2026 chủ dự án yêu cầu **một nick Zalo dùng cho cả hai web, dữ liệu vẫn tách riêng**. Đã làm: chỉ nối Zalo ở web chính, web hai tab tự dùng chung, không phải quét gì. Mỗi web tự chọn nhóm ở mục Nguồn đơn, tự quét, tự lưu tin và đơn; nhóm thêm ở cả hai web thì đơn ra ở cả hai, mỗi nơi một bản riêng. Các nhóm Đài Loan đã được chép sang web hai tab lúc tách nên web đó cũng quét các nhóm này; không muốn thì tạm dừng nhóm ở Nguồn đơn của web hai tab. Zalo ở web chính rớt hay bị khóa thì cả hai web cùng không có tin mới; muốn tránh thì web hai tab vẫn nối được Zalo riêng.
 - Lấy tin cũ từ điện thoại: mỗi lần một web, web nào hỏi thì chỉ xin tin nhóm của web đó. Tự quét của web hai tab lệch 3 phút so với web chính. Mới thử với Zalo giả, chưa thử lâu với Zalo thật.
 - Chép về máy Windows, chuyển sang máy khác và sao lưu trước khi cập nhật đều làm cho cả hai web. Bản sao của web hai tab trên máy Windows nằm ở `data/hai-ben/sao-luu`. Báo cáo Khách hỏi gì mà Claude đọc hằng ngày mới chỉ có web chính.
 - Kiểm tra từ xa: `/api/health` có thêm `hai_ben` (web hai tab đang chạy hay không); `/hai-ben/api/health` là của web hai tab. Quay về bản trước khi tách: `node scripts/dong-bo.js quay-ve ban-luu-2026-12-27-2`; link `/hai-ben` khi đó lại dùng chung dữ liệu với web chính, dữ liệu riêng vẫn còn trong `data/hai-ben` để dùng khi tách lại.
@@ -119,7 +119,7 @@ Chủ dự án yêu cầu sáng 27/12/2026: đọc tin và tệp vào các ô c�
 - Đã thử bằng trình duyệt khổ 390, 1280, 1680 và Zalo giả. Chưa thử: Zalo thật, điện thoại thật, tốc độ đọc ảnh trên Mi 9T Pro. Chữ trong ảnh chụp mờ, nghiêng vẫn có thể đọc nhầm số, nên luôn so với tệp gốc trước khi đăng.
 
 ## Khách tab Châu Âu xem cả chữ và ảnh, PDF của đơn (27/12/2026)
-Chủ dự án yêu cầu 07:24 ngày 27/12/2026: "hiện cả thông tin đơn hàng text và file ảnh thông tin đơn hàng trên web Châu Âu cho khách hàng xem... Có hiệu ứng chuyển để xem file ảnh, pdf". Chỉ làm ở tab Châu Âu của web hai tab; web chính và tab Đài Loan giữ nguyên.
+Chủ dự án yêu cầu 07:24 ngày 27/12/2026: "hiện cả thông tin đơn hàng text và file ảnh thông tin đơn hàng trên web Châu Âu cho khách hàng xem... Có hiệu ứng chuyển để xem file ảnh, pdf". Lúc đó chỉ làm ở tab Châu Âu; từ chiều cùng ngày đơn Đài Loan ở cả hai web cũng có, xem mục Lấy đơn từ nhóm Zalo làm lại.
 - **Khách, điện thoại:** đầu trang đơn có hai nút Thông tin, Ảnh đơn hàng; bấm hoặc vuốt ngang là chuyển. Thẻ đơn ngoài danh sách có ảnh nhỏ, bấm là vào thẳng phần ảnh. Bấm ảnh thì xem toàn màn hình: vuốt sang trang, chụm hai ngón hay chạm hai lần để phóng to, vuốt xuống để đóng, lưu ảnh về máy. **Máy tính:** chữ bên trái, ảnh bên phải, thấy cùng lúc.
 - Phần chữ gọn lại: ô nào tin chưa nêu thì gom vào một dòng "Đang cập nhật" ở cuối.
 - **Cán bộ:** mở đơn, cột Tin gốc, ảnh: mỗi tệp ghi rõ khách có đang xem được không, có nút Cho khách xem, Ẩn với khách, Bỏ khỏi đơn, và nút Đính kèm ảnh, PDF cho đơn nhập tay. Khung Như khách xem hiện đúng cả phần ảnh.
@@ -128,13 +128,71 @@ Chủ dự án yêu cầu 07:24 ngày 27/12/2026: "hiện cả thông tin đơn 
 - Sửa kèm: bảng có cột số thứ tự (đơn Slovakia) trước đây đọc ra tên "4 Nội dung công việc"; nay đọc đúng, đơn cũ phải mở ra bấm Đọc lại từ tệp gốc.
 - Đã thử bằng trình duyệt khổ 320, 390, 768, 1366, 1500 với ảnh đơn thật. Chưa thử: điện thoại thật, iPhone.
 
+## Đã tuyển xong và đơn nước khác, bên Châu Âu (27/12/2026)
+Chủ dự án yêu cầu 08:43 ngày 27/12/2026: "bổ sung thêm phần đơn đã tuyển xong để cán bộ có thể loại đơn đó trên website. Mở rộng để đăng đơn hàng Châu Âu và các nước khác. nhưng bản đồ chọn trên web vẫn chỉ để châu âu". Chỉ làm ở bên Châu Âu của web hai tab; web chính và bên Đài Loan giữ nguyên, trừ trang quản trị trên điện thoại: nút của từng đơn nay nằm hàng dưới để tên đơn đủ chỗ.
+- **Đã tuyển xong:** nút Tuyển xong ở từng dòng đơn, trong màn hình sửa đơn, và khi chọn nhiều đơn. Đơn rời web khách ngay, nằm ở mục Đã tuyển xong, ghi ai gỡ, lúc nào. Khách mở link cũ thì được báo đơn đã đủ người và thấy các đơn đang tuyển. Nhân viên tuyển dụng gỡ được đơn mình phụ trách (chủ dự án chọn 08:47 cùng ngày); quản lý, biên tập gỡ và đăng lại được mọi đơn.
+- **Nước khác:** chọn trong danh sách 40 nước châu Âu, 24 nước khác, hoặc tự gõ tên nước. Loại tiền đổi theo nước (yên, won, đô la Úc...). Web đọc được tin và tệp tuyển đi các nước này, vẫn vào Chờ duyệt; tin Đài Loan trong nhóm bên Châu Âu vẫn bỏ qua.
+- **Khách:** bản đồ vẫn chỉ có châu Âu; dưới bản đồ có mục Nước khác khi có đơn. Khi đó tên tab là "Châu Âu, nước khác".
+- Đã thử bằng trình duyệt khổ 320, 390, 1366 và tin tự đặt. Chưa thử: điện thoại thật, tin tuyển nước khác thật.
+
+## Lấy đơn từ nhóm Zalo làm lại, một đơn nhiều ảnh (chiều 27/12/2026)
+Chủ dự án yêu cầu 12:34 ngày 27/12/2026: phần thoát, đăng nhập Zalo mới và đồng bộ để lấy đơn "vẫn phức tạp và khó quản lý"; thiết kế lại cho đơn giản, quản lý được nguồn đơn, so được đơn trùng, một đơn thêm được nhiều ảnh. 12:35: ảnh "Khách cũng xem được". Làm cho **cả hai web**.
+- **Vì sao trước đây rắc rối:** tự quét tắt sẵn nên phải bấm Quét rồi chờ hộp đồng bộ trên điện thoại; đổi nick thì mã nhóm đổi, web coi như nhóm lạ, phải thêm lại; Zalo, nhóm, quét nằm ở ba trang.
+- **Nay:** trang Lấy đơn có đủ. Khung Zalo: đèn xanh, đỏ, tên nick và 3 số cuối, nút Đổi Zalo, Thoát, danh sách nick đã dùng để đổi qua lại không phải quét mã. Đổi nick thì nick cũ chạy tới khi nick mới vào xong; nhóm, đơn, cán bộ phụ trách giữ nguyên. Nhóm nào nick mới không có thì hiện đỏ, kèm việc cần làm.
+- **Tự lấy đơn** mặc định bật: nhóm có tin mới thì chừng 20 giây sau web tự đọc, mỗi giờ vét lại một lượt. Đang bật cả Tự động đăng thì đơn chữ đủ thông tin, không trùng, lên web ngay không chờ ai. Đơn từ ảnh và đơn trùng từ 95% luôn chờ duyệt.
+- **Ảnh trong nhóm bên Đài Loan** nay tự tải về đọc như bên Châu Âu: ảnh gửi kèm tin chữ vào đúng đơn đó, ảnh tờ đơn ra đơn riêng.
+- **Đơn trùng:** từng cặp cạnh nhau, có nguồn, người đăng, ngày, người phụ trách, ảnh, và chỉ các chỗ khác nhau.
+- **Một đơn nhiều ảnh** (tối đa 20): chọn nhiều ảnh một lần, kéo thả, dán; mỗi ảnh ghi khách có thấy không. Khách xem được ở web chính, tab Đài Loan và tab Châu Âu. Ảnh có phí, số lạ, tên công ty khác, mã đơn, hoặc không có chữ thì giữ lại chờ bấm Cho khách xem; danh sách đơn ghi rõ đơn nào còn ảnh chờ.
+- Sửa kèm: ảnh bảng rõ nét có tựa đề phía trên trước đây đọc ra rỗng, nay đọc đủ; hai đơn khác số lượng, tuổi hay hạn không còn ghi giống 100%.
+- Đã thử bằng trình duyệt khổ 320, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** Zalo thật, đổi giữa hai nick thật (mã chung của nhóm lấy từ Zalo chưa thấy ngoài thực tế), ảnh trong nhóm thật, tốc độ trên Mi 9T Pro.
+- Quay về bản trước: `node scripts/dong-bo.js quay-ve ban-luu-2026-12-27-6`.
+
+## Đăng nhập Zalo mới từ điện thoại (chiều 27/12/2026)
+Chủ dự án báo 14:02 ngày 27/12/2026: thoát Zalo cũ rồi không đăng nhập được Zalo mới trên điện thoại; 14:11 yêu cầu "giảm bớt các yêu cầu đăng nhập phức tạp". Từ lúc đó cả hai web không nối Zalo nào.
+- **Nguyên nhân:** hướng dẫn cũ bảo lưu ảnh mã QR rồi chọn ảnh có sẵn trong Zalo. Zalo từ chối cách này: "QR đăng nhập trên máy tính cần được quét trực tiếp bằng camera điện thoại. (18020)". Đăng nhập trong app Zalo cũng không tự nối sang web.
+- **Đã sửa, cả hai web:** bỏ nút lưu ảnh. Khung Zalo trên điện thoại hiện địa chỉ `/ma` và 6 số; mở trên máy tính hay điện thoại khác, nhập số là có mã QR lớn để quét, máy đó không cần đăng nhập. Mã hết hạn thì tự đổi. Thoát vẫn nhớ nick, vào lại chỉ bấm "Dùng nick này"; nhớ tối đa 5 nick.
+- Chưa làm được: nick Zalo có "thiết bị tin cậy" thì Zalo đòi quét thêm mã thứ hai, `zca-js` 2.4.0 không có bước này. Web báo rõ và mời dùng nick khác.
+- Đã thử bằng trình duyệt khổ 320, 360, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** quét bằng Zalo thật, điện thoại thật.
+
+## Nối Zalo chỉ bằng một điện thoại (chiều 27/12/2026)
+Chủ dự án yêu cầu 14:46 ngày 27/12/2026: "Tìm mọi cách để Tôi kết nối zalo vào tài khoản quản lý trên web và app này ở trên chính điện thoại của tôi mà không phải nhờ máy khác". Làm cho cả hai web.
+- **Cách làm:** Lấy đơn → khung Zalo → Nối Zalo → **Chỉ dùng điện thoại này**. Năm bước: cài Firefox và tiện ích Cookie-Editor, bật trang cho máy tính, vào `chat.zalo.me` đăng nhập bằng mật khẩu, bấm Export dạng JSON, quay lại bấm Dán và nối Zalo. Mỗi nick làm một lần. Web nhớ đang làm dở trong 2 giờ, phòng khi máy tắt app giữa chừng. Chỉ có trên Android; iPhone không gắn được tiện ích này nên vẫn phải quét mã bằng máy thứ hai.
+- **Đã tra và loại:** nút "Gửi yêu cầu đăng nhập" (Zalo đã bỏ); bot chính thức của Zalo (trong nhóm chỉ thấy tin nhắc tên bot); nhập mật khẩu Zalo ngay trên web này (Zalo bắt giải câu đố trên trang của họ, và web phải cầm mật khẩu); mở thẳng mã QR trong app hay mượn nút đăng nhập qua app của trang Zalo khác (đi vòng lớp bảo vệ của Zalo, dễ mất nick).
+- Không nối được nick nào thì vẫn lấy đơn bằng tab Dán tin và Ảnh, tệp.
+- Đã thử bằng trình duyệt khổ 320, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** Zalo thật, Firefox trên điện thoại thật. Zalo từ chối phiên thì nghi trước tiên mã máy (`imei` trong `pasted.js`): web tự tạo mã mới, còn trình duyệt đã đăng nhập có mã riêng `z_uuid` mà Cookie-Editor không xuất ra.
+
+Từ khoảng 16:18 đến 16:39 ngày 27/12/2026 đã có một nick nối được vào web thật và tự nối lại sau khi web đổi bản; chưa rõ chủ dự án nối bằng cách nào.
+
+**Kết quả trên máy thật, 16:15 ngày 27/12/2026: Zalo từ chối.** Nhập đúng số và mật khẩu, Zalo báo "Vì lý do bảo mật, vui lòng đăng nhập bằng QR Code". Câu này do máy chủ Zalo trả về, không có trong mã trang của Zalo, nên sửa web không đổi được. Chưa rõ nick khác có bị vậy không. Cách này nay nằm ở mục "Cách khác", kèm lời báo trước.
+
+## Chia sẻ tin, ảnh từ Zalo sang app quản trị (chiều tối 27/12/2026)
+Chủ dự án yêu cầu 16:17 ngày 27/12/2026: phải tìm cách khác làm trực tiếp trên điện thoại đang cài app. Chưa tìm được cách đăng nhập nào khác mà Zalo cho phép trên cùng một máy, nên làm cách **không cần đăng nhập Zalo vào web**. Có ở cả hai web.
+- **Cách dùng, Android:** trong Zalo nhấn giữ tin hoặc ảnh → Chuyển tiếp → App khác → TW Quản lý (web hai tab: QL Đài Âu). App mở mục **Vừa nhận**, xem lại rồi bấm Lấy đơn; đơn vào Chờ duyệt. Chia sẻ nhiều lần thì gom lại. Có nút Đính ảnh vào đơn đang có. Chưa đăng nhập quản trị thì đồ vẫn được giữ, đăng nhập xong là thấy; để quá 24 giờ thì xóa.
+- **App đã cài từ trước** chỉ nhận được tin chữ cho tới khi Chrome tự cập nhật khai báo; muốn nhận ảnh ngay thì gỡ app quản trị ra cài lại một lần.
+- **iPhone** không nhận chia sẻ vào app web: sao chép tin rồi dùng Dán tin, lưu ảnh rồi dùng Ảnh, tệp.
+- Cách này không tự lấy đơn. Muốn web tự lấy thì vẫn phải quét mã QR một lần từ màn hình khác; máy tính của chủ dự án hoặc chính điện thoại Mi 9T Pro đang giữ web (mở Chrome, vào `/ma`) đều làm được. Đừng xóa hết ứng dụng đang chạy trên máy đó; web tắt thì mở Termux.
+- Đã thử bằng trình duyệt khổ 320, 390, cả hai web, gửi đúng kiểu Android gửi. **Chưa thử:** bảng chia sẻ của Zalo thật trên điện thoại thật, mở Chrome trên Mi 9T Pro khi đang giữ web.
+
+## Nhiều nick Zalo cùng quét đơn (31/12/2026)
+Chủ dự án yêu cầu 18:02 ngày 27/12/2026: "cho nhiều tài khoản zalo đăng nhập để quét nhiều nhóm zalo group để lấy thêm đơn hàng", admin thêm, khóa, loại bỏ được tài khoản Zalo, phần quản lý tài khoản giống nhau ở hai web, Super Admin quản lý được hai bên. 18:06 chọn cách thêm nick: 6 số, trang `/ma`, quét bằng camera. Làm cho **cả hai web**.
+- **Lấy đơn → khung Tài khoản Zalo:** danh sách nick, mỗi nick ghi đang chạy hay vướng gì, đọc mấy nhóm, tin gần nhất. Bấm **Thêm nick Zalo** là ra 6 số ngay. Nick mới vào không đụng tới nick đang chạy. Tối đa 10 nick, Claude chọn con số này.
+- **Khóa:** web ngừng đọc qua nick đó, mở lại khỏi quét mã. **Loại bỏ:** xóa phiên, muốn dùng lại phải quét mã. Đơn và nhóm luôn còn.
+- Một danh sách dùng chung hai web, làm ở web nào cũng được. Nhóm thì mỗi web tự chọn.
+- Hai nick cùng ở một nhóm: một nick đọc, đơn không bị lặp; nick đó rớt thì nick kia đọc thay.
+- **Super Admin** bấm Sang quản trị web kia, hoặc nút trong trang Tài khoản, là vào thẳng, không đăng nhập lại. Tài khoản cán bộ của hai web vẫn riêng.
+- Chỉ Super Admin thêm, khóa, loại bỏ nick. Vai trò Quản lý chỉ xem; chủ dự án muốn mở thêm thì đổi quyền `zalo.connect`.
+- Nick đang nối và các nick đã nhớ ở bản trước tự chuyển sang danh sách mới; nick đã nhớ thì ở trạng thái khóa, bấm Mở lại.
+- Đã thử bằng trình duyệt khổ 320, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** hai nick Zalo thật chạy cùng lúc; đổi nick trong app Zalo trên điện thoại có làm web mất nick trước không; nhiều nick cùng một mạng có bị Zalo để ý không; sức máy Mi 9T Pro khi giữ nhiều nick.
+- Quay về bản trước: `node scripts/dong-bo.js quay-ve ban-luu-2026-12-31`. Bản đó chỉ giữ một nick (nick đang chạy đầu danh sách).
+
 ## App cài trên điện thoại
-"App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **TaiwanWork** (khách, cài từ trang chủ) và **TW Quản lý** (cán bộ, cài từ `/admin.html`). Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
+"App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
+Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
 Từ 26/12/2026 app tự nhận bản mới khi mở lại. App đang mở từ trước ngày đó phải đóng hẳn rồi mở lại một lần. Cán bộ xem được bản đang dùng ở Tài khoản của tôi. Tên và biểu tượng app trên iPhone chỉ đổi khi cài lại. Chưa thử phần tự nhận bản mới trên iPhone, Android thật.
 
 ## Chưa xác nhận trên thật
-- **Lấy tin cũ 1-3 ngày từ điện thoại:** bộ giải mã đã chạy được, nhưng chưa lần nào đồng bộ trọn vẹn. Lần 1 điện thoại chưa bấm kịp, lần 2 Zalo không đáp (`Request timed out (cmd 590)`), lần 3 (12:29 ngày 26/12) điện thoại im lặng hết 3 phút. Lần 3 bấm trên máy Mi 9T Pro; nhiều khả năng Zalo đang nối với web nằm trên điện thoại khác, chưa xác nhận được. Đã sửa: hiện tên Zalo đang nối, im 25 giây thì gọi lại (tổng khoảng 4 phút), nối Zalo khác ngay ở trang Quét đơn. Cách thử: Quản trị → Quét đơn, xem khung đầu trang đang nối Zalo nào, bấm Quét đơn trong Zalo, mở đúng Zalo đó bấm **Đồng bộ ngay**. Lỗi thì nhật ký ghi `đã gọi N lần, điện thoại báo: ...`: "không gì cả" là không tới được điện thoại, có `transfer_status:2` là Zalo chạy ngầm, `:3` là đã hiện hộp hỏi.
-- Nút mở Zalo trên Android dạng `intent://` và đăng nhập Zalo bằng ảnh mã QR lưu sẵn trên cùng điện thoại: chưa thử trên máy thật.
+- **Lấy tin cũ 1-3 ngày từ điện thoại:** bộ giải mã đã chạy được, nhưng chưa lần nào đồng bộ trọn vẹn. Lần 1 điện thoại chưa bấm kịp, lần 2 Zalo không đáp (`Request timed out (cmd 590)`), lần 3 (12:29 ngày 26/12) điện thoại im lặng hết 3 phút. Lần 3 bấm trên máy Mi 9T Pro; nhiều khả năng Zalo đang nối với web nằm trên điện thoại khác, chưa xác nhận được. Đã sửa: hiện tên Zalo đang nối, im 25 giây thì gọi lại (tổng khoảng 4 phút), nối Zalo khác ngay ở trang Quét đơn. Cách thử: Quản trị → Lấy đơn → Lấy thêm tin của những ngày trước, mở đúng Zalo đang nối rồi bấm **Đồng bộ ngay**. Phần này nay không bắt buộc, web tự lấy tin mới. Lỗi thì nhật ký ghi `đã gọi N lần, điện thoại báo: ...`: "không gì cả" là không tới được điện thoại, có `transfer_status:2` là Zalo chạy ngầm, `:3` là đã hiện hộp hỏi.
+- Nút mở Zalo trên Android dạng `intent://`: trên máy thật ngày 27/12/2026 nhảy sang Google Play; đã đổi cách ghi địa chỉ, chưa thử lại. Nút này nay chỉ còn ở phần lấy tin cũ.
 - Tự lấy tin cũ ngay lúc quét mã QR đăng nhập Zalo.
 - Micro của trợ lý và việc cài app trên iPhone, Android thật.
 
@@ -142,7 +200,7 @@ Từ 26/12/2026 app tự nhận bản mới khi mở lại. App đang mở từ 
 1. Thử lại mục lấy tin cũ ở trên, còn lỗi thì sửa tiếp trong `server/zalo/zca-adapter.js`.
 2. Theo dõi web trên điện thoại vài ngày đầu: MIUI có thể tự tắt Termux sau vài giờ tắt màn hình, chưa có số liệu thật. Chưa thử khởi động lại điện thoại thật.
    Phương án dự phòng, đang để đó: đăng ký Oracle Cloud bị từ chối ở bước cuối dù thẻ đã xác minh; chủ dự án đang nhờ Oracle hỗ trợ. Không tạo thêm tài khoản Oracle khác. Chủ dự án chỉ dùng cách miễn phí; Google Cloud e2-micro tính tiền địa chỉ mạng nên đã loại.
-3. Bên Đài Loan: ảnh gửi trong nhóm Zalo chưa tự tải về đọc, phải lưu ảnh rồi nạp ở tab Ảnh, tệp.
+3. Theo dõi phần tự lấy đơn với Zalo thật vài ngày đầu: đơn có ra đúng nhóm, ảnh có vào đúng đơn, đổi nick có giữ nhóm không.
 
 ## Rủi ro cần nhớ
 - `zca-js` không phải kênh chính thức của Zalo, tài khoản có thể bị khóa. Nên dùng Zalo phụ để quét.

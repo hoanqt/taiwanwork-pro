@@ -110,7 +110,7 @@ function card(o) {
     <div class="don-dau"><span class="o-nghe">${jobIcon(o)}</span><div><h3><button type="button" onclick="event.stopPropagation();openDetail(${o.id})">${esc(jobName(o))}</button></h3><p class="noi">${esc(placeText(o))}</p></div>${saveBtn(o)}</div>
     ${codeChip(o) || tag(o) || SEEN.includes(o.id) ? `<div class="nhans">${codeChip(o)}${tag(o)}${SEEN.includes(o.id) ? '<span class="nhan xem">Đã xem</span>' : ""}</div>` : ""}
     ${payHtml(o)}
-    <ul class="y">${fact("i-nguoi", who)}${fact("i-gio", o.overtime_text && `Tăng ca: ${overtimeShort(o)}`)}${fact("i-giuong", o.housing_text && `Ăn ở: ${tidy(o.housing_text)}`)}</ul>
+    <div class="don-giua"><ul class="y">${fact("i-nguoi", who)}${fact("i-gio", o.overtime_text && `Tăng ca: ${overtimeShort(o)}`)}${fact("i-giuong", o.housing_text && `Ăn ở: ${tidy(o.housing_text)}`)}</ul>${cardPic(o)}</div>
     ${up.length ? `<p class="cho">Đang cập nhật: ${up.join(", ")}</p>` : ""}
     <div class="don-chan">${fit || `<span class="hop">${esc(o.industry || "")}</span>`}${closed ? "" : `<span class="don-nut" onclick="event.stopPropagation()">${staffToken() || !PHONE.matches ? `<button type="button" class="btn btn-nhe" onclick="copyCTV(${o.id})">Copy tin</button>` : ""}${leadBtn(o, "order", "btn btn-nhat") || `<button type="button" class="btn btn-nhat" onclick="openContact(${o.id})">Liên hệ</button>`}</span>`}</div>
   </article>`;
@@ -125,21 +125,21 @@ function similar(o) {
 function drawDetail() {
   const o = findOrder(last(DETAIL)); if (!o) return;
   const [x, y] = o.county && BAN_DO[o.county] ? BAN_DO[o.county].c : (([bx, by, w, h]) => [bx + w / 2, by + h / 2])(mapBox(MAIN.filter(n => !o.region || BAN_DO[n].r === o.region)));
-  const map = `<svg viewBox="${(x - 96).toFixed(1)} ${(y - 84).toFixed(1)} 168 138" aria-hidden="true"><g class="dat">${landPaths((n, v) => (o.county ? n === o.county : v.r === o.region), o.county === "Bành Hồ")}</g></svg>`;
+  const all = picsOf(o), map = `<svg viewBox="${all.length ? `${(x - 92).toFixed(1)} ${(y - 34).toFixed(1)} 150 68" preserveAspectRatio="xMaxYMid slice` : `${(x - 96).toFixed(1)} ${(y - 84).toFixed(1)} 168 138`}" aria-hidden="true"><g class="dat">${landPaths((n, v) => (o.county ? n === o.county : v.r === o.region), o.county === "Bành Hồ")}</g></svg>`;
   const row = infoRow;
-  $("ct-body").innerHTML = `${detailHead(o, map, o.county || mienName(o.region), o.county ? mienName(o.region) : "Chưa rõ huyện")}
-    <div class="ct-than">
+  const words = `
       ${codeChip(o) || tag(o) ? `<div class="nhans">${codeChip(o)}${tag(o)}</div>` : ""}
       <h2 id="ct-ten" data-o="title">${esc(jobName(o))}</h2>
-      ${payHtml(o)}${o.wage_note && !o.salary_assumed ? `<p class="luu-y">${esc(o.wage_note)}</p>` : ""}
+      ${payHtml(o)}${o.wage_note && !o.salary_assumed ? `<p class="luu-y">${esc(o.wage_note)}</p>` : ""}${picLink(o, all)}
       ${fitSection(o)}
       <section><h3>Công việc</h3><dl class="hang">${rowList("Việc làm", o.summary, 1, "summary")}${rowList("Yêu cầu", o.requirements, 0, "requirements")}${row("Số lượng", known(o.total_slots) ? `${o.total_slots} người` : "", 1, "total_slots")}${row("Tăng ca", overtimeShort(o), 1, "overtime_text")}${row("Hợp đồng", o.contract_text, 1, "contract_text")}</dl></section>
       <section><h3>Ăn ở và chi phí</h3><dl class="hang">${row("Ăn ở", o.housing_text && cap(tidy(o.housing_text)), 1, "housing_text")}${row("Chi phí đi", o.fee_text, 1, "fee_text")}</dl></section>
       <section><h3>Ai tuyển, tuyển thế nào</h3><dl class="hang">${row("Đơn vị tuyển", supplierText(o), 0, "supplier")}${row("Nhà máy", o.company_name && cap(tidy(o.company_name)), 1, "company_name")}${row("Địa điểm", o.location_detail || placeText(o), 0, "location_detail")}${row("Hình thức tuyển", o.interview_type, 0, "interview_type")}${row("Phỏng vấn", vnDate(o.interview_date), 0, "interview_date")}${row("Hạn nộp hồ sơ", vnDate(o.deadline), 1, "deadline")}${row("Số phiếu chấp thuận", o.approval_no, 1, "approval_no")}${row(o.officer ? "Cán bộ phụ trách" : "Tư vấn", contactName(o), 0, "officer_id")}</dl>
         <p class="nho-chu">Ô ghi "${UNKNOWN}" là tin tuyển dụng chưa nêu. Anh/chị hỏi cán bộ và xem hợp đồng trước khi quyết định.</p>
         <div class="bo-bot"><button type="button" class="btn btn-vien" onclick="copyCTV(${o.id})">${icon("i-chep", 18)}Copy tin</button></div></section>
-      ${askSection(o)}${nearSection(o)}
-    </div>`;
+      ${askSection(o)}${nearSection(o)}`;
+  // Đơn có ảnh cho khách xem thì đầu trang mảnh lại, thêm phần Ảnh đơn bên cạnh phần chữ.
+  if (all.length) drawPanes(o, all, headGon(o, mienCls(o.region), map, "place", o.county || mienName(o.region), o.county ? mienName(o.region) : "Chưa rõ huyện"), words); else { onePane(); $("ct-body").innerHTML = `${detailHead(o, map, o.county || mienName(o.region), o.county ? mienName(o.region) : "Chưa rõ huyện")}<div class="ct-than">${words}</div>`; }
   $("ct-foot").innerHTML = detailFoot(o);
 }
 

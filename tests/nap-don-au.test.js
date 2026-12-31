@@ -6,7 +6,7 @@ const { createSystem } = require("../server/system");
 const { createApp } = require("../server/app");
 const { loadConfig } = require("../server/config");
 const { FileReader, kindOf } = require("../server/europe/reader");
-const { parseEu, splitEu, fixOcr, personalPaper, otherMarket } = require("../server/europe/parser");
+const { parseEu, splitEu, fixOcr, personalPaper, isTaiwan } = require("../server/europe/parser");
 const { attachmentOf, download } = require("../server/zalo/files");
 const { mapMessage } = require("../server/zalo/zca-adapter");
 const { FakeZalo, msg } = require("./zalo-gia");
@@ -68,7 +68,23 @@ test("Đọc tin tuyển dụng châu Âu: nước, ngành, số lượng, độ
   // Tin không ghi thì để trống, không đoán.
   const bare = parseEu("Tuyển gấp lao động đi Hungary\nLương 320.000 HUF/tháng\nBao ăn ở").order; assert.deepEqual([bare.country, bare.total_slots, bare.age_min, bare.docs_text], ["Hungary", null, null, ""]); assert.equal(bare.salary_min, 320000);
   assert.equal(splitEu("Chào cả nhà, mai họp lúc 9 giờ nhé, ai đi Ba Lan nhớ mang áo ấm").orders.length, 0);
-  assert.ok(personalPaper(HO_CHIEU)); assert.ok(!personalPaper(HY_LAP())); assert.ok(otherMarket("MS 7101 Đài Loan\nCông ty: Xưởng Thử\nĐịa điểm: Đào Viên\nSố lượng: 8 nam\nLương cơ bản 30.900 đài tệ")); assert.ok(!otherMarket(HY_LAP()));
+  assert.ok(personalPaper(HO_CHIEU)); assert.ok(!personalPaper(HY_LAP())); assert.ok(isTaiwan("MS 7101 Đài Loan\nCông ty: Xưởng Thử\nĐịa điểm: Đào Viên\nSố lượng: 8 nam\nLương cơ bản 30.900 đài tệ")); assert.ok(!isTaiwan(HY_LAP()));
+});
+
+test("Tin tuyển đi nước ngoài châu Âu: đúng nước, thành phố, lương và loại tiền; không nhầm nước chỉ nhắc tới", () => {
+  const read = t => { const s = splitEu(t); assert.equal(s.orders.length, 1, t); const r = parseEu(s.orders[0], { common: s.common }), o = r.order; return [o.country, o.city, o.title, o.total_slots, o.salary_min, o.currency, r]; }, is = (t, want) => assert.deepEqual(read(t).slice(0, 6), want);
+  is("ĐƠN HÀNG NHẬT BẢN - CHẾ BIẾN THỦY SẢN\nĐịa điểm: Hokkaido\nSố lượng: 12 nữ, tuổi 19-32\nLương: 18 man/tháng, chưa trừ bảo hiểm\nHợp đồng 3 năm", ["Nhật Bản", "Hokkaido", "Chế biến thủy sản", 12, 180000, "JPY"]);
+  is("Đơn hàng Hàn Quốc: thợ hàn CO2\nSL: 5 nam, 22-39 tuổi\nLương 2,5 triệu won/tháng\nBao ăn ở. Làm tại Ulsan", ["Hàn Quốc", "Ulsan", "Thợ hàn CO2", 5, 2500000, "KRW"]);
+  is("Đơn đi Dubai làm khách sạn\nNhân viên buồng phòng 8 nữ, dưới 35 tuổi\nLương 2.500 AED/tháng, bao ăn ở", ["UAE", "Dubai", "Làm khách sạn", 8, 2500, "AED"]);
+  is("Đơn hàng Anh Quốc: hái dâu, 20 người, lương 1.900 bảng Anh/tháng, bao ở, hợp đồng 6 tháng", ["Anh", "", "Hái dâu", 20, 1900, "GBP"]);
+  // "đô" đi Úc là đô Úc, nhưng phải nhắc cán bộ xem lại.
+  const uc = read("ĐI ÚC – NÔNG TRẠI HÁI CHERRY\n- Tuyển 10 nam nữ, 20-45 tuổi\n- Lương 4.200 đô/tháng, làm 8 giờ/ngày\n- Chỗ ở miễn phí"); assert.deepEqual([uc[0], uc[4], uc[5]], ["Úc", 4200, "AUD"]); assert.match(uc[6].warnings.join(" "), /xem lại ô Loại tiền/);
+  // Nước chỉ nhắc tới (từng đi làm, chủ người nước nào) không phải nơi làm việc.
+  is("Đơn hàng Ba Lan: chế biến thịt gà\nLương 900 euro/tháng, 20 nam nữ\nƯu tiên người từng đi Hàn Quốc, Nhật Bản, Đài Loan về\nBao ở", ["Ba Lan", "", "Chế biến thịt gà", 20, 900, "EUR"]);
+  assert.equal(read("Công ty Nhật Bản tại Hungary tuyển công nhân điện tử\nSố lượng 30 nữ, 18-38 tuổi, lương 1.050 EUR/tháng, bao ở")[0], "Hungary");
+  assert.equal(read("Tuyển thợ hàn, lao động phổ thông làm Chủ Nhật có tăng ca\nSố lượng 10 nam, lương 1.200 euro, nhà ở miễn phí, nhà máy may mỹ phẩm")[0], null, "không đoán nước");
+  // Đơn Đài Loan vẫn thuộc bên kia; đơn nước khác mà chỉ nhắc tới Đài Loan thì không.
+  assert.ok(isTaiwan("DON HANG DAI LOAN - NHA MAY LINH KIEN\nCong ty Nhat Ban, so luong 8 nam\nLuong 30.900 dai te, tang ca nhieu")); assert.ok(!isTaiwan("Đơn hàng Singapore: thợ xây 15 nam\nLương 1.800 SGD/tháng\nƯu tiên lao động đã đi Đài Loan về"));
 });
 
 test("Tin chữ liệt kê nhiều nghề: một đơn, đúng thứ tự từ trên xuống; mỗi dòng một nước thì vẫn tách đơn", () => {
@@ -180,4 +196,9 @@ test("Tệp trong tin Zalo: chỉ tải từ kho tệp của Zalo, dừng khi qu
   const res = (status, body, headers = {}) => new Response(body, { status, headers }), calls = [];
   assert.equal((await download("https://f1.zdn.vn/a", { max: 100, get: async (u, o) => { calls.push(u); assert.equal(o.redirect, "manual"); assert.equal(o.headers.cookie, undefined); return u.endsWith("/a") ? res(302, null, { location: "https://f2.zdn.vn/b" }) : res(200, "chào"); } })).toString(), "chào"); assert.deepEqual(calls, ["https://f1.zdn.vn/a", "https://f2.zdn.vn/b"]);
   await assert.rejects(download("https://f1.zdn.vn/a", { max: 100, get: async () => res(302, null, { location: "http://127.0.0.1:3000/api" }) }), /không thuộc kho tệp/); await assert.rejects(download("https://f1.zdn.vn/a", { max: 3, get: async () => res(200, "quá dài") }), e => e.code === "TOO_BIG"); await assert.rejects(download("https://f1.zdn.vn/a", { max: 9, get: async () => res(404, "không có") }), /404/);
+});
+
+test("Nhận bảng trong ảnh: nét chữ của tựa đề đứng thẳng hàng với đường dọc không làm mất bảng", () => {
+  const { tablesOf } = require("../server/europe/picture"), W = 900, H = 640, X = [40, 300, 860], ve = net => { const g = new Uint8Array(W * H).fill(255), o = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) g.fill(20, y * W + x0, y * W + x1 + 1); }; for (let y = 100; y <= 580; y += 60) o(X[0], y, X[2] + 1, y + 1); for (const x of X) o(x, 100, x + 1, 581); if (net) o(300, 46, 302, 78); return { w: W, h: H, g }; };
+  for (const net of [false, true]) assert.deepEqual(tablesOf(ve(net)).map(t => [t.R, t.C, Math.round(t.y0 / 10)]), [[8, 2, 10]], net ? "có nét chữ phía trên" : "bảng trơn");
 });

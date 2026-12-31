@@ -1,64 +1,42 @@
 /**
- * Một tài khoản Zalo dùng cho cả hai web (chủ dự án yêu cầu ngày 27/12/2026). Zalo cắt kết nối khi một tài khoản mở ở hai nơi, nên chỉ web chính nối Zalo;
- * web hai tab dùng nhờ qua đường nối nội bộ giữa hai chương trình trên cùng máy. Mỗi web tự chọn nhóm, tự lưu tin và đơn vào dữ liệu của mình:
- * ở đây chỉ chuyển tin và câu trả lời của Zalo, không chuyển đơn, nhóm đang dùng hay cài đặt của web này sang web kia.
- *   ZaloLender  phía web chính, cho dùng nhờ
- *   ZaloLine    phía web hai tab, đi theo kết nối của web chính
+ * Các nick Zalo dùng chung cho hai web (chủ dự án yêu cầu ngày 27/12/2026). Web chính giữ mọi kết nối (nicks.js); web hai tab nói chuyện với web chính qua đường
+ * nối nội bộ (wire.js) nên hai trang quản trị thấy và quản lý cùng một danh sách. Mỗi web tự chọn nhóm, tự lưu tin và đơn vào dữ liệu của mình:
+ * ở đây chỉ chuyển tình trạng nick, tin, câu trả lời của Zalo và lệnh quản lý nick, không chuyển đơn, nhóm đang dùng hay cài đặt.
+ *   lendHub  phía web chính
+ *   FarHub   phía web hai tab, dùng y như NickHub
  */
 const { download } = require("./files");
 
-/** Chỉ những lệnh đọc này. Đăng nhập, đổi và ngắt Zalo chỉ làm được ở web đang giữ kết nối. */
-const CALLS = ["joinedIds", "listGroups", "fetchPage", "memberNames", "checkPhoneSync", "phoneHistory", "recall"];
-
-class ZaloLender {
-  constructor(zalo, send) {
-    Object.assign(this, { zalo, send }); zalo.lender = this;
-    zalo.onHeard = m => this.send({ heard: m });
-  }
-  /** Gọi mỗi khi kết nối của web chính đổi: nối được, rớt, đổi tài khoản. */
-  tell() { const z = this.zalo; this.send({ state: { state: z.state, message: z.message, run: z.epoch, account: z.account, login_at: z.loginAt } }); }
-  async handle(m) {
-    if (m.ask) return this.tell();
-    if (!m.call) return;
-    try {
-      if (!CALLS.includes(m.call)) throw new Error(`Không có lệnh ${m.call}`);
-      const r = await this.zalo.lend(m.call, m.args, step => this.send({ id: m.id, step }));
-      this.send({ id: m.id, ok: r instanceof Map ? [...r] : r });
-    } catch (err) { this.send({ id: m.id, error: { message: err.message, trace: err.trace } }); }
-  }
+function lendHub(hub, wire) {
+  const tell = () => wire.tell("zalo.state", hub.nicks());
+  hub.listen({ change: tell, heard: (nick, m) => wire.tell("zalo.heard", { nick, m }), acted: a => wire.tell("zalo.acted", a) });
+  // Quyền đã được kiểm ở đường dẫn của web nhận yêu cầu (zalo.connect). hub.call chỉ có lệnh đọc, hub.manage chỉ có lệnh quản lý nick.
+  wire.on("zalo.open", tell).on("zalo.view", () => hub.view()).on("zalo.do", ({ what, args, by }) => hub.manage(what, args, by)).on("zalo.enter", code => hub.enter(code)).on("zalo.look", key => hub.look(key)).on("zalo.take", rows => hub.adopt(rows))
+    .on("zalo.call", async ({ nick, name, args }, onStep) => { const r = await hub.call(nick, name, args, onStep); return r instanceof Map ? [...r] : r; });
 }
 
-/** Kết nối dùng nhờ, có đủ những gì ZaloService cần ở một kết nối thật. */
-class BorrowedSession {
-  constructor(line) { this.line = line; this.borrowed = true; this.run = line.state.run; this.heard = { since: Date.now(), group: 0, unreadable: 0, last_at: null }; this.h = null; }
-  async account() { return this.line.state.account; }
-  joinedIds() { return this.line.call("joinedIds"); }
-  listGroups() { return this.line.call("listGroups"); }
-  fetchPage(groupId, cursor) { return this.line.call("fetchPage", [groupId, cursor]); }
-  async memberNames(uids) { return new Map(await this.line.call("memberNames", [uids])); }
-  checkPhoneSync() { return this.line.call("checkPhoneSync"); }
-  phoneHistory(groupIds, from, onStep) { return this.line.call("phoneHistory", [groupIds, from], onStep); }
-  recall() { return this.line.call("recall"); }
+/** Phiên đăng nhập Zalo không bao giờ sang web hai tab: ở đây chỉ có tên, 3 số cuối và tình trạng từng nick. */
+class FarHub {
+  constructor(wire, { get = download } = {}) {
+    Object.assign(this, { wire, get, far: null, ears: [] });
+    wire.on("zalo.state", list => { this.far = list; this._emit("change"); }).on("zalo.heard", ({ nick, m }) => this._emit("heard", nick, m)).on("zalo.acted", a => this._emit("acted", a));
+  }
+  get ready() { return !!this.far; }
+  listen(ear) { this.ears.push(ear); }
+  _emit(name, ...a) { for (const e of this.ears) if (e[name]) e[name](...a); }
+  nicks() { return this.far || []; }
+  get usable() { return true; }
+  view() { return this.wire.ask("zalo.view", null, { timeout: 5000 }); }
+  manage(what, args, by) { return this.wire.ask("zalo.do", { what, args, by }, { timeout: 20e3 }); }
+  enter(code) { return this.wire.ask("zalo.enter", code, { timeout: 5000 }); }
+  look(key) { return this.wire.ask("zalo.look", key, { timeout: 5000 }); }
+  async call(nick, name, args = [], onStep) { const r = await this.wire.ask("zalo.call", { nick, name, args }, { onStep, timeout: name === "phoneHistory" ? 30 * 60e3 : 90e3 }); return name === "memberNames" ? new Map(r) : r; }
+  phoneBusy() { return false; }
   /** Tệp nằm ở kho của Zalo, tải không cần tài khoản nên web này tự tải. */
-  download(url, max) { return this.line.download(url, { max }); }
-  listen(h) { this.h = h; h.onConnected(); }
-  hear(m) { this.heard.group++; this.heard.last_at = Date.now(); if (this.h) this.h.onMessage(m); }
-  stop() { this.h = null; }
-}
-
-class ZaloLine {
-  constructor(send, { get = download } = {}) { Object.assign(this, { send, download: get, state: null, session: null, waiting: new Map(), next: 0 }); this.onState = () => {}; }
+  download(url, max) { return this.get(url, { max }); }
   /** Hỏi web chính tình trạng hiện giờ. Từ đó về sau web chính tự báo mỗi khi đổi. */
-  open() { this.send({ ask: "state" }); }
-  borrow() { return (this.session = new BorrowedSession(this)); }
-  call(name, args = [], onStep = () => {}) { return new Promise((ok, fail) => { const id = ++this.next; this.waiting.set(id, { ok, fail, onStep }); this.send({ id, call: name, args }); }); }
-  handle(m) {
-    if (m.state) { this.state = m.state; return this.onState(); }
-    if (m.heard) { if (this.session) this.session.hear(m.heard); return; }
-    const w = this.waiting.get(m.id); if (!w) return;
-    if (m.step) return w.onStep(m.step);
-    this.waiting.delete(m.id); if (m.error) w.fail(Object.assign(new Error(m.error.message), { trace: m.error.trace })); else w.ok(m.ok);
-  }
+  async start() { this.wire.tell("zalo.open"); }
+  stop() { this.wire.drop(); }
 }
 
-module.exports = { ZaloLender, ZaloLine };
+module.exports = { lendHub, FarHub };

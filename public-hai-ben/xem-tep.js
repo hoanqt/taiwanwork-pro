@@ -21,10 +21,15 @@ window.TWXemTep = T => {
       if (v.note) el.insertAdjacentHTML("afterbegin", `<p class="muted">${esc(v.note)}</p>`);
     } catch (err) { say(el, err.message); }
   }
-  /** Mở to trong hộp thoại. Bấm vào ảnh để phóng to, bấm lần nữa để thu lại. */
-  function open(at, f) {
-    const d = dialog({ title: f.name, body: '<div class="tep tep-to"></div>', foot: '<button type="button" class="btn btn-outline" data-tai>Tải về máy</button><button type="button" class="btn btn-brand" data-close>Đóng</button>' }), el = d.querySelector(".tep-to"); d.classList.add("rong"); d.addEventListener("close", () => d.classList.remove("rong"), { once: true });
-    d.querySelector("[data-tai]").onclick = () => T.saveFile(at, f.id, f.name).catch(err => T.toast(err.message)); el.addEventListener("click", e => { if (e.target.matches(".ndimg")) el.classList.toggle("phong"); }); return put(el, at, f);
+  /** Mở to trong hộp thoại. Bấm vào ảnh để phóng to, bấm lần nữa để thu lại. list: mọi tệp của đơn, có từ hai tệp thì bấm qua lại được. */
+  function open(at, f, list = []) {
+    let i = Math.max(0, list.findIndex(x => String(x.id) === String(f.id))); const all = list.length ? list : [f], many = all.length > 1;
+    const d = dialog({ title: f.name, body: '<div class="tep tep-to"></div>', foot: `${many ? '<div class="tep-q"><button type="button" class="btn btn-outline btn-sm" data-qua="-1">Trước</button><span></span><button type="button" class="btn btn-outline btn-sm" data-qua="1">Sau</button></div>' : ""}<button type="button" class="btn btn-outline" data-tai>Tải về máy</button><button type="button" class="btn btn-brand" data-close>Đóng</button>` }); d.classList.add("rong"); d.addEventListener("close", () => d.classList.remove("rong"), { once: true });
+    // Mỗi tệp một khung mới, để tệp trước tải chậm không vẽ đè lên tệp đang xem.
+    const show = () => { const x = all[i], el = document.createElement("div"); el.className = "tep tep-to"; d.querySelector(".tep-to").replaceWith(el); d.querySelector("h2").textContent = x.name; if (many) { d.querySelector(".tep-q span").textContent = `${i + 1}/${all.length}`; d.querySelectorAll("[data-qua]").forEach(b => { b.disabled = !all[i + Number(b.dataset.qua)]; }); } el.addEventListener("click", e => { if (e.target.matches(".ndimg")) el.classList.toggle("phong"); }); return put(el, at, x); };
+    d.querySelector("[data-tai]").onclick = () => T.saveFile(at, all[i].id, all[i].name).catch(err => T.toast(err.message)); d.querySelectorAll("[data-qua]").forEach(b => { b.onclick = () => { if (all[i + Number(b.dataset.qua)]) { i += Number(b.dataset.qua); show(); } }; }); return show();
   }
-  return { put, open, load };
+  /** Ảnh nhỏ của tệp vào khung el: ảnh thì là chính nó, PDF thì trang đầu, tệp khác để nguyên chữ đang có. */
+  async function thumb(el, at, { id, kind }) { if (!PIC.includes(kind) && kind !== "pdf") return; try { const src = await load(`${at}/files/${id}/${kind === "pdf" ? "page/1" : "content"}`); el.innerHTML = `<img src="${src}" alt="">`; } catch { /* không tải được thì để chữ loại tệp */ } }
+  return { put, open, load, thumb, PIC };
 };

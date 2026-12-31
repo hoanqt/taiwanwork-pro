@@ -8,7 +8,8 @@ const { HANDOFF } = require("../agent/offline");
 const { hotlines, companyInfo } = require("../settings");
 const { hasWord, normalizeVi } = require("../parser");
 const { can } = require("../permissions");
-const { COUNTRY_KEYS, INDUSTRY_KEYS, INDUSTRIES } = require("./constants");
+const { EUROPE, OTHERS, COUNTRY_KEYS, INDUSTRY_KEYS, INDUSTRIES, countryName } = require("./constants");
+const { europeIn, farIn } = require("./where");
 const { HAI_BEN } = require("./page");
 const { payText, payNote, lines, ageText, bodyText, placeText, dmy, docItems } = require("./orders");
 
@@ -31,7 +32,7 @@ const TOPICS = [
   ["ho_so", "Hồ sơ", /(ho so|giay to|(?:can|nop|chuan bi) (?:nhung |cac )?giay|ho chieu|ly lich|can (?:chuan bi|nhung) gi|kham suc khoe|ly lich tu phap)/, o => docItems(o).join("; ")],
   ["hop_dong", "Hợp đồng", /(hop dong|gia han|lam (?:duoc )?(?:may nien|bao lau)|may nien|may thang)/, o => o.contract_text],
   ["xuat_canh", "Dự kiến bay", /(bao gio (?:bay|di)|khi nao (?:bay|di|xuat canh)|bao lau (?:thi )?(?:bay|di|duoc di|xuat canh)|xuat canh|cho (?:visa|bay)|\bvisa\b|cho bao lau|thoi gian cho)/, o => o.depart_text],
-  ["tieng", "Tiếng", /(ngoai ngu|tieng (?:anh|duc|hy lap|ba lan)|biet tieng|hoc tieng|ngon ngu|khong biet chu)/, o => o.language_text],
+  ["tieng", "Tiếng", /(ngoai ngu|tieng (?:anh|duc|hy lap|ba lan|nhat|han|trung)|biet tieng|hoc tieng|ngon ngu|khong biet chu)/, o => o.language_text],
   ["phong_van", "Hình thức tuyển", /(phong van|thi tuyen|xet (?:tuyen|ho so)|thi tay nghe|don hang thi)/, o => [o.interview_type, o.interview_date && `ngày ${dmy(o.interview_date)}`].filter(Boolean).join(", ")],
   ["so_phieu", "Pháp lý của đơn", /(so phieu|hop phap|giay phep|don (?:nay )?(?:co )?that|lua dao|uy tin|tin duoc khong|cuc quan ly)/, (o, c) => [o.approval_no && `số phiếu của Cục Quản lý lao động ngoài nước là ${o.approval_no}`, c.license_no && `công ty có giấy phép số ${c.license_no}`].filter(Boolean).join("; ")],
   ["kinh_nghiem", "Kinh nghiệm", /(kinh nghiem|tay nghe|biet nghe)/, o => (o.experience_required === true ? "cần có kinh nghiệm" : o.experience_required === false ? "không cần kinh nghiệm" : "")],
@@ -56,12 +57,17 @@ function cleanProfile(p) {
   const out = {}; if (!p || typeof p !== "object") return out;
   for (const [k, [lo, hi]] of Object.entries(PROFILE)) if (Number.isInteger(p[k]) && p[k] >= lo && p[k] <= hi) out[k] = p[k];
   if (["Nam", "Nữ"].includes(p.gender)) out.gender = p.gender; if (p.couple === true) out.couple = true; if (p.noExp === true) out.noExp = true;
-  if (COUNTRY_KEYS[p.country]) out.country = p.country; if (INDUSTRIES.includes(p.industry)) out.industry = p.industry; return out;
+  if (typeof p.country === "string" && countryName(p.country) === p.country) out.country = p.country; if (INDUSTRIES.includes(p.industry)) out.industry = p.industry; return out;
 }
-function readProfile(text, now) {
+/** Nước khách muốn đi. Khách hay gõ thiếu dấu, thiếu chữ hoa nên nhận rộng hơn khi đọc tin tuyển dụng. extra: tên nước cán bộ tự gõ đang có đơn. */
+function wanted(text, folded, extra) {
+  const near = EUROPE.find(n => (n === "Đức" ? /(?<!\p{L})đức(?!\p{L})/iu.test(text) || /\b(nuoc|di|sang) duc\b/.test(folded) : COUNTRY_KEYS[n].some(k => hasWord(folded, k)))) || europeIn(text)[0]; if (near) return near;
+  return farIn(text)[0] || OTHERS.find(n => COUNTRY_KEYS[n].some(k => hasWord(folded, k))) || extra.find(n => hasWord(folded, fold(n))) || "";
+}
+function readProfile(text, now, extra = []) {
   const { set, folded } = extractCriteria(text, { now }), out = {};
   for (const k of ["gender", "age", "height", "weight", "couple", "noExp"]) if (set[k]) out[k] = set[k];
-  const c = Object.entries(COUNTRY_KEYS).find(([n, keys]) => (n === "Đức" ? /(?<!\p{L})đức(?!\p{L})/iu.test(text) || /\b(nuoc|di|sang) duc\b/.test(folded) : keys.some(k => hasWord(folded, k)))); if (c) out.country = c[0];
+  const c = wanted(text, folded, extra); if (c) out.country = c;
   const i = Object.entries(INDUSTRY_KEYS).find(([, keys]) => keys.some(k => hasWord(folded, k))); if (i) out.industry = i[0]; return out;
 }
 const DESCRIBE = { gender: v => v.toLowerCase(), couple: () => "vợ chồng", age: v => `${v} tuổi`, height: v => `cao ${v} cm`, weight: v => `nặng ${v} kg`, noExp: () => "chưa có kinh nghiệm", country: v => v, industry: v => v.toLowerCase() };
@@ -82,12 +88,15 @@ const matches = (p, o) => (!p.country || o.country === p.country) && (!p.industr
 class EuAgent {
   constructor({ orders, fees, settings, now = Date.now }) { Object.assign(this, { orders, fees, settings, now }); this.enabled = true; }
   _face(user, persona) { return user ? "can_bo" : persona === "ctv" ? "ctv" : "lao_dong"; }
-  hello(user, persona) { const face = this._face(user, persona); return { face, name: NAMES[face], reply: GREET[face], quick_replies: QUICK[face] }; }
+  /** "châu Âu", hoặc "châu Âu và nước khác" khi đang có đơn ngoài châu Âu. */
+  _area() { return this.orders.wider() ? "châu Âu và nước khác" : "châu Âu"; }
+  _greet(face) { return GREET[face].replace("đi châu Âu", `đi ${this._area()}`); }
+  hello(user, persona) { const face = this._face(user, persona); return { face, name: NAMES[face], reply: this._greet(face), quick_replies: QUICK[face] }; }
 
   reply({ user = null, persona = "", message = "", context = {}, origin = "" }) {
     const face = this._face(user, persona), raw = String(message || "").trim(), limit = MAX_MESSAGE[user ? "staff" : "public"], ctx = { face, user, origin, orders: [], staff: [], handoff: null, draft: null, profile: cleanProfile(context && context.profile), focus: Number.isInteger(context && context.focus_id) ? context.focus_id : null };
     if (!this.enabled) { ctx.handoff = this._hand("yeu_cau_gap_nguoi"); return this._out(ctx, "Trợ lý đang tạm tắt. Anh/chị bấm nút liên hệ để gặp cán bộ."); }
-    if (!raw) return { ...this._out(ctx, GREET[face]), quick_replies: QUICK[face] };
+    if (!raw) return { ...this._out(ctx, this._greet(face)), quick_replies: QUICK[face] };
     if (raw.length > limit) return this._out(ctx, `Tin nhắn dài quá ${limit.toLocaleString("vi-VN")} ký tự. Anh/chị rút gọn giúp tôi.`);
     const { text, hidden } = redact(raw), note = hidden && !user ? "Để an toàn, anh/chị không nên gửi số giấy tờ hay số điện thoại qua khung chat; tôi đã che đi.\n\n" : "";
     return this._out(ctx, note + this._answer(text, ctx));
@@ -97,18 +106,19 @@ class EuAgent {
   _out(ctx, reply) { return { face: ctx.face, reply, mode: "luat", orders: ctx.orders, staff_orders: ctx.staff, draft: ctx.draft, handoff: ctx.handoff, sources: [], proposals: [], context: { profile: ctx.profile, focus_id: ctx.orders.length === 1 ? ctx.orders[0].id : ctx.orders.length ? null : ctx.focus } }; }
 
   _answer(text, ctx) {
-    const s = fold(text), risk = classifyRisk(text), guest = !ctx.user, live = this.orders.queryPublic({ staff: !guest }), open = live.filter(o => o.status !== "closed");
+    const s = fold(text), risk = classifyRisk(text), guest = !ctx.user, live = this.orders.queryPublic({ staff: !guest, filled: true }), open = live.filter(o => o.status !== "closed");
     if (guest) {
-      if (risk.urgent) { ctx.handoff = this._hand("khan_cap"); return `${HANDOFF.khan_cap} Đang ở châu Âu và gặp nguy hiểm, gọi 112, gọi được ở mọi nước trong Liên minh châu Âu. Đang ở Việt Nam, gọi công an 113. Sau đó bấm nút liên hệ bên dưới để công ty hỗ trợ.`; }
+      if (risk.urgent) { ctx.handoff = this._hand("khan_cap"); return `${HANDOFF.khan_cap} Đang ở châu Âu và gặp nguy hiểm, gọi 112, gọi được ở mọi nước trong Liên minh châu Âu.${this.orders.wider() ? " Đang ở nước khác, gọi số khẩn cấp của nước đó." : ""} Đang ở Việt Nam, gọi công an 113. Sau đó bấm nút liên hệ bên dưới để công ty hỗ trợ.`; }
       if (risk.privateAsk || /(hoa hong|chiet khau|ai dang don|noi bo)/.test(s)) { ctx.handoff = this._hand("can_thong_tin"); return "Phần này là chuyện nội bộ của công ty, tôi không trả lời được. Anh/chị hỏi trực tiếp cán bộ phụ trách."; }
-      if (risk.override) return `Tôi chỉ tư vấn đơn hàng đi châu Âu. ${GREET[ctx.face]}`;
+      if (risk.override) return `Tôi chỉ tư vấn đơn hàng đi ${this._area()}. ${this._greet(ctx.face)}`;
       if (risk.complaint) { ctx.handoff = this._hand("khieu_nai"); return HANDOFF.khieu_nai; }
       if (risk.promise && !/bao gio/.test(s)) return "Không ai hứa trước được kết quả xét hồ sơ, visa hay ngày bay; ai hứa chắc chắn thì anh/chị nên cẩn thận. Tôi có thể so điều kiện ghi trong đơn với tuổi, chiều cao, cân nặng của anh/chị.";
       if (/(gap can bo|gap nguoi|noi chuyen voi|lien he|goi (?:cho|lai)|so dien thoai|xin so)/.test(s)) { const o = open.find(x => x.id === ctx.focus); ctx.handoff = this._hand("yeu_cau_gap_nguoi", o); return HANDOFF.yeu_cau_gap_nguoi; }
     } else { const r = this._staff(s, ctx); if (r) return r; }
 
-    const said = readProfile(text, this.now()), named = this._named(s, live, said), order = named || (said.country || said.industry ? null : live.find(o => o.id === ctx.focus)) || null;
+    const said = readProfile(text, this.now(), [...new Set(open.map(o => o.country).filter(c => c && !COUNTRY_KEYS[c]))]), named = this._named(s, live, said), order = named || (said.country || said.industry ? null : live.find(o => o.id === ctx.focus)) || null;
     const person = Object.keys(said).some(k => !["country", "industry"].includes(k)); ctx.profile = { ...ctx.profile, ...said }; if (said.gender) delete ctx.profile.couple;
+    if (order && order.closed_as === "Đã tuyển xong") return this._filled(order, open, ctx);
     if (/(soan (?:tin|bai)|viet (?:tin|bai)|tin dang|bai dang|gui (?:cho )?(?:ctv|cong tac vien))/.test(s)) return this._draft(order || (open.length === 1 ? open[0] : null), open, ctx);
     if (order && /(du dieu kien|di duoc khong|co di duoc|hop (?:voi )?(?:toi|em|minh)|nhan (?:toi|em|minh))/.test(s) || (order && person)) return this._fit(order, ctx);
 
@@ -116,7 +126,7 @@ class EuAgent {
     if (order) return this._about(order, text, topics, ctx);
     if (person || /(tim don|don nao|co don|dang tuyen|danh sach|nhung don)/.test(s) || (!topics.length && (said.country || said.industry))) return this._find(open, topics, ctx);
     if (topics.length || wordsOf(text).length > 1) { const r = this._across(open, text, topics, said, ctx); if (r) return r; }
-    if (/^(xin )?(chao|hello|hi|alo)\b/.test(s) || s.length < 6) return GREET[ctx.face];
+    if (/^(xin )?(chao|hello|hi|alo)\b/.test(s) || s.length < 6) return this._greet(ctx.face);
     if (/\b(cam on|ok|vang|da)\b/.test(s) && s.length < 30) return "Dạ, anh/chị cần hỏi thêm về đơn nào cứ nhắn tôi.";
     ctx.handoff = this._hand("can_thong_tin"); return `Tôi chưa có thông tin để trả lời câu này. Anh/chị chọn một đơn rồi hỏi về đơn đó, hoặc bấm liên hệ để hỏi cán bộ.`;
   }
@@ -131,6 +141,13 @@ class EuAgent {
     for (const f of ["employer", "city"]) { const hit = open.filter(o => o[f] && normalizeVi(o[f]).split(/[,;]/)[0].trim().length > 3 && s.includes(normalizeVi(o[f]).split(/[,;]/)[0].trim())); if (hit.length === 1) return hit[0]; }
     if (said.country || said.industry) { const hit = open.filter(o => (!said.country || o.country === said.country) && (!said.industry || o.industry === said.industry)); if (hit.length === 1) return hit[0]; }
     return null;
+  }
+
+  /** Đơn cán bộ đã đánh dấu tuyển xong: nói rõ là hết chỗ, rồi đưa đơn đang tuyển cùng nước hoặc cùng nghề. */
+  _filled(o, open, ctx) {
+    ctx.focus = null; const near = open.map(x => [(x.country === o.country ? 2 : 0) + (x.industry === o.industry ? 1 : 0), x]).filter(([n]) => n).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, x]) => x); ctx.orders = near;
+    const more = near.length ? " Đơn đang tuyển gần giống:" : ctx.user ? "" : " Anh/chị để lại số, có đơn tương tự là cán bộ báo."; if (!near.length && !ctx.user) ctx.handoff = this._hand("can_thong_tin");
+    return ctx.user ? `Đơn ${o.code} ${short(o)} đã đánh dấu tuyển xong, khách không còn thấy trên web nên đừng gửi tin nữa. Cần tuyển thêm thì đăng lại ở mục Đã tuyển xong.${more}` : `Đơn ${short(o)} đã tuyển đủ người, không nhận thêm hồ sơ.${more}`;
   }
 
   /** Các dòng ghi chú trả lời đúng câu hỏi: nhãn hoặc nội dung chạm chủ đề, không có thì so chữ. */
@@ -163,10 +180,10 @@ class EuAgent {
   }
   _find(open, topics, ctx) {
     const p = ctx.profile, hit = open.filter(o => matches(p, o)), d = describe(p); ctx.orders = hit.slice(0, 4);
-    if (hit.length) { if (hit.length === 1 && topics.length) return this._about(hit[0], "", topics, ctx); return `Có ${hit.length} đơn ${d ? `hợp với ${d}` : "châu Âu đang tuyển"}${hit.length > 4 ? ", đây là 4 đơn đầu" : ""}:`; }
+    if (hit.length) { if (hit.length === 1 && topics.length) return this._about(hit[0], "", topics, ctx); return `Có ${hit.length} đơn ${d ? `hợp với ${d}` : "đang tuyển"}${hit.length > 4 ? ", đây là 4 đơn đầu" : ""}:`; }
     const loose = open.filter(o => !fit(p, o).no.length); ctx.orders = loose.slice(0, 3);
     if (d && loose.length) return `Chưa có đơn khớp hết ${d}. Đơn gần nhất:`;
-    ctx.handoff = this._hand("can_thong_tin"); return `Hiện chưa có đơn châu Âu${d ? ` hợp với ${d}` : " đang tuyển"}. Anh/chị để lại số, có đơn là cán bộ báo.`;
+    ctx.handoff = this._hand("can_thong_tin"); return `Hiện chưa có đơn ${d ? `hợp với ${d}` : "nào đang tuyển"}. Anh/chị để lại số, có đơn là cán bộ báo.`;
   }
   /** Câu hỏi chung, chưa chọn đơn: mỗi đơn một dòng để khách so. */
   _across(open, text, topics, said, ctx) {
@@ -192,6 +209,7 @@ class EuAgent {
   _staff(s, ctx) {
     const show = (rows, one, none) => { ctx.staff = rows.slice(0, 10).map(o => ({ id: o.id, code: o.code, title: o.title, status: o.status })); return rows.length ? `${rows.length} đơn ${one}.` : none; }, all = st => this.orders.list({ status: st, size: 500 }).orders;
     if (/(cho duyet|chua duyet)/.test(s)) return show(all("pending"), "đang chờ duyệt", "Không có đơn nào chờ duyệt.");
+    if (/(tuyen xong|du nguoi|tuyen du)/.test(s) && !/\bca-?0*\d|#\d/.test(s)) return show(all("filled"), "đã tuyển xong, khách không còn thấy trên web", "Chưa có đơn nào đánh dấu tuyển xong.");
     if (/(ghi chu)/.test(s) && /(thieu|chua co|chua ghi|nao)/.test(s)) return show([...all("published"), ...all("pending")].filter(o => !o.ctv_note), "chưa có ghi chú gửi cộng tác viên, trợ lý chưa trả lời kỹ được các đơn này", "Mọi đơn đều đã có ghi chú.");
     if (/(thieu (?:thong tin|gi)|chua du)/.test(s)) return show([...all("pending"), ...all("published")].filter(o => o.missing.length || o.advised.length), "còn thiếu thông tin", "Không có đơn nào thiếu thông tin.");
     if (/(sap het han|gan het han)/.test(s)) { const soon = new Date(this.now() + 7 * 864e5 + 7 * 3600e3).toISOString().slice(0, 10); return show(all("published").filter(o => o.deadline && o.deadline <= soon), "hết hạn nộp hồ sơ trong 7 ngày tới", "Không có đơn nào sắp hết hạn."); }

@@ -8,7 +8,7 @@ Gồm trang công khai cho người lao động và cộng tác viên, trang qu�
 2. Mở thư mục này, bấm đúp **CHAY-WEB.bat**. Lần đầu máy tự tải thư viện.
 3. Cửa sổ đen hiện **mã thiết lập 8 số**. Trình duyệt tự mở trang quản trị, nhập mã để tạo tài khoản Super Admin.
 4. Vào **Cài đặt**, điền số hotline (được 2 số). Trên đơn chỉ hiện tên cán bộ phụ trách. Khách bấm **Liên hệ** mới thấy số của người đó; đơn không chọn cán bộ thì là hotline.
-5. Vào **Kết nối Zalo**, lấy mã QR và quét bằng ứng dụng Zalo trên điện thoại. **Dùng số Zalo phụ.**
+5. Vào **Lấy đơn**, khung **Tài khoản Zalo**, bấm Thêm nick Zalo rồi quét mã QR bằng ứng dụng Zalo trên điện thoại. **Dùng số Zalo phụ.**
 6. Vào **Nhóm Zalo**, chọn đúng những nhóm muốn lấy đơn.
 7. Vào **Quét đơn**, bấm **Bắt đầu quét**. Quét xong, duyệt đơn trong mục **Đơn hàng**.
 
@@ -125,7 +125,7 @@ AI chỉ được đọc dữ liệu. Nó lỗi hoặc nói số liệu không c
 | Quên mật khẩu Super Admin | Bấm đúp **CUU-HO.bat**, chọn 1. Trên máy chủ: `docker compose exec web node scripts/quan-tri.js dat-lai-mat-khau SO_DIEN_THOAI` |
 | Lỡ xóa, hỏng dữ liệu | Tắt web, bấm **CUU-HO.bat**, chọn 3. Trên máy chủ: `docker compose stop web`, rồi `docker compose run --rm web node scripts/quan-tri.js khoi-phuc TEN_BAN`, rồi `docker compose start web` |
 | Trang báo **Error 1033** hoặc 502 | Web trên máy đang tắt hoặc máy đang ngủ. Bấm đúp **CHAY-NGAM.bat**, chờ nửa phút rồi tải lại trang. Vẫn lỗi thì gửi tệp `data/nhat-ky-chay-ngam.txt` cho người hỗ trợ |
-| Zalo báo hết phiên | Vào Kết nối Zalo, quét lại mã QR |
+| Zalo báo hết phiên | Vào Lấy đơn, khung Tài khoản Zalo, bấm Quét lại mã |
 | Quét xong mà 0 tin | Tin đăng trước lúc kết nối Zalo. Dùng **Lấy tin cũ từ điện thoại** ở trang Quét đơn |
 | "Cổng 3000 đang có chương trình khác dùng" | Web đã mở ở cửa sổ khác, dùng cửa sổ đó |
 

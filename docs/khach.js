@@ -5,6 +5,8 @@ let NTD_TO_VND = 800, HOTLINES = [], COMPANY = {}, REGIONS = {}, INDUSTRIES = []
 
 const $ = id => document.getElementById(id);
 const PHONE = window.matchMedia("(max-width: 900px)");
+/** Địa chỉ đơn trên máy chủ, anh-don.js dùng để lấy ảnh của đơn. */
+const BEN = { orders: "/api/public/orders" };
 const icon = (n, s = 20) => `<svg class="ic" width="${s}" height="${s}" aria-hidden="true"><use href="#${n}"/></svg>`;
 function esc(v) { return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
 const last = a => a[a.length - 1]; // iPhone cũ chưa có a.at(-1)
@@ -254,7 +256,7 @@ function card(o) {
     <div class="don-dau"><span class="o-nghe">${jobIcon(o)}</span><div><h3><button type="button" onclick="event.stopPropagation();openDetail(${o.id})">${esc(jobName(o))}</button></h3><p class="noi">${esc(placeText(o))}</p></div>${saveBtn(o)}</div>
     ${codeChip(o) || tag(o) || SEEN.includes(o.id) ? `<div class="nhans">${codeChip(o)}${tag(o)}${SEEN.includes(o.id) ? '<span class="nhan xem">Đã xem</span>' : ""}</div>` : ""}
     ${payHtml(o)}
-    <ul class="y">${fact("i-nguoi", who)}${fact("i-gio", o.overtime_text && `Tăng ca: ${overtimeShort(o)}`)}${fact("i-giuong", o.housing_text && `Ăn ở: ${tidy(o.housing_text)}`)}</ul>
+    <div class="don-giua"><ul class="y">${fact("i-nguoi", who)}${fact("i-gio", o.overtime_text && `Tăng ca: ${overtimeShort(o)}`)}${fact("i-giuong", o.housing_text && `Ăn ở: ${tidy(o.housing_text)}`)}</ul>${cardPic(o)}</div>
     ${up.length ? `<p class="cho">Đang cập nhật: ${up.join(", ")}</p>` : ""}
     <div class="don-chan">${fit || `<span class="hop">${esc(o.industry || "")}</span>`}${closed ? "" : `<span class="don-nut" onclick="event.stopPropagation()">${staffToken() || !PHONE.matches ? `<button type="button" class="btn btn-nhe" onclick="copyCTV(${o.id})">Copy tin</button>` : ""}${leadBtn(o, "order", "btn btn-nhat") || `<button type="button" class="btn btn-nhat" onclick="openContact(${o.id})">Liên hệ</button>`}</span>`}</div>
   </article>`;
@@ -346,15 +348,15 @@ function drawDetail() {
   const o = findOrder(last(DETAIL)); if (!o) return;
   const closed = o.status === "closed", rows = checks(o), row = infoRow, near = similar(o);
   const [x, y] = o.county && BAN_DO[o.county] ? BAN_DO[o.county].c : (([bx, by, w, h]) => [bx + w / 2, by + h / 2])(mapBox(MAIN.filter(n => !o.region || BAN_DO[n].r === o.region)));
-  const map = `<svg viewBox="${(x - 96).toFixed(1)} ${(y - 84).toFixed(1)} 168 138" aria-hidden="true"><g class="dat">${landPaths((n, v) => (o.county ? n === o.county : v.r === o.region), o.county === "Bành Hồ")}</g></svg>`;
-  $("ct-body").innerHTML = `<header class="ct-dau ${mienCls(o.region)}">
+  const all = picsOf(o), map = `<svg viewBox="${all.length ? `${(x - 92).toFixed(1)} ${(y - 34).toFixed(1)} 150 68" preserveAspectRatio="xMaxYMid slice` : `${(x - 96).toFixed(1)} ${(y - 84).toFixed(1)} 168 138`}" aria-hidden="true"><g class="dat">${landPaths((n, v) => (o.county ? n === o.county : v.r === o.region), o.county === "Bành Hồ")}</g></svg>`;
+  const head = () => `<header class="ct-dau ${mienCls(o.region)}">
       <div class="ct-nut"><button type="button" onclick="closeDetail()" aria-label="Quay lại">${icon("i-trai", 24)}</button><span></span><button type="button" onclick="shareOrder(${o.id})" aria-label="Gửi đơn này cho người khác">${icon("i-gui", 22)}</button>${saveBtn(o, "ct-luu")}</div>
       ${map}<div class="ct-noi" data-o="place"><b>${esc(o.county || mienName(o.region))}</b><span>${esc(o.county ? mienName(o.region) : "Chưa rõ huyện")}</span></div>
-    </header>
-    <div class="ct-than">
+    </header>`;
+  const words = `
       ${codeChip(o) || tag(o) ? `<div class="nhans">${codeChip(o)}${tag(o)}</div>` : ""}
       <h2 id="ct-ten" data-o="title">${esc(jobName(o))}</h2>
-      ${payHtml(o)}${o.wage_note && !o.salary_assumed ? `<p class="luu-y">${esc(o.wage_note)}</p>` : ""}
+      ${payHtml(o)}${o.wage_note && !o.salary_assumed ? `<p class="luu-y">${esc(o.wage_note)}</p>` : ""}${picLink(o, all)}
       <section><h3>${hasMe() ? "Anh/chị có đi được không?" : "Điều kiện"}</h3>
         <ul class="dk">${rows.map(r => `<li class="${r.state}" data-o="${O_DK[r.name] || ""}"><span>${r.name}</span><b class="${r.need === UNKNOWN ? "cho" : ""}">${esc(r.need)}</b>${r.state ? `<em>${icon(STATE[r.state][0], 16)}${STATE[r.state][1]}</em>` : ""}</li>`).join("")}</ul>
         ${closed ? "" : `<button type="button" class="btn btn-nhe so-toi" onclick="openMe()">${hasMe() ? "Sửa thông tin của tôi" : "Nhập tuổi, chiều cao để web so giúp"}</button>`}</section>
@@ -364,8 +366,9 @@ function drawDetail() {
         <p class="nho-chu">Ô ghi "${UNKNOWN}" là tin tuyển dụng chưa nêu. Anh/chị hỏi cán bộ và xem hợp đồng trước khi quyết định.</p>
         <div class="bo-bot"><button type="button" class="btn btn-vien" onclick="copyCTV(${o.id})">${icon("i-chep", 18)}Copy tin</button></div></section>
       ${AGENT_ON ? `<section><h3>Hỏi trợ lý về đơn này</h3><div class="chips">${[["Tôi có đủ điều kiện không?", "fit"], ["Ăn ở thế nào?", "food"], ["Chi phí?", "fee"], ["Tăng ca?", "ot"]].map(([t, k]) => `<button type="button" class="chip" onclick="askFromDetail(${o.id},'${k}')">${t}</button>`).join("")}</div></section>` : ""}
-      ${near.length ? `<section><h3>${hasMe() ? "Đơn tương tự, hợp với anh/chị" : "Đơn tương tự"}</h3>${near.map(miniRow).join("")}</section>` : ""}
-    </div>`;
+      ${near.length ? `<section><h3>${hasMe() ? "Đơn tương tự, hợp với anh/chị" : "Đơn tương tự"}</h3>${near.map(miniRow).join("")}</section>` : ""}`;
+  // Đơn có ảnh cho khách xem thì đầu trang mảnh lại, thêm phần Ảnh đơn bên cạnh phần chữ.
+  if (all.length) drawPanes(o, all, headGon(o, mienCls(o.region), map, "place", o.county || mienName(o.region), o.county ? mienName(o.region) : "Chưa rõ huyện"), words); else { onePane(); $("ct-body").innerHTML = `${head()}<div class="ct-than">${words}</div>`; }
   $("ct-foot").innerHTML = closed ? `<p>${esc(o.closed_as || "Hết hạn")}. Anh/chị xem đơn tương tự ở trên.</p>` : `<button type="button" class="btn btn-vien goi" onclick="openContact(${o.id})">${ICON_CALL}<span><small>${o.officer ? "Cán bộ phụ trách" : "Liên hệ"}</small><b>${esc(contactName(o))}</b></span></button>${leadBtn(o) || `<button type="button" class="btn btn-brand" onclick="openContact(${o.id})">Liên hệ</button>`}`;
 }
 
@@ -375,7 +378,7 @@ function drawMine() {
   $("view-toi").innerHTML = `<h1>Của tôi</h1><div class="toi-the">${hasMe() ? "" : "<p>Nhập một lần, web nhớ để lần sau mở ra là thấy đơn hợp với anh/chị.</p>"}<div id="toi-the-dong"></div></div>
     <h2>Đơn đã lưu</h2>${list.length ? `<div class="ds-gon">${list.map(o => (o.title ? `<div class="luu-dong${o.status === "closed" ? " dong" : ""}">${miniRow(o)}${o.status === "closed" ? tag(o) : ""}${saveBtn(o)}</div>` : `<div class="luu-dong dong"><p><b>${esc(o.t)}</b><small>${esc(o.p)}. Đơn không còn trên web.</small></p><button type="button" class="tim-nut chon" aria-label="Bỏ lưu" onclick="toggleSave(${o.id})">${icon("f-tim2", 23)}</button></div>`)).join("")}</div>` : `<p class="trong-nho">Chưa lưu đơn nào. Bấm hình trái tim ở đơn ưng ý, đơn sẽ nằm ở đây để so và hỏi sau.</p><button type="button" class="btn btn-brand" onclick="switchView('tim')">Tìm việc</button>`}
     ${seen.length ? `<h2>Vừa xem</h2><div class="ds-gon">${seen.map(o => `<div class="luu-dong">${miniRow(o)}${saveBtn(o)}</div>`).join("")}</div>` : ""}
-    <section id="install-card" class="cai hidden"><img src="./app-192.png" width="52" height="52" alt=""><div><strong>Cài app ${esc(document.querySelector(".brand-name").textContent)}</strong><span>Mở nhanh từ màn hình điện thoại.</span></div><button type="button" class="btn btn-brand" onclick="installApp()">Cài app</button></section>
+    <section class="cai cai-moi hidden"><img src="./app-192.png" width="52" height="52" alt=""><div><strong>Cài app ${TWApp.name}</strong><span>Mở nhanh từ màn hình điện thoại.</span></div><button type="button" class="btn btn-brand" onclick="installApp()">Cài app</button></section>
     <p class="nho-chu">Đơn đã lưu, đơn vừa xem và thông tin của anh/chị chỉ nằm trên máy này. ${SAVED.length || SEEN.length || hasMe() ? '<button type="button" class="link-btn" onclick="forget()">Xóa hết khỏi máy</button>' : ""}</p>`;
   drawMeLine(); $("toi-the-dong").innerHTML = $("toi-dong").innerHTML; showInstall();
 }
@@ -383,7 +386,7 @@ function forget() { ME = {}; SAVED = []; SEEN = []; for (const k of ["tw_toi", "
 
 // ===== Các tấm mở chồng lên trang. Nút Quay lại của máy đóng tấm trên cùng, không thoát app. =====
 const OPEN = [];
-const CLOSERS = { detail: () => closeDetail(), "voice-sheet": () => closeVoice() };
+const CLOSERS = { detail: () => closeDetail(), "voice-sheet": () => closeVoice(), "anh-xem": () => closePic() };
 const isOpen = id => OPEN.includes(id);
 let LAST_FOCUS = null;
 function show(id) {
@@ -785,12 +788,15 @@ function drawOfficers() {
 }
 
 // ===== Cài app trên điện thoại =====
-const showInstall = () => { const c = $("install-card"); if (c) c.classList.toggle("hidden", !TWApp.phone() || TWApp.installed() || TWApp.done); };
+// Lời mời nằm cố định ở thanh dưới và cuối trang Của tôi, không tự bật lên. Máy tính, app đã cài hoặc khách đã bấm ẩn thì không hiện.
+const showInstall = () => { const off = !TWApp.phone() || TWApp.installed() || TWApp.done; document.querySelectorAll(".cai-moi").forEach(e => e.classList.toggle("hidden", off)); };
 async function installApp() {
   const r = await TWApp.install(); if (r === "thoi") return;
   if (r === "xong") return showToast("Đang cài. Mở app từ màn hình điện thoại.");
-  $("call-title").textContent = "Cài app trên điện thoại"; $("call-modal-body").innerHTML = r; show("call-modal");
+  $("call-title").textContent = `Cài app ${TWApp.name}`; $("call-modal-body").innerHTML = `<p>Miễn phí, không phải vào App Store hay CH Play.</p>${r}<button type="button" class="link-btn" onclick="hideInstall()">Đã cài rồi, ẩn mục Cài app</button>`; show("call-modal");
 }
+function hideInstall() { TWApp.hide(); hide("call-modal"); }
+showInstall();
 TWApp.onChange(showInstall);
 // Đang xem đơn, đang hỏi trợ lý hay đang lọc thì app không tự tải lại, chỉ hiện thanh mời cập nhật (install.js).
 TWApp.busy = () => OPEN.length > 0 || CHAT_HISTORY.length > 0 || active().some(x => x[2] !== "lens");

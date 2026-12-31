@@ -21,6 +21,9 @@ const DEFAULTS = {
   hotline_phone_2: "",
   hotline_name: "",
   auto_publish: false,
+  /** Tự lấy đơn: có tin mới trong nhóm đang dùng thì tự đọc sau ít giây, không chờ ai bấm. Tắt thì chỉ lấy khi cán bộ bấm Lấy đơn ngay. */
+  zalo_auto: true,
+  /** Bao lâu hỏi lại Zalo cả nhóm một lần để vét tin lọt lúc rớt mạng. 0 là theo mức mặc định của server/zalo/auto.js. */
   auto_scan_minutes: 0,
   first_scan_days: 3,
   near_duplicate_percent: 85,
@@ -57,6 +60,7 @@ const VALIDATORS = {
   hotline_phone_2: phone,
   hotline_name: v => String(v || "").trim().slice(0, 60),
   auto_publish: v => v === true,
+  zalo_auto: v => v === true,
   auto_scan_minutes: v => int(v, 0, 1440, "Chu kỳ tự quét", [0, 15, 30, 60, 120, 240]),
   first_scan_days: v => int(v, 1, 30, "Số ngày quét lần đầu"),
   near_duplicate_percent: v => int(v, 60, 99, "Ngưỡng nghi trùng"),

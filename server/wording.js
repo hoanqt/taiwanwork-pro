@@ -8,8 +8,8 @@ const strip = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u03
 const up = s => String(s || "").replace(/^([^\p{L}\p{N}]*)(\p{L})/u, (_, a, b) => a + b.toUpperCase());
 
 /** Chữ viết tắt được giữ nguyên chữ hoa khi hạ một câu viết HOA. */
-const KEEP = new Set("CV CNC KTX PV PCB USB VIP THPT THCS GMP ISO TIG MIG MAG HIV CCCD CMND QC SMT LED EUR PLN HUF CZK RON RSD USD NT NTD KFC HACCP CHLB HVAC LCB XD TP KCN AI PVC PP PE ABS EU TNHH VN SOS ADR A B C D E F G H I K L M N O P Q R S T U V X Y Z II III IV".split(" "));
-const PLACES = [...new Set([...Object.values(REGIONS).flat().map(c => c.replace(/^TP\.\s*/, "")), "Đài Loan", "Việt Nam", "Trung Quốc", "Hà Nội", "Châu Âu", "Croatia", "Ba Lan", "Hy Lạp", "Hungary", "Romania", "Slovakia", "Serbia", "Bulgaria", "Bồ Đào Nha", "Tây Ban Nha", "Hà Lan", "Slovenia", "Litva", "Latvia", "Estonia", "Phần Lan", "Thụy Điển", "Na Uy", "Đan Mạch", "Malta", "Georgia"])];
+const KEEP = new Set("CV CNC KTX PV PCB USB VIP THPT THCS GMP ISO TIG MIG MAG HIV CCCD CMND QC SMT LED EUR PLN HUF CZK RON RSD USD JPY KRW AUD NZD CAD SGD GBP CHF HKD MYR THB AED SAR QAR KWD UAE USA NT NTD KFC HACCP CHLB HVAC LCB XD TP KCN AI PVC PP PE ABS EU TNHH VN SOS ADR A B C D E F G H I K L M N O P Q R S T U V X Y Z II III IV".split(" "));
+const PLACES = [...new Set([...Object.values(REGIONS).flat().map(c => c.replace(/^TP\.\s*/, "")), "Đài Loan", "Việt Nam", "Trung Quốc", "Hà Nội", "Châu Âu", "Croatia", "Ba Lan", "Hy Lạp", "Hungary", "Romania", "Slovakia", "Serbia", "Bulgaria", "Bồ Đào Nha", "Tây Ban Nha", "Hà Lan", "Slovenia", "Litva", "Latvia", "Estonia", "Phần Lan", "Thụy Điển", "Na Uy", "Đan Mạch", "Malta", "Georgia", "Thụy Sĩ", "Ireland", "Nhật Bản", "Hàn Quốc", "Singapore", "Malaysia", "Thái Lan", "Canada", "New Zealand", "Hồng Kông", "Dubai", "Qatar", "Kuwait", "Israel", "Thổ Nhĩ Kỳ"])];
 const PLACE_RE = PLACES.map(p => [new RegExp(`(?<!\\p{L})${p.replace("Hóa", "H(?:óa|oá)").replace(/ /g, "\\s+")}(?!\\p{L})`, "giu"), p]);
 
 const isCaps = w => { const l = w.replace(/[^\p{L}]/gu, ""); return l.length > 1 && l === l.toUpperCase() && l !== l.toLowerCase(); };

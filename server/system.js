@@ -8,6 +8,7 @@ const { UserService } = require("./users");
 const { OrderService } = require("./orders");
 const { GroupService } = require("./groups");
 const { ZaloService } = require("./zalo/service");
+const { AutoPull } = require("./zalo/auto");
 const { ScanService } = require("./scanner");
 const { BackupService } = require("./backup");
 const { MoveService } = require("./move");
@@ -23,7 +24,7 @@ const { FileReader } = require("./europe/reader");
 const { Agent } = require("./agent");
 const { modelFromEnv } = require("./agent/llm");
 const { loadSecretKey } = require("./security");
-const { zaloGuard, twoDir } = require("./webs");
+const { lendHub } = require("./zalo/shared");
 
 /** Mã thiết lập một lần, để người lạ không tạo được Super Admin đầu tiên. */
 class SetupCode {
@@ -61,15 +62,15 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const groups = new GroupService({ db, audit, orders, users }), euGroups = new GroupService({ db, audit, orders: euOrders, users, side: "chau_au" });
   if (two) { groups.other = euGroups; euGroups.other = groups; }
   if (!adapter) { const { ZcaAdapter } = require("./zalo/zca-adapter"); adapter = new ZcaAdapter(); }
-  const guard = zaloGuard(config.dataDir, web.base ? config.hostDir : twoDir(config.dataDir), web.base ? "web chính" : "web hai tab");
-  const zalo = new ZaloService({ db, settings, audit, groups, euGroups: two ? euGroups : null, adapter, secretKey, guard, onLog: log, onInfo: info, ...zaloOptions });
+  fs.rmSync(path.join(config.dataDir, "zalo-dang-noi.txt"), { force: true }); // dấu của bản mỗi web nối một Zalo riêng, nay không dùng
+  const zalo = new ZaloService({ db, settings, audit, groups, euGroups: two ? euGroups : null, adapter, secretKey, webName: web.name.toLowerCase(), onLog: log, onInfo: info, ...zaloOptions });
   groups.zalo = euGroups.zalo = zalo;
-  const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, onLog: log, onInfo: info });
-  scanner.rereadOrders();
   // Hai bên dùng chung một bộ đọc tệp: máy giữ web là điện thoại, đọc hai ảnh cùng lúc thì hết bộ nhớ.
   const reader = new FileReader({ ocr, log }), intake = new OrderIntake({ db, audit, settings, users, orders, reader, dir: path.join(config.dataDir, "tep-dai-loan"), log });
+  const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, intake, onLog: log, onInfo: info });
+  scanner.rereadOrders(); groups.twins = () => [...orders.waitingTwins(), ...scanner.waitingTwins()].map(x => x.group_id);
   const euIntake = new EuIntake({ db, audit, settings, users, orders: euOrders, groups: euGroups, zalo, reader, dir: path.join(config.dataDir, "tep-chau-au"), log });
-  zalo.onPhoneDone = (actor, job, side) => { try { if (side === "chau_au") euIntake.scan(actor); else scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Bắt đầu quét để đọc các tin này.`; } };
+  zalo.onPhoneDone = (actor, job, side) => { try { if (side === "chau_au") euIntake.scan(actor); else scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Lấy đơn ngay để đọc các tin này.`; } };
   if (model === undefined) model = modelFromEnv(env);
   const insight = new InsightService({ db, audit, settings, dir: path.join(config.dataDir, "cau-hoi"), secretKey });
   const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, record: q => insight.record(q), log: e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); } });
@@ -77,24 +78,26 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const move = new MoveService({ config, audit, env }), offsite = new OffsiteCopy({ config, secretKey, audit });
   const setup = new SetupCode(config.dataDir, !users.hasAnyAdmin());
 
-  // Hai web dùng chung một tài khoản Zalo: web hai tab tự quét lệch 3 phút để không hỏi Zalo dồn dập cùng lúc.
-  let timers = [], lastAuto = Date.now() + (web.base ? 3 * 60e3 : 0), lastAutoEu = lastAuto;
+  // Hai web dùng chung các nick Zalo: web hai tab vét tin lệch 3 phút để không hỏi Zalo dồn dập cùng lúc.
+  const auto = new AutoPull({ settings, zalo, log, delay: web.base ? 3 * 60e3 : 0, sides: [
+    { side: "dai_loan", busy: () => !!scanner.live, has: () => groups.active().length > 0, read: () => { scanner.start(null, { trigger: "auto", fetch: false }); return scanner.promise; }, sweep: () => { scanner.start(null, { trigger: "auto" }); return scanner.promise; } },
+    ...(two ? [{ side: "chau_au", busy: () => !!euIntake.live, has: () => euGroups.active().length > 0, read: () => { euIntake.scan(null, { trigger: "auto", fetch: false }); return euIntake.promise; }, sweep: () => { euIntake.scan(null, { trigger: "auto" }); return euIntake.promise; } }] : [])
+  ] });
+  let timers = [];
   const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
   const jobs = {
     hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); }); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => users.purgeSessions()); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
-    /** Bản ảnh đơn châu Âu cho khách xem. Chờ web chạy ổn rồi mới làm, vì tệp cũ phải đọc chữ lại để soi phí, số điện thoại. */
-    pictures: () => safe("làm ảnh đơn cho khách", () => euIntake.guest.resume()),
-    minute: () => {
-      const due = last => { const m = settings.get("auto_scan_minutes"); return !!m && Date.now() - last >= m * 60e3 && zalo.connected; };
-      safe("tự quét", () => { if (!due(lastAuto) || scanner.live || !groups.active().length) return; lastAuto = Date.now(); scanner.start(null, { window: "new", trigger: "auto" }); });
-      // Bên Châu Âu quét sau, khi bên Đài Loan đã xong, để không hỏi Zalo dồn dập cùng lúc.
-      safe("tự quét châu Âu", () => { if (!two || !due(lastAutoEu) || scanner.live || euIntake.live || !euGroups.active().length) return; lastAutoEu = Date.now(); euIntake.scan(null); });
-    }
+    /** Bản ảnh đơn cho khách xem, cả hai bên. Chờ web chạy ổn rồi mới làm, vì tệp cũ phải đọc chữ lại để soi phí, số điện thoại. */
+    pictures: () => safe("làm ảnh đơn cho khách", () => { intake.guest.resume(); if (two) euIntake.guest.resume(); }),
+    minute: () => safe("tự lấy đơn", () => auto.tick())
   };
   return {
-    config, db, audit, settings, users, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
-    startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; if (zalo.hasSavedSession()) zalo.reconnect().catch(() => {}); intake.resume(); euIntake.resume(); if (two) timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },
-    async stop() { timers.forEach(clearInterval); if (scanner.live) { scanner.live.cancel = true; await scanner.promise; } await intake.stop(); await euIntake.stop(); zalo.shutdown(); db.close(); }
+    config, db, audit, settings, users, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, groups, zalo, auto, scanner, backup, agent, insight, move, offsite, setup, log, jobs,
+    /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
+    link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
+    startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },
+    // Dừng bộ đọc ảnh trước, rồi mới chờ lần lấy đơn đang chạy: đọc một ảnh có khi mất nửa phút.
+    async stop() { timers.forEach(clearInterval); auto.stop(); intake.closed = euIntake.closed = true; if (scanner.live) scanner.live.cancel = true; await intake.stop(); await scanner.promise; await euIntake.stop(); zalo.shutdown(); db.close(); }
   };
 }
 
