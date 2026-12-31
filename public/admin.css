@@ -569,3 +569,13 @@ table.cmp.khac td:not(:first-child) { background: #fef3c7; font-weight: 600; } .
 /* Giao người phụ trách cho nhiều đơn, nhóm một lượt */
 .check.gn { padding: 10px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; } .gn .pill-s { margin-right: 4px; }
 .gn-b { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; } .gn-b .f { flex: 1 1 240px; } .gn-b .err { flex-basis: 100%; }
+/* Khung khóa nguồn đơn ở đầu Tổng quan, Cài đặt (chỉ Super Admin web hai tab): đang tắt thì nền vàng, nút to; đang bật thì gọn lại, viền xanh */
+.kn { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; margin-bottom: 16px; padding: 16px 18px; border: 2px solid #f59e0b; border-radius: var(--radius); background: #fffbeb; }
+.kn-i { display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%; background: #fde68a; color: #92400e; }
+.kn h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; font-size: 18px; } .kn p { margin: 4px 0 0; line-height: 1.5; }
+.kn-s { padding: 3px 11px; border-radius: 999px; background: #b45309; color: #fff; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.kn-b { min-height: 48px; padding: 0 26px; font-size: 16px; justify-content: center; } .kn-m { grid-column: 2 / -1; font-size: 14.5px; } .kn-m summary { width: fit-content; padding: 8px 0; color: var(--text-muted); cursor: pointer; } .kn-m .link { padding: 4px 0; }
+.kn.on { border: 1px solid #6ee7b7; background: #ecfdf5; } .kn.on .kn-i { background: #a7f3d0; color: #065f46; } .kn.on .kn-s { background: #047857; } .kn.on .kn-b { min-height: 44px; padding: 0 18px; font-size: 15px; }
+@media (max-width: 860px) {
+  .kn { grid-template-columns: auto minmax(0, 1fr); padding: 14px; gap: 4px 12px; } .kn-i { width: 44px; height: 44px; align-self: start; } .kn-b, .kn-m { grid-column: 1 / -1; } .kn-b { width: 100%; margin-top: 10px; } .kn-m { margin-top: 4px; }
+}

@@ -135,6 +135,13 @@ test("Tên, số điện thoại khách của cán bộ khác: quản lý cần 
   ok(await w.call("PATCH", `/admin/users/${w.u.ql.id}`, { as: "sa", body: { see_personal: true } })); assert.equal((await list("ql"))[0].name, "Khách Kín"); ok(await w.call("GET", `/admin/leads/${id}`, { as: "ql" }));
 });
 
+test("Khung khóa nằm ngay dưới tựa đề của Tổng quan hai bên và Cài đặt, trước mọi phần khác", () => {
+  const read = f => fs.readFileSync(path.join(__dirname, "../public-hai-ben", f), "utf8"), admin = read("admin.js"), au = read("quan-ly-au.js");
+  const page = (src, title) => src.split("\n").find(l => l.includes("m.innerHTML") && l.includes(`<h1>${title}</h1>`));
+  assert.match(page(admin, "Tổng quan"), /<\/div>\$\{lockTop\(khoa\)\}/); assert.match(page(au, "Tổng quan"), /<\/div>\$\{T\.lockTop\(khoa\)\}/); assert.match(page(admin, "Cài đặt"), /<h1>Cài đặt<\/h1><\/div>\$\{lockTop\(khoa\)\}/);
+  assert.match(admin, /lockInfo = \(\) => \(meta\.lock && may\("settings\.manage"\)/, "chỉ người bật tắt được mới thấy khung"); assert.match(admin, /source_lock: !r\.on/);
+});
+
 test("Web chính không có khóa nguồn đơn: không công tắc, không quyền mới, cán bộ làm việc như trước", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tw-khoa-")), sys = createSystem({ ...loadConfig({}), dataDir: dir }, { adapter: new FakeZalo(), model: null, ocr, env: {}, log: () => {} }), server = createApp(sys).listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
   t.after(async () => { server.close(); server.closeAllConnections(); await sys.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
