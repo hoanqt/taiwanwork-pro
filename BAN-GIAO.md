@@ -185,6 +185,13 @@ Chủ dự án yêu cầu 18:02 ngày 27/12/2026: "cho nhiều tài khoản zalo
 - Đã thử bằng trình duyệt khổ 320, 390, 1366 với Zalo giả, cả hai web. **Chưa thử:** hai nick Zalo thật chạy cùng lúc; đổi nick trong app Zalo trên điện thoại có làm web mất nick trước không; nhiều nick cùng một mạng có bị Zalo để ý không; sức máy Mi 9T Pro khi giữ nhiều nick.
 - Quay về bản trước: `node scripts/dong-bo.js quay-ve ban-luu-2026-12-31`. Bản đó chỉ giữ một nick (nick đang chạy đầu danh sách).
 
+## Chỉ giữ hai Super Admin ở web hai tab (31/12/2026)
+Chủ dự án yêu cầu 18:43, 18:49 và 18:50 ngày 31/12/2026: chỉ hai tài khoản do chủ dự án nêu là Super Admin, các tài khoản còn lại hạ xuống cán bộ bên Đài Loan, nhờ Claude tự sửa.
+- `server/role-request.js` làm một lần trên máy đang giữ web, chỉ ở web hai tab: hạ một tài khoản ngay; tài khoản còn lại chờ tới khi một trong hai Super Admin được giữ đăng nhập được, để không ai bị khóa ngoài. Quá 14 ngày thì thôi. Không có tên hay số điện thoại trong mã. Xong việc thì xóa tệp này và ca thử của nó.
+- Claude hiểu "cán bộ" là Nhân viên tuyển dụng. Đổi lại ở mục Tài khoản lúc nào cũng được, có ghi nhật ký.
+- Sửa kèm, cả hai web dùng chung mã: hạ một Super Admin xuống vai trò khác trong trang Tài khoản trước đây bị từ chối vì không có ô chọn bên làm việc; nay đổi vai trò là hiện ô đó.
+- Không nhìn được từ xa là đã hạ xong chưa: chủ dự án xem trong mục Tài khoản. Tài khoản web chính là danh sách riêng, chưa đụng tới.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.
