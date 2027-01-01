@@ -14,6 +14,8 @@ const { eachOrder, bulkEdit } = require("./order-list");
 const { DuplicateService, duplicateRoutes } = require("./duplicates");
 const { requestRoutes } = require("./requests");
 const { careRoutes } = require("./care-routes");
+const { workerRoutes } = require("./worker-routes");
+const { guidePage } = require("./prep-guide");
 const { postRoutes } = require("./posts");
 const { feeRateRoutes } = require("./fee-rates");
 const { proofRoutes } = require("./clashes");
@@ -46,7 +48,7 @@ const str = v => (typeof v === "string" ? v : "");
  * other: web hai tab đang chạy riêng ({ handle, running }), web chính chỉ chuyển yêu cầu /hai-ben sang đó. wire: đường nối nội bộ với web kia, xem wire.js.
  */
 function createApp(s, { other = null, wire = null } = {}) {
-  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, push, visits, posts, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
+  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, visits, posts, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
   const web = config.web, two = web.markets.length > 1, sidesOf = u => users.sidesOf(u);
   const newApp = () => { const a = express(); a.disable("x-powered-by"); a.set("trust proxy", "loopback, linklocal, uniquelocal"); return a; }, app = newApp();
   const routes = [];
@@ -59,7 +61,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     lead: new RateLimiter({ max: 40, windowMs: 60 * 60e3 }), leadPhone: new RateLimiter({ max: 6, windowMs: 24 * 60 * 60e3 }), leadAll: new RateLimiter({ max: 400, windowMs: 60 * 60e3 }),
     apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), screen: new RateLimiter({ max: 12, windowMs: 15 * 60e3 }), pasted: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), claude: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), activate: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }), staffFile: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }),
     // Khách dán chữ, dán ảnh để tìm đơn: đọc một ảnh tốn sức máy giữ web nên giới hạn theo người và theo cả web.
-    find: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }), offsiteFiles: new RateLimiter({ max: 900, windowMs: 15 * 60e3 }), pushTest: new RateLimiter({ max: 10, windowMs: 10 * 60e3 }), counts: new RateLimiter({ max: 240, windowMs: 10 * 60e3 }), complaint: new RateLimiter({ max: 6, windowMs: 60 * 60e3 }), complaintAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), findPic: new RateLimiter({ max: 8, windowMs: 10 * 60e3 }), findPicAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), staffFind: new RateLimiter({ max: 200, windowMs: 10 * 60e3 })
+    find: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }), offsiteFiles: new RateLimiter({ max: 900, windowMs: 15 * 60e3 }), fileOpen: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }), file: new RateLimiter({ max: 200, windowMs: 10 * 60e3 }), fileAsk: new RateLimiter({ max: 10, windowMs: 60 * 60e3 }), pushTest: new RateLimiter({ max: 10, windowMs: 10 * 60e3 }), counts: new RateLimiter({ max: 240, windowMs: 10 * 60e3 }), complaint: new RateLimiter({ max: 6, windowMs: 60 * 60e3 }), complaintAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), findPic: new RateLimiter({ max: 8, windowMs: 10 * 60e3 }), findPicAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), staffFind: new RateLimiter({ max: 200, windowMs: 10 * 60e3 })
   };
   const limit = (name, key) => { const l = limits[name]; if (l.blocked(key)) throw new AppError(429, "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMIT"); l.hit(key); };
 
@@ -192,6 +194,7 @@ function createApp(s, { other = null, wire = null } = {}) {
       tickets.check(b); limit("complaint", req.ip); limit("complaintAll", "all"); return tickets.fromGuest(sideOf(b.market), b);
     });
     careRoutes(route, { leads, tickets, care, push, settings, audit, limit, sideOf });
+    workerRoutes(route, { workers, guide, limit, sideOf });
     postRoutes(route, posts, req => siteOf(req).origin);
     route("GET", "/admin/visits", "insight.view", req => visits.report(sidesOf(req.user), Number(req.query.days) || 7), { side: "both" });
   }
@@ -442,10 +445,10 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("POST", "/admin/applications/:id/reject", "users.manage", req => { users.rejectApplication(req.user, req.params.id, str(req.body?.reason)); return { ok: true }; });
 
   // ===== Cài đặt, nhật ký, sao lưu =====
-  route("GET", "/admin/settings", "settings.manage", () => { const { complaint_form, flyer_camera, lead_v2, ...all } = settings.all(), { eu_enabled, eur_to_vnd, source_lock, ...own } = all; return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; }, { side: "both" });
+  route("GET", "/admin/settings", "settings.manage", () => { const { complaint_form, flyer_camera, lead_v2, worker_files, worker_refer, ...all } = settings.all(), { eu_enabled, eur_to_vnd, source_lock, ...own } = all; return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; }, { side: "both" });
   route("PATCH", "/admin/settings", "settings.manage", req => {
     if (!two && req.body) delete req.body.source_lock; // khóa nguồn đơn chỉ có ở web hai tab
-    if (req.body) for (const k of ["complaint_form", "flyer_camera", "lead_v2"]) delete req.body[k]; // phải đọc câu chữ rồi mới bật, xem GUEST_PARTS ở care-routes.js
+    if (req.body) for (const k of ["complaint_form", "flyer_camera", "lead_v2", "worker_files", "worker_refer"]) delete req.body[k]; // phải đọc câu chữ rồi mới bật, xem GUEST_PARTS ở care-routes.js
     if (req.body && "source_lock" in req.body && !can(req.user, "lock.manage")) { if (req.body.source_lock !== settings.get("source_lock")) throw new AppError(403, "Chỉ Super Admin bật, tắt được khóa nguồn đơn.", "FORBIDDEN"); delete req.body.source_lock; }
     const before = settings.all(), after = settings.update(req.body || {}), changed = Object.keys(req.body || {}).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
     if (changed.length) audit.write(req.user, "Đổi cài đặt", changed.join(", "), Object.fromEntries(changed.map(k => [k, before[k]])), Object.fromEntries(changed.map(k => [k, after[k]])));
@@ -516,7 +519,7 @@ function createApp(s, { other = null, wire = null } = {}) {
   const linked = html => html.replace(/((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g, (_all, head, f) => `${head}${site.base}/${f}?v=${stamp(f)}"`).replace(/((?:src|href)=")\.\//g, (_all, head) => `${head}${site.base}/`);
   const sendPage = (res, html) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(true) }).type("html").send(html);
   /** Hai tab ở đầu trang, máy chủ chèn sẵn nên trang không bị giật. Tab châu Âu đang có đơn nước khác thì ghi thêm vào tên tab cho khách biết. */
-  const withTabs = (html, eu) => { const more = euOrders.wider(); return (eu && more ? html.replace('<small id="brand-sub">Đơn hàng đi châu Âu</small>', '<small id="brand-sub">Đơn hàng đi châu Âu, nước khác</small>') : html).replace("<!-- hai-ben -->", () => `<nav class="hai-ben" aria-label="Chọn nơi đi làm"><a href="${HAI_BEN}"${eu ? "" : ' aria-current="page"'}>Đài Loan</a><a href="${HAI_BEN}/chau-au"${eu ? ' aria-current="page"' : ""}>${more ? "Châu Âu, nước khác" : "Châu Âu"}</a></nav>`); };
+  const withTabs = (html, eu) => { const more = euOrders.wider(); html = html.replace("<!-- huong-dan -->", () => (guide.public(eu ? "chau_au" : "dai_loan").length ? `<a href="${HAI_BEN}${eu ? "/chau-au" : ""}/chuan-bi" class="login-link">Hướng dẫn chuẩn bị đi</a> ` : "")); return (eu && more ? html.replace('<small id="brand-sub">Đơn hàng đi châu Âu</small>', '<small id="brand-sub">Đơn hàng đi châu Âu, nước khác</small>') : html).replace("<!-- hai-ben -->", () => `<nav class="hai-ben" aria-label="Chọn nơi đi làm"><a href="${HAI_BEN}"${eu ? "" : ' aria-current="page"'}>Đài Loan</a><a href="${HAI_BEN}/chau-au"${eu ? ' aria-current="page"' : ""}>${more ? "Châu Âu, nước khác" : "Châu Âu"}</a></nav>`); };
   /**
    * Trang khách mang sẵn danh sách đơn, máy khách đỡ một lượt hỏi máy chủ nên thấy đơn sớm hơn. Luôn là bản dành cho khách, không có mã đơn;
    * cán bộ đã đăng nhập thì khach.js tự lấy lại kèm mã. Dấu < viết thành \u003c để chữ trong tin không thể thành thẻ HTML.
@@ -560,6 +563,12 @@ function createApp(s, { other = null, wire = null } = {}) {
     // Cho Google: bản đồ trang và trang danh sách toàn chữ của từng bên, chỉ đơn đang tuyển mà khách đang thấy.
     const sidePages = req => [{ path: web.base, list: orders.queryPublic({}, { withCode: false }).map(o => orders.guestView(o)) }, ...(euOn() ? [{ path: `${web.base}/chau-au`, list: euOrders.queryPublic() }] : [])], origin = req => siteOf(req).origin;
     app.get("/sitemap.xml", (req, res) => res.set("Cache-Control", "public, max-age=3600").type("application/xml").send(sitemap(origin(req), sidePages(req))));
+    // Trang hướng dẫn chuẩn bị đi: chỉ có mục đã duyệt. Trang riêng của người lao động: máy chủ không biết ai đang mở, dữ liệu chỉ tới khi máy họ đưa đúng mã phiên.
+    app.get(["/chuan-bi", "/chau-au/chuan-bi"], (req, res) => {
+      const eu = req.path.startsWith("/chau-au"), side = eu ? "chau_au" : "dai_loan", home = `${web.base}${eu ? "/chau-au" : ""}`, sections = guide.public(side); if (!euOn() || !sections.length) return res.redirect(302, euOn() ? home : "/");
+      const more = guide.public(eu ? "dai_loan" : "chau_au").length ? [`${web.base}${eu ? "" : "/chau-au"}/chuan-bi`, `Chuẩn bị đi ${eu ? "Đài Loan" : "châu Âu"}`] : null; opened(req); sendPage(res, guidePage({ ...siteOf(req), home, side, sections, other: more, css: `${site.base}/ho-so.css?v=${stamp("ho-so.css")}` }));
+    });
+    app.get("/ho-so", (_req, res) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(false), "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" }).type("html").send(linked(pageFile("ho-so.html"))));
     const css = () => `${site.base}/danh-sach.css?v=${stamp("danh-sach.css")}`;
     app.get(["/danh-sach", "/chau-au/danh-sach"], (req, res) => {
       if (!euOn()) return res.redirect(302, "/"); const eu = req.path.startsWith("/chau-au"), [tw, au] = sidePages(req), more = euOrders.wider(), abroad = more ? "châu Âu và nước khác" : "châu Âu";

@@ -15,8 +15,8 @@ async function moWeb(t, { allow = [], pushSend } = {}) {
   const sys = createSystem({ ...loadConfig({ WEB: "hai-ben" }), dataDir: dir }, { adapter: zalo, model: null, ocr, env: {}, pushSend, log: (...a) => errors.push(a.map(String).join(" ")), zaloOptions: { pageDelayMs: 0, retryMs: [20] } });
   const server = createApp(sys).listen(0, "127.0.0.1"); await new Promise(r => server.once("listening", r));
   const w = { sys, dir, zalo, tk: {}, u: {}, root: `http://127.0.0.1:${server.address().port}/hai-ben` };
-  w.call = async (method, url, { as, body, raw } = {}) => {
-    const r = await fetch(`${w.root}/api${url}`, { method, headers: { ...(as ? { authorization: `Bearer ${w.tk[as]}` } : {}), ...(raw ? { "content-type": "application/octet-stream" } : body ? { "content-type": "application/json" } : {}) }, body: raw || (body ? JSON.stringify(body) : undefined) }), type = r.headers.get("content-type") || "";
+  w.call = async (method, url, { as, body, raw, headers = {} } = {}) => {
+    const r = await fetch(`${w.root}/api${url}`, { method, headers: { ...headers, ...(as ? { authorization: `Bearer ${w.tk[as]}` } : {}), ...(raw ? { "content-type": "application/octet-stream" } : body ? { "content-type": "application/json" } : {}) }, body: raw || (body ? JSON.stringify(body) : undefined) }), type = r.headers.get("content-type") || "";
     return { status: r.status, headers: r.headers, data: type.includes("json") ? await r.json() : Buffer.from(await r.arrayBuffer()) };
   };
   w.tk.sa = (await w.call("POST", "/auth/setup", { body: { code: sys.setup.code, name: "Giám Đốc Thử", phone: "0900000001", password: PASS } })).data.token;

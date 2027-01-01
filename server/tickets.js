@@ -20,6 +20,8 @@ const KINDS = {
 };
 /** Các loại khách được chọn khi gửi từ trang web. */
 const GUEST_KINDS = { don_hang: "Thông tin đơn không đúng", chi_phi: "Chi phí", tu_van: "Cách tư vấn", khac: "Việc khác" };
+/** Người lao động gửi từ trang riêng của mình (workers.js): [loại phiếu, tên họ thấy, mức độ]. */
+const WORKER_KINDS = { ho_tro: ["sau_xuat_canh", "Cần hỗ trợ, hỏi thêm", "normal"], khan: ["khan_cap", "Việc gấp", "urgent"], sua: ["ho_so", "Xin sửa thông tin trong hồ sơ", "normal"], xoa: ["ho_so", "Rút đồng ý, xin xóa hồ sơ", "high"] }, MAX_WORKER_OPEN = 5;
 const LEVELS = { urgent: "Khẩn cấp", high: "Cần sớm", normal: "Thường" }, STATUS = { new: "Mới", doing: "Đang xử lý", waiting: "Chờ khách", done: "Đã xong" };
 const COMPLAINT_VERSION = 1, MAX_TEXT = 2000, DAY = 86400e3, SOON = 4 * 3600e3;
 const LETTERS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // bỏ các chữ dễ nhìn nhầm khi khách đọc mã qua điện thoại
@@ -33,7 +35,7 @@ function complaintTexts(c) {
   };
 }
 class TicketService {
-  constructor({ db, audit, settings, orders, users, secretKey, backup = null, lock = NO_LOCK, leads = null, now = Date.now }) { Object.assign(this, { db, audit, settings, orders, users, leads, key: secretKey, backup, lock, now, tell: () => {} }); }
+  constructor({ db, audit, settings, orders, users, secretKey, backup = null, lock = NO_LOCK, leads = null, now = Date.now }) { Object.assign(this, { db, audit, settings, orders, users, leads, key: secretKey, backup, lock, now, workers: null, tell: () => {} }); }
   _iso(t = this.now()) { return new Date(t).toISOString(); }
   _seal(t) { return t ? encrypt(this.key, t) : ""; }
   _open(t) { if (!t) return ""; try { return decrypt(this.key, t); } catch { return "(không mở được, sai khóa)"; } }
@@ -64,11 +66,25 @@ class TicketService {
     });
     this.tell(this._bosses(side), "ticket_guest", side); return made;
   }
-  _insert({ side, kind, topic = "", level, source, name = "", phone = "", text, order = null, lead_id = null, officer_id = null, actor = null, due_at = "", ...consent }) {
+  _insert({ side, kind, topic = "", level, source, name = "", phone = "", text, order = null, lead_id = null, worker_id = null, officer_id = null, actor = null, due_at = "", ...consent }) {
     const now = this._iso(), code = this._code();
-    const id = this.db.insert("tickets", { code, side, kind, topic, level, status: "new", source, name_enc: this._seal(name), phone_enc: this._seal(phone), phone_tail: phone.slice(-3), text_enc: this._seal(text), order_id: order ? order.id : null, order_title: order ? order.title : "", lead_id, officer_id, created_id: actor?.id || "", created_by: actor?.name || "", due_at: due_at || this._due(level), created_at: now, updated_at: now, ...consent });
+    const id = this.db.insert("tickets", { code, side, kind, topic, level, status: "new", source, name_enc: this._seal(name), phone_enc: this._seal(phone), phone_tail: phone.slice(-3), text_enc: this._seal(text), order_id: order ? order.id : null, order_title: order ? order.title : "", lead_id, worker_id, officer_id, created_id: actor?.id || "", created_by: actor?.name || "", due_at: due_at || this._due(level), created_at: now, updated_at: now, ...consent });
     return this.db.get("SELECT * FROM tickets WHERE id=?", id);
   }
+
+  // ---------- Người lao động gửi từ trang riêng (lần 9) ----------
+  workerKinds() { return Object.entries(WORKER_KINDS).map(([id, [, name]]) => ({ id, name })); }
+  fromWorker(w, { kind, text, holders, officer }) {
+    const k = WORKER_KINDS[kind]; if (!k) throw new AppError(400, "Anh/chị chọn việc cần gửi giúp."); text = this._text(text, "Anh/chị ghi rõ việc cần giúp, từ 5 chữ cái trở lên.", kind === "xoa" ? 0 : 5) || k[1];
+    if (this.db.get("SELECT COUNT(*) AS n FROM tickets WHERE worker_id=? AND source='worker' AND status<>'done' AND erased_at IS NULL", w.id).n >= MAX_WORKER_OPEN) throw new AppError(409, `Anh/chị đang có ${MAX_WORKER_OPEN} yêu cầu chờ trả lời. Việc gấp thì gọi cán bộ hoặc hotline giúp.`, "TOO_MANY");
+    const order = w.order_id ? this.orders[w.side].byId(w.order_id) : null, row = this.db.tx(() => { const t = this._insert({ side: w.side, kind: k[0], topic: k[1], level: k[2], source: "worker", text, order: order && order.status !== "archived" ? order : null, worker_id: w.id, officer_id: officer }); this._event(t.id, { name: "Người lao động" }, "created"); return t; });
+    this.tell(k[2] === "normal" ? holders : [...new Set([...holders, ...this._bosses(w.side)])], "worker_ask", w.side); return row.code;
+  }
+  /** Việc người lao động đã gửi, để họ xem đang tới đâu. Không có tên người xử lý hay ghi chú nội bộ, chỉ có kết quả đã ghi khi đóng phiếu. */
+  forWorker(id) { return this.db.all("SELECT * FROM tickets WHERE worker_id=? AND source='worker' AND erased_at IS NULL ORDER BY id DESC LIMIT 20", id).map(t => ({ code: t.code, topic: t.topic, status: STATUS[t.status], done: t.status === "done", text: this._open(t.text_enc), result: t.status === "done" ? this._open(t.result_enc) : "", created_at: t.created_at })); }
+  ofWorker(actor, id) { return this.db.all("SELECT * FROM tickets WHERE worker_id=? AND erased_at IS NULL ORDER BY id DESC LIMIT 20", id).filter(t => this._may(actor, t) && !this._private(t, actor)).map(t => this._view(t, actor)); }
+  /** Hồ sơ đổi người phụ trách thì yêu cầu chưa xong của người đó đi theo. */
+  moveOfWorker(id, officer_id, actor) { for (const t of this.db.all("SELECT * FROM tickets WHERE worker_id=? AND status<>'done' AND erased_at IS NULL", id)) { this.db.update("tickets", { officer_id, version: t.version + 1, updated_at: this._iso() }, "id=?", t.id); this._event(t.id, actor, "assign", "Chuyển theo hồ sơ người lao động"); } }
 
   // ---------- Trang quản trị (lần 8) ----------
   /** Những người giao được phiếu của bên này. */
@@ -86,11 +102,11 @@ class TicketService {
   }
   /** full: mở từng phiếu mới thấy số điện thoại đầy đủ. */
   _view(t, actor, { full = false } = {}) {
-    const u = t.officer_id ? this.users.byId(t.officer_id) : null, gone = !!t.erased_at, locked = !gone && this._private(t, actor), guest = t.source === "web", lead = this.leads ? this.leads.brief(actor, t.lead_id) : null, text = gone || locked ? "" : this._open(t.text_enc);
+    const u = t.officer_id ? this.users.byId(t.officer_id) : null, gone = !!t.erased_at, locked = !gone && this._private(t, actor), guest = t.source === "web", self = t.source === "worker", file = t.worker_id && this.workers ? this.workers.brief(actor, t.worker_id) : null, lead = this.leads ? this.leads.brief(actor, t.lead_id) : null, text = gone || locked ? "" : this._open(t.text_enc);
     return {
       id: t.id, code: t.code, version: t.version, side: t.side, kind: t.kind, kind_name: KINDS[t.kind] || KINDS.khac, topic: t.topic, level: t.level, level_name: LEVELS[t.level], status: t.status, status_name: STATUS[t.status], source: t.source,
-      name: gone ? "(đã xóa nội dung)" : locked ? "Phiếu của cán bộ khác" : guest ? this._open(t.name_enc) : lead ? lead.name : "", phone: gone || locked || !guest ? "" : full ? this._open(t.phone_enc) : `...${t.phone_tail}`, lead: gone || locked ? null : lead, text: full ? text : text.slice(0, 160),
-      order_id: t.order_id, order_title: t.order_title, officer_id: t.officer_id, officer_name: u ? u.name : "", officer_off: !!t.officer_id && !this._fits(u, t.side), created_by: guest ? "Khách gửi trên web" : t.created_by, due_at: t.due_at, late: this._late(t), done_at: t.done_at, created_at: t.created_at, erased: gone, locked,
+      name: gone ? "(đã xóa nội dung)" : locked ? "Phiếu của cán bộ khác" : guest ? this._open(t.name_enc) : file ? file.name : lead ? lead.name : "", phone: gone || locked || !guest ? "" : full ? this._open(t.phone_enc) : `...${t.phone_tail}`, lead: gone || locked ? null : lead, ...(file && !gone && !locked ? { worker: file } : {}), text: full ? text : text.slice(0, 160),
+      order_id: t.order_id, order_title: t.order_title, officer_id: t.officer_id, officer_name: u ? u.name : "", officer_off: !!t.officer_id && !this._fits(u, t.side), created_by: guest ? "Khách gửi trên web" : self ? "Người lao động gửi từ trang riêng" : t.created_by, due_at: t.due_at, late: this._late(t), done_at: t.done_at, created_at: t.created_at, erased: gone, locked,
       delete_at: gone ? null : (d => (d ? this._iso(d) : null))(this._deleteAt(t))
     };
   }
@@ -115,11 +131,12 @@ class TicketService {
   }
   /** Cán bộ mở phiếu. Không gõ tên, số khách ở đây: chọn từ khách đang chăm sóc, để mọi thông tin khách đều có câu đồng ý kèm theo. */
   create(actor, data) {
-    const side = MARKETS[data.side] ? data.side : "dai_loan"; if (!inMarket(actor, side)) throw new AppError(403, "Tài khoản của bạn không làm ở bên này.", "OTHER_SIDE"); if (!KINDS[data.kind]) throw new AppError(400, "Hãy chọn loại phiếu.");
+    const file = data.worker_id ? this.workers.brief(actor, data.worker_id) : null; if (data.worker_id && !(file && file.open)) throw new AppError(404, "Không tìm thấy hồ sơ này trong danh sách của bạn.");
+    const side = MARKETS[data.side] ? data.side : "dai_loan"; if (file && file.side !== side) throw new AppError(400, "Hồ sơ này ở bên khác."); if (!inMarket(actor, side)) throw new AppError(403, "Tài khoản của bạn không làm ở bên này.", "OTHER_SIDE"); if (!KINDS[data.kind]) throw new AppError(400, "Hãy chọn loại phiếu.");
     const level = LEVELS[data.level] ? data.level : data.kind === "khan_cap" ? "urgent" : "normal", text = this._text(data.text, "Hãy ghi việc cần xử lý.", 5), lead = data.lead_id ? this.db.get("SELECT * FROM leads WHERE id=? AND erased_at IS NULL", Number(data.lead_id) || 0) : null;
     if (data.lead_id && (!lead || lead.market !== side || !this.leads.sees(actor, lead))) throw new AppError(404, "Không tìm thấy khách này trong danh sách của bạn."); const order = data.order_id ? this.orders[side].byId(data.order_id) : lead && lead.order_id ? this.orders[side].byId(lead.order_id) : null;
     const u = "officer_id" in data ? this._officer(actor, data.officer_id, side) : this._fits(actor, side) ? actor : null, due_at = data.due_at ? this._dueOf(data.due_at) : "";
-    const row = this.db.tx(() => { const t = this._insert({ side, kind: data.kind, level, source: "staff", text, order: order && order.status !== "archived" ? order : null, lead_id: lead ? lead.id : null, officer_id: u ? u.id : null, actor, due_at }); this._event(t.id, actor, "created", u && u.id !== actor.id ? `Giao cho ${u.name}` : ""); this._log(actor, "Mở phiếu hỗ trợ mới", t, null, { loai: KINDS[t.kind], muc_do: LEVELS[level] }); return t; });
+    const row = this.db.tx(() => { const t = this._insert({ side, kind: data.kind, level, source: "staff", text, order: order && order.status !== "archived" ? order : null, lead_id: lead ? lead.id : null, worker_id: file ? file.id : null, officer_id: u ? u.id : null, actor, due_at }); this._event(t.id, actor, "created", u && u.id !== actor.id ? `Giao cho ${u.name}` : ""); this._log(actor, "Mở phiếu hỗ trợ mới", t, null, { loai: KINDS[t.kind], muc_do: LEVELS[level] }); return t; });
     if (!u) this.tell(this._bosses(side).filter(x => x !== actor.id), "ticket_back", side); else if (u.id !== actor.id) this.tell([u.id], "ticket_new", side); return this.get(actor, row.id);
   }
   /** Người được giao và quản lý sửa được. Người mở phiếu mà đã giao cho người khác thì chỉ ghi thêm. */
@@ -161,6 +178,7 @@ class TicketService {
   // ---------- Quá hạn giữ thì xóa hẳn ----------
   /** Thông tin khách bị xóa thì phiếu về khách đó cũng xóa theo, vì trong phiếu có thể có tên khách. */
   wipeOfLead(id) { this.db.all("SELECT id FROM tickets WHERE lead_id=? AND erased_at IS NULL", id).forEach(t => this._wipe(t.id)); }
+  wipeOfWorker(id) { this.db.all("SELECT id FROM tickets WHERE worker_id=? AND erased_at IS NULL", id).forEach(t => this._wipe(t.id)); }
   _deleteAt(t) { return t.status === "done" && t.done_at ? addMonths(Date.parse(t.done_at), this.settings.get("lead_keep_months")) : null; }
   _wipe(id) { wipeTicket((sql, ...p) => this.db.run(sql, ...p), id, this._iso()); }
   purge() {
@@ -170,4 +188,4 @@ class TicketService {
   forgetCopies() { return this.backup ? this.backup.forget(this.db.all("SELECT id, created_at, 'ticket' AS kind FROM tickets WHERE erased_at IS NOT NULL")) : 0; }
 }
 
-module.exports = { TicketService, KINDS, GUEST_KINDS, LEVELS, STATUS, COMPLAINT_VERSION, complaintTexts, SOON };
+module.exports = { TicketService, WORKER_KINDS, KINDS, GUEST_KINDS, LEVELS, STATUS, COMPLAINT_VERSION, complaintTexts, SOON };

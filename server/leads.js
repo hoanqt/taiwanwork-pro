@@ -48,9 +48,11 @@ function privacyPolicy(c) {
     // Hai mục dưới chỉ hiện khi công tắc của phần đó bật ở web hai tab. Chủ dự án duyệt từng chữ rồi mới bật.
     ...(c.complaint_form ? [["Phản ánh, khiếu nại", `Khi anh/chị gửi phản ánh và tích ô đồng ý, web lưu tên, số điện thoại, nội dung và đơn liên quan để công ty kiểm tra và trả lời. Chỉ quản lý và người được giao xử lý xem được. Xử lý xong thì tự xóa sau ${months} tháng.`]] : []),
     ...(c.flyer_camera ? [["Ảnh, tin anh/chị đưa vào để tìm đơn", "Web đọc chữ trong ảnh ngay trên máy của công ty để tìm đơn giống, đọc xong là bỏ ngay. Web không lưu ảnh, không gửi ảnh đi nơi khác. Đừng chụp hộ chiếu, căn cước."]] : []),
+    ...(c.worker_files ? [["Hồ sơ người lao động", `Chỉ lập khi anh/chị đồng ý riêng: tự bấm trên trang của mình, hoặc ký giấy. Hồ sơ gồm họ tên, số điện thoại, nguyện vọng, nước và nghề muốn đi, kinh nghiệm, người giới thiệu, đơn đăng ký, các bước đã qua, lịch phỏng vấn và xuất cảnh, loại giấy tờ đã có kèm ngày hết hạn, ghi chú của cán bộ, yêu cầu anh/chị gửi. Dùng để làm thủ tục, nhắc lịch và hỗ trợ anh/chị. Web không lưu ảnh hay số hộ chiếu, căn cước, không lưu kết quả khám sức khỏe. Công ty giữ 5 năm kể từ lần cập nhật cuối, kể cả khi chưa trúng tuyển, rồi tự xóa hẳn, cả trong bản sao lưu. Mỗi lần cán bộ mở hồ sơ đều được ghi lại. Nếu anh/chị bật nhắc lịch trên máy nào thì web giữ địa chỉ nhận báo của máy đó tới khi anh/chị tắt. Anh/chị xem, xin sửa, rút lại đồng ý hoặc xin xóa ngay trên trang riêng của mình.`]] : []),
+    ...(c.worker_files && c.worker_refer ? [["Người giới thiệu xem tiến độ", "Chỉ khi anh/chị tự bật trên trang riêng và tự gửi đường dẫn. Người giới thiệu chỉ thấy tên gọi và anh/chị đang ở bước nào. Tắt được bất cứ lúc nào."]] : []),
     ["Dùng để làm gì", "Để gọi điện hoặc nhắn Zalo tư vấn việc đi làm ở nước ngoài. Nếu anh/chị tích thêm ô nhận đơn mới, công ty báo khi có đơn phù hợp. Không dùng vào việc khác."],
     ["Ai xem được", "Cán bộ được giao tư vấn cho anh/chị và quản lý của công ty. Tên và số điện thoại được mã hóa khi lưu. Công ty không bán và không chuyển cho nơi khác khi anh/chị chưa đồng ý riêng. Nếu đơn do đơn vị khác tuyển, cán bộ phải hỏi anh/chị trước khi chuyển thông tin sang đơn vị đó."],
-    ["Giữ bao lâu", `Công ty giữ ${months} tháng kể từ lần liên hệ cuối, rồi tự xóa hẳn. Có hẹn gọi lại thì tính từ ngày hẹn. Bản sao lưu để phòng hỏng máy cũng được xóa theo, ở lần sao lưu kế tiếp.`],
+    ["Giữ bao lâu", `Công ty giữ ${months} tháng kể từ lần liên hệ cuối, rồi tự xóa hẳn. Có hẹn gọi lại thì tính từ ngày hẹn. Bản sao lưu để phòng hỏng máy cũng được xóa theo, ở lần sao lưu kế tiếp.${c.worker_files ? " Hồ sơ người lao động có hạn riêng, xem mục Hồ sơ người lao động." : ""}`],
     ["Quyền của anh/chị", "Xem, sửa thông tin, rút lại đồng ý, yêu cầu ngừng gọi hoặc xóa bất cứ lúc nào; khiếu nại nếu thấy thông tin bị dùng sai. Công ty xác nhận yêu cầu trong 2 ngày làm việc và xóa trong 20 ngày."],
     ["Anh/chị lưu ý", "Chỉ để lại tên và số của chính mình. Muốn giới thiệu người khác, hãy gửi họ đường dẫn của đơn để họ tự điền."]
   ].map(([title, text]) => ({ title, text }));
@@ -86,7 +88,7 @@ function dueAt(slot, now, minutes) {
 }
 
 class LeadService {
-  constructor({ db, audit, settings, orders, euOrders = null, users, secretKey, backup = null, lock = NO_LOCK, now = Date.now, two = false }) { Object.assign(this, { db, audit, settings, orders, euOrders, users, lock, key: secretKey, backup, now, two, linked: [], tell: () => {}, passes: new Map() }); }
+  constructor({ db, audit, settings, orders, euOrders = null, users, secretKey, backup = null, lock = NO_LOCK, now = Date.now, two = false }) { Object.assign(this, { db, audit, settings, orders, euOrders, users, lock, key: secretKey, backup, now, two, linked: [], files: null, tell: () => {}, passes: new Map() }); }
   /** Đơn của hai bên nằm ở hai bảng, số thứ tự có thể trùng nhau, nên luôn tra theo bên. */
   _order(market, id) { return id ? (market === "chau_au" ? this.euOrders : this.orders).byId(id) : null; }
 
@@ -202,6 +204,12 @@ class LeadService {
     if (done && what.officer_id && what.officer_id !== actor.id) this.tell([what.officer_id], "lead_moved", side); return { done, failed };
   }
 
+  /** Hồ sơ người lao động đi tới đâu thì bước chăm sóc khách đi theo, để hai nơi không nói khác nhau. Khách đã trúng tuyển thì không lùi lại. */
+  follow(id, status, actor, text) {
+    const l = this.db.get("SELECT * FROM leads WHERE id=? AND erased_at IS NULL", id); if (!l || l.status === "passed" || l.status === status) return; const now = this._iso();
+    this.db.update("leads", { status, due_at: null, first_call_at: l.first_call_at || now, last_contact_at: now, updated_at: now, version: l.version + 1 }, "id=?", l.id); this._event(l.id, actor || { name: "Người lao động" }, "status", `${STATUS[l.status]} → ${STATUS[status]}. ${text}`);
+  }
+
   // ---------- Trang quản trị ----------
   /** Chỉ khách của bên mình. Người thấy cả hai bên thì xem từng bên một (only). */
   _scope(actor, only = "") {
@@ -292,7 +300,7 @@ class LeadService {
   forgetCopies() { return this.backup ? this.backup.forget(this.db.all("SELECT id, created_at FROM leads WHERE erased_at IS NOT NULL")) : 0; }
   /** Khách yêu cầu xóa: xóa hẳn tên, số và ghi chú, chỉ giữ dòng trống để đếm. Không khôi phục được. */
   erase(actor, id) {
-    this.db.tx(() => { const l = this._get(actor, id); if (!l.erased_at) { this._wipe(l.id); this.audit.write(actor, "Xóa thông tin khách theo yêu cầu", `Khách #${l.id}`, null, null, l.market); } });
+    this.db.tx(() => { const l = this._get(actor, id), file = this.files && this.files.holds(l.id); if (file) throw new AppError(409, `Người này đã có hồ sơ người lao động #${file}. Hãy xóa ở mục Hồ sơ người lao động, web sẽ xóa cả hai nơi.`, "HAVE_FILE"); if (!l.erased_at) { this._wipe(l.id); this.audit.write(actor, "Xóa thông tin khách theo yêu cầu", `Khách #${l.id}`, null, null, l.market); } });
     this.forgetCopies(); for (const x of this.linked) x.forgetCopies(); return { ok: true };
   }
   /** Hết thời hạn đã nói với khách thì tự xóa. */

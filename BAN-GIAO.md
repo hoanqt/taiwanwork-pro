@@ -298,6 +298,16 @@ Lần 10 trong loạt nâng cấp web hai tab. Chủ dự án chọn **"Cho cán
 - Đơn chưa ghi gì thì bài viết "liên hệ để biết". Web không tự đăng bài.
 - Đã thử: `tests/bai-dang.test.js` (so mọi con số trong bài, ảnh với đơn, hai bên), đơn thật đang đăng, tên đơn 140 chữ, đọc lại mã QR từ ảnh, trình duyệt khổ 320, 390, 1366. **Chưa thử:** điện thoại thật, chia sẻ thẳng sang Zalo, Facebook, quét QR bằng camera thật.
 
+## Hồ sơ người lao động, trang riêng, tỷ lệ chốt, web hai tab (01/01/2027)
+Lần 9 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả hai phần" lúc 07:59 ngày 01/01/2027. Web chính, đơn hàng, nick Zalo không đổi.
+- **Đang TẮT, chờ chủ dự án duyệt từng chữ:** câu xin đồng ý giữ hồ sơ 5 năm. Bật ở Cài đặt → Phần chờ duyệt câu chữ. Phần cho người giới thiệu xem tiến độ tắt tới khi luật sư trả lời. Trang hướng dẫn chuẩn bị đi chưa hiện mục nào cho khách: bản nháp 7 mục mỗi bên chờ Super Admin duyệt ở Hồ sơ người lao động → Trang hướng dẫn.
+- **Cán bộ** (mục Khách hàng → Hồ sơ người lao động): mở một khách, bấm Lập hồ sơ đi làm, chép link gửi cho đúng người đó; hoặc ghi là đã ký giấy. Trong hồ sơ: 12 bước từ Tìm đơn tới Yêu cầu hỗ trợ, giấy tờ theo đơn, lịch phỏng vấn, xuất cảnh, ghi chú, lịch sử, phiếu. Việc hôm nay có thêm lịch, giấy sắp hết hạn, hồ sơ 14 ngày chưa cập nhật.
+- **Người lao động** mở link, nhập 4 số cuối điện thoại, đọc và tự tích đồng ý, rồi thấy hồ sơ của mình: đang ở bước nào, lịch, giấy còn thiếu, gọi cán bộ, xin sửa, xin xóa. Bật được nhắc lịch trên máy mình: trước 1 ngày, trước 3 giờ, khi đổi lịch. Tối đa 3 máy.
+- **Không lưu** ảnh, số giấy tờ, kết quả khám sức khỏe. Hết 5 năm kể từ lần cập nhật cuối thì tự xóa, cả trong bản sao lưu. Hộ chiếu nhắc trước 180 ngày, giấy khác 30 ngày (Claude chọn).
+- **Tỷ lệ chốt:** theo từng bước, từng đơn, từng cán bộ; chọn được từ 30 ngày qua tới từ trước tới nay.
+- Đã thử: `tests/ho-so.test.js`, trọn luồng trên trình duyệt khổ 320, 390, 1366 từ lúc lập hồ sơ tới lúc người lao động thấy lịch; câu báo hiện được trên Chromium. **Chưa thử:** điện thoại thật, iPhone, người lao động thật, báo thật qua Google, Apple.
+- Có vướng: tắt công tắc là không lập mới, người lao động không mở được; hồ sơ đã có vẫn nằm trong quản trị và vẫn tự xóa đúng hạn. Quay về bản trước lần 9 thì hồ sơ nằm lại trong dữ liệu mà không ai tự xóa.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.

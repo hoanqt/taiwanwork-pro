@@ -36,6 +36,8 @@ const { splitFast } = require("./fast-flight");
 const { applyOwnerOk } = require("./care-routes");
 const { TicketService } = require("./tickets");
 const { CareService } = require("./care");
+const { WorkerService } = require("./workers");
+const { GuideService } = require("./prep-guide");
 const { PushService } = require("./push");
 const { VisitCounter } = require("./visits");
 const { fillHealth } = require("./health");
@@ -86,7 +88,8 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup, lock, two });
   const tickets = two ? new TicketService({ db, audit, settings, orders: { dai_loan: orders, chau_au: euOrders }, users, secretKey, backup, lock, leads }) : null, visits = two ? new VisitCounter({ db, services: { dai_loan: orders, chau_au: euOrders } }) : null; // phiếu hỗ trợ, phản ánh; đếm lượt xem không ghi ai
   const care = two ? new CareService({ db, audit, settings, users, leads, tickets, asks, secretKey, backup }) : null, push = two ? new PushService({ db, settings, users, secretKey, log, ...(pushSend ? { send: pushSend } : {}) }) : null; // việc hôm nay, báo về điện thoại
-  if (two) { leads.linked = [care, tickets]; for (const x of [leads, tickets, asks, care]) x.tell = (...a) => push.tell(...a); }
+  const workers = two ? new WorkerService({ db, audit, settings, orders: { dai_loan: orders, chau_au: euOrders }, users, leads, tickets, secretKey, backup, lock }) : null, guide = two ? new GuideService({ settings, audit }) : null; // hồ sơ người lao động, trang hướng dẫn chuẩn bị đi
+  if (two) { leads.linked = [care, tickets, workers]; leads.files = care.workers = tickets.workers = workers; workers.care = care; workers.push = push; for (const x of [leads, tickets, asks, care, workers]) x.tell = (...a) => push.tell(...a); }
   const groups = new GroupService({ db, audit, orders, users }), euGroups = new GroupService({ db, audit, orders: euOrders, users, side: "chau_au" });
   if (two) { groups.other = euGroups; euGroups.other = groups; }
   if (!adapter) { const { ZcaAdapter } = require("./zalo/zca-adapter"); adapter = new ZcaAdapter(); }
@@ -119,13 +122,13 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const safe = (name, fn) => { try { fn(); } catch (err) { log(`Việc định kỳ "${name}" lỗi:`, err.message); } };
   const askedRoles = roleRequest({ db, users, log: info });
   const jobs = {
-    hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); leads.forgetCopies(); if (two) { tickets.purge(); tickets.forgetCopies(); care.purge(); care.forgetCopies(); push.sweep(); } }); if (visits) safe("dọn số đếm cũ", () => visits.purge()); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => { users.purgeSessions(); if (signIn) signIn.purge(); }); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
+    hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); if (two) { workers.purge(); tickets.purge(); care.purge(); } for (const x of [leads, workers, tickets, care]) if (x) x.forgetCopies(); if (two) push.sweep(); }); if (visits) safe("dọn số đếm cũ", () => visits.purge()); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => { users.purgeSessions(); if (signIn) signIn.purge(); }); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); },
     /** Bản ảnh đơn cho khách xem, cả hai bên. Chờ web chạy ổn rồi mới làm, vì tệp cũ phải đọc chữ lại để soi phí, số điện thoại. */
     pictures: () => safe("làm ảnh đơn cho khách", () => { intake.guest.resume(); if (two) euIntake.guest.resume(); }),
-    minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); safe("nhắc việc", () => { leads.remind(); tickets.remind(); care.remind(); }); } }
+    minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); safe("nhắc việc", () => { leads.remind(); tickets.remind(); care.remind(); workers.remind(); }); } }
   };
   return {
-    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, push, visits, posts, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
+    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, visits, posts, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
     /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
     link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },

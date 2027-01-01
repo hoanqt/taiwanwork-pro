@@ -19,11 +19,11 @@ self.addEventListener("fetch", e => {
 
 self.addEventListener("push", e => {
   let m; try { m = e.data.json(); } catch { m = { title: "Có việc mới", text: "Mở app để xem.", page: "overview" }; }
-  e.waitUntil(self.registration.showNotification(String(m.title), { body: String(m.text || ""), icon: new URL("./ql-192.png", self.location).href, badge: new URL("./ql-192.png", self.location).href, tag: String(m.tag || "viec"), renotify: !m.quiet, silent: m.quiet === true, data: { page: String(m.page || ""), side: String(m.side || "") } }));
+  e.waitUntil(self.registration.showNotification(String(m.title), { body: String(m.text || ""), icon: new URL(m.page === "hosotoi" ? "./app-192.png" : "./ql-192.png", self.location).href, badge: new URL("./ql-192.png", self.location).href, tag: String(m.tag || "viec"), renotify: !m.quiet, silent: m.quiet === true, data: { page: String(m.page || ""), side: String(m.side || "") } }));
 });
 /** Bấm vào câu báo thì mở đúng mục. App đang mở sẵn thì chuyển sang, không mở thêm cửa sổ, và để trang tự hỏi nếu đang có chữ gõ dở. */
 self.addEventListener("notificationclick", e => {
-  e.notification.close(); const { page, side } = e.notification.data || {}, home = new URL("./admin.html", self.location), url = `${home.href}#${/^[a-z]{1,20}$/.test(page) ? page : "overview"}`;
+  e.notification.close(); const { page, side } = e.notification.data || {}, mine = page === "hosotoi", home = new URL(mine ? "./ho-so" : "./admin.html", self.location), url = mine ? home.href : `${home.href}#${/^[a-z]{1,20}$/.test(page) ? page : "overview"}`; // hosotoi: trang riêng của người lao động
   e.waitUntil((async () => {
     const open = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).find(c => new URL(c.url).pathname === home.pathname);
     if (open) { open.postMessage({ mo: page, ben: side }); return open.focus(); } return self.clients.openWindow(url);

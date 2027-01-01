@@ -662,6 +662,27 @@ const MIGRATIONS = [
   );
   CREATE INDEX idx_staff_tasks ON staff_tasks(user_id, done_at, due_at);
   CREATE TABLE push_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, mark TEXT NOT NULL UNIQUE, data_enc TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, ok_at TEXT);
+  `,
+  // Hồ sơ người lao động, chỉ web hai tab dùng (workers.js, lần 9). consent_at trống: đang chờ người đó đồng ý, chưa chép tên hay số. worker_steps không có thông tin riêng, giữ lại sau khi xóa hồ sơ để đếm tỷ lệ chốt.
+  `
+  CREATE TABLE workers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, version INTEGER NOT NULL DEFAULT 1, side TEXT NOT NULL, lead_id INTEGER, officer_id TEXT, name_enc TEXT NOT NULL DEFAULT '', phone_enc TEXT NOT NULL DEFAULT '', phone_key TEXT NOT NULL DEFAULT '', phone_tail TEXT NOT NULL DEFAULT '', info_enc TEXT NOT NULL DEFAULT '',
+    order_id INTEGER, order_title TEXT NOT NULL DEFAULT '', step TEXT NOT NULL, step_at TEXT NOT NULL, consent_version INTEGER NOT NULL DEFAULT 0, consent_text TEXT NOT NULL DEFAULT '', consent_at TEXT, consent_how TEXT NOT NULL DEFAULT '', keep_months INTEGER NOT NULL DEFAULT 60, touched_at TEXT NOT NULL,
+    link_hash TEXT NOT NULL DEFAULT '', link_until TEXT, link_tries INTEGER NOT NULL DEFAULT 0, refer_on INTEGER NOT NULL DEFAULT 0, refer_hash TEXT NOT NULL DEFAULT '', refer_enc TEXT NOT NULL DEFAULT '', refer_text TEXT NOT NULL DEFAULT '', refer_at TEXT,
+    created_by TEXT NOT NULL DEFAULT '', erased_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_workers_side ON workers(side, officer_id);
+  CREATE INDEX idx_workers_phone ON workers(phone_key);
+  CREATE TABLE worker_steps (id INTEGER PRIMARY KEY AUTOINCREMENT, worker_id INTEGER NOT NULL, side TEXT NOT NULL, step TEXT NOT NULL, order_id INTEGER, order_title TEXT NOT NULL DEFAULT '', officer_id TEXT, at TEXT NOT NULL);
+  CREATE INDEX idx_worker_steps ON worker_steps(worker_id);
+  CREATE TABLE worker_events (id INTEGER PRIMARY KEY AUTOINCREMENT, worker_id INTEGER NOT NULL, at TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', user_name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, step TEXT NOT NULL DEFAULT '', text_enc TEXT NOT NULL DEFAULT '');
+  CREATE INDEX idx_worker_events ON worker_events(worker_id);
+  CREATE TABLE worker_papers (id INTEGER PRIMARY KEY AUTOINCREMENT, worker_id INTEGER NOT NULL, kind TEXT NOT NULL, label_enc TEXT NOT NULL DEFAULT '', have INTEGER NOT NULL DEFAULT 0, expires_on TEXT NOT NULL DEFAULT '', told_for TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);
+  CREATE INDEX idx_worker_papers ON worker_papers(worker_id);
+  CREATE TABLE worker_dates (id INTEGER PRIMARY KEY AUTOINCREMENT, worker_id INTEGER NOT NULL, kind TEXT NOT NULL, at TEXT NOT NULL, place_enc TEXT NOT NULL DEFAULT '', done_at TEXT, told_for TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);
+  CREATE INDEX idx_worker_dates ON worker_dates(worker_id, at);
+  CREATE TABLE worker_sessions (token_hash TEXT PRIMARY KEY, worker_id INTEGER NOT NULL, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+  ALTER TABLE tickets ADD COLUMN worker_id INTEGER;
   `
 ];
 

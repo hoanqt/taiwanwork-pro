@@ -18,8 +18,13 @@ function wipeTicket(run, id, at) {
 }
 /** Xóa chữ của một việc đã nhắc, vì cán bộ có thể ghi tên khách trong đó. */
 function wipeTask(run, id, at) { run("UPDATE staff_tasks SET text_enc='', done_at=COALESCE(done_at, ?), erased_at=?, updated_at=? WHERE id=?", at, at, at, id); }
+/** Xóa hẳn một hồ sơ người lao động. Chỉ còn dòng trống và các bước đã qua (worker_steps, không có thông tin riêng) để đếm tỷ lệ chốt. */
+function wipeWorker(run, id, at) {
+  run("UPDATE workers SET lead_id=NULL, name_enc='', phone_enc='', phone_key='', phone_tail='', info_enc='', consent_text='', link_hash='', link_until=NULL, refer_on=0, refer_hash='', refer_enc='', refer_text='', erased_at=?, updated_at=? WHERE id=?", at, at, id);
+  run("UPDATE worker_events SET text_enc='' WHERE worker_id=?", id); for (const t of ["worker_papers", "worker_dates", "worker_sessions"]) run(`DELETE FROM ${t} WHERE worker_id=?`, id); run("DELETE FROM push_devices WHERE user_id=?", `hs:${id}`);
+}
 /** Những bảng có thông tin của khách: tên bảng và cách xóa. */
-const PEOPLE = { lead: ["leads", wipeLead], ticket: ["tickets", wipeTicket], task: ["staff_tasks", wipeTask] };
+const PEOPLE = { lead: ["leads", wipeLead], ticket: ["tickets", wipeTicket], task: ["staff_tasks", wipeTask], worker: ["workers", wipeWorker] };
 
 class BackupService {
   constructor({ db, dir, keep = 14 }) {
@@ -101,4 +106,4 @@ class BackupService {
   }
 }
 
-module.exports = { BackupService, wipeLead, wipeTicket, wipeTask };
+module.exports = { BackupService, wipeLead, wipeTicket, wipeTask, wipeWorker };

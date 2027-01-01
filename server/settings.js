@@ -47,6 +47,9 @@ const DEFAULTS = {
   flyer_camera: false,
   /** Chỉ web hai tab, cũng chỉ bật khi đã duyệt câu chữ: đăng ký tư vấn bản ngắn và cán bộ nhập khách thay (leads.js). Bật ở Cài đặt → Phần chờ duyệt câu chữ. */
   lead_v2: false,
+  /** Chỉ web hai tab, tắt tới khi chủ dự án duyệt câu xin đồng ý: lập hồ sơ người lao động giữ 5 năm (workers.js). worker_refer: cho người giới thiệu xem đang ở bước nào, còn chờ luật sư trả lời. */
+  worker_files: false,
+  worker_refer: false,
   agent_enabled: true,
   /** Lưu câu hỏi đã che thông tin riêng để thống kê, và cho Claude chạy theo lịch đọc báo cáo ẩn danh (server/insight.js). Tắt thì câu trong chính sách trên web tự đổi theo. */
   save_questions: true,
@@ -86,6 +89,8 @@ const VALIDATORS = {
   complaint_form: v => v === true,
   flyer_camera: v => v === true,
   lead_v2: v => v === true,
+  worker_files: v => v === true,
+  worker_refer: v => v === true,
   agent_enabled: v => v === true,
   save_questions: v => v === true,
   claude_report: v => v === true,

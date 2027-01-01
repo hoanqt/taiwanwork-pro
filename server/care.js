@@ -20,7 +20,7 @@ const PHRASES = [
 ];
 
 class CareService {
-  constructor({ db, audit, settings, users, leads, tickets, asks, secretKey, backup = null, now = Date.now }) { Object.assign(this, { db, audit, settings, users, leads, tickets, asks, key: secretKey, backup, now, tell: () => {} }); }
+  constructor({ db, audit, settings, users, leads, tickets, asks, secretKey, backup = null, now = Date.now }) { Object.assign(this, { db, audit, settings, users, leads, tickets, asks, key: secretKey, backup, now, workers: null, tell: () => {} }); }
   _iso(t = this.now()) { return new Date(t).toISOString(); }
   _open(t) { if (!t) return ""; try { return decrypt(this.key, t); } catch { return "(không mở được, sai khóa)"; } }
 
@@ -65,7 +65,7 @@ class CareService {
       now, calls: cut(calls.map(show), 50), calls_total: calls.length, tickets, tasks: cut(tasks.filter(x => x.due_at <= tonight), 50), ahead: cut(ahead, 50), later: tasks.filter(x => x.due_at > week).length, expiring: cut(expiring.map(show), 20),
       done: this.db.all("SELECT * FROM staff_tasks WHERE user_id=? AND done_at>=? AND erased_at IS NULL ORDER BY done_at DESC LIMIT 20", actor.id, this._iso(endOfDay(t) - DAY)).map(x => this._view(x, actor)),
       given: this.db.all("SELECT * FROM staff_tasks WHERE by_id=? AND user_id<>? AND erased_at IS NULL AND done_at IS NULL ORDER BY due_at LIMIT 50", actor.id, actor.id).filter(x => sides.includes(x.side)).map(x => this._view(x, actor)),
-      asks: can(actor, "orders.view") ? sides.reduce((n, m) => n + this.asks.count(actor, m).waiting, 0) : 0, phrases: this.phrases(), ...(can(actor, "leads.all") ? { team: this.team(sides), waiting: this._waiting(sides) } : {})
+      ...(this.workers ? { files: this.workers.today(actor, sides) } : {}), asks: can(actor, "orders.view") ? sides.reduce((n, m) => n + this.asks.count(actor, m).waiting, 0) : 0, phrases: this.phrases(), ...(can(actor, "leads.all") ? { team: this.team(sides), waiting: this._waiting(sides) } : {})
     };
   }
   /** Con số cạnh mục Việc hôm nay: việc đã tới giờ. */
@@ -99,6 +99,7 @@ class CareService {
   }
   _wipe(id) { wipeTask((sql, ...p) => this.db.run(sql, ...p), id, this._iso()); }
   wipeOfLead(id) { this.db.all("SELECT id FROM staff_tasks WHERE erased_at IS NULL AND (lead_id=? OR ticket_id IN (SELECT id FROM tickets WHERE lead_id=?))", id, id).forEach(t => this._wipe(t.id)); }
+  wipeOfWorker(id) { this.db.all("SELECT id FROM staff_tasks WHERE erased_at IS NULL AND ticket_id IN (SELECT id FROM tickets WHERE worker_id=?)", id).forEach(t => this._wipe(t.id)); }
   purge() {
     const months = this.settings.get("lead_keep_months"), old = this.db.all("SELECT id, done_at, due_at FROM staff_tasks WHERE erased_at IS NULL").filter(t => addMonths(Date.parse(t.done_at || t.due_at), months) <= this.now());
     if (old.length) this.db.tx(() => old.forEach(t => this._wipe(t.id))); return old.length;

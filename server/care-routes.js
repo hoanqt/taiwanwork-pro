@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const { AppError } = require("./errors");
 const { consentTexts, privacyPolicy } = require("./leads");
 const { complaintTexts } = require("./tickets");
+const { fileTexts, referTexts } = require("./workers");
 const { hotlines } = require("./settings");
 
 const str = v => (typeof v === "string" ? v : v === undefined || v === null ? "" : String(v)), page = (v, max = 1e6) => Math.min(max, Math.max(1, Number.parseInt(v, 10) || 1));
@@ -11,6 +12,8 @@ const str = v => (typeof v === "string" ? v : v === undefined || v === null ? ""
 const GUEST_PARTS = {
   lead_v2: { name: "Đăng ký tư vấn bản ngắn, cán bộ nhập khách thay", what: "Khách chỉ điền tên, số điện thoại, ô Số này có Zalo. Cán bộ nhập được khách gọi tới, kèm khách đã đồng ý bằng cách nào, lúc nào.", words: (c, was) => [["Câu bên ô đồng ý", consentTexts(c).main], ["Dòng chữ nhỏ bên dưới", consentTexts(c).note], ...news(c, was)] },
   complaint_form: { name: "Khách gửi phản ánh, khiếu nại trên web", what: "Khách gửi được phản ánh và nhận mã phiếu. Phiếu vào mục Phiếu hỗ trợ, chỉ quản lý thấy cho tới khi giao người.", words: (c, was) => [["Câu bên ô đồng ý", complaintTexts(c).main], ["Dòng chữ nhỏ bên dưới", complaintTexts(c).note], ...news(c, was)] },
+  worker_files: { name: "Hồ sơ người lao động, giữ 5 năm", what: "Cán bộ gửi link trang riêng cho khách. Khách bấm đồng ý, hoặc ký giấy, thì web mới lập hồ sơ: 12 bước, giấy tờ, lịch phỏng vấn, xuất cảnh.", words: (c, was) => [["Câu bên ô đồng ý", fileTexts(c).main], ["Dòng chữ nhỏ bên dưới", fileTexts(c).note], ...news(c, was)] },
+  worker_refer: { name: "Người giới thiệu xem đang ở bước nào", what: "Người lao động tự bật và tự gửi đường dẫn. Nên hỏi luật sư trước khi bật. Cần bật Hồ sơ người lao động trước.", words: (c, was) => [["Câu bên ô đồng ý", referTexts().main], ...news({ ...c, worker_files: true }, { ...was, worker_files: true })] },
   flyer_camera: { name: "Nút Chụp tờ rơi", what: "Khách chụp tờ rơi, biển tuyển dụng để tìm đúng đơn đó trên web.", words: (c, was) => news(c, was) }
 };
 /** Các mục của chính sách dữ liệu sẽ đổi khi bật phần này. */
@@ -24,7 +27,7 @@ const OWNER_OK = { when: "07:26 ngày 01/01/2027", stamps: { lead_v2: "eafde9df3
 /** Bật các phần đó một lần ở web hai tab. Câu chữ trên web khác câu đã duyệt (tên công ty, số tháng giữ vừa đổi) thì để tắt, chờ duyệt lại. Sau này Super Admin tắt tay thì không tự bật lại. */
 function applyOwnerOk({ db, settings, audit, log = () => {} }) {
   if (settings.getRaw("owner_ok_words") || !hotlines(settings.all()).length) return;
-  const off = guestParts(settings).filter(p => !p.on), ready = off.filter(p => p.stamp === OWNER_OK.stamps[p.id]), late = off.filter(p => !ready.includes(p));
+  const off = guestParts(settings).filter(p => !p.on && OWNER_OK.stamps[p.id]), ready = off.filter(p => p.stamp === OWNER_OK.stamps[p.id]), late = off.filter(p => !ready.includes(p));
   db.tx(() => {
     for (const p of ready) { settings.update({ [p.id]: true }); audit.write(null, "Duyệt câu chữ và bật", `${p.name}, chủ dự án duyệt lúc ${OWNER_OK.when}`, null, { cau_chu: p.words.map(w => w.text) }); }
     settings.setRaw("owner_ok_words", { on: ready.map(p => p.id), off: late.map(p => p.id) });

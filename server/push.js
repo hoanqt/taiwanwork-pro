@@ -2,6 +2,7 @@
  * Báo việc về điện thoại cán bộ kể cả khi app đang đóng, chỉ có ở web hai tab (lần 8, chủ dự án duyệt lúc 01:32 ngày 01/01/2027).
  * Dùng chuẩn Web Push có sẵn trong trình duyệt, miễn phí: web gửi tới máy chủ của hãng trình duyệt (Google, Apple, Mozilla, Microsoft), hãng chuyển tới điện thoại.
  * Câu báo chỉ lấy trong SAY, không nhận chữ từ ngoài vào, nên không bao giờ có tên, số điện thoại khách, tên nhóm Zalo hay nội dung đơn. Muốn biết việc gì thì phải mở app và đăng nhập.
+ * Người lao động bật nhắc lịch ngay trên trang riêng của họ thì cũng đi đường này (lần 9), máy của họ ghi dưới tên "hs:SỐ" và chỉ nhận các câu bắt đầu bằng my_.
  * Mỗi cán bộ tự bật trên từng máy. Tài khoản bị khóa thì không gửi nữa và xóa máy đã bật.
  */
 const crypto = require("crypto");
@@ -23,6 +24,17 @@ const SAY = {
   ticket_late: ["Một phiếu hỗ trợ đã quá hạn", "Mở app để xử lý ngay.", "phieu"],
   task_new: ["Anh/chị được giao một việc", "Mở Việc hôm nay để xem.", "viec"],
   task_due: ["Tới giờ một việc đã hẹn", "Mở Việc hôm nay để xem.", "viec"],
+  worker_agreed: ["Một người vừa đồng ý lập hồ sơ", "Mở Hồ sơ người lao động để điền tiếp.", "hoso"],
+  worker_moved: ["Anh/chị được giao thêm hồ sơ người lao động", "Mở app để xem.", "hoso"],
+  worker_ask: ["Người lao động vừa gửi yêu cầu", "Mở Phiếu hỗ trợ để xử lý.", "phieu"],
+  worker_date_soon: ["Ngày mai có lịch của người lao động", "Mở Việc hôm nay để nhắc họ.", "viec"],
+  worker_date: ["Sắp tới giờ một lịch của người lao động", "Mở Việc hôm nay để xem.", "viec"],
+  worker_paper: ["Có giấy tờ sắp hoặc đã hết hạn", "Mở Việc hôm nay để xem giấy nào, của ai.", "viec"],
+  my_date_new: ["Lịch hẹn của anh/chị vừa thay đổi", "Bấm để xem giờ và chỗ hẹn.", "hosotoi"],
+  my_date_soon: ["Ngày mai anh/chị có lịch hẹn", "Bấm để xem giờ và chỗ hẹn.", "hosotoi"],
+  my_date: ["Sắp tới giờ hẹn của anh/chị", "Bấm để xem giờ và chỗ hẹn.", "hosotoi"],
+  my_paper: ["Một giấy tờ của anh/chị sắp hoặc đã hết hạn", "Bấm để xem giấy nào.", "hosotoi"],
+  my_test: ["Báo thử thành công", "Máy này sẽ nhắc khi anh/chị sắp có lịch hẹn.", "hosotoi"],
   test: ["Báo thử thành công", "Máy này sẽ nhận báo khi có khách mới, sắp trễ hẹn, có người hỏi.", "viec"]
 };
 /** Chỉ gửi tới máy chủ của các hãng trình duyệt. Địa chỉ do trình duyệt đưa lên, không lọc thì có người lợi dụng để bắt web gọi đi nơi khác. */
@@ -70,8 +82,8 @@ class PushService {
   }
   /** which: số thứ tự của máy trong danh sách, hoặc địa chỉ nhận báo của chính máy đang mở. */
   remove(user, { id = 0, endpoint = "" } = {}) { this.db.run("DELETE FROM push_devices WHERE user_id=? AND (id=? OR mark=?)", user.id, Number(id) || 0, endpoint ? this._mark(String(endpoint)) : ""); return this.info(user); }
-  /** Người bị khóa tài khoản thì bỏ mọi máy của họ. */
-  sweep() { this.db.run("DELETE FROM push_devices WHERE user_id NOT IN (SELECT id FROM users WHERE status='active')"); }
+  /** Người bị khóa tài khoản thì bỏ mọi máy của họ. Hồ sơ đã xóa, hoặc không còn máy nào đang mở trang riêng, thì bỏ máy của người lao động đó. */
+  sweep() { this.db.run("DELETE FROM push_devices WHERE user_id NOT IN (SELECT id FROM users WHERE status='active') AND user_id NOT IN (SELECT 'hs:' || worker_id FROM worker_sessions)"); }
 
   /**
    * Gửi câu báo cho nhiều người. Chạy sau, không bắt việc chính phải chờ, hỏng thì thôi. side: bên của việc đó, để bấm vào là mở đúng bên.
@@ -79,8 +91,8 @@ class PushService {
    */
   tell(ids, what, side = "") {
     const say = SAY[what]; if (!say) throw new Error(`Chưa có câu báo ${what}`); const to = [...new Set(ids)].filter(Boolean); if (!to.length) return this.busy;
-    const min = Math.floor(((this.now() + VN) % 86400e3) / 60e3), quiet = what !== "test" && (min >= 1290 || min < 420), body = JSON.stringify({ title: say[0], text: say[1], page: say[2], side, tag: what, quiet });
-    const list = this.db.all("SELECT d.* FROM push_devices d JOIN users u ON u.id=d.user_id AND u.status='active' WHERE d.user_id IN (SELECT value FROM json_each(?))", JSON.stringify(to));
+    const min = Math.floor(((this.now() + VN) % 86400e3) / 60e3), quiet = !/test$/.test(what) && (min >= 1290 || min < 420), body = JSON.stringify({ title: say[0], text: say[1], page: say[2], side, tag: what, quiet });
+    const list = this.db.all("SELECT d.* FROM push_devices d LEFT JOIN users u ON u.id=d.user_id WHERE d.user_id IN (SELECT value FROM json_each(?)) AND (u.status='active' OR d.user_id LIKE 'hs:%')", JSON.stringify(to)).filter(d => d.user_id.startsWith("hs:") === what.startsWith("my_"));
     return (this.busy = this.busy.then(() => Promise.all(list.map(d => this._post(d, body, what)))).catch(err => { this.log("Báo về điện thoại lỗi:", err.message); }));
   }
   async _post(d, body, what) {
