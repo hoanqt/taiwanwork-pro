@@ -139,4 +139,11 @@ function crop({ w, h, g }, { x0, y0, x1, y1 }, tall = 44) {
   return enlarge(out, Math.max(1, Math.min(4, (tall * 1.6) / Math.min(H, 40))));
 }
 
-module.exports = { fromPng, fromBitmap, toPng, toPgm, enlarge, straighten, tablesOf, erase, crop };
+/** Hàng ở gần giữa ảnh mà cả hàng cùng một màu, tức là khoảng trống giữa hai dòng chữ. Trả về 0 khi không có chỗ nào cắt được mà không chạm chữ. */
+function gapRow({ w, h, g }, least = 6) {
+  const flat = y => { let lo = 255, hi = 0; for (let x = 0, k = y * w; x < w; x += 2) { const v = g[k + x]; if (v < lo) lo = v; if (v > hi) hi = v; if (hi - lo > 40) return false; } return true; };
+  const from = Math.round(h * 0.3), to = Math.round(h * 0.7); let best = 0, far = Infinity;
+  for (let y = from, run = 0; y <= to; y++) { if (flat(y)) { run++; if (run >= least) { const at = y - (least >> 1), d = Math.abs(at - h / 2); if (d < far) { far = d; best = at; } } } else run = 0; } return best;
+}
+
+module.exports = { gapRow, fromPng, fromBitmap, toPng, toPgm, enlarge, straighten, tablesOf, erase, crop };

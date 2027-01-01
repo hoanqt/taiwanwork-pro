@@ -16,12 +16,13 @@ const { kindOf } = require("./twin-kinds");
 const { evidenceOf } = require("./evidence");
 const { readCv } = require("./cv-read");
 const { isFilled } = require("./order-list");
+const { readPrints } = require("./pic-print");
 const { explainMatch } = require("./agent/match");
 const { fit } = require("./europe/agent");
 const { FIELDS: TW_FIELDS } = require("./orders");
 const { FIELDS: EU_FIELDS, payText: euPay, placeText } = require("./europe/orders");
 
-const MAX_TEXT = 60000, MAX_PARTS = 10, TOP = 5, KEEP_MS = 10 * 60e3, SLOW_MS = 4 * 60e3, GUEST_BYTES = 4e6, GUEST_PIXELS = 12e6;
+const MAX_TEXT = 60000, MAX_PARTS = 10, TOP = 5, KEEP_MS = 10 * 60e3, SLOW_MS = 4 * 60e3, GUEST_BYTES = 4e6, GUEST_PIXELS = 12e6, WAIT_MS = 12e3;
 /** SURE: đúng đơn này; NEAR: đủ giống để đưa ra. CLOSE: các ô giống từng này mà phần lớn chữ cũng có trong đơn thì cũng là đúng đơn. LIKELY: nhiều khả năng là đơn này, nhưng khách phải mở ra xem lại. */
 const SURE = 90, NEAR = 45, CLOSE = 88, LIKELY = 72;
 const PAPER = "Đây là giấy tờ cá nhân, không phải tin tuyển dụng. Web không giữ lại ảnh này.", NOTHING = "Không đọc được chữ nào trong ảnh. Hãy chụp gần hơn, rõ hơn rồi thử lại.";
@@ -54,7 +55,7 @@ function pixels(buf, kind) {
 
 class Finder {
   /** sides: { dai_loan: { orders, files }, chau_au: {...} }. agents: hai trợ lý, để lấy tên và ghi câu hỏi. euOn: tab Châu Âu có đang mở cho khách không. */
-  constructor({ reader, lock, users, audit, sides, textOf = () => new Map(), euOn = () => true, now = Date.now, log = () => {} }) { Object.assign(this, { reader, lock, users, audit, sides, textOf, euOn, now, log }); this.jobs = new Map(); this.queue = []; this.working = null; this.closed = false; }
+  constructor({ reader, lock, users, audit, sides, textOf = () => new Map(), euOn = () => true, prints = null, now = Date.now, log = () => {} }) { Object.assign(this, { reader, lock, users, audit, sides, textOf, euOn, prints, now, log }); this.jobs = new Map(); this.queue = []; this.working = null; this.closed = false; }
 
   // ---------- So với kho đơn ----------
   _parts(side, text, ocr) { return this.sides[side].files.parts(text, { ocr, refTs: this.now() }).slice(0, MAX_PARTS); }
@@ -133,6 +134,30 @@ class Finder {
     return { market: side, reply, found: it ? "dung" : near ? "co_the" : show.length ? "gan" : "khong", note, from, items: show.map((r, i) => ({ sure: i === 0 && !!it, percent: Math.min(100, r.total), order: eu ? r.o : s.guestView(r.o), ...this._line(side, r.o) })), handoff: show.length ? null : { reason: "yeu_cau_gap_nguoi", order_id: null, officer: null }, face };
   }
 
+  // ---------- Nhận ra ảnh đã có trên web, không cần đọc chữ ----------
+  /**
+   * sent: vân tay ảnh do trình duyệt tính (server/pic-print.js). Khách chỉ được so với ảnh đang hiện cho khách của đơn khách đang thấy.
+   * Không nhận ra, hoặc hai đơn khác nhau cùng khớp, thì trả null: trình duyệt gửi cả ảnh lên để đọc chữ như thường.
+   */
+  guestPrint(side, sent, { face = "lao_dong" } = {}) {
+    const list = readPrints(sent); if (!this.prints || !list.length) return null; const may = this.euOn() ? [side, OTHER[side]] : ["dai_loan"];
+    for (const sd of may) {
+      const s = this.sides[sd].orders, rows = sd === "chau_au" ? s.queryPublic({ filled: true }) : s.queryPublic({}, { withCode: false }), hit = this.prints.match(sd, list, rows.flatMap(o => (o.pics || []).map(p => ({ order_id: o.id, file_id: p.id })))); if (!hit.length) continue;
+      const by = new Map(hit.map(h => [h.order_id, h.percent])), found = rows.filter(o => by.has(o.id)).map(o => ({ o: sd === "chau_au" ? o : s.guestView(o), total: Math.max(SURE, by.get(o.id)), share: 1 })); return this._say(sd, found, { face, from: side });
+    }
+    return null;
+  }
+  /** Cán bộ: so với mọi ảnh của mọi đơn trong các bên người này được vào. Đơn của người khác vẫn chỉ hiện phần được phép thấy. */
+  staffPrint(side, may, sent) {
+    const list = readPrints(sent); if (!this.prints || !list.length) return null;
+    for (const sd of [side, OTHER[side]].filter(x => may.includes(x))) {
+      const { orders: s, files } = this.sides[sd], hit = this.prints.match(sd, list, s.db.all(`SELECT order_id, file_id FROM ${files.T.links}`)); if (!hit.length) continue;
+      const found = hit.map(h => ({ h, o: s.byId(h.order_id) })).filter(x => x.o).sort((a, b) => (a.o.status === "archived") - (b.o.status === "archived") || b.o.id - a.o.id).slice(0, TOP).map(({ h, o }) => ({ ...this._brief(sd, { o, like: 100, total: 100 }, { raw: "", values: {} }, { exact: true, by: "Đúng ảnh của đơn" }), score: h.percent, percent: h.percent }));
+      if (found.length) return { market: sd, groups: [{ n: 1, title: "", found }], orders: 1, note: "", text: "" };
+    }
+    return null;
+  }
+
   // ---------- Trợ lý ----------
   /**
    * Tin nhắn có phải một tin tuyển dụng, một link đơn dán vào không. Câu khách tự kể ("em 28 tuổi muốn tìm việc...") thì không phải.
@@ -189,7 +214,7 @@ class Finder {
       const kind = kindOfPic(buf), px = kind && pixels(buf, kind); if (!kind || !px) throw new AppError(400, "Chỉ dán được ảnh JPG hoặc PNG."); if (buf.length > GUEST_BYTES || px > GUEST_PIXELS) throw new AppError(413, "Ảnh quá lớn. Anh/chị chụp màn hình phần tin tuyển dụng rồi dán lại.");
       if (waiting.filter(j => !j.who).length >= 6) throw new AppError(429, "Đang có nhiều ảnh chờ đọc. Anh/chị thử lại sau vài phút, hoặc dán chữ của tin.", "BUSY"); name = `anh.${kind}`;
     } else if (waiting.filter(j => j.who === who.id).length >= 5) throw new AppError(429, "Anh/chị đang có 5 tệp chờ đọc. Chờ đọc bớt rồi gửi tiếp.", "BUSY");
-    this._sweep(); const id = crypto.randomBytes(16).toString("hex"), job = { id, who: who ? who.id : "", status: "reading", at: this.now(), buf, name: String(name || "").slice(-160), what, text: "", ocr: false, ms: 0, note: "" };
+    this._sweep(); const id = crypto.randomBytes(16).toString("hex"), job = { id, who: who ? who.id : "", status: "reading", at: this.now(), buf, name: String(name || "").slice(-160), what, text: "", ocr: false, ms: 0, note: "", heard: [] };
     this.jobs.set(id, job); this.queue.push(job); this._work(); return { id, status: "reading", ahead: this._ahead(job) };
   }
   _ahead(job) { return this.queue.filter(j => j !== job && (!!j.who > !!job.who || (!!j.who === !!job.who && j.at <= job.at))).length + (this.working && !job.busy ? 1 : 0); }
@@ -200,9 +225,14 @@ class Finder {
   }
   async _read(job) {
     const from = this.now(), buf = job.buf; job.buf = null;
-    try { const r = await this.reader.read(buf, job.name); Object.assign(job, { status: "done", text: String(r.text || "").slice(0, MAX_TEXT), ocr: !!r.ocr, note: r.text ? "" : r.note || NOTHING }); }
+    try { const r = await this.reader.read(buf, job.name, { first: true, quick: job.what.mode === "find" }); Object.assign(job, { status: "done", text: String(r.text || "").slice(0, MAX_TEXT), ocr: !!r.ocr, note: r.text ? "" : r.note || NOTHING }); }
     catch (err) { if (!(err instanceof AppError)) this.log("Đọc tệp để tìm đơn lỗi:", err && err.message); Object.assign(job, { status: "error", note: err instanceof AppError ? err.message : "Không đọc được tệp này. Hãy thử lại." }); }
-    job.ms = this.now() - from; job.name = "";
+    job.ms = this.now() - from; job.name = ""; for (const go of job.heard.splice(0)) go();
+  }
+  /** Chờ tới khi đọc xong, lâu nhất là ms, để trình duyệt có kết quả ngay lúc đọc xong chứ không phải hỏi đi hỏi lại. */
+  async ready(who, id, ms = WAIT_MS) {
+    const j = this.jobs.get(String(id)); if (!j || j.who !== (who ? who.id : "") || j.status !== "reading" || j.heard.length >= 4) return; let t;
+    await Promise.race([new Promise(ok => j.heard.push(ok)), new Promise(ok => { t = setTimeout(ok, ms); if (t.unref) t.unref(); })]); clearTimeout(t);
   }
   /** Trình duyệt hỏi kết quả. Phần so đơn tính ngay lúc này, theo đúng quyền của người đang hỏi. */
   result(who, id, { may = [] } = {}) {
@@ -213,7 +243,7 @@ class Finder {
     if (mode === "cv") return { ...base, profile: readCv(j.text, { now: this.now() }) };
     return who ? { ...base, ...this.staff(side, may, j.text, { ocr: j.ocr }), text: j.text.slice(0, 4000) } : { ...base, ...this.guest(side, j.text, { ocr: j.ocr, face }) };
   }
-  async stop() { this.closed = true; this.queue = []; this.jobs.clear(); await Promise.allSettled([this.working].filter(Boolean)); }
+  async stop() { this.closed = true; this.queue = []; for (const j of this.jobs.values()) for (const go of j.heard.splice(0)) go(); this.jobs.clear(); await Promise.allSettled([this.working].filter(Boolean)); }
 }
 
 /**
@@ -224,13 +254,18 @@ function finderRoutes(route, finder, { limit, hit, raw, sideOf, users }) {
   const text = v => { const t = typeof v === "string" ? v.trim() : ""; if (t.length < 8) throw new AppError(400, "Hãy dán nội dung tin tuyển dụng, hoặc link của đơn."); return t; }, face = v => (v === "ctv" ? "ctv" : "lao_dong"), str = v => (typeof v === "string" ? v : "");
   route("POST", "/public/find", "public", req => { limit("find", req.ip); hit("find"); return finder.guest(sideOf(req.body?.market), text(req.body?.text), { face: face(req.body?.persona) }); });
   route("POST", "/public/find-pic", "public", (req, res) => { limit("findPic", req.ip); limit("findPicAll", "all"); hit("find"); const r = finder.start(null, req.body, "", { mode: "find", side: sideOf(req.query.market), face: face(req.query.persona) }); res.status(202); return r; }, { body: raw("4mb") });
-  route("GET", "/public/find-pic/:id", "public", req => finder.result(null, req.params.id));
+  // cho=1: giữ câu hỏi lại tới khi đọc xong rồi mới trả lời.
+  const wait = async (who, req) => { if (req.query.cho === "1") await finder.ready(who, req.params.id); };
+  route("GET", "/public/find-pic/:id", "public", async req => { await wait(null, req); return finder.result(null, req.params.id); });
+  // Chỉ nhận vân tay của ảnh, không nhận ảnh. { found: null } là chưa nhận ra, trình duyệt gửi ảnh lên đọc chữ.
+  route("POST", "/public/find-print", "public", req => { limit("find", req.ip); const r = finder.guestPrint(sideOf(req.body?.market), req.body?.prints, { face: face(req.body?.persona) }); if (r) hit("find"); return r || { found: null }; });
   for (const [base, side] of [["/admin", "dai_loan"], ["/admin/eu", "chau_au"]]) {
     const may = req => users.sidesOf(req.user);
     route("POST", `${base}/find`, "orders.view", req => { limit("staffFind", req.user.id); return finder.staff(side, may(req), text(req.body?.text)); });
     // mode: find tìm đơn, compare so với một đơn, cv đọc hồ sơ ứng viên. Tệp chỉ nằm trong bộ nhớ, không ghi ra đĩa.
     route("POST", `${base}/find-file`, "orders.view", (req, res) => { limit("files", req.user.id); const mode = ["compare", "cv"].includes(req.query.mode) ? req.query.mode : "find", r = finder.start(req.user, req.body, str(req.query.name), { mode, side, order_id: Number(req.query.order) || 0 }); if (mode === "cv") finder.audit.write(req.user, "Đọc hồ sơ ứng viên để tìm đơn hợp", "", null, null, side); res.status(202); return r; }, { body: raw("20mb") });
-    route("GET", `${base}/find-file/:id`, "orders.view", req => finder.result(req.user, req.params.id, { may: may(req) }));
+    route("GET", `${base}/find-file/:id`, "orders.view", async req => { await wait(req.user, req); return finder.result(req.user, req.params.id, { may: may(req) }); });
+    route("POST", `${base}/find-print`, "orders.view", req => { limit("staffFind", req.user.id); return finder.staffPrint(side, may(req), req.body?.prints) || { groups: null }; });
     route("POST", `${base}/match`, "orders.view", req => { limit("staffFind", req.user.id); return finder.match(side, req.body || {}); });
   }
 }

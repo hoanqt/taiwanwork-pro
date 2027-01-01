@@ -3,10 +3,10 @@
   // Web chính và web hai tab mỗi web có một bộ tệp quản trị giống nhau, khác nhau ở config.js. CFG.luu giữ cho hai nơi đăng nhập riêng.
   const CFG = window.TW_CONFIG || {}, API = String(CFG.apiBase || "").replace(/\/+$/, ""), LUU = CFG.luu || "tw_", BRAND = CFG.webKia && CFG.webKia.url === "/admin.html" ? CFG.ten : "TaiwanWork";
   const NO_SERVER = !API && (location.hostname.endsWith("github.io") || location.protocol === "file:");
-  const KEY = `${LUU}phien`;
+  const KEY = `${LUU}phien`, AHEAD = window.TWAhead || null; // mo-nhanh.js, chỉ web hai tab có
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const store = { get() { try { return localStorage.getItem(KEY) || ""; } catch { return mem; } }, set(v) { mem = v; try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch { /* trình duyệt chặn lưu */ } } };
+  const store = { get() { try { return localStorage.getItem(KEY) || ""; } catch { return mem; } }, set(v) { mem = v; if (!v && AHEAD) AHEAD.forget(); try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch { /* trình duyệt chặn lưu */ } } };
   /** Quản trị của web kia. Hai web đăng nhập riêng; Super Admin có tài khoản ở cả hai thì sang thẳng, máy chủ web kia tự kiểm tra rồi mới mở phiên. Người khác tới trang đăng nhập. */
   const KIA = CFG.webKia || null, kiaLink = (label, page = "", cls = "") => (KIA ? `<a${cls ? ` class="${cls}"` : ""} href="${esc(KIA.url)}${page ? `#${page}` : ""}" data-kia>${label}</a>` : "");
   document.addEventListener("click", async e => {
@@ -26,8 +26,9 @@
 
   async function api(method, url, body, { raw = false, blob = false } = {}) {
     if (NO_SERVER) throw new Error("Trang này chưa được nối với máy chủ.");
-    const t = store.get(); let res;
-    try { res = await fetch(API + "/api" + url, { method, headers: { ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(raw ? { "Content-Type": "application/octet-stream" } : body ? { "Content-Type": "application/json" } : {}) }, body: raw ? body : body ? JSON.stringify(body) : undefined }); }
+    const t = store.get(); let res = null;
+    if (AHEAD && method === "GET" && !raw && !blob) { AHEAD.saw(url); const kept = AHEAD.take(url, t); if (kept) res = await kept.catch(() => null); } // hỏi sẵn mà lỗi mạng thì hỏi lại
+    try { if (!res) res = await fetch(API + "/api" + url, { method, headers: { ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(raw ? { "Content-Type": "application/octet-stream" } : body ? { "Content-Type": "application/json" } : {}) }, body: raw ? body : body ? JSON.stringify(body) : undefined }); }
     catch { throw new Error("Mất kết nối tới máy chủ. Kiểm tra mạng rồi thử lại."); }
     if (blob && res.ok) return res.blob();
     const d = await res.json().catch(() => ({}));
@@ -84,7 +85,7 @@
     f.onsubmit = async e => { e.preventDefault(); const b = $("button", f); b.disabled = true; $(".err", f).hidden = true; try { await submit(f); } catch (err) { const x = $(".err"); if (x) { x.textContent = err.message; x.hidden = false; } } finally { b.disabled = false; } };
     const first = $("input", f); if (first) first.focus();
   }
-  async function enter(r) { store.set(r.token); me = r.user; if (me.must_change_password) return forcePassword(); await start(); }
+  async function enter(r) { store.set(r.token); me = r.user; if (me.must_change_password) return forcePassword(); if (AHEAD) AHEAD.entered(r.token); await start(); }
   function login(note = "") {
     authForm({ title: "Đăng nhập quản trị", sub: `${CFG.ten ? `<strong>${esc(CFG.ten)}</strong>. ` : ""}Dùng số điện thoại và mật khẩu do công ty cấp.`, note, button: "Đăng nhập", fields: field("phone", "Số điện thoại", "tel", 'autocomplete="username" required') + field("password", "Mật khẩu", "password", 'autocomplete="current-password" required') + (TWApp.phone() ? `<label class="check"><input type="checkbox" name="remember" ${TWApp.installed() ? "checked" : ""}> <span>Giữ đăng nhập 30 ngày trên điện thoại này</span></label>` : ""),
       submit: async f => { try { await enter(await api("POST", "/auth/login", { phone: val(f, "phone"), password: f.elements.password.value, remember: val(f, "remember") === true, ...(TK ? TK.login(f) : {}) })); } catch (err) { if (TK) TK.askCode(f, err); throw err; } }, after: `<p class="muted" style="margin:16px 0 0;">Chưa có tài khoản? <button class="link" id="to-apply">Đăng ký làm cán bộ</button><br>Quên mật khẩu: nhờ Super Admin đặt lại.</p>` });

@@ -13,13 +13,18 @@ window.TWSoiDon = T => {
   const secs = ms => (ms >= 90e3 ? `${nf(Math.round(ms / 60e3))} phút` : `${nf(Math.max(1, Math.round(ms / 1000)))} giây`);
 
   // ---------- Gửi tệp để đọc, không lưu ----------
+  /** Đơn nào đang có đúng ảnh này? Chỉ gửi vân tay của ảnh (van-anh.js). Trả về như kết quả tìm, hoặc null khi chưa nhận ra hay không phải ảnh. */
+  async function same(file) { const prints = window.VAN ? await VAN.prints(file) : []; if (!prints.length) return null; try { const r = await api("POST", `${base()}/find-print`, { prints }); return r.groups ? r : null; } catch { return null; } }
   /** Tệp chỉ nằm trong bộ nhớ máy chủ lúc đọc. say(chữ) được gọi khi có tin mới. still(): còn ở màn hình cũ không, rời đi thì thôi hỏi. */
-  async function read(file, query, say = () => {}, still = () => true) {
-    const at = base(), f = await T.fitPic(file); if (f.size > 20e6) throw new Error("Tệp lớn hơn 20 MB."); say("Đang gửi tệp...");
+  async function read(file, query, say = () => {}, still = () => true, full = false) {
+    const at = base();
+    // Ảnh đã có trên web thì nhận ra ngay bằng vân tay, không phải gửi tệp và chờ đọc chữ.
+    if (query.mode === "find" && !full) { say("Đang tìm ảnh này trên web..."); const known = await same(file); if (!still()) return null; if (known) return known; }
+    const f = await T.fitPic(file); if (f.size > 20e6) throw new Error("Tệp lớn hơn 20 MB."); say("Đang gửi tệp...");
     let r = await api("POST", `${at}/find-file?${new URLSearchParams({ name: file.name || "anh-dan.jpg", ...query })}`, f, { raw: true });
-    for (let wait = 700, bad = 0; r.status === "reading"; wait = Math.min(3000, wait * 1.3)) {
-      say(r.ahead ? `Đang chờ, còn ${nf(r.ahead)} tệp phía trước...` : r.slow ? "Tệp này đọc lâu hơn thường lệ, vẫn đang đọc..." : "Đang đọc tệp..."); await new Promise(ok => setTimeout(ok, wait)); if (!still()) return null;
-      try { r = { ...r, ...(await api("GET", `${at}/find-file/${r.id}`)) }; bad = 0; } catch (err) { if (err.status || ++bad > 4) throw err; }
+    for (let first = true, bad = 0; r.status === "reading"; first = false) {
+      say(r.ahead ? `Đang chờ, còn ${nf(r.ahead)} tệp phía trước...` : r.slow ? "Tệp này đọc lâu hơn thường lệ, vẫn đang đọc..." : "Đang đọc tệp..."); if (!first) await new Promise(ok => setTimeout(ok, 400)); if (!still()) return null;
+      try { r = { ...r, ...(await api("GET", `${at}/find-file/${r.id}?cho=1`)) }; bad = 0; } catch (err) { if (err.status || ++bad > 4) throw err; await new Promise(ok => setTimeout(ok, 1500)); }
     }
     if (r.status === "error") throw new Error(r.note || "Không đọc được tệp này."); return r;
   }
@@ -34,6 +39,8 @@ window.TWSoiDon = T => {
   /** Một đơn tìm được: ở đâu, tình trạng gì, ai phụ trách, và nút hỏi người đó khi nguồn đơn đang khóa. */
   const card = x => `<li class="sd-r"><div class="sd-r1">${LIVE(x)}${score(x)}</div><strong>${esc(x.code)} – ${esc(x.title)}</strong><span class="muted">${esc([x.place, x.pay, x.people].filter(Boolean).join(" • "))}</span>${x.kind && x.kind.changed && x.kind.changed.length ? `<span class="muted">Khác nhau: ${esc(x.kind.changed.join(", "))}</span>` : ""}<b class="sd-w${x.mine || x.owner_name ? "" : " khong"}">${esc(whose(x))}</b>
     <div class="row"><button type="button" class="btn btn-outline btn-sm" data-act="sdmo" data-m="${x.market}" data-id="${x.id}">Mở đơn</button>${x.source_hidden && T.PH ? `<button type="button" class="btn btn-brand btn-sm" data-act="sdhoi2" data-m="${x.market}" data-id="${x.id}">Yêu cầu phối hợp</button>` : ""}</div></li>`;
+  /** Ảnh sắp nạp có phải đúng ảnh của một đơn đang có không, để báo trùng ngay, khỏi chờ đọc chữ. */
+  async function known(file) { const r = await same(file), x = r && r.groups[0].found[0]; return x ? { id: x.id, market: x.market, code: x.code, title: x.title, say: `${x.is_filled ? "Đã tuyển xong" : x.expired ? "Hết hạn" : STATUS[x.status]}. ${whose(x)}.` } : null; }
   const list = items => `<ul class="sd-l">${items.map(card).join("")}</ul>`;
   /** Đơn ở bên kia thì sang bên đó trước, vì màn hình đơn luôn theo bên đang chọn. */
   const across = async (market, then) => { if (market && market !== T.side()) await T.setSide(market); return then(); };
@@ -50,9 +57,11 @@ window.TWSoiDon = T => {
    */
   async function find(el, what, still = () => el.isConnected) {
     let r; const word = t => { if (still()) el.innerHTML = `<p class="sd-s" role="status">${esc(t)}</p>`; }; word("Đang tìm...");
-    try { r = what.file ? await read(what.file, { mode: "find" }, word, still) : await api("POST", `${base()}/find`, { text: what.text }); } catch (err) { if (still()) el.innerHTML = `<div class="err" role="alert">${esc(err.message)}</div>`; return null; }
+    try { r = what.file ? await read(what.file, { mode: "find" }, word, still, what.full) : await api("POST", `${base()}/find`, { text: what.text }); } catch (err) { if (still()) el.innerHTML = `<div class="err" role="alert">${esc(err.message)}</div>`; return null; }
     if (!r || !still()) return null; const make = may("orders.create");
-    el.innerHTML = `${say(r)}<div class="row sd-e">${make ? `<button type="button" class="btn btn-outline btn-sm" data-act="sdtao">Tạo đơn mới từ ${what.file ? "tệp này" : "tin này"}</button>` : ""}${r.ms ? `<span class="muted">Đọc tệp mất ${secs(r.ms)}. Web không lưu tệp này.</span>` : ""}</div>${r.text ? `<details><summary>Chữ web đọc được</summary><pre class="raw">${esc(r.text)}</pre></details>` : ""}`; return r;
+    el.innerHTML = `${say(r)}<div class="row sd-e">${make ? `<button type="button" class="btn btn-outline btn-sm" data-act="sdtao">Tạo đơn mới từ ${what.file ? "tệp này" : "tin này"}</button>` : ""}${r.ms ? `<span class="muted">Đọc tệp mất ${secs(r.ms)}. Web không lưu tệp này.</span>` : what.file ? '<button type="button" class="btn btn-outline btn-sm sd-them">Đọc chữ trong ảnh để tìm thêm đơn giống</button>' : ""}</div>${r.text ? `<details><summary>Chữ web đọc được</summary><pre class="raw">${esc(r.text)}</pre></details>` : ""}`; 
+    // Nơi gọi đang giữ r để biết đơn nào đang hiện, nên kết quả đọc thêm ghi đè vào chính r.
+    const more = el.querySelector(".sd-them"); if (more) more.onclick = async () => { const next = await find(el, { ...what, full: true }, still); if (next) Object.assign(r, next); }; return r;
   }
   /** Tạo đơn mới từ đúng chữ hay tệp vừa tìm: đi đường nạp đơn như thường, kể cả phần so trùng. */
   async function create(what) {
@@ -175,5 +184,5 @@ window.TWSoiDon = T => {
     act(m, { ...turn, ...acts(() => []), chon: () => pickFile(take) });
   }
 
-  return { place, sheet, search, chat, reply, list, kind, why, canUpdate, update, doneBox, page };
+  return { place, sheet, known, open: x => across(x.market, () => T.DON.open(x.id)), search, chat, reply, list, kind, why, canUpdate, update, doneBox, page };
 };

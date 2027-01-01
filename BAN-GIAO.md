@@ -347,13 +347,21 @@ Chủ dự án yêu cầu lúc 16:36 và 16:40 ngày 01/01/2027. Web chính, kh�
 - Không đổi: lưu trữ đơn, đăng lại đơn đã đánh dấu tuyển xong vẫn là việc của quản lý, biên tập. Tối đa 10 nick cho cả hai web.
 - Đã thử: `tests/tu-dang-don.test.js` đủ hai bên với Zalo giả, trình duyệt khổ 320, 390, 1366. **Chưa thử:** nick Zalo thật của nhân viên, tài khoản thật, điện thoại thật; Mi 9T Pro giữ được bao nhiêu nick; Zalo có để ý nhiều nick chung một mạng không. Nên cho một người nối nick phụ trước, theo dõi vài ngày.
 
+## Tăng tốc web hai tab (tối 01/01/2027)
+Chủ dự án yêu cầu lúc 17:08 ngày 01/01/2027: tối ưu thời gian vào web, tìm kiếm bằng ảnh, báo đơn trùng, rồi sắp xếp lại cho người lao động, cộng tác viên, cán bộ, admin dễ dùng. Đây là phần tốc độ. Web chính không đổi.
+- **Mở trang quản trị:** đo trên máy giả lập điện thoại yếu, mạng có độ trễ 150 phần nghìn giây: lần đầu 1,7 giây còn 0,9; mở lại 0,76 còn 0,42. Số lượt tải từ 41 còn 17.
+- **Tìm bằng ảnh, khách và cán bộ:** ảnh đã có trên web thì ra đơn sau chưa tới nửa giây trên máy thử, không phải đọc chữ. Ảnh lạ vẫn phải đọc chữ, nhanh gấp 3 trước đây trên máy thử.
+- **Lấy đơn từ ảnh:** chọn ảnh đã có trên web thì báo ngay "Ảnh này đã có trên web", kèm đơn nào, ai phụ trách; cán bộ chọn Mở đơn đó, Vẫn lấy đơn, hoặc Bỏ ảnh.
+- Đơn đang có được lấy vân tay ảnh lần lượt ở nền sau khi lên bản mới, chừng vài phút.
+- Đã thử: `tests/mo-nhanh.test.js`, `tests/van-anh.test.js`, trình duyệt khổ 390, 1366. **Chưa thử:** điện thoại thật, iPhone.
+
 ### Còn lại, chưa xong
 1. Chưa ai thử trên điện thoại Android thật, iPhone, tài khoản cán bộ thật, nhóm Zalo thật: báo về điện thoại, quét mã QR, chia sẻ từ Zalo, camera, micro.
 2. Chờ chủ dự án: duyệt trang hướng dẫn chuẩn bị đi; số cho bảng phí; logo và hai màu; bật khóa nguồn đơn khi đã giao hết người phụ trách.
 3. Chờ luật sư: cộng tác viên, hoa hồng, người giới thiệu xem tiến độ.
 4. Chưa duyệt nên chưa làm: phần gốc lần 5 (12 trạng thái đơn, ai xác minh, danh sách công ty).
 5. Cả hai web nằm trên một điện thoại: điện thoại tắt là cả hai cùng tắt. Chưa có máy dự phòng.
-6. Tìm đơn bằng ảnh mất chừng 12 giây trên điện thoại giữ web, chưa đạt mục tiêu 5 giây của Master Form. Đọc ảnh chạy trên máy nên phụ thuộc sức máy.
+6. Tìm đơn bằng ảnh lạ (chưa có trên web) trước đây mất chừng 12 giây trên điện thoại giữ web; từ tối 01/01/2027 đọc nhanh hơn, chờ đo lại trên web thật. Đọc ảnh chạy trên máy nên phụ thuộc sức máy.
 7. `server/role-request.js` chỉ dùng một lần; chủ dự án xác nhận hai tài khoản đã hạ thì xóa.
 
 ## App cài trên điện thoại

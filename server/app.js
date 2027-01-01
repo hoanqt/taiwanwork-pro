@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const zlib = require("zlib");
 const express = require("express");
 const { AppError } = require("./errors");
 const { PERMISSIONS, MARKETS, can, canIn, seesAll, inMarket } = require("./permissions");
@@ -523,6 +524,13 @@ function createApp(s, { other = null, wire = null } = {}) {
   const pageFile = f => fs.readFileSync(path.join(site.dir, f), "utf8").replace('<html lang="vi">', () => `<html lang="vi" data-web="${webStamp()}">`);
   /** Đổi ./tệp thành địa chỉ đầy đủ, để trang nằm sâu như /don/12 vẫn tìm thấy tệp. */
   const linked = html => html.replace(/((?:src|href)=")\.\/([\w-]+\.(?:js|css))"/g, (_all, head, f) => `${head}${site.base}/${f}?v=${stamp(f)}"`).replace(/((?:src|href)=")\.\//g, (_all, head) => `${head}${site.base}/`);
+  /**
+   * Trang quản trị web hai tab có hơn hai mươi tệp .js: gộp thành một khi gửi đi, điện thoại đỡ hai mươi lượt hỏi. Trong thư mục vẫn là từng tệp riêng, thứ tự lấy đúng như ghi trong admin.html.
+   * Mỗi tệp cách nhau một dấu chấm phẩy và có ghi tên, để dòng báo lỗi của trình duyệt còn tìm được tệp nào.
+   */
+  const ALL_JS = "gop-quan-tri.js", TAGS = /(?:\s*<script src="\.\/[\w-]+\.js"><\/script>)+(?=\s*<\/body>)/, staffFiles = () => [...(TAGS.exec(fs.readFileSync(path.join(site.dir, "admin.html"), "utf8")) || [""])[0].matchAll(/src="\.\/([\w-]+\.js)"/g)].map(m => m[1]);
+  const allStamp = files => crypto.createHash("sha1").update(files.map(f => f + stamp(f)).join()).digest("hex").slice(0, 10);
+  const staffPage = () => { const html = pageFile("admin.html"); return linked(two ? html.replace(TAGS, () => `\n  <script src="${site.base}/${ALL_JS}?v=${allStamp(staffFiles())}"></script>`) : html); };
   const sendPage = (res, html) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(true) }).type("html").send(html);
   /** Hai tab ở đầu trang, máy chủ chèn sẵn nên trang không bị giật. Tab châu Âu đang có đơn nước khác thì ghi thêm vào tên tab cho khách biết. */
   const withTabs = (html, eu) => { const more = euOrders.wider(); html = html.replace("<!-- huong-dan -->", () => (guide.public(eu ? "chau_au" : "dai_loan").length ? `<a href="${HAI_BEN}${eu ? "/chau-au" : ""}/chuan-bi" class="login-link">Hướng dẫn chuẩn bị đi</a> ` : "")); return (eu && more ? html.replace('<small id="brand-sub">Đơn hàng đi châu Âu</small>', '<small id="brand-sub">Đơn hàng đi châu Âu, nước khác</small>') : html).replace("<!-- hai-ben -->", () => `<nav class="hai-ben" aria-label="Chọn nơi đi làm"><a href="${HAI_BEN}"${eu ? "" : ' aria-current="page"'}>Đài Loan</a><a href="${HAI_BEN}/chau-au"${eu ? ' aria-current="page"' : ""}>${more ? "Châu Âu, nước khác" : "Châu Âu"}</a></nav>`); };
@@ -549,7 +557,7 @@ function createApp(s, { other = null, wire = null } = {}) {
   if (!web.base) app.get("/moi.html", (_req, res) => res.redirect(302, "/")); // trang xem thử trước ngày 26/12/2026, nay là trang chính
   // Tin, ảnh chia sẻ từ app khác do sw.js nhận ngay trên điện thoại. Lỡ tới đây thì chỉ mở trang nhận, máy chủ không đọc nội dung.
   app.post("/admin.html", (_req, res) => res.redirect(303, `${web.base}/admin.html#chia-se`));
-  app.get("/admin.html", (_req, res) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(false) }).type("html").send(linked(pageFile("admin.html"))));
+  app.get("/admin.html", (_req, res) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(false) }).type("html").send(staffPage()));
   app.get("/ma", (_req, res) => res.set({ "Cache-Control": "no-cache", "Content-Security-Policy": csp(false), "X-Robots-Tag": "noindex" }).type("html").send(linked(pageFile("ma.html"))));
   app.get("/quan-tri", (_req, res) => res.redirect(`${web.base}/admin.html`));
   // Web hai tab đang tắt với khách thì về web chính. Cán bộ vẫn vào trang quản trị được.
@@ -582,6 +590,10 @@ function createApp(s, { other = null, wire = null } = {}) {
       opened(req); sendPage(res, listPage({ ...siteOf(req), ...own, css: css() }));
     });
   }
+  if (two) app.get(`/${ALL_JS}`, (req, res) => {
+    const files = staffFiles(), v = allStamp(files); if (!site.all || site.all.v !== v) { const body = Buffer.from(files.map(f => `/* ${f} */\n${fs.readFileSync(path.join(site.dir, f), "utf8")}`).join("\n;\n")); site.all = { v, body, gz: zlib.gzipSync(body, { level: 9 }) }; }
+    const gz = /\bgzip\b/.test(String(req.headers["accept-encoding"] || "")); res.vary("Accept-Encoding"); res.set("Cache-Control", req.query.v === v ? KEEP_FILE : "no-cache"); if (gz) res.set("Content-Encoding", "gzip"); res.type("js").send(gz ? site.all.gz : site.all.body);
+  });
   // Địa chỉ có đúng dấu phiên bản thì nội dung không bao giờ đổi: máy khách giữ luôn, lần sau mở web không phải hỏi lại máy chủ. Dấu cũ hay không có dấu thì vẫn phải hỏi.
   app.use((req, res, next) => { const m = /^\/([\w-]+\.(?:js|css))$/.exec(req.path); if (m && req.query.v && req.query.v === stamp(m[1])) res.locals.keep = KEEP_FILE;
     if (web.base && req.path === "/sw.js") res.set("Service-Worker-Allowed", web.base); // cho phần chạy nền lo cả địa chỉ /hai-ben không có dấu / ở cuối

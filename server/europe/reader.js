@@ -11,6 +11,8 @@ const { fixSpelling } = require("./ocr-fix");
 const { fixOcr } = require("./parser");
 
 const MAX_BYTES = 20e6, MAX_UNZIPPED = 250e6, MAX_PIXELS = 60e6, MAX_PAGES = 15, MAX_SCANS = 8, PASS_MS = 180e3, MAX_CELLS = 24, IDLE_MS = 3 * 60e3;
+/** Đọc nhanh: phóng ảnh tới bề rộng này, cao từ TALL thì cắt đôi, đọc ra ít hơn FEW chữ cái thì coi như chưa đọc được. */
+const QUICK_WIDE = 2000, TALL = 1300, FEW = 120;
 const bad = (m, code = "BAD_FILE") => new AppError(400, m, code);
 const letters = t => (String(t).match(/[\p{L}\p{N}]/gu) || []).length;
 
@@ -74,15 +76,24 @@ const cell = v => (v === null || v === undefined ? "" : v instanceof Date ? v.to
 
 class FileReader {
   /** ocr: thay bằng bản giả khi kiểm thử. more: đọc thêm bảng nhiều cột không kẻ ô trong ảnh và tệp Excel đời cũ .xls, chỉ web hai tab bật. */
-  constructor({ ocr = null, log = () => {}, more = false } = {}) { this.fake = ocr; this.log = log; this.more = more; this.engine = null; this.pdf = null; this.idle = null; this.line = Promise.resolve(); }
+  constructor({ ocr = null, log = () => {}, more = false } = {}) { this.fake = ocr; this.log = log; this.more = more; this.engine = null; this.pair = null; this.pdf = null; this.idle = null; this.waiting = []; this.busy = false; }
 
-  /** Đọc lần lượt từng tệp: máy giữ web là điện thoại, đọc nhiều ảnh cùng lúc thì hết bộ nhớ. */
-  read(buf, name = "") { const run = this.line.then(() => this._read(Buffer.from(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength ?? buf.length), name)); this.line = run.catch(() => {}); return run; }
-  async _read(buf, name) {
+  /**
+   * Đọc lần lượt từng tệp: máy giữ web là điện thoại, đọc nhiều ảnh cùng lúc thì hết bộ nhớ.
+   * first: có người đang chờ trước màn hình, đọc trước các tệp đọc ở nền. quick: chỉ cần tìm ra đơn nên ảnh đọc một lượt (xem _quick).
+   */
+  read(buf, name = "", { quick = false, first = quick } = {}) {
+    return new Promise((ok, no) => {
+      const job = { buf: Buffer.from(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength ?? buf.length), name, quick, first, ok, no }, at = first ? this.waiting.findIndex(j => !j.first) : -1;
+      if (at < 0) this.waiting.push(job); else this.waiting.splice(at, 0, job); this._next();
+    });
+  }
+  _next() { if (this.busy || !this.waiting.length) return; this.busy = true; const j = this.waiting.shift(); this._read(j.buf, j.name, j.quick).then(j.ok, j.no).finally(() => { this.busy = false; this._next(); }); }
+  async _read(buf, name, quick = false) {
     if (!buf.length) throw bad("Tệp rỗng."); if (buf.length > MAX_BYTES) throw bad(`Tệp quá lớn, tối đa ${MAX_BYTES / 1e6} MB.`, "TOO_BIG");
     const kind = kindOf(buf, name, this.more);
     try {
-      if (["png", "jpg", "webp", "bmp"].includes(kind)) { if (pixelsOf(buf, kind) > MAX_PIXELS) throw bad("Ảnh có kích thước quá lớn. Hãy chụp màn hình ảnh đó rồi gửi lại."); const r = await this._ocr(buf); return { kind, ocr: true, ...r, note: r.text ? "" : "Không thấy chữ nào trong ảnh." }; }
+      if (["png", "jpg", "webp", "bmp"].includes(kind)) { if (pixelsOf(buf, kind) > MAX_PIXELS) throw bad("Ảnh có kích thước quá lớn. Hãy chụp màn hình ảnh đó rồi gửi lại."); const r = await (quick && !this.fake ? this._quick(buf) : this._ocr(buf)); return { kind, ocr: true, ...r, note: r.text ? "" : "Không thấy chữ nào trong ảnh." }; }
       if (kind === "pdf") return { kind, ...await this._pdf(buf) };
       if (kind === "docx") return { kind, ...await this._docx(buf) };
       if (kind === "xlsx" || kind === "xls") { const sheets = await this.sheets(buf, kind); return { kind, ocr: false, note: "", text: sheets.map(s => s.data.map(r => r.map(cell)).filter(r => r.some(Boolean)).map(r => (r.filter(Boolean).length === 1 ? r.find(Boolean) : r.join("\t"))).join("\n")).filter(Boolean).join("\f") }; }
@@ -124,10 +135,37 @@ class FileReader {
     const text = out.join("\f").trim(); return { text, ocr, confidence, note: note || (letters(text) ? "" : "Tệp PDF không có chữ.") };
   }
 
-  async _engine() {
-    clearTimeout(this.idle); if (this.engine) return this.engine;
+  _worker() {
     const T = require("tesseract.js"), data = path.join(path.dirname(require.resolve("@tesseract.js-data/vie/package.json")), "4.0.0_best_int");
-    this.engine = await T.createWorker("vie", 1, { langPath: data, gzip: true, cacheMethod: "none", errorHandler: e => this.log("Bộ đọc chữ trong ảnh:", e && (e.message || e)) }); return this.engine;
+    return T.createWorker("vie", 1, { langPath: data, gzip: true, cacheMethod: "none", errorHandler: e => this.log("Bộ đọc chữ trong ảnh:", e && (e.message || e)) });
+  }
+  async _engine() { clearTimeout(this.idle); return this.engine || (this.engine = await this._worker()); }
+  /** Chạy một lượt đọc có hạn giờ. Quá giờ hay lỗi thì tắt bộ đọc, lượt sau mở lại; đọc xong để yên 3 phút thì trả bộ nhớ. */
+  async _timed(work) {
+    let timer;
+    try { work.catch(() => {}); return await Promise.race([work, new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error("đọc quá lâu"), { code: "OCR_SLOW" })), PASS_MS * 2); })]); }
+    catch (err) { await this.stop(); throw err; }
+    finally { clearTimeout(timer); if (this.engine) { this.idle = setTimeout(() => this.stop(), IDLE_MS); if (this.idle.unref) this.idle.unref(); } }
+  }
+  /**
+   * Đọc nhanh cho việc tìm đơn: chỉ cần đủ chữ để nhận ra đơn, không cần đúng từng ô. Đọc một lượt thay vì hai, ảnh dài thì cắt đôi ở chỗ không có chữ rồi hai bộ đọc làm cùng lúc.
+   * Đo trên 30 ảnh đơn thật: tìm ra đúng các đơn như cách đọc đủ. Ảnh nền đậm, chữ mờ đọc ra quá ít thì đọc lại theo cách đủ.
+   */
+  async _quick(buf) {
+    const w = await this._engine(), img = await this._gray(w, buf); if (!img) return this._ocr(buf);
+    const r = await this._timed((async () => {
+      const tables = picture.tablesOf(img); for (const t of tables) { picture.erase(img, t.rules[0], true); picture.erase(img, t.rules[1], false); }
+      const scale = Math.max(1, Math.min(3, QUICK_WIDE / img.w)), big = picture.enlarge(img, scale), cut = big.h >= TALL ? picture.gapRow(big) : 0;
+      const see = async (one, part) => { await one.setParameters({ tessedit_pageseg_mode: "4", preserve_interword_spaces: "1", thresholding_method: "0", debug_file: "/dev/null" }); return (await one.recognize(picture.toPgm(part), {}, { blocks: true, text: false })).data.blocks || []; };
+      let blocks;
+      if (!cut) blocks = await see(w, big);
+      else {
+        const part = (y0, y1) => ({ w: big.w, h: y1 - y0, g: big.g.subarray(y0 * big.w, y1 * big.w) }), [top, low] = await Promise.all([see(w, part(0, cut)), (async () => see(this.pair || (this.pair = await this._worker()), part(cut, big.h)))()]);
+        for (const b of low) for (const p of b.paragraphs || []) for (const l of p.lines || []) for (const x of l.words || []) { x.bbox.y0 += cut; x.bbox.y1 += cut; } blocks = [...top, ...low];
+      }
+      const grow = t => ({ ...t, x0: t.x0 * scale, x1: t.x1 * scale, y0: t.y0 * scale, y1: t.y1 * scale }); return textFromBlocks([blocks], tables.map(t => ({ ...grow(t), cells: t.cells.map(grow) })), null, { wide: this.more });
+    })());
+    return letters(r.text) < FEW || r.confidence < 55 ? this._ocr(buf) : { text: fixSpelling(fixOcr(r.text)), confidence: r.confidence };
   }
   /**
    * Đọc một ảnh. Tìm khung bảng, xóa đường kẻ, phóng chữ nhỏ rồi đọc hai lượt: lượt thường, và lượt bắt thêm chữ màu trên nền đậm hay gặp ở ảnh quảng cáo.
@@ -135,26 +173,21 @@ class FileReader {
    */
   async _ocr(buf, page = null) {
     if (this.fake) return this.fake(buf);
-    const w = await this._engine(); let timer;
-    try {
-      const slow = new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error("đọc quá lâu"), { code: "OCR_SLOW" })), PASS_MS * 2); });
-      const work = (async () => {
-        let img = page || await this._gray(w, buf), tables = [], input = buf, scale = 1; const whole = this.more && img ? { ...img, g: img.g.slice() } : null, passes = [];
-        const ready = () => { tables = picture.tablesOf(img); for (const t of tables) { picture.erase(img, t.rules[0], true); picture.erase(img, t.rules[1], false); } scale = Math.max(1, Math.min(3, 2000 / img.w)); input = picture.toPgm(picture.enlarge(img, scale)); }; if (img) ready();
-        const read = async (from, mode, way) => { await w.setParameters({ tessedit_pageseg_mode: mode, preserve_interword_spaces: "1", thresholding_method: way, debug_file: "/dev/null" }); return (await w.recognize(from, {}, { blocks: true, text: false })).data.blocks; };
-        passes.push(await read(input, "4", "0")); const shape = whole ? shapeOf(passes[0]) : {}; if (shape.tilt) { img = picture.straighten(whole, shape.tilt); ready(); passes[0] = await read(input, "4", "0"); }
-        passes.push(await read(input, "4", "2")); const sparse = shape.wide ? await read(input, "11", "0") : null;
-        let extra = this.more ? MAX_CELLS * 2 : MAX_CELLS; const again = async c => { if (extra-- <= 0) return null; const one = picture.crop(img, { x0: c.x0 / scale, x1: c.x1 / scale, y0: c.y0 / scale, y1: c.y1 / scale }); if (!one) return null; const k = (c.x1 - c.x0) / one.w; return rawWords(await read(picture.toPgm(one), "6", "0")).map(x => ({ ...x, x0: c.x0 + x.x0 * k, x1: c.x0 + x.x1 * k, y0: c.y0 + x.y0 * k, y1: c.y0 + x.y1 * k })); };
-        const grow = t => ({ ...t, x0: t.x0 * scale, x1: t.x1 * scale, y0: t.y0 * scale, y1: t.y1 * scale }); return textFromBlocks(passes, tables.map(t => ({ ...grow(t), cells: t.cells.map(grow) })), again, { wide: this.more, sparse });
-      })(); work.catch(() => {});
-      const r = await Promise.race([work, slow]); return { text: fixSpelling(fixOcr(r.text)), confidence: r.confidence };
-    } catch (err) { await this.stop(); throw err; }
-    finally { clearTimeout(timer); if (this.engine) { this.idle = setTimeout(() => this.stop(), IDLE_MS); if (this.idle.unref) this.idle.unref(); } }
+    const w = await this._engine(), r = await this._timed((async () => {
+      let img = page || await this._gray(w, buf), tables = [], input = buf, scale = 1; const whole = this.more && img ? { ...img, g: img.g.slice() } : null, passes = [];
+      const ready = () => { tables = picture.tablesOf(img); for (const t of tables) { picture.erase(img, t.rules[0], true); picture.erase(img, t.rules[1], false); } scale = Math.max(1, Math.min(3, 2000 / img.w)); input = picture.toPgm(picture.enlarge(img, scale)); }; if (img) ready();
+      const read = async (from, mode, way) => { await w.setParameters({ tessedit_pageseg_mode: mode, preserve_interword_spaces: "1", thresholding_method: way, debug_file: "/dev/null" }); return (await w.recognize(from, {}, { blocks: true, text: false })).data.blocks; };
+      passes.push(await read(input, "4", "0")); const shape = whole ? shapeOf(passes[0]) : {}; if (shape.tilt) { img = picture.straighten(whole, shape.tilt); ready(); passes[0] = await read(input, "4", "0"); }
+      passes.push(await read(input, "4", "2")); const sparse = shape.wide ? await read(input, "11", "0") : null;
+      let extra = this.more ? MAX_CELLS * 2 : MAX_CELLS; const again = async c => { if (extra-- <= 0) return null; const one = picture.crop(img, { x0: c.x0 / scale, x1: c.x1 / scale, y0: c.y0 / scale, y1: c.y1 / scale }); if (!one) return null; const k = (c.x1 - c.x0) / one.w; return rawWords(await read(picture.toPgm(one), "6", "0")).map(x => ({ ...x, x0: c.x0 + x.x0 * k, x1: c.x0 + x.x1 * k, y0: c.y0 + x.y0 * k, y1: c.y0 + x.y1 * k })); };
+      const grow = t => ({ ...t, x0: t.x0 * scale, x1: t.x1 * scale, y0: t.y0 * scale, y1: t.y1 * scale }); return textFromBlocks(passes, tables.map(t => ({ ...grow(t), cells: t.cells.map(grow) })), again, { wide: this.more, sparse });
+    })());
+    return { text: fixSpelling(fixOcr(r.text)), confidence: r.confidence };
   }
   /** Ảnh xám của tệp ảnh, do bộ đọc chữ mở giúp nên JPG, PNG, WebP đều được. Không lấy được thì đọc thẳng tệp như trước. */
   async _gray(w, buf) { try { const url = (await w.recognize(buf, {}, { imageGrey: true, text: false, blocks: false })).data.imageGrey; return url ? picture.fromPng(Buffer.from(url.split(",")[1], "base64")) : null; } catch (err) { this.log("Không lấy được điểm ảnh, đọc theo cách thường:", err && err.message); return null; } }
   /** Trả lại bộ nhớ khi không dùng. */
-  async stop() { clearTimeout(this.idle); const w = this.engine; this.engine = null; if (w) await w.terminate().catch(() => {}); if (this.pdf) { try { this.pdf.destroy(); } catch { /* đã đóng */ } this.pdf = null; } }
+  async stop() { clearTimeout(this.idle); const open = [this.engine, this.pair].filter(Boolean); this.engine = this.pair = null; for (const w of open) await w.terminate().catch(() => {}); if (this.pdf) { try { this.pdf.destroy(); } catch { /* đã đóng */ } this.pdf = null; } }
 }
 
 /** Trang PDF vẽ ra thành ảnh xám dạng PGM: chỉ có phần đầu và các điểm ảnh, không cần thư viện nén ảnh. */

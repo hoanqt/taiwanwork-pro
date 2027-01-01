@@ -31,11 +31,15 @@ async function shrinkPic(file) {
 }
 /** say(chữ): báo đang tới đâu. alive(): khung còn mở không, đóng rồi thì thôi hỏi. Trả về kết quả, hoặc null khi khách đã đóng khung. */
 async function findByPic(file, say, alive) {
-  say("Đang gửi ảnh..."); let r = await api(`/api/public/find-pic?market=${BEN.market}&persona=${CHAT_PERSONA}`, { method: "POST", raw: true, body: await shrinkPic(file) }), miss = 0;
-  for (let gap = 1000; r.status === "reading"; gap = Math.min(3000, gap + 300)) {
+  // Ảnh đã có trên web thì nhận ra ngay bằng vân tay (van-anh.js), không phải gửi ảnh và chờ đọc chữ.
+  say("Đang tìm ảnh này trên web..."); const prints = window.VAN ? await VAN.prints(file) : []; if (!alive()) return null;
+  if (prints.length) { const known = await api("/api/public/find-print", { method: "POST", body: JSON.stringify({ market: BEN.market, persona: CHAT_PERSONA, prints }) }).catch(() => null); if (!alive()) return null; if (known && known.found) return known; }
+  say("Đang gửi ảnh lên đọc chữ..."); let r = await api(`/api/public/find-pic?market=${BEN.market}&persona=${CHAT_PERSONA}`, { method: "POST", raw: true, body: await shrinkPic(file) }), miss = 0;
+  for (let first = true; r.status === "reading"; first = false) {
     if (!alive()) return null; say(r.ahead > 0 ? `Đang chờ đọc, trước anh/chị còn ${r.ahead} ảnh.` : r.slow ? "Ảnh này đọc lâu hơn thường lệ. Anh/chị dán chữ của tin thì có kết quả ngay." : "Đang đọc chữ trong ảnh...");
-    await new Promise(ok => { setTimeout(ok, gap); });
-    try { r = await api(`/api/public/find-pic/${r.id}`); miss = 0; } catch (err) { if (err.status || ++miss > 3) throw err; }
+    // cho=1: máy chủ giữ câu hỏi tới khi đọc xong mới trả lời, nên có kết quả ngay lúc xong. Nghỉ một nhịp ngắn giữa hai lần hỏi, phòng khi máy chủ trả lời liền.
+    if (!first) await new Promise(ok => { setTimeout(ok, 400); });
+    try { r = await api(`/api/public/find-pic/${r.id}?cho=1`); miss = 0; } catch (err) { if (err.status || ++miss > 3) throw err; await new Promise(ok => { setTimeout(ok, 1500); }); }
   }
   if (r.status === "error") throw new Error(r.note || "Không đọc được ảnh này. Anh/chị thử ảnh khác."); return alive() ? r : null;
 }

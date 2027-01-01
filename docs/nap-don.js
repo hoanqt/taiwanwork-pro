@@ -18,13 +18,13 @@ window.TWNapDon = T => {
       const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, c.width, c.height); b.close(); const out = await new Promise(r => { c.toBlob(r, "image/jpeg", 0.92); }); return out && out.size ? out : file;
     } catch { return file; }
   }
-  /** Gửi lần lượt từng tệp. together: các tệp là các trang của một thông báo. meta: nguồn, người đăng, cán bộ chọn lúc nạp. onRow(dòng) được gọi mỗi khi một tệp đổi trạng thái. */
-  function send(files, { together = false, meta = {}, onRow = () => {} } = {}) {
+  /** Gửi lần lượt từng tệp. together: các tệp là các trang của một thông báo. meta: nguồn, người đăng, cán bộ chọn lúc nạp. onRow(dòng) được gọi mỗi khi một tệp đổi trạng thái. look: ảnh đang có trên web rồi thì dừng lại báo ngay, chờ người dùng chọn (chỉ web hai tab, soi-don.js). */
+  function send(files, { together = false, meta = {}, onRow = () => {}, look = false } = {}) {
     const at = base(), rows = [...files].slice(0, 20).map(f => ({ key: `l${++seq}`, side: T.side(), name: f.name || "Ảnh vừa dán", state: "wait", file: f })); if (files.length > 20) toast("Mỗi lần gửi tối đa 20 tệp. Các tệp sau hãy gửi tiếp.");
     together = together && rows.length > 1; local = [...rows, ...local]; rows.forEach(r => onRow(r));
     const run = async () => {
       for (const r of rows) {
-        r.state = "sending"; onRow(r);
+        r.state = "sending"; onRow(r); const had = look && !together && T.SD && await T.SD.known(r.file); if (had) { Object.assign(r, { state: "known", had }); onRow(r); continue; }
         try { const f = await fit(r.file); if (f.size > MAX_MB * 1e6) throw new Error(`Tệp lớn hơn ${MAX_MB} MB.`); const x = await api("POST", `${at}/files?${new URLSearchParams({ name: r.name, ...(together ? { hold: 1 } : {}), ...meta })}`, f, { raw: true }); if (!x.file) throw new Error(x.message); Object.assign(r, { state: "sent", id: x.file.id, again: x.again }); }
         catch (err) { Object.assign(r, { state: "failed", error: err.message }); }
         r.file = null; onRow(r);
@@ -46,7 +46,7 @@ window.TWNapDon = T => {
     return `<div class="nd"><div class="nd-h"><span class="ndk k-${esc(f.kind)}" aria-hidden="true">${esc(KIND[f.kind] || "Tệp")}</span><div class="nd-n"><strong>${esc(f.name)}</strong><div class="muted">${pill} ${f.source === "zalo" ? `Nhóm ${esc(f.group_name)}${f.sender_name ? `, ${esc(f.sender_name)} gửi` : ""} ${when(f.posted_at)}` : `${esc(f.created_by)} nạp ${when(f.created_at)}`} • ${size(f.size)}${n && dup ? ` • ${dup} đơn đã có từ trước` : ""}</div>${f.note ? `<p class="muted">${esc(f.note)}</p>` : ""}</div>
       <div class="row">${f.on_disk ? `<button class="btn btn-outline btn-sm" data-act="see" data-id="${f.id}" data-k="${esc(f.kind)}" data-n="${esc(f.name)}">Xem tệp</button>` : ""}${f.on_disk && f.source === "upload" && ["none", "error"].includes(f.status) && may("orders.create") ? `<button class="btn btn-outline btn-sm" data-act="reread" data-id="${f.id}">Đọc lại</button>` : ""}${!wait && may("orders.archive") ? `<button class="btn btn-outline btn-sm" data-act="drop" data-id="${f.id}" data-n="${esc(f.name)}">Xóa tệp</button>` : ""}</div></div>${DON.rows(f.items.map(i => i.order), { mixed: true })}</div>`;
   }
-  const localRow = r => `<div class="nd"><div class="nd-h"><span class="ndk" aria-hidden="true">Tệp</span><div class="nd-n"><strong>${esc(r.name)}</strong><div class="muted">${r.state === "failed" ? st("error", "Chưa nhận") : st("running", r.state === "wait" ? "Chờ gửi" : "Đang gửi")}</div>${r.error ? `<p class="err" style="margin:4px 0 0;">${esc(r.error)}</p>` : ""}</div>${r.state === "failed" ? `<button class="btn btn-outline btn-sm" data-act="hide" data-k="${r.key}">Bỏ qua</button>` : ""}</div></div>`;
+  const localRow = r => r.state === "known" ? `<div class="nd"><div class="nd-h"><span class="ndk" aria-hidden="true">Ảnh</span><div class="nd-n"><strong>${esc(r.name)}</strong><div class="muted">${st("pending", "Ảnh này đã có trên web")}</div><p>${esc(r.had.code)} – ${esc(r.had.title)}<br>${esc(r.had.say)}</p></div></div><div class="row"><button class="btn btn-brand btn-sm" data-act="hadmo" data-k="${r.key}">Mở đơn đó</button><button class="btn btn-outline btn-sm" data-act="hadgui" data-k="${r.key}">Vẫn lấy đơn từ ảnh này</button><button class="btn btn-outline btn-sm" data-act="hide" data-k="${r.key}">Bỏ ảnh này</button></div></div>` : `<div class="nd"><div class="nd-h"><span class="ndk" aria-hidden="true">Tệp</span><div class="nd-n"><strong>${esc(r.name)}</strong><div class="muted">${r.state === "failed" ? st("error", "Chưa nhận") : st("running", r.state === "wait" ? "Chờ gửi" : "Đang gửi")}</div>${r.error ? `<p class="err" style="margin:4px 0 0;">${esc(r.error)}</p>` : ""}</div>${r.state === "failed" ? `<button class="btn btn-outline btn-sm" data-act="hide" data-k="${r.key}">Bỏ qua</button>` : ""}</div></div>`;
 
   // ---------- Trang ----------
   const TABS = got => [...(got ? [["chia", got.length ? `Vừa nhận (${got.length})` : "Vừa nhận"]] : []), ...(may("scan.view") ? [["zalo", "Nhóm Zalo"]] : []), ["tep", "Ảnh, tệp"], ["dan", "Dán tin"]];
@@ -94,14 +94,15 @@ window.TWNapDon = T => {
       if (!ok()) return; const r = await api("GET", `${c.api}/files?size=10&page=${pg}`).catch(e => { toast(e.message); return null; }); if (!ok()) return;
       if (r) { data = r; draw(r); if (pending !== null && pending !== r.pending) X.pend(); pending = r.pending; } if (busy() || !r || data.waiting) later(busy() ? 1200 : 1800);
     }
-    const push = files => { if (!files.length) return; pg = 1; const e = $("#gop"); send(files, { together: e.checked, meta: { ...chosen() }, onRow: () => { if (ok()) draw(data); } }).then(() => { if (!ok()) return; e.checked = false; load(); }); later(700); $("#dsb").scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+    const push = (files, look = true) => { if (!files.length) return; pg = 1; const e = $("#gop"); send(files, { look, together: e.checked, meta: { ...chosen() }, onRow: () => { if (ok()) draw(data); } }).then(() => { if (!ok()) return; e.checked = false; load(); }); later(700); $("#dsb").scrollIntoView({ block: "nearest", behavior: "smooth" }); };
     if (add) {
       const zone = $("#tha"), pick = $("#tep"), on = v => zone.classList.toggle("on", v); pick.onchange = () => { push([...pick.files]); pick.value = ""; };
       // Thả lệch ra ngoài ô thì vẫn nhận, để trình duyệt không mở tệp đè lên trang.
       const drag = e => { if (![...(e.dataTransfer?.types || [])].includes("Files")) return; e.preventDefault(); on(e.type === "dragover"); if (e.type === "drop") push([...e.dataTransfer.files]); }, paste = e => { const f = [...(e.clipboardData?.files || [])]; if (f.length && !$("#dlg").open && !DON.busy()) { e.preventDefault(); push(f); } };
       for (const [k, fn] of [["dragover", drag], ["dragleave", drag], ["drop", drag], ["paste", paste]]) { const h = e => { if (!ok() || !zone.isConnected) return document.removeEventListener(k, h); fn(e); }; document.addEventListener(k, h); }
     }
-    Object.assign(X.acts, { see: d => see(d.id, d.k, d.n), pg: d => { pg += Number(d.d); return load(); }, hide: d => { local = local.filter(x => x.key !== d.k); draw(data); }, reread: async d => { await api("POST", `${c.api}/files/read`, { ids: [Number(d.id)] }); await load(); },
+    Object.assign(X.acts, { see: d => see(d.id, d.k, d.n), pg: d => { pg += Number(d.d); return load(); }, hide: d => { local = local.filter(x => x.key !== d.k); draw(data); },
+      hadmo: d => { const r = local.find(x => x.key === d.k); return r && T.SD.open(r.had); }, hadgui: d => { const r = local.find(x => x.key === d.k); local = local.filter(x => x !== r); if (r) push([r.file], false); }, reread: async d => { await api("POST", `${c.api}/files/read`, { ids: [Number(d.id)] }); await load(); },
       drop: d => confirmBox(`Xóa tệp ${d.n}?`, "Chỉ xóa tệp gốc. Đơn đã tạo từ tệp vẫn giữ nguyên.", "Xóa tệp", async () => { await api("DELETE", `${c.api}/files/${d.id}`); toast("Đã xóa tệp."); load(); }) });
     return { refresh: load, ready: load() };
   }
