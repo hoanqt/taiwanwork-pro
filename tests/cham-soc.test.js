@@ -62,6 +62,17 @@ test("Câu xin đồng ý bản mới tắt cho tới khi Super Admin đọc đ�
   assert.match(JSON.stringify(w.sys.db.all("SELECT * FROM audit_logs")), /Duyệt câu chữ và bật/);
 });
 
+test("Câu chữ chủ dự án đã duyệt trên thẻ thì tự bật đúng một lần; câu chữ khác đi thì để tắt; đã tắt tay thì không tự bật lại", async t => {
+  const { applyOwnerOk, guestParts } = require("../server/care-routes"), { DEFAULTS } = require("../server/settings"), ON = ["lead_v2", "complaint_form", "flyer_camera"];
+  const w = await mo(t, { v2: false }), { settings, audit, db } = w.sys, state = () => ON.map(k => settings.get(k)), run = () => { const said = []; applyOwnerOk({ db, settings, audit, log: x => said.push(x) }); return said; };
+  assert.match(run()[0], /^Chưa bật 2 phần/); assert.deepEqual(state(), [false, false, true], "tên công ty khác bản đã duyệt thì hai câu xin đồng ý chờ duyệt lại");
+  settings.removeRaw("owner_ok_words"); settings.update({ company_name: DEFAULTS.company_name, flyer_camera: false }); const before = guestParts(settings); assert.deepEqual(run(), []); assert.deepEqual(state(), [true, true, true]);
+  const m = good(await w.call("GET", "/public/meta")); assert.equal(m.lead_form.short, true); assert.equal(m.lead_form.consent.main, before[0].words[0].text); assert.equal(m.complaint.enabled, true); assert.equal(m.camera, true); const text = JSON.stringify(m.lead_form.policy); for (const p of before) for (const x of p.words.filter(y => /^Chính sách/.test(y.where))) assert.ok(text.includes(x.text), x.where);
+  const logs = db.all("SELECT * FROM audit_logs WHERE action='Duyệt câu chữ và bật' AND target LIKE '%07:26 ngày 01/01/2027'"); assert.equal(logs.length, 4); assert.ok(JSON.parse(logs.at(-1).after_json).cau_chu.length);
+  good(await w.call("POST", "/admin/guest-parts", { as: "sa", body: { id: "complaint_form", on: false } })); run(); assert.deepEqual(state(), [true, false, true]);
+  settings.removeRaw("owner_ok_words"); settings.update({ hotline_phone: "", hotline_phone_2: "", lead_v2: false }); run(); assert.equal(settings.get("lead_v2"), false); assert.equal(settings.getRaw("owner_ok_words"), null, "chưa có hotline thì chưa tính là đã làm");
+});
+
 test("Cán bộ nhập khách thay: phải ghi khách đồng ý bằng cách nào, lúc nào; nhật ký ghi ai nhập, không ghi tên và số", async t => {
   const w = await mo(t), add = (as, b = {}) => w.call("POST", "/admin/leads", { as, body: { name: "Khách Gọi Tới", phone: "0900000051", market: "dai_loan", order_id: w.don, consent: true, consent_how: "call", consent_at: later(-3600e3), has_zalo: true, contact_by: "call", note: "hỏi đơn đóng gói", ...b } });
   for (const b of [{ consent: false }, { consent_how: "" }, { consent_how: "constructor" }, { consent_at: "" }, { consent_at: later(3600e3) }, { consent_at: later(-40 * DAY) }, { phone: "12" }, { name: "" }]) assert.equal((await add("cs", b)).status, 400, JSON.stringify(b)); for (const as of ["xem", "au"]) assert.equal((await add(as)).status, 403, as);

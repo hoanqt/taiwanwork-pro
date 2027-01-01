@@ -42,10 +42,10 @@ const DEFAULTS = {
   lead_form_enabled: true,
   lead_call_minutes: 120,
   lead_keep_months: 1,
-  /** Chỉ web hai tab, tắt tới khi chủ dự án duyệt câu chữ: khách gửi phản ánh trên web (tickets.js), nút mở thẳng camera để chụp tờ rơi (dan-don.js). */
+  /** Chỉ web hai tab, chỉ bật khi chủ dự án đã duyệt đúng câu chữ (applyOwnerOk ở care-routes.js): khách gửi phản ánh trên web (tickets.js), nút mở thẳng camera để chụp tờ rơi (dan-don.js). */
   complaint_form: false,
   flyer_camera: false,
-  /** Chỉ web hai tab, cũng tắt tới khi chủ dự án duyệt câu chữ: đăng ký tư vấn bản ngắn và cán bộ nhập khách thay (leads.js). Bật ở Cài đặt → Phần chờ duyệt câu chữ. */
+  /** Chỉ web hai tab, cũng chỉ bật khi đã duyệt câu chữ: đăng ký tư vấn bản ngắn và cán bộ nhập khách thay (leads.js). Bật ở Cài đặt → Phần chờ duyệt câu chữ. */
   lead_v2: false,
   agent_enabled: true,
   /** Lưu câu hỏi đã che thông tin riêng để thống kê, và cho Claude chạy theo lịch đọc báo cáo ẩn danh (server/insight.js). Tắt thì câu trong chính sách trên web tự đổi theo. */

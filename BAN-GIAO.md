@@ -271,7 +271,7 @@ Lần 7 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả 
 - **Bay nhanh** tách khỏi **Tuyển gấp**; đơn cũ được sửa một lần, có ghi nhật ký.
 - **Quá 600 đơn** vẫn xem hết. **Google:** trang `/hai-ben/danh-sach`, `/hai-ben/chau-au/danh-sach` và `/hai-ben/sitemap.xml`. Chủ dự án muốn Google tìm nhanh hơn thì tự gửi địa chỉ sitemap trong Google Search Console, việc này cần tài khoản Google của công ty.
 - **Lượt xem, liên hệ** (quản trị, mục Khách hàng, ai có quyền xem Khách hỏi gì): đơn nào xem nhiều, đơn nào nhiều người xem mà chưa ai liên hệ, khách hay lọc gì. Chỉ là con số, không biết ai xem.
-- **Đang tắt, chờ duyệt câu chữ:** lối gửi Phản ánh, khiếu nại và nút Chụp tờ rơi. Chưa bật thì khách bấm Phản ánh vẫn ra số hotline.
+- **Gửi Phản ánh, khiếu nại và nút Chụp tờ rơi:** chủ dự án duyệt từng chữ và cho bật lúc 07:26 ngày 01/01/2027. Đo trên web thật một ảnh giả tờ rơi: 12 giây kể cả gửi ảnh, ra đúng đơn.
 - Nhãn "đã xác minh" không làm vì cần phần gốc của lần 5.
 - **Đo:** 102 câu mẫu tự đặt, đúng cả 102; câu ngoài thực tế sẽ thấp hơn. Máy giả lập điện thoại yếu, mạng 4G: mở trang 0,51 giây (trước 0,50), mở lại 0,26 (trước 0,26), tìm 0,19 (trước 0,15), lọc như cũ.
 - Đã thử: `tests/hieu-cau.test.js`, `tests/tim-viec.test.js`, trình duyệt khổ 320, 390, 1366 và chữ to. **Chưa thử:** điện thoại thật, iPhone, giọng nói thật, camera thật.
@@ -285,7 +285,7 @@ Lần 8 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả 
 - **Khách gửi xong** thấy tên cán bộ phụ trách và nút Nhắn Zalo cho đúng người đó.
 - **Lượt xem, liên hệ** có thêm bảng khách dừng ở bước nào trong form đăng ký.
 - **Trợ lý** ở cả hai bên chuyển người thật khi khách nói tới nguy hiểm, kiện cáo, tranh chấp hợp đồng, tiền đã nộp.
-- **Đang tắt, chờ chủ dự án duyệt câu chữ** (Cài đặt → Phần chờ duyệt câu chữ, hoặc nhắn Claude): form ngắn chỉ hỏi tên, số, Số này có Zalo; cán bộ nhập khách thay; khách gửi phản ánh trên web; nút Chụp tờ rơi.
+- **Đã bật theo lời duyệt từng chữ lúc 07:26 ngày 01/01/2027** (tắt lại ở Cài đặt → Phần chờ duyệt câu chữ): form ngắn chỉ hỏi tên, số, Số này có Zalo; cán bộ nhập khách thay; khách gửi phản ánh trên web; nút Chụp tờ rơi.
 - Đã thử: `tests/cham-soc.test.js`, trọn luồng trên trình duyệt ở cả hai bên từ lúc khách gửi số tới lúc cán bộ ghi đã gọi, khổ 320, 390, 1366; câu báo đúng mẫu mã hóa RFC 8291 và hiện được trên Chromium. **Chưa thử:** báo tới điện thoại Android thật, iPhone; tài khoản và khách thật.
 - Sau hai tuần xem lại bảng khách dừng ở bước nào, để có số mốc so sánh.
 

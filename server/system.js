@@ -33,6 +33,7 @@ const { StaffImport } = require("./staff-import");
 const { RequestService } = require("./requests");
 const { FeeRates } = require("./fee-rates");
 const { splitFast } = require("./fast-flight");
+const { applyOwnerOk } = require("./care-routes");
 const { TicketService } = require("./tickets");
 const { CareService } = require("./care");
 const { PushService } = require("./push");
@@ -78,7 +79,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const euOrders = new EuOrderService({ db, audit, settings, users, lock }), euFees = new EuFeeService({ db, audit, users }), euAgent = new EuAgent({ orders: euOrders, fees: euFees, settings, plain: two ? require("./agent/cau-noi") : null });
   if (two) fillHealth({ db, settings, audit });
   const history = two ? new OrderHistory({ db, audit, settings, lock, services: { dai_loan: orders, chau_au: euOrders } }) : null, twinLog = two ? new TwinLog({ db, lock, services: { dai_loan: orders, chau_au: euOrders } }) : null; // lịch sử từng đơn, kết quả xử lý đơn trùng, chỉ có ở web hai tab
-  if (history) { history.rebuild(); splitFast({ db, settings, audit, history }); }
+  if (history) { history.rebuild(); splitFast({ db, settings, audit, history }); applyOwnerOk({ db, settings, audit, log: info }); }
   const asks = two ? new RequestService({ db, audit, users, lock, orders: { dai_loan: orders, chau_au: euOrders }, secretKey }) : null; // yêu cầu phối hợp, chỉ có ở web hai tab
   const feeRates = two ? new FeeRates({ db, audit, services: { dai_loan: orders, chau_au: euOrders } }) : null; // bảng phí báo cho khách, chỉ có ở web hai tab
   const leads = new LeadService({ db, audit, settings, orders, euOrders, users, secretKey, backup, lock, two });
