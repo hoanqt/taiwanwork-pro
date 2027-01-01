@@ -7,7 +7,7 @@
 const { stripStickers, normalizeVi, splitOrders, hasWord, COUNTY_KEYS } = require("./parser");
 
 /** Đổi cách dọn hay cách vẽ thì tăng số này, web tự chụp lại mọi đơn. */
-const CLEAN_VERSION = 3;
+const CLEAN_VERSION = 4;
 const B = "(?<![\\p{L}\\p{N}])", E = "(?![\\p{L}\\p{N}])", MONEY = "(?:\\$|usd|đô(?:\\s*la)?(?!\\s*thị)|k|tr|triệu|củ)", re = (s, f = "giu") => new RegExp(s, f);
 const LABELS = "lương|lcb|thu nhập|công ty|cty|nhà máy|công việc|nội dung|địa điểm|địa chỉ|khu vực|nơi làm việc|số lượng|sl|độ tuổi|tuổi|giới tính|yêu cầu|ăn ở|ktx|ký túc xá|tăng ca|làm thêm|giờ làm|thời gian|hợp đồng|phỏng vấn|hình thức|hạn|lịch thi|sơ tuyển|ghi chú|phúc lợi|quyền lợi|bảo hiểm|ngành nghề|sản phẩm|chiều cao|cân nặng|tuyển";
 const LABEL = re(`^\\W*(?:\\d{1,2}[.)]\\s*)?(?:${LABELS})${E}`, "iu"), BEFORE_LABEL = re(`(?<!${B}(?:chi|phí|tiền|tổng|miễn|phụ|học|trọn gói))\\s+(?=(?:${LABELS}|(?:tổng\\s+)?(?:chi\\s+)?phí|mã\\s*(?:số|đơn)?|lh|liên hệ|sđt|hotline)\\s*[:：])`);

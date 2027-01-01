@@ -29,6 +29,14 @@ const PRIVATE = ["fee_internal", "source_name", "source_officer", "internal_note
 
 const STOP = new Set("va cac cua cho la o tai co khong duoc trong ngay thang nam nu nguoi don hang tuyen dung lao dong cong ty nha may lam viec luong tuoi anh chi em lien he zalo sdt hotline gap can voi theo tu den mot hai the thi nay moi neu ai quan tam inbox".split(" "));
 const wordsOf = t => new Set(normalizeVi(String(t || "").normalize("NFC")).replace(/https?:\/\/\S+/g, " ").replace(/(\d)[.,\s](?=\d{3}(?!\d))/g, "$1").split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1 && !STOP.has(w)));
+/** Dòng tựa và dòng cuối của ảnh web tự chụp (server/text-draw.js): ảnh nào cũng có, không nói gì về đơn. */
+const FRAME = /^\W*thong tin don hang\W*$|\bweb tu chup tu tin\b|\bhoi them,? gap can bo phu trach\b/;
+const unframe = t => t.split("\n").filter(l => !FRAME.test(normalizeVi(l))).join("\n");
+/** Hai bản chữ giống nhau bao nhiêu phần (0 tới 1), tính từ cả hai phía: thiếu hay thừa đều bớt điểm. */
+function alike(a, b) { if (!a.size || !b.size) return 0; let n = 0; for (const w of a) if (b.has(w)) n++; return n / Math.max(a.size, b.size); }
+/** Hai đơn chép theo cùng một mẫu thì chữ gần như nhau, chỉ khác con số. Một ô dưới đây ghi khác là chưa gọi là "đúng đơn này". */
+const TELL = ["total_slots", "gender", "age_min", "age_max", "base_salary_ntd", "county", "country", "salary_min", "salary_max", "interview_date", "deadline"];
+const clash = (v, o) => TELL.some(k => v[k] && o[k] && !(k === "base_salary_ntd" && (v.salary_assumed || o.salary_assumed)) && (k === "gender" ? !String(v[k]).includes(o[k]) && !String(o[k]).includes(v[k]) : String(v[k]) !== String(o[k])));
 const squash = s => normalizeVi(String(s || "")).replace(/[^\p{L}\p{N}]+/gu, "");
 /** Link đơn của web hai tab nằm trong chữ vừa dán: { dai_loan: [số], chau_au: [số] }. Link của web chính không dùng được, vì hai web đánh số đơn riêng. */
 function linksIn(text) { const out = { dai_loan: [], chau_au: [] }; for (const m of String(text).matchAll(/\/hai-ben(\/chau-au)?\/don\/(\d{1,9})/g)) out[m[1] ? "chau_au" : "dai_loan"].push(Number(m[2])); return out; }
@@ -46,25 +54,27 @@ function pixels(buf, kind) {
 
 class Finder {
   /** sides: { dai_loan: { orders, files }, chau_au: {...} }. agents: hai trợ lý, để lấy tên và ghi câu hỏi. euOn: tab Châu Âu có đang mở cho khách không. */
-  constructor({ reader, lock, users, audit, sides, euOn = () => true, now = Date.now, log = () => {} }) { Object.assign(this, { reader, lock, users, audit, sides, euOn, now, log }); this.jobs = new Map(); this.queue = []; this.working = null; this.closed = false; }
+  constructor({ reader, lock, users, audit, sides, textOf = () => new Map(), euOn = () => true, now = Date.now, log = () => {} }) { Object.assign(this, { reader, lock, users, audit, sides, textOf, euOn, now, log }); this.jobs = new Map(); this.queue = []; this.working = null; this.closed = false; }
 
   // ---------- So với kho đơn ----------
   _parts(side, text, ocr) { return this.sides[side].files.parts(text, { ocr, refTs: this.now() }).slice(0, MAX_PARTS); }
   /**
    * rows: [{ o, text }] là các đơn được đem ra so và phần chữ được phép so. Trả về các đơn giống nhất, điểm cao trước.
    * like: điểm so từng ô, cùng cách tính với phần chống trùng. share: bao nhiêu phần chữ vừa dán có trong đơn, chữ hiếm (tên nhà máy, thành phố) tính nặng hơn chữ hay gặp.
+   * whole: cả bài vừa dán giống cả tin của đơn bao nhiêu phần trăm. Với khách, tin của đơn là chữ trong ảnh chụp tin mà khách đang xem được; đơn không có ảnh đó thì không tính.
    */
   _rank(side, part, rows) {
     const df = new Map(); for (const r of rows) { r.words = r.words || wordsOf(r.text); for (const w of r.words) df.set(w, (df.get(w) || 0) + 1); }
     const mine = wordsOf(part.raw), rare = w => Math.log(1 + rows.length / (df.get(w) || 0.5)), known = [...mine].filter(w => df.has(w)), all = known.reduce((t, w) => t + rare(w), 0) + (mine.size - known.length) * 0.4, out = [];
     for (const r of rows) {
       const { score: like, apart } = this.sides[side].orders.likeness(part.values, r.o), hit = known.filter(w => r.words.has(w)), share = all ? hit.reduce((t, w) => t + rare(w), 0) / all : 0;
-      if (apart && share < 0.8) continue; const total = like ? Math.round(0.6 * like + 40 * share) : Math.round(88 * share); if (Math.max(total, like >= 80 ? like : 0) >= NEAR && hit.length > 1) out.push({ o: r.o, like, share, total: like >= SAME ? Math.max(total, like) : like >= CLOSE && share >= 0.6 ? Math.max(total, SURE) : total });
+      if (apart && share < 0.8) continue; let total = like ? Math.round(0.6 * like + 40 * share) : Math.round(88 * share); if (r.tin && !r.tinWords) r.tinWords = wordsOf(r.tin); const whole = r.tin ? Math.round(100 * alike(mine, r.tinWords)) : 0; if (whole > total) total = clash(part.values, r.o) ? Math.max(total, Math.min(whole, SURE - 1)) : whole;
+      if (Math.max(total, like >= 80 ? like : 0) >= NEAR && hit.length > 1) out.push({ o: r.o, like, share, whole, total: like >= SAME ? Math.max(total, like) : like >= CLOSE && share >= 0.6 ? Math.max(total, SURE) : total });
     }
     return out.sort((a, b) => b.total - a.total || b.share - a.share);
   }
-  _staffRows(side) { const s = this.sides[side].orders, T = side === "chau_au" ? "eu_orders" : "orders"; return s.db.all(`SELECT * FROM ${T}`).map(o => ({ o, text: [...PUBLIC_TEXT[side](o), o.raw_text].filter(Boolean).join("\n") })); }
-  _guestRows(side) { const s = this.sides[side].orders, list = side === "chau_au" ? s.queryPublic({ filled: true }) : s.queryPublic({}, { withCode: false }).map(o => s.guestView(o)); return list.map(o => ({ o, text: PUBLIC_TEXT[side](o).filter(Boolean).join("\n") })); }
+  _staffRows(side) { const s = this.sides[side].orders, T = side === "chau_au" ? "eu_orders" : "orders"; return s.db.all(`SELECT * FROM ${T}`).map(o => ({ o, tin: o.raw_text, text: [...PUBLIC_TEXT[side](o), o.raw_text].filter(Boolean).join("\n") })); }
+  _guestRows(side) { const s = this.sides[side].orders, list = side === "chau_au" ? s.queryPublic({ filled: true }) : s.queryPublic({}, { withCode: false }).map(o => s.guestView(o)); const said = side === "dai_loan" ? this.textOf(list.filter(o => (o.pics || []).some(p => p.kind === "tin")).map(o => o.id)) : new Map(); return list.map(o => ({ o, tin: said.get(o.id) || "", text: [...PUBLIC_TEXT[side](o), said.get(o.id)].filter(Boolean).join("\n") })); }
   /** Chữ này nói về đơn bên nào trước. */
   _order(text, side, may) { const first = isTaiwan(text) ? "dai_loan" : euSignals(text) > orderSignals(text) + 1 ? "chau_au" : side; return [...new Set([first, side, OTHER[side]])].filter(x => may.includes(x)); }
 
@@ -73,7 +83,7 @@ class Finder {
 
   /** Đơn dành cho cán bộ: kể cả đơn chờ duyệt, hết hạn, lưu trữ. Đơn của người khác khi khóa nguồn đang bật thì chỉ có thông tin tuyển dụng và tên người phụ trách. */
   _brief(side, r, part, more = {}) {
-    const s = this.sides[side].orders, v = s.staffView(r.o), score = more.exact ? 100 : r.like || r.total, kind = kindOf(side, { ...part.values, raw_text: part.raw }, r.o, r.like, { exact: !!more.exact });
+    const s = this.sides[side].orders, v = s.staffView(r.o), score = more.exact ? 100 : Math.max(r.like || r.total, r.whole || 0), kind = kindOf(side, { ...part.values, raw_text: part.raw }, r.o, r.like, { exact: !!more.exact });
     return { market: side, id: v.id, code: v.code, title: v.title, status: v.status, is_filled: isFilled(r.o), expired: r.o.status === "closed" && !!r.o.closed_reason, ...this._line(side, r.o),
       score, same: score >= SAME, by: more.by || "", percent: more.by && !more.exact ? r.like || null : score, kind, owner_name: this.lock.ownerName(side, r.o), mine: this.lock.is(this.lock.owner(side, r.o)), source_hidden: v.source_hidden || "", not_mine: !!v.not_mine };
   }
@@ -90,7 +100,7 @@ class Finder {
 
   /** Cán bộ tìm. sides: các bên người này được vào, bên đang đứng ở đầu. Chạy trong ngữ cảnh của người đang xem để phần khóa nguồn đơn che đúng. */
   staff(side, may, text, { ocr = false } = {}) {
-    text = String(text || "").slice(0, MAX_TEXT); if (personalPaper(text)) return { note: PAPER, groups: [] }; const links = linksIn(text); let best = null;
+    text = unframe(String(text || "").slice(0, MAX_TEXT)); if (personalPaper(text)) return { note: PAPER, groups: [] }; const links = linksIn(text); let best = null;
     for (const sd of this._order(text, side, may)) {
       const rows = this._staffRows(sd), direct = this._direct(sd, text, rows, links), parts = this._parts(sd, text, ocr), list = parts.length ? parts : [{ raw: text, values: {} }];
       const groups = list.map((p, i) => {
@@ -105,7 +115,7 @@ class Finder {
 
   /** Khách, cộng tác viên tìm: chỉ các đơn và phần thông tin khách đang thấy. */
   guest(side, text, { ocr = false, face = "lao_dong" } = {}) {
-    text = String(text || "").slice(0, MAX_TEXT); if (personalPaper(text)) return this._say(side, [], { note: PAPER, face }); const links = linksIn(text), may = this.euOn() ? ["dai_loan", "chau_au"] : ["dai_loan"]; let best = null;
+    text = unframe(String(text || "").slice(0, MAX_TEXT)); if (personalPaper(text)) return this._say(side, [], { note: PAPER, face }); const links = linksIn(text), may = this.euOn() ? ["dai_loan", "chau_au"] : ["dai_loan"]; let best = null;
     for (const sd of this._order(text, may.includes(side) ? side : "dai_loan", may)) {
       const rows = this._guestRows(sd), parts = this._parts(sd, text, ocr), hit = new Map(); for (const { o } of rows) if (links[sd].includes(o.id)) hit.set(o.id, { o, total: 101 });
       for (const p of parts.length ? parts : [{ raw: text, values: {} }]) { const v = { ...p.values }; for (const k of PRIVATE) delete v[k]; for (const r of this._rank(sd, { raw: p.raw, values: v }, rows).slice(0, 4)) if (!hit.has(r.o.id) || hit.get(r.o.id).total < r.total) hit.set(r.o.id, r); }

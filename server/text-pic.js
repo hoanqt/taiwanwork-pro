@@ -19,17 +19,24 @@ const ELIGIBLE = "raw_text<>'' AND status IN ('published','pending') AND ((sourc
 
 class TextPics {
   /** files: kho tệp bên Đài Loan (OrderIntake). drawer: thay phần vẽ khi kiểm thử. */
-  constructor({ db, orders, files, log = () => {}, drawer = new Drawer() }) { Object.assign(this, { db, orders, files, log, drawer }); this.closed = false; this.working = null; this.again = false; }
+  constructor({ db, orders, files, log = () => {}, drawer = new Drawer() }) { Object.assign(this, { db, orders, files, log, drawer }); this.closed = false; this.working = null; this.again = false; this.said = new Map(); }
   _key(o) { return `${CLEAN_VERSION}.${crypto.createHash("sha1").update(`${o.code}\n${o.raw_text}`).digest("hex").slice(0, 16)}`; }
   _file(id) { return this.db.get("SELECT f.*, l.guest FROM tw_order_files l JOIN tw_files f ON f.id=l.file_id WHERE l.order_id=? AND f.made=? ORDER BY f.id DESC", id, MADE); }
 
   /** Các đơn chưa có ảnh, hoặc tin gốc, cách dọn đã đổi. Đơn đang đăng làm trước. */
   due() { const have = new Set(this.db.all("SELECT l.order_id AS id FROM tw_order_files l JOIN tw_files f ON f.id=l.file_id WHERE f.made=? AND f.on_disk=1", MADE).map(r => r.id)); return this.db.all(`SELECT id, code, raw_text, text_pic FROM orders WHERE ${ELIGIBLE} ORDER BY status='published' DESC, id DESC`).filter(o => { const k = this._key(o); return o.text_pic === `${k}-` ? false : o.text_pic !== k || !have.has(o.id); }).map(o => o.id); }
+  /** Chữ trong ảnh của các đơn này: Map(số đơn, chữ), để phần tìm đơn so với đúng chữ người ta đang đọc trong ảnh. Dọn một lần rồi nhớ. */
+  textOf(ids) {
+    const out = new Map(); for (let k = 0; k < ids.length; k += 400) { const part = ids.slice(k, k + 400); for (const o of this.db.all(`SELECT id, code, raw_text FROM orders WHERE id IN (${part.map(() => "?").join(",")})`, ...part)) { const key = this._key(o); let t = this.said.get(o.id); if (!t || t.key !== key) this.said.set(o.id, t = { key, text: cleanTin(o.raw_text, { code: o.code }) }); out.set(o.id, t.text); } }
+    return out;
+  }
   /** Có đơn mới: chờ một chút cho lượt quét lấy xong rồi làm. */
   poke() { if (this.closed || this.timer) return; this.timer = setTimeout(() => { this.timer = null; this.sweep(); }, WAIT_MS); this.timer.unref(); }
   /** Làm lần lượt mọi đơn còn thiếu. Trả về số ảnh vừa làm. */
   sweep() { if (this.closed) return Promise.resolve(0); if (this.working) { this.again = true; return this.working; } this.working = this._run().catch(err => { if (!this.closed) this.log("Chụp tin chữ lỗi:", err.message); return 0; }).finally(() => { this.working = null; if (this.again) { this.again = false; this.poke(); } }); return this.working; }
-  async _run() { let n = 0; for (const id of this.due()) { if (this.closed) break; if (await this._one(id)) n++; await new Promise(r => setTimeout(r, REST_MS)); } return n; }
+  async _run() { let n = 0; for (const id of this.due()) { if (this.closed) break; if (await this._one(id)) n++; await new Promise(r => setTimeout(r, REST_MS)); } await this._warm(); return n; }
+  /** Dọn sẵn chữ của các đơn đang đăng lúc máy rảnh, để lần tìm đầu tiên không phải chờ. */
+  async _warm() { for (const { id } of this.db.all(`SELECT id FROM orders WHERE text_pic<>'' AND status='published'`)) { if (this.closed) return; if (this.said.has(id)) continue; this.textOf([id]); await new Promise(r => setTimeout(r, 5)); } }
 
   _read(text, o) { const p = this.orders.fill(cleanInput(parseOrder(text, { refTs: o.msg_ts || Date.parse(o.posted_at || o.created_at) || Date.now() }))); if (p.salary_assumed) p.base_salary_ntd = null; return p; }
   /** Dọn một tin rồi soi lại. Trả về { text, flags, says }; text trống là tin quá ngắn hoặc quá dài, không chụp. */

@@ -332,7 +332,7 @@ Lần 12 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả
 
 ## Tỷ lệ giống đơn, ảnh chụp tin chữ, mức báo trùng theo Cài đặt, web hai tab (01/01/2027)
 Chủ dự án yêu cầu lúc 11:55 và 12:02 ngày 01/01/2027. Web chính, bên Châu Âu (trừ mức báo trùng và tỷ lệ giống), nick Zalo không đổi.
-- **Tìm đơn bằng tin, ảnh:** mỗi kết quả ghi "giống N%", cho khách, cộng tác viên và cán bộ. Gõ câu tìm việc thường thì vẫn ghi đạt mấy điều kiện.
+- **Tìm đơn bằng tin, ảnh:** mỗi kết quả ghi "giống N%", cho khách, cộng tác viên và cán bộ. Gõ câu tìm việc thường thì vẫn ghi đạt mấy điều kiện. Dán lại chính ảnh web chụp cũng ra đúng đơn: thử với chữ của 183 đơn đang đăng, 176 đơn ra "Đúng đơn này", 7 đơn ra "Nhiều khả năng", không đơn nào ra sai; 23 ảnh thu nhỏ, nén như gửi qua Zalo thì đọc ra giống từ 89 đến 100%.
 - **Ảnh chụp tin chữ:** đơn Đài Loan lấy từ tin chữ nhóm Zalo hoặc dán tay thì web tự vẽ cả tin thành một ảnh, đính vào đơn, có cả chữ Hoa. Đã bỏ mã (ms, tw, p, pp), số thứ tự, phí, số điện thoại. Khách xem ở mục Ảnh đơn hàng của đơn; cán bộ xem ở Tin gốc, ảnh, ẩn hoặc cho xem được. Đơn đang có cũng được làm, lần lượt ở nền. Ảnh còn nghi có phí, mã, tên công ty khác, tin rao nhiều đơn một lúc, hay ghi khác với đơn đã sửa thì chờ cán bộ bấm Cho khách xem. Tin dán hai lần thì chỉ chụp một lần.
 - **Mức báo trùng:** Cài đặt → Lấy và đăng đơn → Giống đơn đang có từ bao nhiêu %. Lưu là dùng ngay cho cán bộ bấm Đăng, web tự đăng, đơn đang chờ. Đặt được từ 60 đến 95; từ 95% luôn phải so. Càng thấp càng nhiều đơn phải so: trên 200 đơn Đài Loan đang đăng, mức 95 có 8 đơn giống đơn khác, 90 có 10, 85 có 12, 80 có 22, 75 có 68, 70 có 118.
 - Phí báo cho khách ở phần chữ của trang đơn vẫn hiện như cũ; chỉ ảnh là không có phí.

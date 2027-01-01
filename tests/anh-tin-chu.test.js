@@ -101,3 +101,22 @@ test("Bật khóa nguồn đơn: ảnh chụp tin chữ của đơn người kh�
   const o = w.sys.orders.byId(row.order_id), owner = w.sys.lock.owner("dai_loan", o), other = w.sys.users.byId(w.sys.db.get("SELECT id FROM users WHERE role='recruiter' AND id<>?", owner || "").id);
   await lock(w, true); assert.equal(w.sys.lock.as(other, () => w.sys.intake.filesOf(o.id).length), 0); assert.throws(() => w.sys.lock.as(other, () => w.sys.intake.content(row.id)), /cán bộ khác/);
 });
+
+test("Máy đọc lại được chữ trong ảnh web tự chụp, để dán chính ảnh đó vào ô tìm kiếm vẫn ra đơn", { timeout: 120000 }, async t => {
+  const { FileReader } = require("../server/europe/reader"), r = new FileReader({ log: () => {} }); t.after(() => r.stop());
+  const words = x => x.normalize("NFC").split(/[^\p{L}\p{N}]+/u).filter(w => w && !/[\u3000-\u9fff]/.test(w)), want = TIN[0].text, got = new Map();
+  const out = await r.read(draw(want).data, "image", "a.png"); for (const w of words(out.text)) got.set(w, (got.get(w) || 0) + 1);
+  const all = words(want), miss = all.filter(w => { const n = got.get(w) || 0; if (n) got.set(w, n - 1); return !n; });
+  assert.ok(miss.length <= all.length * 0.04, `đọc sai ${miss.length}/${all.length} chữ: ${miss.join(" ")}`);
+});
+
+test("Dán lại chính ảnh web chụp: ra đúng đơn, giống gần 100%; đơn cùng mẫu mà khác số người thì không nói là đúng đơn này", async t => {
+  const w = await moWeb(t), S = { as: "ql" }, tin = (n, at) => `CẦN ${n} NAM ĐI GẤP\nCông ty: Xưởng Khung Mẫu\nĐịa điểm: ${at}\nSố lượng: ${n} nam\nTuổi: 20-35, cao từ 1m62, chấp nhận hình xăm nhỏ\nNgành nghề: chuyên sản xuất kim loại tấm chính xác, khung thiết bị quang điện, sản phẩm thép không gỉ\nCông việc: lắp ráp, hàn điện, mài, vận hành máy cắt laser, máy uốn CNC và việc khác theo sắp xếp của chủ\nLương: 30.900\nTăng ca: 3 giờ một ngày, thứ bảy làm 8 giờ, riêng thứ tư không tăng ca\nĂn ở: trừ 2.500, ăn tại công ty khi làm việc và tăng ca\nHình thức tuyển: gửi form, phỏng vấn qua Line\nPhí: 5.200$`;
+  const id = ok(await w.call("POST", "/admin/intake/paste", { ...S, body: { text: tin("09", "Chương Hóa") } })).items[0].order_id; ok(await w.call("POST", `/admin/orders/${id}/publish`, { ...S, body: { compared: true } })); await w.sys.textPics.sweep();
+  // Chữ máy đọc ra từ ảnh: có dòng tựa, dòng cuối của ảnh, dòng dài bị ngắt giữa câu, vài chữ đọc nhầm.
+  const pic = x => `THÔNG TIN ĐƠN HÀNG\n${cleanTin(x, { code: "" }).replace(/(.{38,46}) /g, "$1\n").replace("quang", "quơng").replace("uốn", "uôn")}\nẢnh web tự chụp từ tin tuyển dụng. Cần hỏi thêm, gặp cán bộ phụ trách.`, find = async text => ok(await w.call("POST", "/public/find", { body: { text, market: "dai_loan" } }));
+  const r = await find(pic(tin("09", "Chương Hóa"))); assert.equal(r.found, "dung"); assert.equal(r.items[0].order.id, id); assert.ok(r.items[0].percent >= 92 && r.items[0].percent < 100, `${r.items[0].percent}%`); assert.equal(r.items[0].order.raw_text, undefined);
+  const other = await find(pic(tin("15", "Đài Nam").replace("20-35", "25-40"))); assert.notEqual(other.found, "dung"); assert.ok(other.items[0].percent < 90);
+  // Ảnh đã ẩn thì khách không so được với chữ trong ảnh nữa.
+  const f = ok(await w.call("GET", `/admin/orders/${id}`, S)).order.files[0].id; ok(await w.call("POST", `/admin/orders/${id}/files/${f}/khach`, { ...S, body: { show: false } })); assert.equal(w.sys.finder._guestRows("dai_loan")[0].tin, "");
+});

@@ -2,10 +2,11 @@
 
 Hai tệp `chu-viet.json`, `chu-hoa.json` chứa đường viền chữ đã làm gọn, lấy từ các bộ chữ miễn phí dưới đây, chỉ để `server/text-draw.js` vẽ ảnh.
 
-- `chu-viet.json`: Be Vietnam Pro. Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro),
+- `chu-viet.json`: Noto Sans. Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic). Riêng ba dấu ≥ ≤ ≈ lấy từ Open Sans. Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans).
+  Chọn bộ chữ này vì máy đọc lại được gần đúng hết (bộ trước, Be Vietnam Pro, có chữ a giống chữ o nên máy đọc sai nhiều): khách hay gửi lại chính ảnh này rồi dán vào ô tìm kiếm.
 - `chu-hoa.json`: Noto Sans TC, Noto Sans SC. Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
 
-Cả ba đều theo giấy phép SIL Open Font License 1.1, nguyên văn bên dưới.
+Tất cả đều theo giấy phép SIL Open Font License 1.1, nguyên văn bên dưới.
 
 ```
 -----------------------------------------------------------
