@@ -16,6 +16,10 @@ const { MoveService } = require("./move");
 const { OffsiteCopy, OffsiteFiles } = require("./offsite");
 const { LeadService } = require("./leads");
 const { InsightService } = require("./insight");
+const { InsightTwo } = require("./insight-two");
+const { NumbersService } = require("./numbers");
+const { SourceAsks } = require("./source-asks");
+const { SearchAll } = require("./search-all");
 const { EuOrderService } = require("./europe/orders");
 const { EuFeeService } = require("./europe/fees");
 const { EuAgent } = require("./europe/agent");
@@ -23,6 +27,7 @@ const { EuIntake } = require("./europe/intake");
 const { OrderIntake } = require("./order-intake");
 const { FileReader } = require("./europe/reader");
 const { Agent } = require("./agent");
+const { Explain } = require("./agent/giai-thich");
 const { modelFromEnv } = require("./agent/llm");
 const { loadSecretKey } = require("./security");
 const { lendHub } = require("./zalo/shared");
@@ -79,7 +84,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const signIn = two ? new SignIn({ db, audit, users, secretKey }) : null, staffImport = two ? new StaffImport({ db, audit, users, signIn }) : null; // chỉ có ở web hai tab
   const lock = new SourceLock({ db, settings, audit, on: two }), orders = new OrderService({ db, audit, settings, users, lock, more: two });
   const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
-  const euOrders = new EuOrderService({ db, audit, settings, users, lock }), euFees = new EuFeeService({ db, audit, users }), euAgent = new EuAgent({ orders: euOrders, fees: euFees, settings, plain: two ? require("./agent/cau-noi") : null });
+  const euOrders = new EuOrderService({ db, audit, settings, users, lock }), euFees = new EuFeeService({ db, audit, users });
   if (two) fillHealth({ db, settings, audit });
   const history = two ? new OrderHistory({ db, audit, settings, lock, services: { dai_loan: orders, chau_au: euOrders } }) : null, twinLog = two ? new TwinLog({ db, lock, services: { dai_loan: orders, chau_au: euOrders } }) : null; // lịch sử từng đơn, kết quả xử lý đơn trùng, chỉ có ở web hai tab
   if (history) { history.rebuild(); splitFast({ db, settings, audit, history }); applyOwnerOk({ db, settings, audit, log: info }); }
@@ -89,6 +94,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const tickets = two ? new TicketService({ db, audit, settings, orders: { dai_loan: orders, chau_au: euOrders }, users, secretKey, backup, lock, leads }) : null, visits = two ? new VisitCounter({ db, services: { dai_loan: orders, chau_au: euOrders } }) : null; // phiếu hỗ trợ, phản ánh; đếm lượt xem không ghi ai
   const care = two ? new CareService({ db, audit, settings, users, leads, tickets, asks, secretKey, backup }) : null, push = two ? new PushService({ db, settings, users, secretKey, log, ...(pushSend ? { send: pushSend } : {}) }) : null; // việc hôm nay, báo về điện thoại
   const workers = two ? new WorkerService({ db, audit, settings, orders: { dai_loan: orders, chau_au: euOrders }, users, leads, tickets, secretKey, backup, lock }) : null, guide = two ? new GuideService({ settings, audit }) : null; // hồ sơ người lao động, trang hướng dẫn chuẩn bị đi
+  const numbers = two ? new NumbersService({ db, audit, users, lock, services: { dai_loan: orders, chau_au: euOrders }, leads, tickets, workers }) : null, sourceAsks = two ? new SourceAsks({ db, audit, lock, secretKey }) : null, searchAll = two ? new SearchAll({ db, orders, euOrders, leads, workers, tickets, users, lock }) : null; // số liệu, hỏi lại nơi gửi đơn, tìm tất cả
   if (two) { leads.linked = [care, tickets, workers]; leads.files = care.workers = tickets.workers = workers; workers.care = care; workers.push = push; for (const x of [leads, tickets, asks, care, workers]) x.tell = (...a) => push.tell(...a); }
   const groups = new GroupService({ db, audit, orders, users }), euGroups = new GroupService({ db, audit, orders: euOrders, users, side: "chau_au" });
   if (two) { groups.other = euGroups; euGroups.other = groups; }
@@ -107,8 +113,12 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const finder = two ? new Finder({ reader, lock, users, audit, sides: { dai_loan: { orders, files: intake }, chau_au: { orders: euOrders, files: euIntake } }, euOn: () => settings.get("eu_enabled") !== false, log }) : null; // tìm đơn bằng chữ, ảnh, tệp dán vào, chỉ có ở web hai tab
   zalo.onPhoneDone = (actor, job, side) => { try { if (side === "chau_au") euIntake.scan(actor); else scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Lấy đơn ngay để đọc các tin này.`; } };
   if (model === undefined) model = modelFromEnv(env);
-  const insight = new InsightService({ db, audit, settings, dir: path.join(config.dataDir, "cau-hoi"), secretKey });
-  const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, record: q => insight.record(q), plain: two ? require("./agent/cau-noi") : null, log: e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); } });
+  const Insight = two ? InsightTwo : InsightService, insight = new Insight({ db, audit, settings, dir: path.join(config.dataDir, "cau-hoi"), secretKey, ...(two ? { history, services: { dai_loan: orders, chau_au: euOrders } } : {}) }); // web hai tab thêm bên Châu Âu, điểm tuần, lộ trình tháng
+  const plain = two ? require("./agent/cau-noi") : null, explain = two ? new Explain({ guide, settings, base: web.base }) : null, say = e => { if (e.event !== "tra_loi") log("[agent]", JSON.stringify(e)); };
+  const euAgent = new EuAgent({ orders: euOrders, fees: euFees, settings, plain, explain, record: two ? q => insight.record(q) : null, log: say });
+  const agent = new Agent({ orders, db, settings, users, model, maxCallsPerDay: Number(env.AI_MAX_CALLS_PER_DAY) || 500, record: q => insight.record(q), plain, explain, log: say });
+  // Trợ lý làm bài bộ đề hằng tuần: cùng luật, cùng đơn, nhưng không gọi AI và không ghi vào Khách hỏi gì.
+  if (two) insight.agents = () => ({ dai_loan: new Agent({ orders, db, settings, users, plain, explain }), chau_au: new EuAgent({ orders: euOrders, fees: euFees, settings, plain, explain }) });
   agent.enabled = euAgent.enabled = settings.get("agent_enabled");
   const move = new MoveService({ config, audit, env }), offsite = new OffsiteCopy({ config, secretKey, audit }), offsiteFiles = two ? new OffsiteFiles({ config, db, secretKey, audit }) : null;
   const setup = new SetupCode(config.dataDir, !users.hasAnyAdmin());
@@ -128,7 +138,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
     minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); safe("nhắc việc", () => { leads.remind(); tickets.remind(); care.remind(); workers.remind(); }); } }
   };
   return {
-    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, visits, posts, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
+    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, numbers, sourceAsks, searchAll, visits, posts, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
     /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
     link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },

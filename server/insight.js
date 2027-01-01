@@ -5,6 +5,7 @@
  * - Đề xuất chỉ là đề xuất: người có quyền bấm Duyệt thì mới có thay đổi.
  * - Claude chạy theo lịch đọc báo cáo này bằng khóa ký riêng và gửi đề xuất về, không đăng nhập, không thấy khách hàng, đơn hàng hay tài khoản. Tắt được ở Cài đặt.
  * Lời nói với khách nằm ở privacyPolicy trong server/leads.js: đổi cách lưu ở đây thì sửa cả ở đó.
+ * Web hai tab dùng InsightTwo (server/insight-two.js), thêm bên Châu Âu, điểm tuần, lộ trình tháng, đề xuất của cán bộ trên cùng các bảng này.
  */
 const fs = require("fs");
 const path = require("path");
@@ -21,11 +22,14 @@ const OUTCOMES = { ok: "Trả lời được", missing: "Đơn chưa ghi", no_or
 const UNSOLVED = ["staff", "missing", "no_order"];
 const NAMES = {
   tim_don: "Tìm đơn theo điều kiện", hoi_don: "Hỏi chi tiết một đơn", so_sanh: "So sánh các đơn", du_dieu_kien: "Có đủ điều kiện không", lien_he: "Muốn gặp cán bộ", soan_tin: "Soạn tin đăng", tra_loi_khach: "Nhờ cách trả lời khách",
-  nuoc_khac: "Hỏi nước khác, không phải Đài Loan", di_cung: "Đi cùng người thân", khan_cap: "Khẩn cấp", khieu_nai: "Khiếu nại, đòi tiền", hua_hen: "Hỏi có chắc đậu, bao giờ bay", noi_bo: "Hỏi nguồn đơn, thông tin nội bộ", ngoai_viec: "Hỏi ngoài việc của trợ lý", khac: "Trợ lý chưa hiểu"
+  nuoc_khac: "Hỏi nước khác, không phải Đài Loan", di_cung: "Đi cùng người thân", khan_cap: "Khẩn cấp", khieu_nai: "Khiếu nại, đòi tiền", hua_hen: "Hỏi có chắc đậu, bao giờ bay", noi_bo: "Hỏi nguồn đơn, thông tin nội bộ", ngoai_viec: "Hỏi ngoài việc của trợ lý", khac: "Trợ lý chưa hiểu", giai_thich_luong: "Lương cơ bản khác thu nhập thế nào",
+  chuan_bi_phong_van: "Chuẩn bị phỏng vấn", chuan_bi_xuat_canh: "Chuẩn bị trước ngày bay", chuan_bi_cuoc_song: "Cuộc sống bên đó", chuan_bi_van_hoa: "Văn hóa, nếp sống", chuan_bi_ho_so: "Chuẩn bị hồ sơ", chuan_bi_ngon_ngu: "Cách học tiếng"
 };
-const topicName = id => NAMES[id] || (TOPICS[id] && TOPICS[id].title) || id;
+/** Chủ đề trợ lý bên Châu Âu hỏi đáp, mã bắt đầu bằng eu_, xem europe/agent.js. */
+const euTopic = id => (id.startsWith("eu_") ? `Hỏi: ${(require("./europe/agent").TOPIC_NAMES[id.slice(3)] || id).toLowerCase()}` : "");
+const topicName = id => NAMES[id] || euTopic(id) || (TOPICS[id] && TOPICS[id].title) || id;
 /** Loại đề xuất: answer là dạy trợ lý một câu trả lời, data là việc của cán bộ với đơn hàng, web là sửa trang web. */
-const KINDS = { answer: "Câu trả lời cho trợ lý", data: "Việc của cán bộ", web: "Sửa trang web" };
+const KINDS = { answer: "Câu trả lời cho trợ lý", data: "Việc của cán bộ", web: "Sửa trang web", staff: "Góp ý của cán bộ" };
 const STATUS = { new: "Chờ duyệt", approved: "Đã duyệt, chờ làm", done: "Đã xong", dismissed: "Bỏ qua" };
 /** Khóa công khai của Claude. Khóa riêng nằm trong thư mục riêng của dự án, không có ở đây và không lên GitHub. */
 const CLAUDE_KEY = "MCowBQYDK2VwAyEAQ5phEuKJj5pm3foM+Qf0Mo2AL7CsJKlc0XbRl4yHoGo=";
@@ -60,16 +64,16 @@ class InsightService {
 
   // ---------- Ghi ----------
   /** Trợ lý gọi sau mỗi câu trả lời cho khách. Không nhận địa chỉ mạng, tài khoản hay mã phiên. */
-  record({ face, topic, outcome, text = "", order_id = null, industry = "", region = "", missing = [] }) {
+  record({ face, topic, outcome, text = "", order_id = null, industry = "", region = "", missing = [], side = "dai_loan" }) {
     if (!FACES[face] || !OUTCOMES[outcome] || !topic || !this.settings.get("save_questions")) return;
     const t = this.now(), day = vnDate(t);
-    this.db.insert("agent_questions", { day, face, topic, outcome, order_id, industry, region, missing: missing.join("|") });
+    this.db.insert("agent_questions", { day, face, topic, outcome, order_id, industry, region, missing: missing.join("|"), side });
     if (["khan_cap", "khieu_nai"].includes(topic)) return;
     if (this.texts.day !== day) this.texts = { day, n: this._read(day).length };
     if (this.texts.n >= MAX_TEXTS_A_DAY) return;
     const body = maskQuestion(text); if (!body) return;
     fs.mkdirSync(this.dir, { recursive: true }); this.texts.n++;
-    fs.appendFileSync(path.join(this.dir, `${day}.txt`), encrypt(this.key, JSON.stringify({ at: this._iso(t), face, topic, outcome, text: body })) + "\n", { mode: 0o600 });
+    fs.appendFileSync(path.join(this.dir, `${day}.txt`), encrypt(this.key, JSON.stringify({ at: this._iso(t), face, topic, outcome, text: body, ...(side === "dai_loan" ? {} : { side }) })) + "\n", { mode: 0o600 });
   }
   /** Bộ đếm theo ngày: visit (mở trang), contact (bấm lấy số liên hệ), lead (để lại số). Chỉ đếm, không ghi ai. */
   hit(name) { this.db.run("INSERT INTO daily_counts (day,name,n) VALUES (?,?,1) ON CONFLICT(day,name) DO UPDATE SET n=n+1", vnDate(this.now()), name); }
@@ -87,15 +91,15 @@ class InsightService {
   }
 
   // ---------- Báo cáo ----------
-  report(days = 7) {
+  report(days = 7, side = "dai_loan") {
     days = [1, 7, 30].includes(days) ? days : 7;
-    const t = this.now(), from = vnDate(t - (days - 1) * DAY), rows = this.db.all("SELECT * FROM agent_questions WHERE day>=?", from), counts = this.db.all("SELECT * FROM daily_counts WHERE day>=?", from);
+    const t = this.now(), from = vnDate(t - (days - 1) * DAY), rows = this.db.all("SELECT * FROM agent_questions WHERE day>=? AND side=?", from, side), counts = this.db.all("SELECT * FROM daily_counts WHERE day>=?", from);
     const n = (list, ...o) => list.filter(r => o.includes(r.outcome)).length, count = (list, key) => { const m = new Map(); for (const r of list) for (const k of [key(r)].flat().filter(Boolean)) m.set(k, (m.get(k) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
     /** Tỉ lệ câu trợ lý chưa giúp được. Không tính lúc khách tự muốn gặp người, và câu trợ lý không được phép trả lời. */
     const sum = list => { const base = list.length - n(list, "contact", "guard"); return { total: list.length, unsolved: n(list, ...UNSOLVED), contact: n(list, "contact"), rate: base ? Math.round((n(list, ...UNSOLVED) * 100) / base) : null }; };
     const of = (day, name) => counts.filter(c => c.day === day && c.name === name).reduce((a, c) => a + c.n, 0);
     const by_day = Array.from({ length: days }, (_, i) => vnDate(t - i * DAY)).map(day => ({ day, ...sum(rows.filter(r => r.day === day)), visit: of(day, "visit"), contacted: of(day, "contact"), lead: of(day, "lead") }));
-    const add = k => by_day.reduce((a, d) => a + d[k], 0), titles = id => (this.db.get("SELECT title FROM orders WHERE id=?", id) || {}).title;
+    const add = k => by_day.reduce((a, d) => a + d[k], 0), titles = id => (this.db.get(`SELECT title FROM ${side === "chau_au" ? "eu_orders" : "orders"} WHERE id=?`, id) || {}).title;
     return {
       days, from, saving: !!this.settings.get("save_questions"), keep_days: KEEP_DAYS, total: { ...sum(rows), visit: add("visit"), contacted: add("contacted"), lead: add("lead") }, by_day,
       faces: Object.entries(FACES).map(([id, name]) => ({ id, name, ...sum(rows.filter(r => r.face === id)) })),
@@ -103,14 +107,14 @@ class InsightService {
       missing: count(rows, r => r.missing.split("|")).slice(0, 8).map(([name, total]) => ({ name, total })),
       wanted: count(rows.filter(r => r.outcome === "no_order" && (r.industry || r.region)), r => [r.industry, r.region].filter(Boolean).join(", ")).slice(0, 8).map(([name, total]) => ({ name, total })),
       orders: count(rows.filter(r => r.order_id), r => String(r.order_id)).slice(0, 8).map(([id, total]) => ({ id: Number(id), title: titles(Number(id)), total })).filter(o => o.title),
-      samples: this._samples(from)
+      samples: this._samples(from, side)
     };
   }
 
   /** Câu chưa giúp được, câu giống nhau gộp làm một, hỏi nhiều đứng trước. Câu "đơn chưa ghi" đã có trong bảng missing nên không lặp lại ở đây. */
-  _samples(from) {
+  _samples(from, side = "dai_loan") {
     const m = new Map();
-    for (const f of this._files()) if (f.slice(0, 10) >= from) for (const q of this._read(f.slice(0, 10))) if (["staff", "no_order"].includes(q.outcome)) {
+    for (const f of this._files()) if (f.slice(0, 10) >= from) for (const q of this._read(f.slice(0, 10))) if (["staff", "no_order"].includes(q.outcome) && (q.side || "dai_loan") === side) {
       const k = q.text.toLowerCase().replace(/[\s.,?!]+/g, " ").trim(), old = m.get(k); m.set(k, { at: q.at, face: FACES[q.face], topic: topicName(q.topic), outcome: OUTCOMES[q.outcome], text: q.text, total: (old ? old.total : 0) + 1 });
     }
     return [...m.values()].sort((a, b) => b.total - a.total || b.at.localeCompare(a.at)).slice(0, 30);
@@ -126,7 +130,7 @@ class InsightService {
   }
   /** Đề xuất do web tự rút ra từ con số 7 ngày gần nhất. Mỗi việc chỉ có một dòng, số liệu mới thì cập nhật dòng cũ. */
   suggest() {
-    const rows = this.db.all("SELECT * FROM agent_questions WHERE day>=?", vnDate(this.now() - 6 * DAY)), known = approvedTopics(this.settings.all()), count = list => { const m = new Map(); for (const k of list) m.set(k, (m.get(k) || 0) + 1); return [...m]; };
+    const rows = this.db.all("SELECT * FROM agent_questions WHERE day>=? AND side='dai_loan'", vnDate(this.now() - 6 * DAY)), known = approvedTopics(this.settings.all()), count = list => { const m = new Map(); for (const k of list) m.set(k, (m.get(k) || 0) + 1); return [...m]; };
     for (const t of companyTopics(known)) {
       const n = rows.filter(r => r.topic === t.id && r.outcome === "staff").length, key = `answer:${t.id}`;
       if (t.text) this.db.run("UPDATE suggestions SET status='done', decided_at=?, decided_by='Đã nhập trong Cài đặt' WHERE topic=? AND kind='answer' AND status='new'", this._iso(), t.id);
@@ -136,7 +140,8 @@ class InsightService {
     for (const [name, n] of count(rows.filter(r => r.outcome === "no_order" && (r.industry || r.region)).map(r => [r.industry, r.region].filter(Boolean).join(", ")))) if (n >= 3) this._put({ key: `want:${name}`, kind: "data", title: `Tìm thêm đơn: ${name}`, detail: `${n} lượt khách tìm trong 7 ngày mà web không có đơn phù hợp.` });
   }
   _view(s) { return { id: s.id, kind: s.kind, kind_name: KINDS[s.kind], title: s.title, detail: s.detail, draft: s.draft, source_url: s.source_url, topic: s.topic, current: s.kind === "answer" ? this.settings.get("agent_topics")[s.topic] || "" : "", origin: s.origin, status: s.status, status_name: STATUS[s.status], created_at: s.created_at, decided_at: s.decided_at, decided_by: s.decided_by }; }
-  list() { return this.db.all("SELECT * FROM suggestions ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, CASE WHEN status IN ('new','approved') THEN created_at ELSE '' END, updated_at DESC, id DESC LIMIT 60").map(s => this._view(s)); }
+  /** more: điều kiện thêm, chỉ là chữ viết sẵn trong mã. Mặc định bỏ góp ý của cán bộ; chúng có chỗ riêng ở InsightTwo. */
+  list(more = "") { return this.db.all("SELECT * FROM suggestions WHERE kind<>'staff' " + more + " ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, CASE WHEN status IN ('new','approved') THEN created_at ELSE '' END, updated_at DESC, id DESC LIMIT 60").map(s => this._view(s)); }
   waiting() { return this.db.get("SELECT COUNT(*) AS n FROM suggestions WHERE status='new'").n; }
 
   /** Người có quyền quyết định. Duyệt câu trả lời thì trợ lý dùng ngay; việc khác thì chuyển sang chờ làm. */
@@ -170,7 +175,7 @@ class InsightService {
   claudeReport(body, ip) {
     this._claude("bao-cao", body); this.suggest(); this.audit.write({ id: null, name: "Claude", ip }, "Đọc báo cáo ẩn danh");
     const known = approvedTopics(this.settings.all());
-    return { at: this._iso(), report: this.report(7), answers_missing: companyTopics(known).filter(t => !t.text).map(t => ({ topic: t.id, title: t.title, need: t.need })), suggestions: this.list() };
+    return { at: this._iso(), report: this.report(7), answers_missing: companyTopics(known).filter(t => !t.text).map(t => ({ topic: t.id, title: t.title, need: t.need })), suggestions: this.list("AND side='dai_loan' AND cycle=''") };
   }
   /** Claude chỉ thêm được đề xuất chờ duyệt, và báo đã làm xong những việc người có quyền đã duyệt. */
   claudeSuggest(body, ip) {
@@ -181,7 +186,7 @@ class InsightService {
     this.db.tx(() => {
       for (const i of items) {
         const title = line(i.title, 120), detail = line(i.detail, 800), draft = line(i.draft, 1500), url = /^https:\/\/[^\s"'<>]{4,300}$/.test(i.source_url || "") ? i.source_url : "";
-        if (!KINDS[i.kind] || title.length < 5 || (i.kind === "answer" && !topics.has(i.topic))) throw new AppError(400, `Đề xuất "${title}" thiếu thông tin.`);
+        if (!KINDS[i.kind] || i.kind === "staff" || title.length < 5 || (i.kind === "answer" && !topics.has(i.topic))) throw new AppError(400, `Đề xuất "${title}" thiếu thông tin.`);
         const old = i.kind === "answer" ? this.db.get("SELECT * FROM suggestions WHERE topic=? AND kind='answer' AND status='new'", i.topic) : null;
         if (old) { this.db.update("suggestions", { detail, draft, source_url: url, origin: "claude", updated_at: this._iso() }, "id=?", old.id); added.push(old.id); continue; }
         const key = `claude:${crypto.createHash("sha1").update(`${i.kind}|${i.topic || ""}|${title.toLowerCase()}`).digest("hex").slice(0, 16)}`;

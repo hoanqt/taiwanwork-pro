@@ -34,9 +34,9 @@ const escapeRe = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const orderName = o => { const t = String(o.title || "đơn này").replace(/\s*[（(][^）)]*[）)]/g, "").trim(); return `"${t.length > 70 ? `${t.slice(0, 70).replace(/\s+\S*$/, "")}...` : t}"`; };
 
 class Agent {
-  constructor({ orders, db, settings, users, model = null, maxCallsPerDay = 500, now = Date.now, log = null, record = null, plain = null }) {
+  constructor({ orders, db, settings, users, model = null, maxCallsPerDay = 500, now = Date.now, log = null, record = null, plain = null, explain = null }) {
     this.orders = orders;
-    Object.assign(this, { settings, model, now, log, record, plain }); // plain: bộ hiểu câu nói thường, chỉ web hai tab có (cau-noi.js)
+    Object.assign(this, { settings, model, now, log, record, plain, explain }); // plain: bộ hiểu câu nói thường (cau-noi.js); explain: phần giải thích, mời để lại số (giai-thich.js). Chỉ web hai tab có
     this.tools = buildTools({ orders, db, settings, users, now });
     this.budget = new DailyBudget(maxCallsPerDay, now);
     this.enabled = true;
@@ -57,7 +57,7 @@ class Agent {
     const ids = a => (Array.isArray(a) ? a.filter(Number.isInteger).slice(0, 6) : []);
     const ctx = {
       face, user, now: this.now(), rate: this.settings.get("ntd_to_vnd"), profile: cleanProfile(context && context.profile), lastOrderIds: ids(context && context.last_order_ids),
-      focusId: Number.isInteger(context && context.focus_id) ? context.focus_id : null, misses: context && context.misses === 1 ? 1 : 0, orders: null, sources: [], proposals: [], calls: [], handoff: null, draft: null, topic: "", found: null, missing: [], unknown: false,
+      focusId: Number.isInteger(context && context.focus_id) ? context.focus_id : null, misses: context && context.misses === 1 ? 1 : 0, orders: null, sources: [], proposals: [], calls: [], handoff: null, draft: null, topic: "", found: null, missing: [], unknown: false, invited: !!(context && context.invited === true),
       read: this.plain ? this.plain.readTw : extractCriteria, tab: this.plain && this.settings.get("eu_enabled") !== false ? "Châu Âu" : ""
     };
     const note = hidden && !user ? "Để an toàn, anh/chị không nên gửi số giấy tờ hay số điện thoại qua khung chat; tôi đã che đi.\n\n" : "";
@@ -80,6 +80,9 @@ class Agent {
 
     const two = !user && this.plain ? this.plain.twoWays(text) : null;
     if (two) { ctx.topic = "tim_don"; ctx.profile = mergeProfile(ctx.profile, ctx.read(text, { now: ctx.now, rate: ctx.rate })); return { ...this._done(ctx, note + two.say, "luat", started), quick_replies: two.choices }; }
+
+    const told = !user && this.explain ? this.explain.find(text, "dai_loan") : null;
+    if (told) { ctx.topic = told.topic; if (told.source) ctx.sources.push(told.source); if (told.hand) this.tools.call("chuyen_can_bo", { ly_do: "can_thong_tin" }, ctx); return this._done(ctx, note + told.say, "luat", started); }
 
     if (this.model && this.budget.take()) {
       try {
@@ -154,7 +157,8 @@ class Agent {
   }
 
   _out(ctx, reply, mode) {
-    let shown = ctx.orders || [];
+    let shown = ctx.orders || [], ask = "";
+    if (!ctx.user && this.explain && ((ctx.handoff && ctx.handoff.reason === "can_thong_tin") || (ctx.found && !ctx.found.n))) { ask = this.explain.invite(ctx.invited); reply += ask; }
     if (!ctx.user) {
       const all = this.orders.queryPublic({}); reply = this._hideCodes(reply, all);
       if (ctx.draft) ctx.draft = { ...ctx.draft, text: this._hideCodes(ctx.draft.text, all) };
@@ -163,7 +167,7 @@ class Agent {
     return {
       face: ctx.face, reply, mode, orders: shown, draft: ctx.draft || null, proposals: ctx.proposals || [], staff_orders: ctx.staff_orders || [], handoff: ctx.handoff || null,
       sources: (ctx.sources || []).filter((s, i, a) => a.findIndex(x => x.url === s.url) === i),
-      context: { profile: ctx.profile || {}, last_order_ids: shown.length > 1 || !(ctx.lastOrderIds || []).length ? shown.map(o => o.id) : ctx.lastOrderIds, focus_id: shown.length === 1 ? shown[0].id : shown.length > 1 ? null : ctx.focusId || null, misses: ctx.misses || 0 }
+      context: { profile: ctx.profile || {}, last_order_ids: shown.length > 1 || !(ctx.lastOrderIds || []).length ? shown.map(o => o.id) : ctx.lastOrderIds, focus_id: shown.length === 1 ? shown[0].id : shown.length > 1 ? null : ctx.focusId || null, misses: ctx.misses || 0, ...(ask || ctx.invited ? { invited: true } : {}) }, ...(this.explain && !ctx.user ? { invite: !!ask } : {})
     };
   }
 

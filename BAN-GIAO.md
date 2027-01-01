@@ -98,7 +98,7 @@ Chủ dự án yêu cầu 26/12/2026: đơn châu Âu có tab riêng, phía cán
 - Lúc mới lên chưa có đơn châu Âu nào. Mọi tài khoản đang có đều thuộc bên Đài Loan; Super Admin chọn bên cho cán bộ châu Âu và chọn một Quản lý web ở mục Tài khoản của web hai tab.
 - Quay về bản cũ sau khi đã có cán bộ châu Âu: bản cũ không biết hai bên nên các tài khoản đó sẽ thấy đơn Đài Loan. Khóa các tài khoản đó trước khi quay về.
 - Lần lên web đầu tiên điện thoại phải tải thêm thư viện đọc ảnh, PDF (khoảng 70 MB trên đĩa), nên chờ lâu hơn thường lệ. Đẩy nhánh thử trước để mục "Thử điện thoại Android" chạy.
-- Chưa có: thống kê câu hỏi bên châu Âu trong mục Khách hỏi gì, thông báo đẩy về điện thoại khi có quy trình phí mới. Tên cán bộ phụ trách vẫn hiện trên trang khách như bên Đài Loan, nên người bên kia mở trang khách vẫn đọc được tên đó.
+- (Khách hỏi gì có bên Châu Âu từ 01/01/2027, xem mục Số liệu, tự cải tiến.) Chưa có: thông báo đẩy về điện thoại khi có quy trình phí mới. Tên cán bộ phụ trách vẫn hiện trên trang khách như bên Đài Loan, nên người bên kia mở trang khách vẫn đọc được tên đó.
 
 ## Trang quản trị mới (tối 26/12/2026)
 Chủ dự án yêu cầu 23:24 ngày 26/12/2026: phần nạp đơn qua nhóm Zalo, nạp đơn bằng tệp, mở đơn để sửa bố trí chưa khoa học, khó dùng; làm lại cho dễ lấy đơn, đăng đơn, sửa đơn, quản lý nguồn đơn, cán bộ phụ trách, phí. Đã làm cho cả hai bên:
@@ -307,6 +307,17 @@ Lần 9 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả 
 - **Tỷ lệ chốt:** theo từng bước, từng đơn, từng cán bộ; chọn được từ 30 ngày qua tới từ trước tới nay.
 - Đã thử: `tests/ho-so.test.js`, trọn luồng trên trình duyệt khổ 320, 390, 1366 từ lúc lập hồ sơ tới lúc người lao động thấy lịch; câu báo hiện được trên Chromium. **Chưa thử:** điện thoại thật, iPhone, người lao động thật, báo thật qua Google, Apple.
 - Có vướng: tắt công tắc là không lập mới, người lao động không mở được; hồ sơ đã có vẫn nằm trong quản trị và vẫn tự xóa đúng hạn. Quay về bản trước lần 9 thì hồ sơ nằm lại trong dữ liệu mà không ai tự xóa.
+
+## Số liệu, tự cải tiến, hỏi lại nơi gửi đơn, tìm tất cả, web hai tab (01/01/2027)
+Lần 11 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả hai phần" lúc 07:41 ngày 01/01/2027. Web chính, nick Zalo, dữ liệu đơn không đổi. Không dùng AI trả tiền.
+- **Số liệu, báo cáo** (nhóm Số liệu): đơn đang tuyển, chờ duyệt, đủ 7 thông tin, khách mới, gọi đúng hẹn, phiếu, hồ sơ; phễu từ xem đơn tới xuất cảnh; so với kỳ liền trước. Lọc theo ngày, cán bộ, nhóm, công ty, ngành, trạng thái; lưu được bộ lọc. Ba báo cáo: đơn hàng, cán bộ, người lao động, tải về Excel, CSV (Super Admin, Quản lý). Trang Cách tính ghi rõ từng con số.
+- **Khách hỏi gì, cải tiến:** có thêm bên Châu Âu, xem theo ngày, tuần, tháng. Web tự đề xuất hằng ngày từ tìm không ra đơn, form bị bỏ dở, chỗ bấm lỗi, đơn nhiều người xem mà không ai hỏi; **Điểm tuần** (bộ đề 40 câu, trợ lý chưa giúp được, đọc đơn đúng) và **Lộ trình tháng** theo vai trò. Không đề xuất nào tự áp dụng.
+- **Góp ý cải tiến:** mọi cán bộ gửi được, thấy kết quả; chỉ Super Admin duyệt.
+- **Hỏi lại nơi gửi đơn:** gom đơn thiếu gì, khách đã hỏi gì, theo từng nhóm hoặc công ty; soạn sẵn tin để cán bộ chép đi hỏi; ghi lại câu trả lời rồi tự điền vào đơn.
+- **Tìm tất cả:** nút kính lúp trên cùng, tìm đơn, khách, hồ sơ, phiếu, người một lượt, theo đúng quyền.
+- **Trợ lý** giải thích lương cơ bản và thu nhập, chuẩn bị hồ sơ, phỏng vấn, ngày bay (chỉ nội dung đã duyệt ở Trang hướng dẫn). Không trả lời được thì mời để lại số một lần.
+- Chưa có: báo cáo cộng tác viên (chờ luật sư). Chưa đặt chỉ tiêu vì chưa có số nền; xem lại sau hai tuần.
+- Đã thử: `tests/so-lieu.test.js`, `tests/cai-tien.test.js`, bộ đề 40 câu trên đơn thật đang đăng, trình duyệt khổ 320, 390, 1366. **Chưa thử:** điện thoại thật, tài khoản và khách thật, Excel mở trên máy tính công ty.
 
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).

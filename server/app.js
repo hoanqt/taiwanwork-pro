@@ -15,6 +15,7 @@ const { DuplicateService, duplicateRoutes } = require("./duplicates");
 const { requestRoutes } = require("./requests");
 const { careRoutes } = require("./care-routes");
 const { workerRoutes } = require("./worker-routes");
+const { improveRoutes } = require("./improve-routes");
 const { guidePage } = require("./prep-guide");
 const { postRoutes } = require("./posts");
 const { feeRateRoutes } = require("./fee-rates");
@@ -48,7 +49,7 @@ const str = v => (typeof v === "string" ? v : "");
  * other: web hai tab đang chạy riêng ({ handle, running }), web chính chỉ chuyển yêu cầu /hai-ben sang đó. wire: đường nối nội bộ với web kia, xem wire.js.
  */
 function createApp(s, { other = null, wire = null } = {}) {
-  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, visits, posts, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
+  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, numbers, sourceAsks, searchAll, visits, posts, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
   const web = config.web, two = web.markets.length > 1, sidesOf = u => users.sidesOf(u);
   const newApp = () => { const a = express(); a.disable("x-powered-by"); a.set("trust proxy", "loopback, linklocal, uniquelocal"); return a; }, app = newApp();
   const routes = [];
@@ -61,7 +62,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     lead: new RateLimiter({ max: 40, windowMs: 60 * 60e3 }), leadPhone: new RateLimiter({ max: 6, windowMs: 24 * 60 * 60e3 }), leadAll: new RateLimiter({ max: 400, windowMs: 60 * 60e3 }),
     apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), screen: new RateLimiter({ max: 12, windowMs: 15 * 60e3 }), pasted: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), claude: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), activate: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }), staffFile: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }),
     // Khách dán chữ, dán ảnh để tìm đơn: đọc một ảnh tốn sức máy giữ web nên giới hạn theo người và theo cả web.
-    find: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }), offsiteFiles: new RateLimiter({ max: 900, windowMs: 15 * 60e3 }), fileOpen: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }), file: new RateLimiter({ max: 200, windowMs: 10 * 60e3 }), fileAsk: new RateLimiter({ max: 10, windowMs: 60 * 60e3 }), pushTest: new RateLimiter({ max: 10, windowMs: 10 * 60e3 }), counts: new RateLimiter({ max: 240, windowMs: 10 * 60e3 }), complaint: new RateLimiter({ max: 6, windowMs: 60 * 60e3 }), complaintAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), findPic: new RateLimiter({ max: 8, windowMs: 10 * 60e3 }), findPicAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), staffFind: new RateLimiter({ max: 200, windowMs: 10 * 60e3 })
+    find: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }), offsiteFiles: new RateLimiter({ max: 900, windowMs: 15 * 60e3 }), fileOpen: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }), exam: new RateLimiter({ max: 6, windowMs: 60 * 60e3 }), findAll: new RateLimiter({ max: 90, windowMs: 60e3 }), file: new RateLimiter({ max: 200, windowMs: 10 * 60e3 }), fileAsk: new RateLimiter({ max: 10, windowMs: 60 * 60e3 }), pushTest: new RateLimiter({ max: 10, windowMs: 10 * 60e3 }), counts: new RateLimiter({ max: 240, windowMs: 10 * 60e3 }), complaint: new RateLimiter({ max: 6, windowMs: 60 * 60e3 }), complaintAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), findPic: new RateLimiter({ max: 8, windowMs: 10 * 60e3 }), findPicAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), staffFind: new RateLimiter({ max: 200, windowMs: 10 * 60e3 })
   };
   const limit = (name, key) => { const l = limits[name]; if (l.blocked(key)) throw new AppError(429, "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.", "RATE_LIMIT"); l.hit(key); };
 
@@ -195,6 +196,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     });
     careRoutes(route, { leads, tickets, care, push, settings, audit, limit, sideOf });
     workerRoutes(route, { workers, guide, limit, sideOf });
+    improveRoutes(route, { insight, numbers, sourceAsks, searchAll, limit });
     postRoutes(route, posts, req => siteOf(req).origin);
     route("GET", "/admin/visits", "insight.view", req => visits.report(sidesOf(req.user), Number(req.query.days) || 7), { side: "both" });
   }

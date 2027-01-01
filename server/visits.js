@@ -17,6 +17,9 @@ const LOC = {
   Lfit: "Hợp với tôi", Lnew: "Mới đăng", Lurgent: "Tuyển gấp", Lfly: "Bay nhanh", Lsoon: "Sắp thi tuyển", Lopen: "Còn hạn", Lnoexp: "Không cần kinh nghiệm"
 };
 
+/** Chỗ bấm bị lỗi, chỉ đếm theo nơi. Không nhận câu báo lỗi, địa chỉ trang hay loại máy. */
+const LOI = { tim: "danh sách, tìm kiếm", don: "trang đơn", form: "form đăng ký", tro: "khung trợ lý" };
+
 class VisitCounter {
   /** see: { dai_loan: id => có đang hiện với khách không, chau_au: ... }; title: tên đơn theo bên. */
   constructor({ db, services, now = Date.now }) { Object.assign(this, { db, services, now }); }
@@ -27,7 +30,7 @@ class VisitCounter {
     this.db.tx(() => {
       for (const [k, v] of Object.entries(n).slice(0, 60)) {
         const c = Math.min(20, Math.floor(Number(v))); if (!(c > 0)) continue; const m = /^([a-z_]{2,12}):([A-Za-z0-9]{1,12})$/.exec(k);
-        const ok = m ? (m[1] === "loc" ? Object.hasOwn(LOC, m[2]) : Object.hasOwn(OF_ORDER, m[1]) && /^\d{1,9}$/.test(m[2]) && this._shown(side, Number(m[2]))) : Object.hasOwn(KEYS, k);
+        const ok = m ? (m[1] === "loc" ? Object.hasOwn(LOC, m[2]) : m[1] === "loi" ? Object.hasOwn(LOI, m[2]) : Object.hasOwn(OF_ORDER, m[1]) && /^\d{1,9}$/.test(m[2]) && this._shown(side, Number(m[2]))) : Object.hasOwn(KEYS, k);
         if (ok) { this.add(side, k, c); done++; }
       }
     });
@@ -50,4 +53,4 @@ class VisitCounter {
   }
 }
 
-module.exports = { VisitCounter, KEYS, LOC, OF_ORDER };
+module.exports = { VisitCounter, KEYS, LOC, LOI, OF_ORDER };

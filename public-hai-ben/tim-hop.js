@@ -129,6 +129,10 @@ function dem(k) { if (NO_SERVER || staffToken()) return; DEM[k] = (DEM[k] || 0) 
 const demXem = id => { if (!DA_XEM.has(id)) { DA_XEM.add(id); dem(`xem:${id}`); } };
 function sendCounts() { clearTimeout(DEM_HEN); if (!Object.keys(DEM).length) return; const body = new Blob([JSON.stringify({ market: BEN.market, n: DEM })], { type: "application/json" }), url = `${API_BASE}/api/public/dem`; DEM = {}; if (!(navigator.sendBeacon && navigator.sendBeacon(url, body))) fetch(url, { method: "POST", body, keepalive: true }).catch(() => {}); }
 addEventListener("pagehide", sendCounts); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendCounts(); });
+/** Trang bị lỗi ở đâu thì cộng một vào nơi đó, mỗi nơi một lần trong một lượt mở trang. Không gửi câu báo lỗi, địa chỉ hay loại máy. Mất mạng thì không tính. */
+const NOI_LOI = { "lead-modal": "form", "chat-drawer": "tro", detail: "don" }, DA_LOI = new Set();
+function demLoi(e) { if (!(e instanceof Error) || /fetch|network|load failed|abort/i.test(`${e.name} ${e.message}`)) return; const n = NOI_LOI[OPEN[OPEN.length - 1]] || "tim"; if (!DA_LOI.has(n)) { DA_LOI.add(n); dem(`loi:${n}`); } }
+addEventListener("error", e => demLoi(e.error)); addEventListener("unhandledrejection", e => demLoi(e.reason));
 let LOC_CU = new Set(), TIM_HEN = 0;
 /** Bộ lọc nào vừa được bật, tìm có ra đơn không. Gõ xong một nhịp mới tính là một lượt tìm. */
 function demLoc(on, n) {

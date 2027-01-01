@@ -44,6 +44,8 @@ const PERMISSIONS = {
   /** insight.view: xem khách hỏi gì, số liệu ngày. insight.decide: duyệt hay bỏ đề xuất, vì duyệt là đổi lời trợ lý nói thay công ty. */
   "insight.view": ["super_admin", "manager", "web_admin"],
   "insight.decide": ["super_admin"],
+  /** Tải báo cáo ở trang Số liệu, báo cáo ra Excel, CSV (chỉ web hai tab). Trong báo cáo không có tên, số điện thoại khách hay nguồn đơn. */
+  "reports.export": ["super_admin", "manager"],
   /** Quy trình đóng phí bên Châu Âu, chỉ nội bộ: mọi cán bộ bên Châu Âu đọc được, quản lý sửa. */
   "fees.view": ["super_admin", "manager", "recruiter", "editor", "viewer"],
   "fees.manage": ["super_admin", "manager"],
@@ -77,7 +79,8 @@ const GRANTS = {
   "leads.own": { group: "Khách hàng", label: "Chăm sóc khách được giao" },
   "leads.all": { group: "Khách hàng", label: "Quản lý mọi khách", note: "xem danh sách, chia khách, xóa theo yêu cầu của khách", needs: "leads.own" },
   "leads.export": { group: "Khách hàng", label: "Tải danh sách khách ra Excel", needs: "leads.all" },
-  "insight.view": { group: "Báo cáo", label: "Xem Khách hỏi gì và số liệu", see: true, only: "dai_loan" },
+  "insight.view": { group: "Báo cáo", label: "Xem Khách hỏi gì và số liệu", see: true },
+  "reports.export": { group: "Báo cáo", label: "Tải báo cáo ra Excel, CSV", note: "báo cáo đơn, cán bộ, người lao động; không có tên, số điện thoại khách" },
   "audit.view": { group: "Báo cáo", label: "Xem nhật ký hoạt động", note: "trong đó có tên, số điện thoại cán bộ cùng bên", see: true },
   "fees.view": { group: "Quy trình đóng phí", label: "Đọc quy trình đóng phí", see: true, only: "chau_au" },
   "fees.manage": { group: "Quy trình đóng phí", label: "Sửa quy trình đóng phí", needs: "fees.view", only: "chau_au" },

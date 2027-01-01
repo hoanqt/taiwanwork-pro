@@ -450,9 +450,10 @@ function bubble(role, html) {
   row.appendChild(div); box.appendChild(row); box.scrollTop = box.scrollHeight; return div;
 }
 const textHtml = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
-function handoffHtml(h) {
+/** moi: có kèm nút để lại số không. Trợ lý chỉ mời một lần trong mỗi cuộc trò chuyện, máy chủ báo ở r.invite. */
+function handoffHtml(h, moi = true) {
   if (h.reason === "khieu_nai" && COMPLAINT.enabled) return `<div class="co-act"><button type="button" class="btn btn-brand" onclick="openComplaint()">Gửi phản ánh</button><button type="button" class="btn btn-call" onclick="openContact(null)">${ICON_CALL} Gọi công ty</button></div>`;
-  const o = h.order_id ? findOrder(h.order_id) : null, later = LEAD_FORM.enabled ? `<div class="co-act">${leadBtn(o && o.status !== "closed" ? o : null, "chat")}</div>` : "";
+  const o = h.order_id ? findOrder(h.order_id) : null, later = moi && LEAD_FORM.enabled ? `<div class="co-act">${leadBtn(o && o.status !== "closed" ? o : null, "chat")}</div>` : "";
   if (o && o.officer) return `<div class="chat-hand"><div><span>Cán bộ phụ trách<b>${esc(o.officer.name)}</b></span><button type="button" class="btn btn-call" onclick="openContact(${o.id})">${ICON_CALL} Liên hệ</button></div></div>${later}`;
   if (!HOTLINES.length) return `<div class="co-act"><button type="button" class="btn btn-call" onclick="openContact(null)">${ICON_CALL} Gặp cán bộ</button></div>`;
   return `<div class="chat-hand">${HOTLINES.map(p => `<div><span>Hotline công ty<b class="tabular">${esc(fmtPhone(p))}</b></span><a class="btn btn-call" href="tel:${esc(p)}">${ICON_CALL} Gọi</a><a class="btn btn-zalo" href="https://zalo.me/${esc(p)}" target="_blank" rel="noopener">Zalo</a></div>`).join("")}</div>${later}`;
@@ -477,7 +478,7 @@ async function sendChat(text, shown = text) {
     let html = textHtml(lines.join("\n"));
     if (r.draft) { CHAT_DRAFTS.push(r.draft.text); html += `<pre class="chat-draft">${esc(r.draft.text)}</pre><button type="button" class="btn btn-brand chat-copy" onclick="copyText(CHAT_DRAFTS[${CHAT_DRAFTS.length - 1}],'Đã sao chép, anh/chị dán vào Zalo')">Sao chép tin</button>`; }
     else html += r.orders.slice(0, 3).map(o => chatOrder(o, why[o.id])).join("");
-    if (r.handoff) html += handoffHtml(r.handoff);
+    if (r.handoff) html += handoffHtml(r.handoff, r.invite || r.handoff.reason !== "can_thong_tin"); else if (r.invite && LEAD_FORM.enabled) html += `<div class="co-act">${leadBtn(null, "chat")}</div>`;
     if (r.sources.length) html += `<div class="chat-sources">Nguồn: ${r.sources.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(", ")}</div>`;
     wait.innerHTML = html; wait.classList.toggle("msg-wide", !!(r.orders.length || r.draft || r.handoff)); suggestions(r.quick_replies || followUps(r));
   } catch (err) {

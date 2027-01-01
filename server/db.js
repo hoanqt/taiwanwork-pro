@@ -683,6 +683,23 @@ const MIGRATIONS = [
   CREATE INDEX idx_worker_dates ON worker_dates(worker_id, at);
   CREATE TABLE worker_sessions (token_hash TEXT PRIMARY KEY, worker_id INTEGER NOT NULL, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL);
   ALTER TABLE tickets ADD COLUMN worker_id INTEGER;
+  `,
+  // Số liệu, tự cải tiến, hỏi đầu mối, bộ lọc hay dùng, chỉ web hai tab dùng (lần 11). week_scores giữ điểm từng tuần kèm đủ tử số, mẫu số để tính lại bằng tay được.
+  `
+  ALTER TABLE agent_questions ADD COLUMN side TEXT NOT NULL DEFAULT 'dai_loan';
+  ALTER TABLE suggestions ADD COLUMN side TEXT NOT NULL DEFAULT 'dai_loan';
+  ALTER TABLE suggestions ADD COLUMN cycle TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suggestions ADD COLUMN by_id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suggestions ADD COLUMN by_role TEXT NOT NULL DEFAULT '';
+  ALTER TABLE suggestions ADD COLUMN note TEXT NOT NULL DEFAULT '';
+  CREATE TABLE week_scores (week TEXT PRIMARY KEY, data_json TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE source_asks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, side TEXT NOT NULL, order_id INTEGER NOT NULL, fields_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'asked', asked_by TEXT NOT NULL DEFAULT '', asked_name TEXT NOT NULL DEFAULT '', asked_at TEXT NOT NULL,
+    answer_enc TEXT NOT NULL DEFAULT '', answered_name TEXT NOT NULL DEFAULT '', answered_at TEXT
+  );
+  CREATE INDEX idx_source_asks ON source_asks(side, order_id);
+  CREATE TABLE saved_views (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, page TEXT NOT NULL, name TEXT NOT NULL, query_json TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE INDEX idx_saved_views ON saved_views(user_id);
   `
 ];
 

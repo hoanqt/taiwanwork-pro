@@ -329,4 +329,4 @@ class LeadService {
   }
 }
 
-module.exports = { LeadService, STATUS, SLOTS, CONTACT_BY, CONSENT_HOW, CONSENT_VERSION, consentTexts, privacyPolicy, dueAt, addMonths, requireLeadPhone, requireLeadName };
+module.exports = { LeadService, formOpen, STATUS, SLOTS, CONTACT_BY, CONSENT_HOW, CONSENT_VERSION, consentTexts, privacyPolicy, dueAt, addMonths, requireLeadPhone, requireLeadName };

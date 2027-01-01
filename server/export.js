@@ -22,4 +22,12 @@ async function leadsToXlsx(list) {
   return toBuffer(await write(rows, { columns: [7, 17, 26, 15, 14, 22, 44, 26, 17, 17, 18, 16, 17].map(width => ({ width })), stickyRowsCount: 1, sheet: "Khách hàng" }));
 }
 
-module.exports = { scansToXlsx, leadsToXlsx };
+/** Một bảng bất kỳ của trang Số liệu. Số giữ kiểu số để cộng được, còn lại ghi kiểu chữ nên không ô nào thành công thức. */
+async function toXlsx(head, rows, sheet) {
+  const size = head.map((h, i) => Math.min(48, Math.max(9, String(h).length + 2, ...rows.slice(0, 200).map(r => String(r[i] ?? "").length + 2)))), cells = [head.map(value => ({ value, fontWeight: "bold" })), ...rows.map(r => r.map(v => (typeof v === "number" ? { value: v, type: Number } : { value: String(v ?? ""), type: String })))];
+  return toBuffer(await write(cells, { columns: size.map(width => ({ width })), stickyRowsCount: 1, sheet }));
+}
+/** CSV có dấu đầu tệp để Excel đọc đúng tiếng Việt. Ô chữ bắt đầu bằng dấu của công thức thì thêm dấu nháy, tránh Excel tự tính. */
+const toCsv = rows => Buffer.from("\ufeff" + rows.map(r => r.map(v => { const t = typeof v === "number" ? String(v) : String(v ?? "").replace(/^(?=[=+\-@\t\r])/, "'"); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(",")).join("\r\n"), "utf8");
+
+module.exports = { scansToXlsx, leadsToXlsx, toXlsx, toCsv };
