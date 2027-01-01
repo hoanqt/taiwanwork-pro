@@ -126,7 +126,7 @@ test("Kéo thả tệp: tạo đơn chờ duyệt kèm giấy tờ hồ sơ, kh�
   assert.deepEqual([f.status, f.items.length, f.items[0].result, f.items[0].order.status], ["done", 1, "pending", "pending"]); const oid = f.items[0].order_id, o = (await w.call("GET", `/admin/eu/orders/${oid}`, { as: "au" })).data.order;
   assert.deepEqual([o.docs, o.source, o.created_by, o.officer_id, o.files.map(x => x.name)], [DOCS, "file", "Cán Bộ Âu", w.u.au.id, ["Hy Lạp tháng 12.docx"]]); assert.match(o.raw_text, /Papadopoulos/);
   const c = await w.call("GET", `/admin/eu/files/${id}/content`, { as: "au" }); assert.equal(c.status, 200); assert.ok(c.data.equals(docx(HY_LAP()))); assert.match(c.headers.get("content-disposition"), /^attachment/);
-  assert.equal((await w.call("GET", `/admin/eu/files/${id}/content`, { as: "dl" })).status, 403); assert.equal((await w.call("GET", `/admin/eu/files/${id}/content`)).status, 401);
+  assert.equal((await w.call("GET", `/admin/eu/files/${id}/content`, { as: "dl" })).status, 404, "cán bộ bên kia sang được nhưng không thấy tệp của ai"); assert.equal((await w.call("GET", `/admin/eu/files/${id}/content`)).status, 401);
   // Danh sách đơn không kèm tin gốc; khách không thấy gì của phần nạp đơn.
   assert.doesNotMatch(JSON.stringify(await w.orders()), /raw_text|Liên hệ: 0900/); await w.call("PATCH", "/admin/settings", { as: "sa", body: { eu_enabled: true } }); assert.equal((await w.call("GET", "/public/eu/orders")).data.orders.length, 0);
   assert.equal((await w.call("POST", `/admin/eu/orders/${oid}/publish`, { as: "auQL" })).status, 200); const pub = JSON.stringify((await w.call("GET", "/public/eu/orders")).data); assert.match(pub, /Phiếu lý lịch tư pháp số 2/); assert.doesNotMatch(pub, /raw_text|read_json|sender_name|group_|Hy Lạp tháng 12/);
@@ -175,7 +175,7 @@ test("Nhóm Zalo châu Âu: chỉ bên Châu Âu thấy, quét cả chữ lẫn 
   await w.scan(); await w.scan(); const last = await w.scan(); assert.equal(last.total.messages, 0); assert.equal(w.zalo.downloads.filter(u => /mat\.pdf/.test(u)).length, 3); assert.equal((await w.orders()).length, 3);
   // Tin đăng lại trong nhóm: về đơn cũ. Bên Đài Loan không có tin nào của nhóm này.
   w.zalo.session.h.onMessage(msg("g2", BA_LAN, 0)); w.zalo.session.h.onMessage(msg("la", BA_LAN, 0)); const r = await w.scan(); assert.deepEqual([r.total.messages, r.total.orders, r.total.duplicate], [1, 0, 1]);
-  assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM zalo_messages WHERE group_id='g2'").n, 0); assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM eu_messages WHERE group_id<>'g2'").n, 0); assert.equal((await w.call("GET", "/admin/eu/scans", { as: "dl" })).status, 403);
+  assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM zalo_messages WHERE group_id='g2'").n, 0); assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM eu_messages WHERE group_id<>'g2'").n, 0); assert.doesNotMatch(JSON.stringify((await w.call("GET", "/admin/eu/scans", { as: "dl" })).data), /"group_name":"[^"]|Nhóm/, "cán bộ bên kia không thấy lần quét, tên nhóm của ai");
   // Gỡ nhóm: đơn vào Lưu trữ, tin đã lưu bị xóa.
   const gone = await w.call("DELETE", "/admin/eu/groups/g2", { as: "auQL" }); assert.equal(gone.data.archived, 3); assert.equal(w.sys.db.get("SELECT COUNT(*) AS n FROM eu_messages").n, 0); assert.equal((await w.call("POST", "/admin/eu/scans", { as: "auQL", body: {} })).status, 409);
 });

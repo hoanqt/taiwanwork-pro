@@ -51,7 +51,7 @@ window.TWNapDon = T => {
   // ---------- Trang ----------
   const TABS = got => [...(got ? [["chia", got.length ? `Vừa nhận (${got.length})` : "Vừa nhận"]] : []), ...(may("scan.view") ? [["zalo", "Nhóm Zalo"]] : []), ["tep", "Ảnh, tệp"], ["dan", "Dán tin"]];
   async function page(m, arg, ok) {
-    const c = DON.SIDES[T.side()], add = may("orders.create"), have = add ? await shelf() : []; if (!ok()) return; if (arg && arg.tab) tab = arg.tab;
+    const c = DON.SIDES[T.side()], add = may("orders.create"), have = add ? await shelf() : []; if (!ok()) return; if (arg && arg.tab) tab = arg.tab; if (arg && arg.text) text = arg.text;
     // Mục Vừa nhận chỉ có khi có gì để xem, hoặc vừa chia sẻ mà không nhận được, để nói vì sao.
     const got = have.length || (arg && arg.tab === "chia") ? have : null, tabs = TABS(got); if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
     m.innerHTML = `<div class="head"><h1>Lấy đơn</h1>${add ? '<button class="btn btn-outline" data-act="hand">Nhập tay</button>' : ""}</div>
@@ -60,7 +60,7 @@ window.TWNapDon = T => {
       <section class="panel" id="moi" aria-live="polite"><p class="muted" style="margin:0;">Đang tải đơn chờ duyệt...</p></section>${T.SD ? '<section class="panel hidden" id="trungx"></section>' : ""}<div id="nd2"></div>`;
     // Đơn vừa lấy về nằm ngay dưới, để lấy xong là kiểm tra và đăng luôn mà không phải sang trang khác.
     let wait = { orders: [], ids: [], total: 0 }, pane = {}; const known = new Map();
-    const twins = T.SO.box($("#trung"), ok, () => Promise.all([list(), pane.refresh && pane.refresh()])), pend = () => Promise.all([list(), twins.load(), T.SD ? T.SD.doneBox($("#trungx"), ok) : null]);
+    const twins = T.SO.box($("#trung"), ok, () => Promise.all([list(), pane.refresh && pane.refresh()])), pend = () => Promise.all([list(), twins.load(), T.SD && !T.visiting() ? T.SD.doneBox($("#trungx"), ok) : null]);
     const list = async () => {
       const r = await api("GET", `${c.api}/orders?status=pending&size=8${DON.selfPost() ? "&officer=mine" : ""}`).catch(() => null); if (!r || !ok()) return; wait = r; badge(c.page, r.counts.pending); r.orders.forEach(o => known.set(o.id, o));
       $("#moi").innerHTML = `<div class="head"><h2>${DON.selfPost() ? "Đơn của tôi chờ đăng" : "Đơn chờ duyệt"}${r.total ? ` (${nf(r.total)})` : ""}</h2>${r.total ? `<div class="row"><button class="btn btn-outline btn-sm" data-act="all">Xem tất cả</button><button class="btn btn-brand btn-sm" data-act="queue">${DON.selfPost() ? "Xem và đăng lần lượt" : "Duyệt lần lượt"}</button></div>` : ""}</div>${DON.rows(r.orders) || `<p class="muted" style="margin:0;">${DON.selfPost() ? "Anh/chị không còn đơn nào chờ đăng." : "Không còn đơn nào chờ duyệt."} Lấy đơn mới ở khung trên.</p>`}`;
@@ -113,9 +113,13 @@ window.TWNapDon = T => {
     el.innerHTML = `<div class="panel">${clip ? '<button class="btn btn-zalo big" data-act="clip">Dán tin vừa sao chép từ Zalo</button>' : ""}<div class="f" style="margin:12px 0;"><label for="dan">Tin tuyển dụng</label><textarea class="textarea" id="dan" rows="8" maxlength="100000" placeholder="Trong Zalo: nhấn giữ tin, chọn Sao chép, rồi dán vào đây. Một lần dán nhiều đơn cũng được."></textarea></div>${giveBox()}<div class="row" style="margin-top:14px;"><button class="btn btn-brand big" data-act="read">Đọc tin</button></div><div id="kq" role="status"></div></div>`; keepGiven(el);
     const ta = $("#dan"); ta.value = text; ta.oninput = () => { text = ta.value; };
     Object.assign(X.acts, {
+      veloan: () => T.setSide("dai_loan", () => "scan", { tab: "dan" }),
       clip: async () => { try { const t = (await navigator.clipboard.readText()).trim(); if (!t) return toast("Chưa có tin nào được sao chép."); ta.value = text = ta.value.trim() ? `${ta.value.trim()}\n\n${t}` : t; } catch { toast("Máy chưa cho đọc. Nhấn giữ vào ô bên dưới rồi chọn Dán."); ta.focus(); } },
       read: async () => {
-        if (!ta.value.trim()) { ta.focus(); throw new Error("Chưa có tin nào trong ô."); } const r = await api("POST", `${c.api}/intake/paste`, { text: ta.value, ...chosen() }), n = r.items.filter(i => i.result === "pending"), old = r.items.length - n.length; ta.value = text = ""; r.items.forEach(i => i.order && X.known.set(i.order.id, i.order)); await X.pend();
+        if (!ta.value.trim()) { ta.focus(); throw new Error("Chưa có tin nào trong ô."); } let r; $("#kq").innerHTML = "";
+        try { r = await api("POST", `${c.api}/intake/paste`, { text: ta.value, ...chosen() }); }
+        catch (err) { if (err.code !== "HOME") throw err; $("#kq").innerHTML = `<div class="warn" style="margin-top:14px;"><span>${esc(err.message)}</span>${T.sides().some(x => x[0] === "dai_loan") ? '<button class="btn btn-brand btn-sm" data-act="veloan">Sang bên Đài Loan lấy đơn này</button>' : ""}</div>`; return; } // đơn Đài Loan dán nhầm vào bên Châu Âu: mang cả tin sang, khỏi chép lại
+        const n = r.items.filter(i => i.result === "pending"), old = r.items.length - n.length; ta.value = text = ""; r.items.forEach(i => i.order && X.known.set(i.order.id, i.order)); await X.pend();
         $("#kq").innerHTML = `<div class="warn okbox" style="margin-top:14px;"><strong>${n.length ? `Đã tạo ${n.length} đơn chờ duyệt${old ? `, ${old} đơn đã có từ trước` : ""}.` : "Đơn này đã có trên web nên không tạo thêm."}</strong></div>${r.note ? `<p class="muted">${esc(r.note)}</p>` : ""}${old || !n.length ? DON.rows(r.items.filter(i => i.result !== "pending" && i.order).map(i => i.order), { mixed: true }) : ""}`;
         if (n.length === 1) await DON.open(n[0].order_id, { done: X.refresh });
       }
@@ -177,7 +181,7 @@ window.TWNapDon = T => {
         if (!hasText()) { if (!list.length) throw new Error("Không còn gì để lấy đơn."); return away(together); }
         let r; say("Đang đọc tin...");
         try { r = await api("POST", `${c.api}/intake/paste`, { text: ta.value, ...chosen() }); }
-        catch (err) { if (!list.length || ![400, 422].includes(err.status)) throw err; await noText(); toast("Tin chữ không có đơn nên web chỉ đọc ảnh."); return away(together); }
+        catch (err) { if (!list.length || ![400, 422].includes(err.status) || err.code === "HOME") throw err; await noText(); toast("Tin chữ không có đơn nên web chỉ đọc ảnh."); return away(together); }
         finally { say(""); }
         const made = r.items.filter(i => i.result === "pending"), old = r.items.filter(i => i.result !== "pending" && i.order); r.items.forEach(i => i.order && X.known.set(i.order.id, i.order)); await noText(); if (!ok()) return; $("#cs-t").remove(); await X.pend();
         if (list.length && !together) return away(false);

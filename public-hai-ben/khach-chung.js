@@ -645,7 +645,7 @@ function hideInstall() { TWApp.hide(); hide("call-modal"); }
 showInstall();
 TWApp.onChange(showInstall);
 // Đang xem đơn, đang hỏi trợ lý hay đang lọc thì app không tự tải lại, chỉ hiện thanh mời cập nhật (install.js).
-TWApp.busy = () => OPEN.length > 0 || SO.length > 0 || CHAT_HISTORY.length > 0 || active().some(x => x[2] !== "lens");
+TWApp.busy = () => OPEN.length > 0 || !!document.querySelector(".tim-o.co-anh") || SO.length > 0 || CHAT_HISTORY.length > 0 || active().some(x => x[2] !== "lens");
 /** Mở lại app sau lúc nghỉ: lấy lại danh sách đơn, giữ nguyên chỗ đang xem. */
 TWApp.refresh = async () => {
   if (NO_SERVER) return; if (!ORDERS.length) return boot();

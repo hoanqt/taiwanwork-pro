@@ -7,7 +7,7 @@
  */
 const crypto = require("crypto");
 const { AppError } = require("./errors");
-const { MARKETS, can, inMarket, marketsOf } = require("./permissions");
+const { MARKETS, can, inMarket, serves, reachOf } = require("./permissions");
 const { encrypt, decrypt } = require("./security");
 const { companyInfo, hotlines } = require("./settings");
 const { wipeTicket } = require("./backup");
@@ -89,10 +89,12 @@ class TicketService {
   // ---------- Trang quản trị (lần 8) ----------
   /** Những người giao được phiếu của bên này. */
   _bosses(side) { return this.db.all("SELECT * FROM users WHERE status='active'").filter(u => can(u, "leads.all") && inMarket(u, side)).map(u => u.id); }
-  _fits(u, side) { return !!u && u.status === "active" && inMarket(u, side) && can(u, "leads.own"); }
+  _fits(u, side) { return !!u && u.status === "active" && serves(u, side) && can(u, "leads.own"); }
+  /** Quản lý mọi phiếu thì chỉ trong bên của mình; sang bên kia đăng đơn thì chỉ thấy phiếu của chính mình. */
+  _boss(actor, side) { return can(actor, "leads.all") && inMarket(actor, side); }
   /** Phiếu đang nằm ở ai: người được giao còn làm việc, không thì những người giao được phiếu. */
   _holders(t) { const u = t.officer_id ? this.users.byId(t.officer_id) : null; return this._fits(u, t.side) ? [u.id] : this._bosses(t.side); }
-  _may(actor, t) { return inMarket(actor, t.side) && (can(actor, "leads.all") || t.officer_id === actor.id || (!!t.created_id && t.created_id === actor.id)); }
+  _may(actor, t) { return serves(actor, t.side) && (this._boss(actor, t.side) || t.officer_id === actor.id || (!!t.created_id && t.created_id === actor.id)); }
   /** Khóa nguồn đơn đang bật thì quản lý phải được cấp quyền Xem dữ liệu cá nhân mới mở được phiếu của cán bộ khác, giống bên khách hàng. */
   _private(t, actor) { return !this.lock.seesPeople(actor) && !!t.officer_id && t.officer_id !== actor.id && t.created_id !== actor.id && this._fits(this.users.byId(t.officer_id), t.side); }
   _late(t) { return t.status !== "done" && t.due_at < this._iso(); }
@@ -111,7 +113,7 @@ class TicketService {
     };
   }
   list(actor, { status = "open", side = "", officer = "", kind = "", q = "", page = 1, size = 20 } = {}) {
-    const sides = marketsOf(actor).filter(m => !side || m === side), now = this._iso(), all = this.db.all("SELECT * FROM tickets WHERE side IN (SELECT value FROM json_each(?)) ORDER BY id DESC", JSON.stringify(sides)).filter(t => this._may(actor, t));
+    const sides = reachOf(actor, side), now = this._iso(), all = this.db.all("SELECT * FROM tickets WHERE side IN (SELECT value FROM json_each(?)) ORDER BY id DESC", JSON.stringify(sides)).filter(t => this._may(actor, t));
     const off = t => t.status !== "done" && !this._fits(t.officer_id ? this.users.byId(t.officer_id) : null, t.side), open = t => t.status !== "done", pick = { open, late: t => this._late(t), mine: t => open(t) && t.officer_id === actor.id, unassigned: off, all: () => true };
     const counts = Object.fromEntries(Object.entries({ ...pick, ...Object.fromEntries(Object.keys(STATUS).map(k => [k, t => t.status === k])) }).map(([k, f]) => [k, all.filter(f).length]));
     let rows = all.filter(pick[status] || (t => t.status === status)); if (officer) rows = rows.filter(t => t.officer_id === officer); if (KINDS[kind]) rows = rows.filter(t => t.kind === kind);
@@ -126,13 +128,13 @@ class TicketService {
   }
   _dueOf(v) { const at = Date.parse(v || ""), t = this.now(); if (!Number.isFinite(at) || at < t - 60e3 || at > t + 180 * DAY) throw new AppError(400, "Hãy chọn hạn xử lý, từ bây giờ tới 6 tháng.", "NEED_TIME"); return this._iso(at); }
   _officer(actor, id, side) {
-    if (!id) return null; if (id !== actor.id && !can(actor, "leads.all")) throw new AppError(403, "Chỉ quản lý được giao phiếu cho người khác.", "FORBIDDEN");
-    const u = this.users.byId(id); if (!this._fits(u, side)) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách."); return u;
+    if (!id) return null; if (id !== actor.id && !this._boss(actor, side)) throw new AppError(403, "Chỉ quản lý được giao phiếu cho người khác.", "FORBIDDEN");
+    const u = this.users.byId(id); if (!this._fits(u, side) || (id !== actor.id && !inMarket(u, side))) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách."); return u;
   }
   /** Cán bộ mở phiếu. Không gõ tên, số khách ở đây: chọn từ khách đang chăm sóc, để mọi thông tin khách đều có câu đồng ý kèm theo. */
   create(actor, data) {
     const file = data.worker_id ? this.workers.brief(actor, data.worker_id) : null; if (data.worker_id && !(file && file.open)) throw new AppError(404, "Không tìm thấy hồ sơ này trong danh sách của bạn.");
-    const side = MARKETS[data.side] ? data.side : "dai_loan"; if (file && file.side !== side) throw new AppError(400, "Hồ sơ này ở bên khác."); if (!inMarket(actor, side)) throw new AppError(403, "Tài khoản của bạn không làm ở bên này.", "OTHER_SIDE"); if (!KINDS[data.kind]) throw new AppError(400, "Hãy chọn loại phiếu.");
+    const side = MARKETS[data.side] ? data.side : "dai_loan"; if (file && file.side !== side) throw new AppError(400, "Hồ sơ này ở bên khác."); if (!serves(actor, side)) throw new AppError(403, "Tài khoản của bạn không làm ở bên này.", "OTHER_SIDE"); if (!KINDS[data.kind]) throw new AppError(400, "Hãy chọn loại phiếu.");
     const level = LEVELS[data.level] ? data.level : data.kind === "khan_cap" ? "urgent" : "normal", text = this._text(data.text, "Hãy ghi việc cần xử lý.", 5), lead = data.lead_id ? this.db.get("SELECT * FROM leads WHERE id=? AND erased_at IS NULL", Number(data.lead_id) || 0) : null;
     if (data.lead_id && (!lead || lead.market !== side || !this.leads.sees(actor, lead))) throw new AppError(404, "Không tìm thấy khách này trong danh sách của bạn."); const order = data.order_id ? this.orders[side].byId(data.order_id) : lead && lead.order_id ? this.orders[side].byId(lead.order_id) : null;
     const u = "officer_id" in data ? this._officer(actor, data.officer_id, side) : this._fits(actor, side) ? actor : null, due_at = data.due_at ? this._dueOf(data.due_at) : "";
@@ -142,7 +144,7 @@ class TicketService {
   /** Người được giao và quản lý sửa được. Người mở phiếu mà đã giao cho người khác thì chỉ ghi thêm. */
   update(actor, id, patch, { quiet = false } = {}) {
     let ring = null; const out = this.db.tx(() => {
-      const t = this._get(actor, id), all = can(actor, "leads.all"), own = t.officer_id === actor.id || (!t.officer_id && t.created_id === actor.id); if (t.erased_at) throw new AppError(409, "Nội dung phiếu này đã được xóa.");
+      const t = this._get(actor, id), all = this._boss(actor, t.side), own = t.officer_id === actor.id || (!t.officer_id && t.created_id === actor.id); if (t.erased_at) throw new AppError(409, "Nội dung phiếu này đã được xóa.");
       if (patch.version !== undefined && Number(patch.version) !== t.version) throw new AppError(409, "Phiếu này vừa được người khác cập nhật. Hãy mở lại để xem bản mới nhất.", "STALE");
       const next = {}, log = [], note = this._text(patch.note, ""), now = this._iso(); if (!all && !own && Object.keys(patch).some(k => !["version", "note"].includes(k))) throw new AppError(403, "Phiếu này đã giao cho người khác. Anh/chị chỉ ghi thêm được.", "FORBIDDEN");
       if (patch.back === true) { if (!t.officer_id) throw new AppError(409, "Phiếu này đang chờ quản lý giao người."); if (note.length < 5) throw new AppError(400, "Hãy ghi vì sao cần chuyển quản lý.", "NEED_TEXT"); next.officer_id = null; log.push("Chuyển quản lý giao người khác"); ring = [this._bosses(t.side).filter(x => x !== actor.id), "ticket_back"]; }

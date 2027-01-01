@@ -30,6 +30,7 @@ window.TWHuongDan = T => {
     "Giấy tờ chỉ tích đã có và ghi hạn. Không ghi số hộ chiếu, căn cước, tên bệnh.",
     "Chưa thấy nút lập hồ sơ là công ty chưa bật phần này."
   ], "ho-so", "hoso"];
+  const BOTH = ["Lấy đơn, đăng đơn ở bên kia", ["Bấm <b>Đài Loan</b> hoặc <b>Châu Âu</b> ở trên cùng để đổi bên, không phải đăng nhập lại.", "Ở bên kia làm như bên mình: <b>Lấy đơn</b>, thêm nhóm Zalo, bấm Đăng. Chỉ hiện đơn của anh/chị; báo trùng với đơn của ai thì bấm <b>Liên hệ</b>.", "Đơn châu Âu, nước khác lỡ nằm ở bên Đài Loan: bấm <b>Chuyển sang Châu Âu</b> rồi đăng ở đó.", "Đơn Đài Loan thì chỉ lấy và đăng ở bên Đài Loan."], "", "orders", "orders.both"];
   const COMMON = [START, LOGIN], GUIDES = {
     super_admin: ["Super Admin", [
       ["Mỗi sáng", ["Mở web là thấy <b>Hôm nay</b>. Khung <b>Cần làm ngay</b>: làm từ trên xuống, số đỏ làm trước.", "Máy lạ: đúng người nhà thì bấm <b>Đúng người</b>, không thì bấm <b>Không phải</b>, tài khoản đó bị khóa ngay.", "Đổi <b>Đài Loan</b>, <b>Châu Âu</b> ngay dưới ô tìm để xem từng bên."], "tong-quan", "overview"],
@@ -43,6 +44,7 @@ window.TWHuongDan = T => {
     manager: ["Quản lý", [
       ["Mỗi sáng", ["Mở web là thấy <b>Hôm nay</b>. Khung <b>Cần làm ngay</b> gom đơn chờ duyệt, khách quá giờ, phiếu, câu hỏi phối hợp.", "Bấm nút ở từng dòng, từ trên xuống, cho tới khi hết. Số đỏ làm trước."], "tong-quan", "overview"],
       ["Duyệt và đăng đơn", ["Bấm <b>Duyệt lần lượt</b>. Màn hình hiện đúng trang khách sẽ thấy.", "Thấy dòng nào sai thì bấm vào dòng đó để sửa. So với <b>Tin gốc, ảnh</b> nhất là lương, số lượng, tuổi.", "Đúng rồi thì bấm <b>Đăng lên web</b>, web tự sang đơn kế tiếp.", "Đơn báo trùng thì bấm <b>So hai đơn</b> rồi chọn giữ đơn nào.", "Đơn Đài Loan lấy từ tin chữ có sẵn <b>Ảnh chụp từ tin chữ</b>. Ảnh nào web giữ lại thì xem kỹ rồi bấm <b>Cho khách xem</b>."], "dang-don", "orders"],
+      BOTH,
       ADVISE,
       ["Giao đơn, ghi phí nhiều đơn một lúc", ["<b>Đơn hàng</b>, tích các đơn.", "Bấm <b>Giao cán bộ</b> hoặc <b>Ghi phí</b> ở thanh dưới.", "Phí nội bộ và phí báo cho khách là hai ô riêng. Khách chỉ thấy ô thứ hai."], "giao", "orders"],
       ["Chia khách, xem ai đang trễ việc", ["<b>Hôm nay</b>, bấm <b>Chia khách</b> cho khách chưa có người chăm sóc.", "Kéo xuống bảng <b>Từng cán bộ</b>: mỗi người giữ mấy khách, mấy phiếu, trễ mấy việc."], "viec-can-bo", "overview"],
@@ -54,6 +56,7 @@ window.TWHuongDan = T => {
       ["Nối Zalo của mình, thêm nhóm có đơn", ["<b>Lấy đơn</b>, tab <b>Nhóm Zalo</b>, bấm <b>Nối nick của tôi</b>. Mã QR hiện ngay ở đó.", "Dùng điện thoại có nick, mở Zalo, bấm quét mã QR, đưa camera vào mã rồi bấm Đăng nhập. Zalo nằm ngay trên máy đang cầm thì mở mã ở máy khác bằng địa chỉ và 6 số ghi dưới mã.", "Bấm <b>Thêm nhóm của tôi</b>, chọn các nhóm có đơn. Đơn của nhóm do mình phụ trách.", "Đơn chữ đủ thông tin tự lên web. Đơn còn thiếu, hay đọc từ ảnh, nằm ở <b>Đơn của tôi chờ đăng</b>."], "noi-nick", "scan", "zalo.own"],
       ["Đơn giống đơn đang đăng", ["Web không tự đăng đơn giống. <b>Lấy đơn</b>, khung <b>Đơn trùng cần so</b>: web ghi giống bao nhiêu phần trăm, ai phụ trách đơn đang đăng, khác nhau chỗ nào.", "Nghi là cùng một đơn thì bấm <b>Liên hệ</b> kèm tên người đó, để gọi hoặc nhắn Zalo.", "Là đơn của mình thì bấm <b>Đăng đơn của tôi</b>. Đơn cũ giữ nguyên."], "don-trung", "scan", "orders.publish_own"],
       ["Đưa đơn vào web", ["Trong Zalo, nhấn giữ tin, chọn Sao chép.", "<b>Lấy đơn</b>, tab <b>Dán tin</b>, bấm <b>Dán tin vừa sao chép từ Zalo</b> rồi <b>Đọc tin</b>.", "Ảnh, Word, PDF, Excel thì dùng tab <b>Ảnh, tệp</b>.", "Đơn nằm ở <b>Đơn của tôi chờ đăng</b>. Xem lại với tin gốc rồi bấm <b>Xem và đăng</b>."], "dan-tin", "scan", "orders.create"],
+      BOTH,
       ["Bổ sung đơn của mình", ["Mở đơn, xem dòng Đủ mấy trên 7 thông tin.", "Bấm vào mục còn thiếu là tới đúng ô cần điền, xong bấm <b>Lưu</b>.", "Không biết thì hỏi lại nơi gửi đơn, đừng đoán. Tab <b>Hỏi lại nơi gửi</b> trong <b>Lấy đơn</b> soạn sẵn tin hỏi."], "bo-sung", "orders", "orders.edit_unpublished"],
       ["Khách gửi tin hay ảnh, hỏi còn đơn không", ["Chép tin khách gửi rồi dán vào ô tìm trên cùng. Có ảnh thì bấm hình bức ảnh ở cuối ô đó rồi chọn ảnh.", "Web cho biết đơn còn tuyển không, giống bao nhiêu phần trăm, ai phụ trách.", "Word, PDF, hồ sơ ứng viên thì mở tab <b>Khớp hồ sơ</b>, bấm <b>Chọn ảnh, tệp</b>."], "tim-don", "timhet"],
       ["Đơn do người khác phụ trách", ["Mở đơn, bấm <b>Yêu cầu phối hợp</b>, viết câu hỏi. Nút này có khi công ty bật khóa nguồn đơn.", "Người phụ trách trả lời ở <b>Hôm nay</b>. Có ai hỏi mình thì cũng trả lời ở đó."], "", "overview"],

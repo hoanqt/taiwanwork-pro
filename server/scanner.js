@@ -83,7 +83,7 @@ class ScanService {
     const missing = this.orders.missingFields(now), rest = reasons.filter(r => !r.startsWith("Thiếu: "));
     const left = [...(missing.length ? [`Thiếu: ${missing.join(", ")}`] : []), ...rest], fresh = this.now() - (o.msg_ts || 0) < (this.settings.get("expire_days") || 15) * 86400e3, today = vnToday(this.now());
     const late = (now.deadline && now.deadline < today) || (now.interview_date && now.interview_date < today);
-    if (!left.length && fresh && !late && (this.settings.get("auto_publish") || this.groups.autoPost(this.groups.byId(o.group_id))) && !wageWarning(now, this.now()) && !this.orders.findSimilar(now, o.id)) Object.assign(next, { status: "published", published_by: "Tự động đăng", published_at: new Date(this.now()).toISOString() });
+    if (!left.length && fresh && !late && (this.settings.get("auto_publish") || this.groups.autoPost(this.groups.byId(o.group_id))) && !wageWarning(now, this.now()) && !this.orders.abroad({ ...now, version: -1 }) && !this.orders.findSimilar(now, o.id)) Object.assign(next, { status: "published", published_by: "Tự động đăng", published_at: new Date(this.now()).toISOString() });
     else if (!left.length) left.push("Đủ thông tin, chờ người duyệt");
     const json = JSON.stringify(left); if (json !== o.pending_reasons_json) next.pending_reasons_json = json;
   }
@@ -286,11 +286,11 @@ class ScanService {
     const key = contentKey({ ...row, raw_text: text });
     // Nhóm của cán bộ tự đăng được đơn: đủ thông tin thì không chờ ai duyệt. Đơn cùng nội dung của người khác đã hết hạn thì để yên, đơn này là đơn mới của người này.
     const own = this.groups.autoPost(g), auto = autoPublish || own, mine = o => this.lock.owner("dai_loan", o) === g.officer_id; let same = this.orders.findExact(key) || this.orders.findArchivedByHand(key);
-    const old = own && same && same.status === "closed" && same.closed_reason && !mine(same) ? same : null; if (old) same = null;
+    const far = same && same.status !== "published" ? this.lock.far("dai_loan", g.officer_id, same) : "", old = far || (own && same && same.status === "closed" && same.closed_reason && !mine(same)) ? same : null; if (old) same = null;
     if (same) { const back = this.orders.repost(same, m.ts, autoPublish || (own && mine(same))); if (back && this.orders.more) same = this.orders.byId(same.id); const review = this._askTwin(same, g, m); if (review) this._tellTwin(g); return { result: "duplicate", title, duplicate_of: same.id, reason: `Trùng nội dung với đơn ${ref(same)}${same.status === "archived" ? ", đang lưu trữ" : ""}${same.group_id && same.group_id !== g.id ? ` từ nhóm ${same.group_name}` : ""}${back ? `. ${back}` : ""}`, review }; }
     if (this.orders.isOld(new Date(m.ts).toISOString())) return { result: "expired", title, reason: `Tin đăng đã quá ${this.settings.get("expire_days")} ngày` };
 
-    const { reasons, sim } = this.orders.doubts(row, p, old ? [old.id] : []); if (sim) this._tellTwin(g);
+    const { reasons, sim } = this.orders.doubts(row, p, old && far !== "twin" ? [old.id] : [], text); if (sim) this._tellTwin(g);
     if (!reasons.length && !auto) reasons.push("Đủ thông tin, chờ người duyệt");
     const publish = !reasons.length;
     const officer = this._officer(g);

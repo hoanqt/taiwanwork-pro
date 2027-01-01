@@ -38,7 +38,7 @@ class DuplicateService {
    */
   _open(p, user = this.lock._ctx && this.lock._ctx.user) {
     const L = this.lock, own = L.on && L.owns(user, this.side, p.raw), all = L.all(), a = all || L.sees(this.side, p.raw), b = all || L.sees(this.side, p.old), both = a && b;
-    return { any: a || b, both, own, can: can(user, "orders.publish") ? both || own : own && can(user, "orders.publish_own") };
+    return { any: L.visiting ? own : a || b, both, own, can: can(user, "orders.publish") ? both || own : own && can(user, "orders.publish_own") };
   }
   _shut(open) { return { ...(open.both ? {} : { locked: true, ...(open.own ? { own: true } : {}) }), can: open.can }; }
   /** Ai phụ trách đơn đang có, để cán bộ liên hệ. mine: chính là người đang xem. */
@@ -70,7 +70,7 @@ class DuplicateService {
     return { kind: "i", item: i, raw: { group_id: i.group_id, source: "zalo", code: old.code, id: old.id }, old, score: 100, mine: this.scanner.twinView(i) };
   }
   /** Hai đơn đặt cạnh nhau, đủ mọi ô, để cán bộ so. */
-  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old), open = this._open(p); if (!open.any) this.lock.need(this.side, p.old); return { key, score: p.score, ...this._kind(p.kind === "o" ? p.o : {}, p.old, p.score, p.kind === "i"), ...this._shut(open), must: p.score >= this.level, waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine, files: this._files(p.kind === "o" ? p.o.id : 0) }, old: { ...this._old(old, p.old), order: old, files: this._files(old.id) } }; }
+  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old), open = this._open(p); if (!open.any) { if (this.lock.visiting) throw new AppError(404, "Không tìm thấy đơn trùng này."); this.lock.need(this.side, p.old); } return { key, score: p.score, ...this._kind(p.kind === "o" ? p.o : {}, p.old, p.score, p.kind === "i"), ...this._shut(open), must: p.score >= this.level, waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine, files: this._files(p.kind === "o" ? p.o.id : 0) }, old: { ...this._old(old, p.old), order: old, files: this._files(old.id) } }; }
   _files(id) { return this.files && id ? this.files.filesOf(id).filter(f => f.on_disk && !f.made).map(({ id: file, name, kind }) => ({ id: file, name, kind })) : []; }
 
   /**

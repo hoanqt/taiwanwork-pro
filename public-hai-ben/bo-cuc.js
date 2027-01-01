@@ -30,10 +30,20 @@ window.TWBoCuc = T => {
     has = id => id === "me" || mine.some(p => p[0] === id); const known = new Set(HUBS.flatMap(h => h[2].map(x => x[0]))), extra = mine.filter(p => !known.has(p[0])).map(p => [p[0], p[1]]);
     $(".shell").classList.add("bc"); hubs = HUBS.map(([id, name, pages]) => ({ id, name, pages: [...pages, ...(id === "quantri" ? extra : [])].filter(([p]) => has(p) && !(p === "viec" && may("orders.view"))) })).filter(h => h.pages.length);
     const tab = ([id, name]) => `<button data-page="${id}">${name}${count(id)}</button>`, main = [...FIRST, "so", "quantri"].map(k => hubs.find(h => h.id === k)).filter(Boolean).slice(0, 4);
-    $(".top").innerHTML = `<form class="bc-s" role="search">${svg("tim", 20)}<input id="bc-q" type="search" enterkeyhint="search" autocomplete="off" maxlength="20000" placeholder="${may("orders.view") ? "Tìm đơn, khách, hoặc dán tin" : "Tìm khách, phiếu"}" aria-label="Tìm đơn, khách, hoặc dán cả tin, dán ảnh" value="${esc(asked)}">${T.SD && may("orders.view") ? `<button type="button" id="bc-a" aria-label="Tìm bằng ảnh">${svg("anh")}</button>` : ""}</form>${sides}`;
+    // Sang bên kia thì chỉ có đơn của chính mình nên không có ô tìm chung; chỗ đó ghi rõ đang đứng ở bên nào.
+    $(".top").innerHTML = T.visiting() ? `<p class="bc-kia"><strong>Đang ở bên ${esc(beside())}</strong><span>Chỉ hiện đơn của anh/chị</span></p>${sides}` : `<form class="bc-s" role="search">${svg("tim", 20)}<input id="bc-q" type="search" enterkeyhint="search" autocomplete="off" maxlength="20000" placeholder="${may("orders.view") ? "Tìm đơn, khách, hoặc dán tin" : "Tìm khách, phiếu"}" aria-label="Tìm đơn, khách, hoặc dán cả tin, dán ảnh" value="${esc(asked)}">${T.SD && may("orders.view") ? `<button type="button" id="bc-a" aria-label="Tìm bằng ảnh">${svg("anh")}</button>` : ""}</form>${sides}`;
     $(".side").innerHTML = `${brand}<div class="side-list">${hubs.map(h => `<div class="bc-h" data-hub="${h.id}"><button class="bc-hb" data-page="${h.pages[0][0]}">${svg(h.id)}<span>${h.name}</span>${h.pages.length === 1 ? count(h.pages[0][0]) : ""}</button>${h.pages.length > 1 ? `<div class="bc-hs">${h.pages.map(tab).join("")}</div>` : ""}</div>`).join("")}${foot}</div>`;
     $(".bot").innerHTML = `${main.map(h => `<button data-page="${h.pages[0][0]}" data-hub="${h.id}">${svg(h.id)}<span>${h.name}</span>${count(h.pages[0][0])}</button>`).join("")}<button data-menu aria-expanded="false" aria-controls="side">${svg("them")}<span>Thêm</span></button>`;
     if (!$(".bc-t")) $("#main").insertAdjacentHTML("beforebegin", '<nav class="bc-t" aria-label="Các phần của mục này" hidden></nav>'); tabs = tab; bindSearch();
+  }
+  const beside = (s = T.side()) => (s === "chau_au" ? "Châu Âu, nước khác" : "Đài Loan");
+  /** Đầu trang Đơn hàng khi cán bộ bên này sang bên kia: nói rõ ở đây thấy gì, và các câu hỏi phối hợp, vì bên đó không có trang Hôm nay. */
+  async function away(el, ok) {
+    const draw = async () => {
+      const r = await T.PH.load(); if (!ok() || !el || !el.isConnected) return; const ask = T.PH.panel(r, true) + T.PH.panel(r, false);
+      el.innerHTML = `<p class="bc-ke">Bên ${esc(beside())}: anh/chị lấy đơn, đăng đơn và thêm nhóm Zalo của mình được. Đơn của cán bộ khác không hiện ở đây; web báo trùng với đơn của ai thì bấm <strong>Liên hệ</strong> để gọi, nhắn Zalo hoặc hỏi trong web.</p>${r && (r.waiting.length || r.mine.length || r.done.length) ? ask : ""}`; act(el, T.PH.acts(r, draw));
+    };
+    await draw();
   }
   let tabs = () => "";
   /** Gọi mỗi lần đổi trang: tô sáng nhóm đang đứng, vẽ dãy tab của nhóm. */
@@ -51,7 +61,7 @@ window.TWBoCuc = T => {
   const open = async () => { if (T.page() === "timhet" && $("#bc-r")) return true; if (!(await T.DON.leave({ nav: true }))) return false; await go("timhet"); return true; };
   const ask = async w => { what = w; if (T.page() === "timhet" && $("#bc-r")) return look(); return open(); };
   function bindSearch() {
-    const i = $("#bc-q"), f = $(".bc-s"), typed = now => { clearTimeout(timer); asked = i.value; const t = asked.trim(); if (!t) { what = null; if (T.page() === "timhet") look(); return; } if (t.length < 2) return; timer = setTimeout(() => ask(isPost(t) ? { text: t } : { q: t }).catch(err => toast(err.message)), now ? 0 : 350); };
+    const i = $("#bc-q"), f = $(".bc-s"); if (!i) return; const typed = now => { clearTimeout(timer); asked = i.value; const t = asked.trim(); if (!t) { what = null; if (T.page() === "timhet") look(); return; } if (t.length < 2) return; timer = setTimeout(() => ask(isPost(t) ? { text: t } : { q: t }).catch(err => toast(err.message)), now ? 0 : 350); };
     f.onsubmit = e => { e.preventDefault(); typed(true); i.blur(); }; i.oninput = () => typed(false);
     i.onpaste = e => { const pic = [...(e.clipboardData?.files || [])][0], t = e.clipboardData?.getData("text") || ""; if (pic && T.SD) { e.preventDefault(); ask({ file: pic }); } else if (isPost(t) && T.SD) { e.preventDefault(); asked = i.value = t.replace(/\s+/g, " ").slice(0, 120); ask({ text: t }); } };
     if ($("#bc-a")) $("#bc-a").onclick = () => T.SD.pick(pic => { asked = i.value = ""; ask({ file: pic }); });
@@ -97,5 +107,5 @@ window.TWBoCuc = T => {
     T.TK.invite($("#bc-moi")); if (r) await T.CS.today($("#bc-v"), r, ok); await T.DON.boardGaps(ok, true);
   }
 
-  return { moved, draw, on, VIEW: { overview: home, euoverview: home, timhet: findPage }, clear: () => { asked = ""; what = null; const i = $("#bc-q"); if (i) i.value = ""; } };
+  return { moved, draw, on, away, VIEW: { overview: home, euoverview: home, timhet: findPage }, clear: () => { asked = ""; what = null; const i = $("#bc-q"); if (i) i.value = ""; } };
 };

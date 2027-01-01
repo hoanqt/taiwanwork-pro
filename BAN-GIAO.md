@@ -366,6 +366,17 @@ Phần còn lại của yêu cầu 17:08. Chủ dự án xem ảnh ba phương �
 - **Hướng dẫn dùng web** sửa theo màn hình mới, thêm hai bài, chụp lại 13 ảnh.
 - Đã thử: `tests/sap-xep.test.js`; mở mọi trang với 8 vai trò ở khổ 390, với Super Admin và nhân viên tuyển dụng ở khổ 320, với Super Admin và Cán bộ chăm sóc ở khổ 1366: không lỗi; vân tay thử bằng máy giả lập của trình duyệt. **Chưa thử:** vân tay, khuôn mặt trên điện thoại thật, iPhone; cán bộ và cộng tác viên thật dùng.
 
+Lên web thật 19:19 ngày 01/01/2027, bản da7faff. Quay về trước phần này: `node scripts/dong-bo.js quay-ve ban-luu-2027-01-01-15`.
+
+## Đăng nhập một lần làm được hai bên, đơn nào đăng đúng bên đó, tìm bằng ảnh có tiến trình, web hai tab (tối 01/01/2027)
+Chủ dự án yêu cầu lúc 19:36, 19:57, 19:58 và 20:15 ngày 01/01/2027. Web chính không đổi.
+- **Tìm bằng ảnh (lao động, cộng tác viên):** gắn ảnh xong là ô tìm hiện ngay đang làm gì: so với ảnh đã có, gửi lên bao nhiêu phần trăm, còn mấy ảnh đứng trước, đang đọc chữ, đã mấy giây; có nút Dừng. Xong thì ghi thấy mấy đơn, bấm để xem. Khung trợ lý cũng vậy.
+- **Đơn nước khác không đăng được ở bên Đài Loan, đơn Đài Loan không đăng được ở bên Châu Âu, nước khác**, kể cả web tự đăng. Đơn nước khác lỡ nằm bên Đài Loan: bấm **Chuyển sang Châu Âu**, chuyển được nhiều đơn một lúc; đơn sang Chờ duyệt bên kia, bản cũ vào Lưu trữ. Dán tin Đài Loan ở bên Châu Âu thì web mời sang bên Đài Loan, chữ giữ nguyên.
+- **Đăng nhập một lần:** mọi cán bộ đăng được đơn đổi bên bằng hai nút Đài Loan, Châu Âu ở trên cùng. Ở bên kia chỉ thấy đơn, nhóm Zalo, khách của mình; lấy đơn, đăng đơn, tự nối nhóm Zalo như bên mình. Đơn của người khác không hiện. Trùng đơn của ai thì thấy tên người đó, bấm Liên hệ để gọi, nhắn Zalo hoặc hỏi trong web.
+- **Trong cùng một bên** vẫn theo công tắc Khóa nguồn đơn như cũ: tắt thì đồng nghiệp cùng bên vẫn thấy nguồn của nhau, kể cả nguồn của người bên kia sang đăng.
+- **Tắt từng người:** Tài khoản → Quyền → Đăng đơn ở cả hai bên.
+- Đã thử: `tests/hai-ben-dang-don.test.js`, trình duyệt khổ 320, 390, 1366 với nhân viên, quản lý, biên tập, Super Admin. **Chưa thử:** tài khoản cán bộ thật, nhóm Zalo thật ở hai bên, điện thoại thật.
+
 ### Còn lại, chưa xong
 1. Chưa ai thử trên điện thoại Android thật, iPhone, tài khoản cán bộ thật, nhóm Zalo thật: báo về điện thoại, quét mã QR, chia sẻ từ Zalo, camera, micro.
 2. Chờ chủ dự án: duyệt trang hướng dẫn chuẩn bị đi; số cho bảng phí; logo và hai màu; bật khóa nguồn đơn khi đã giao hết người phụ trách.

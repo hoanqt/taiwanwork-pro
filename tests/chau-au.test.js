@@ -6,8 +6,9 @@ const { createSystem } = require("../server/system");
 const { createApp } = require("../server/app");
 const { loadConfig } = require("../server/config");
 const { FakeZalo } = require("./zalo-gia");
+const { OPEN } = require("../server/both-sides");
 
-const PASS = "mat-ma-thu-8642";
+const PASS = "mat-ma-thu-8642", ok = r => { assert.ok(r.status < 300, `${r.status} ${JSON.stringify(r.data).slice(0, 300)}`); return r.data; };
 const DON_DL = { title: "Đơn Đài Bí Mật", company_name: "Xưởng Đài", industry: "Công xưởng", region: "Đài Nam", total_slots: 3, base_salary_ntd: 31000, publish: true };
 const DON_AU = {
   title: "Nông nghiệp trồng trọt", country: "Hy Lạp", city: "Ierapetra", industry: "Nông nghiệp", employer: "Trang trại Thử A", gender: "Nam / Nữ", total_slots: 4, age_min: 20, age_max: 50, height_male: 160, height_female: 150, salary_min: 920, housing_text: "Chủ cung cấp miễn phí nhà ở và bếp",
@@ -32,9 +33,16 @@ async function boot(t) {
   return w;
 }
 
-test("Cán bộ bên này gọi mọi đường dẫn của bên kia đều bị từ chối", async t => {
+test("Cán bộ bên này gọi đường dẫn của bên kia: chỉ mở phần đăng đơn của chính mình, còn lại đều bị từ chối", async t => {
   const w = await boot(t), url = r => r.url.replace(/^\/api/, "").replace(/:\w+/g, "1");
-  const go = async (side, as) => { for (const r of w.app.locals.routes.filter(r => r.side === side && r.access !== "public")) { const x = await w.call(r.method, url(r), { as, body: r.method === "GET" ? undefined : {} }); assert.equal(x.status, 403, `${as} ${r.method} ${r.url} trả ${x.status}`); } };
+  // Từ 19:57 ngày 01/01/2027 chủ dự án cho cán bộ đăng đơn ở cả hai bên: các đường dẫn ghi trong OPEN mở cho người bên kia, chỉ với đơn của chính họ (tests/hai-ben-dang-don.test.js). Mọi đường khác vẫn 403.
+  const la = ok(await w.call("POST", "/admin/orders", { as: "dlQL", body: DON_DL })).order.id, lb = ok(await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true } })).order.id; assert.deepEqual([la, lb], [1, 1], "đơn số 1 của mỗi bên là của người bên đó");
+  const go = async (side, as) => {
+    for (const r of w.app.locals.routes.filter(r => r.side === side && r.access !== "public")) {
+      const x = await w.call(r.method, url(r), { as, body: r.method === "GET" ? undefined : {} }), opened = OPEN.has(`${r.method} ${r.url.replace(/^\/api\/admin(?:\/eu)?/, "")}`), say = `${as} ${r.method} ${r.url} trả ${x.status}`;
+      if (!opened) assert.equal(x.status, 403, say); else if (/:/.test(r.url) && !/\/scans\//.test(r.url)) assert.ok([400, 403, 404].includes(x.status), say); else assert.ok(x.status < 500, say); assert.doesNotMatch(JSON.stringify(x.data), side === "chau_au" ? /(Cán Bộ|Quản Lý) Âu|Trang trại Thử A|Hy Lạp/ : /(Cán Bộ|Quản Lý) Đài|Đơn Đài Bí Mật|Xưởng Đài/, say);
+    }
+  };
   await go("chau_au", "dl"); await go("chau_au", "dlQL"); await go("dai_loan", "au"); await go("dai_loan", "auQL");
   // Đường dẫn dùng chung phải nằm trong danh sách này: thêm mới thì phải tự lọc theo bên rồi mới ghi vào đây.
   assert.deepEqual(w.app.locals.routes.filter(r => r.side === "both" && r.url.startsWith("/api/admin/")).map(r => `${r.method} ${r.url}`).sort(), ["DELETE /api/admin/leads/:id", "DELETE /api/admin/source-asks/:id", "DELETE /api/admin/views/:id", "DELETE /api/admin/workers/:id", "DELETE /api/admin/zalo/nick/:id", "GET /api/admin/audit", "GET /api/admin/find-all", "GET /api/admin/guest-parts", "GET /api/admin/guide", "GET /api/admin/ideas", "GET /api/admin/ideas/all", "GET /api/admin/improve", "GET /api/admin/improve/roadmap", "GET /api/admin/leads", "GET /api/admin/leads/:id", "GET /api/admin/leads/:id/tickets", "GET /api/admin/leads/:id/worker", "GET /api/admin/leads/count", "GET /api/admin/leads/export.xlsx", "GET /api/admin/meta", "GET /api/admin/numbers", "GET /api/admin/numbers/file/:id", "GET /api/admin/numbers/report/:id", "GET /api/admin/orphans", "GET /api/admin/phrases", "GET /api/admin/post-kit", "GET /api/admin/push", "GET /api/admin/settings", "GET /api/admin/source-asks", "GET /api/admin/tickets", "GET /api/admin/tickets/:id", "GET /api/admin/today", "GET /api/admin/today/count", "GET /api/admin/views", "GET /api/admin/visits", "GET /api/admin/workers", "GET /api/admin/workers/:id", "GET /api/admin/workers/rates", "PATCH /api/admin/leads/:id", "PATCH /api/admin/settings", "PATCH /api/admin/tickets/:id", "PATCH /api/admin/workers/:id", "PATCH /api/admin/zalo/nick/:id", "POST /api/admin/guest-parts", "POST /api/admin/guide/approve", "POST /api/admin/ideas", "POST /api/admin/improve/exam", "POST /api/admin/leads", "POST /api/admin/leads/:id/comment", "POST /api/admin/leads/bulk", "POST /api/admin/orphans", "POST /api/admin/other-web", "POST /api/admin/post-kit/preview", "POST /api/admin/push", "POST /api/admin/push/off", "POST /api/admin/push/test", "POST /api/admin/source-asks/:id/answer", "POST /api/admin/source-asks/compose", "POST /api/admin/source-asks/mark", "POST /api/admin/tasks", "POST /api/admin/tasks/:id", "POST /api/admin/tickets", "POST /api/admin/tickets/bulk", "POST /api/admin/views", "POST /api/admin/workers", "POST /api/admin/workers/:id/dates", "POST /api/admin/workers/:id/link", "POST /api/admin/workers/:id/out", "POST /api/admin/workers/:id/papers", "POST /api/admin/zalo/nick/:id/lock", "POST /api/admin/zalo/nick/:id/reconnect", "POST /api/admin/zalo/nick/:id/unlock", "POST /api/admin/zalo/qr", "POST /api/admin/zalo/qr/cancel", "POST /api/admin/zalo/screen", "PUT /api/admin/guide", "PUT /api/admin/phrases", "PUT /api/admin/post-kit"]);
@@ -47,11 +55,11 @@ test("Hai bên không biết ai đăng đơn của nhau; Super Admin và Quản 
   const w = await boot(t);
   assert.equal((await w.call("POST", "/admin/orders", { as: "dlQL", body: DON_DL })).status, 201);
   const mine = await w.call("POST", "/admin/eu/orders", { as: "au", body: { ...DON_AU, officer_id: w.u.au.id } }); assert.equal(mine.status, 201); const id = mine.data.order.id;
-  assert.equal(mine.data.order.status, "pending"); for (const as of ["dl", "dlQL"]) assert.equal((await w.call("POST", `/admin/eu/orders/${id}/publish`, { as })).status, 403, as);
+  assert.equal(mine.data.order.status, "pending"); for (const as of ["dl", "dlQL"]) assert.equal((await w.call("POST", `/admin/eu/orders/${id}/publish`, { as })).status, 404, `${as}: đơn của người bên kia thì như không có`);
   assert.equal((await w.call("POST", `/admin/eu/orders/${id}/publish`, { as: "au" })).status, 200, "nhân viên tự đăng đơn mình phụ trách");
   const read = async (as, urls) => JSON.stringify(await Promise.all(urls.map(u => w.call("GET", u, { as })))), both = ["/admin/meta", "/admin/audit", "/admin/leads", "/admin/leads/count", "/auth/me"];
   const dl = await read("dlQL", ["/admin/overview", "/admin/orders", "/admin/sources", ...both]), au = await read("auQL", ["/admin/eu/overview", "/admin/eu/orders", ...both]);
-  assert.match(dl, /Đơn Đài Bí Mật/); assert.doesNotMatch(dl, /(Cán Bộ|Quản Lý) Âu|Trang trại Thử A|Nông nghiệp trồng trọt|Hy Lạp/);
+  assert.match(dl, /Đơn Đài Bí Mật/); assert.doesNotMatch(dl, /(Cán Bộ|Quản Lý) Âu|Trang trại Thử A|Nông nghiệp trồng trọt|Ierapetra/);
   assert.match(au, /Quản Lý Âu/); assert.doesNotMatch(au, /Đơn Đài Bí Mật|Quản Lý Đài|Cán Bộ Đài|Xưởng Đài/);
   // Lọc bằng tham số cũng không mở được bên kia.
   assert.doesNotMatch(JSON.stringify((await w.call("GET", "/admin/audit?market=dai_loan", { as: "auQL" })).data), /Đài/);
@@ -65,7 +73,7 @@ test("Hai bên không biết ai đăng đơn của nhau; Super Admin và Quản 
   // Không giao đơn cho người của bên kia, kể cả khi người giao thấy cả hai bên.
   assert.match((await w.call("PATCH", `/admin/eu/orders/${id}`, { as: "web", body: { officer_id: w.u.dl.id } })).data.error, /không làm bên Châu Âu/);
   // Đổi bên có hiệu lực ngay ở lượt gọi kế tiếp.
-  assert.equal((await w.call("PATCH", `/admin/users/${w.u.au.id}`, { as: "sa", body: { market: "dai_loan" } })).status, 200); assert.equal((await w.call("GET", "/admin/eu/orders", { as: "au" })).status, 403);
+  assert.equal((await w.call("PATCH", `/admin/users/${w.u.au.id}`, { as: "sa", body: { market: "dai_loan" } })).status, 200); assert.deepEqual(ok(await w.call("GET", "/auth/me", { as: "au" })).user.markets, ["dai_loan"]); assert.deepEqual(ok(await w.call("GET", "/admin/eu/orders?status=all", { as: "au" })).orders.map(o => o.id), [id], "sang bên khác rồi thì ở bên cũ chỉ còn thấy đơn của mình"); for (const u of ["/admin/eu/overview", "/admin/eu/sources", "/admin/eu/fees"]) assert.equal((await w.call("GET", u, { as: "au" })).status, 403, u);
 });
 
 test("Khách chỉ thấy phần công khai; mã đơn chỉ hiện với cán bộ đúng bên", async t => {
@@ -141,7 +149,7 @@ test("Đã tuyển xong: đơn rời web khách ngay, nhân viên chỉ gỡ đ�
   const w = await boot(t), add = async (more = {}) => (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...DON_AU, publish: true, ...more } })).data.order;
   const mine = await add({ officer_id: w.u.au.id }), other = await add({ title: "Đóng gói rau", city: "Athens", employer: "Trang trại Thử B" }), third = await add({ title: "Chế biến thịt gà", country: "Ba Lan", city: "Lublin", employer: "Nhà máy Thử C", industry: "Chế biến thực phẩm", officer_id: w.u.au.id });
   const close = (id, as) => w.call("POST", `/admin/eu/orders/${id}/close`, { as }), seen = async () => (await w.call("GET", "/public/eu/orders")).data.orders.map(o => o.id).sort(), page = p => fetch(`${w.site}/hai-ben${p}`, { redirect: "manual" });
-  assert.equal((await close(other.id, "au")).status, 403, "đơn chưa giao cho mình thì không gỡ được"); assert.equal((await close(mine.id, "dlQL")).status, 403);
+  assert.equal((await close(other.id, "au")).status, 403, "đơn chưa giao cho mình thì không gỡ được"); assert.equal((await close(mine.id, "dlQL")).status, 404);
   const done = await close(mine.id, "au"); assert.equal(done.status, 200); assert.equal(done.data.order.is_filled, true); assert.equal((await close(mine.id, "auQL")).status, 409, "đánh dấu rồi thì thôi");
   assert.deepEqual(await seen(), [other.id, third.id].sort());
   const link = await page(`/chau-au/don/${mine.id}`); assert.equal(link.status, 302); assert.match(link.headers.get("location"), /\/hai-ben\/chau-au\?tuyen-xong=1$/); assert.doesNotMatch((await page("/chau-au/don/9999")).headers.get("location"), /tuyen-xong/); assert.doesNotMatch(await (await page("/chau-au")).text(), /Trang trại Thử A/);

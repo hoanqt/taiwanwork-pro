@@ -14,7 +14,7 @@ const patch = (w, key, body, as = "sa") => w.call("PATCH", `/admin/users/${w.u[k
 const log = async (w, re) => ok(await w.call("GET", "/admin/audit", { as: "sa" })).rows.filter(r => re.test(r.action));
 
 test("Năm vai trò cũ giữ đúng quyền như trước khi nâng cấp", () => {
-  const before = require("./quyen-cu.json"), added = { "lock.manage": ["super_admin"], "leads.export": ["super_admin", "manager"], "zalo.own": ["super_admin", "recruiter"], "orders.publish_own": ["recruiter"], "reports.export": ["super_admin", "manager"] };
+  const before = require("./quyen-cu.json"), added = { "lock.manage": ["super_admin"], "leads.export": ["super_admin", "manager"], "zalo.own": ["super_admin", "recruiter"], "orders.publish_own": ["recruiter"], "orders.both": ["super_admin", "manager", "recruiter", "editor"], "reports.export": ["super_admin", "manager"] };
   assert.deepEqual(Object.keys(ROLES).sort(), Object.keys(before).sort());
   for (const role of Object.keys(ROLES)) for (const who of [role, { role, duty: "", perms_json: "" }]) assert.deepEqual(permissionsOf(who).sort(), [...before[role], ...Object.keys(added).filter(p => added[p].includes(role))].sort(), role);
   for (const [k, g] of Object.entries(GRANTS)) { assert.ok(PERMISSIONS[k], k); if (g.needs) for (const role of Object.keys(ROLES_TWO)) assert.ok(!can(role, k) || can(role, g.needs), `${role}: ${k} cần ${g.needs}`); }

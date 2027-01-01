@@ -9,7 +9,7 @@
  * Câu hỏi, câu trả lời được mã hóa khi lưu. Nhật ký chỉ ghi ai hỏi, ai trả lời đơn nào, không ghi nội dung.
  */
 const { AppError } = require("./errors");
-const { can, inMarket, MARKETS } = require("./permissions");
+const { can, inMarket, serves, visits, reachOf, MARKETS } = require("./permissions");
 const { encrypt, decrypt } = require("./security");
 
 /** MAX_OPEN: một người chờ trả lời nhiều nhất chừng này câu. RECENT: câu đã xong còn hiện ở Tổng quan bao nhiêu ngày. */
@@ -31,17 +31,19 @@ class RequestService {
   }
 
   // ---------- Câu hỏi đang nằm ở ai ----------
-  _works(u, side) { return !!u && u.status === "active" && inMarket(u, side) && can(u, "orders.view"); }
+  /** Còn làm việc được với đơn của bên này, kể cả người bên kia sang đăng đơn của mình. Super Admin, quản lý nhận câu hỏi thì phải là người của đúng bên (_mine). */
+  _works(u, side) { return !!u && u.status === "active" && serves(u, side) && can(u, "orders.view"); }
   /** Người phụ trách đơn còn làm việc ở bên này. null: không có ai, câu hỏi tới Super Admin. */
   _owner(side, o) { const id = this.lock.owner(side, o), u = id ? this.users.byId(id) : null; return this._works(u, side) ? u : null; }
   /** owner: người phụ trách đơn; admin: Super Admin vì đơn chưa có người phụ trách; manager: đã được chuyển cho quản lý; self: đơn nay thuộc chính người hỏi. */
   _at(a, o) { if (a.pool) return "manager"; const u = this._owner(a.side, o); return !u ? "admin" : u.id === a.from_id ? "self" : "owner"; }
   _mine(user, a, o) {
     if (a.status !== "open" || a.from_id === user.id || a.passed_by === user.id || !this._works(user, a.side)) return false; const at = this._at(a, o);
+    if (at !== "owner" && !inMarket(user, a.side)) return false;
     return at === "owner" ? this.lock.owner(a.side, o) === user.id : at === "admin" ? boss(user) : at === "manager" && manages(user);
   }
   /** Có quản lý nào khác để chuyển câu hỏi không. Đã chuyển một lần thì quản lý phải trả lời hoặc từ chối, không chuyển vòng quanh. */
-  _canPass(user, a) { return !a.pool && this.db.all("SELECT * FROM users WHERE status='active'").some(u => u.id !== user.id && u.id !== a.from_id && manages(u) && this._works(u, a.side)); }
+  _canPass(user, a) { return !a.pool && this.db.all("SELECT * FROM users WHERE status='active'").some(u => u.id !== user.id && u.id !== a.from_id && manages(u) && inMarket(u, a.side) && this._works(u, a.side)); }
 
   // ---------- Bản cho từng người xem ----------
   _order(side, id) { return this.orders[side].byId(id); }
@@ -66,8 +68,8 @@ class RequestService {
     const waiting = this._waiting(user, side).map(({ a, o }) => this._forOwner(user, a, o)), since = this._iso(this.now() - RECENT * DAY);
     const mine = this._rows("from_id=? AND side=? AND (status='open' OR (status<>'withdrawn' AND seen_at IS NULL)) ORDER BY status='open', id DESC LIMIT 100", user.id, side).map(({ a, o }) => this._forAsker(a, o));
     const done = this._rows("side=? AND status IN ('answered','refused') AND done_at>=? AND ((from_id=? AND seen_at IS NOT NULL) OR done_by=?) ORDER BY done_at DESC LIMIT 20", side, since, user.id, user.id).map(({ a, o }) => (a.from_id === user.id ? this._forAsker(a, o) : this._forOwner(user, a, o)));
-    const over = this.users.sidesOf(user).find(s => s !== side), n = over ? this._waiting(user, over).length : 0;
-    return { on: this.lock.active, can_ask: !this.lock.all(), waiting, mine, done, other: n ? { side: over, name: MARKETS[over], n } : null };
+    const over = reachOf(user).find(s => s !== side), n = over ? this._waiting(user, over).length : 0;
+    return { on: this.lock.active || this.lock.visiting, can_ask: !this.lock.all(), waiting, mine, done, other: n ? { side: over, name: MARKETS[over], n } : null };
   }
   /** Con số nhỏ cạnh mục Tổng quan. */
   count(user, side) { return { waiting: this._waiting(user, side).length, answered: this.db.get("SELECT COUNT(*) AS n FROM order_asks WHERE from_id=? AND side=? AND status IN ('answered','refused') AND seen_at IS NULL", user.id, side).n }; }
@@ -80,13 +82,15 @@ class RequestService {
 
   // ---------- Gửi, trả lời ----------
   _need(side, id) { const o = this._order(side, id); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); return o; }
+  /** Nguồn đơn có đang bị che không: khóa đang bật, hoặc người hỏi là cán bộ bên kia sang đăng đơn (khi đó lúc nào cũng che). */
+  get _shut() { return this.lock.active || this.lock.visiting; }
   /** Chỉ hỏi khi nguồn đơn đang bị che với chính người hỏi, tức là khóa đang bật và đơn không phải của mình. */
-  _may(side, o) { return this.lock.active && !this.lock.sees(side, o) && o.status !== "archived"; }
+  _may(side, o) { return this._shut && !this.lock.sees(side, o) && o.status !== "archived"; }
   _log(user, action, side, o, after = null) { this.audit.write(user, action, this.lock._ref(side, o), null, after, side); }
 
   ask(user, side, id, { question, urgent } = {}) {
     const o = this._need(side, id);
-    if (!this.lock.active || this.lock.sees(side, o)) throw new AppError(409, "Anh/chị đang xem được nguồn của đơn này nên không cần gửi yêu cầu phối hợp.", "NOT_HIDDEN");
+    if (!this._shut || this.lock.sees(side, o)) throw new AppError(409, "Anh/chị đang xem được nguồn của đơn này nên không cần gửi yêu cầu phối hợp.", "NOT_HIDDEN");
     if (o.status === "archived") throw new AppError(409, "Đơn này đã lưu trữ, không gửi yêu cầu phối hợp được.");
     const text = this._text(question, MAX_Q, "Hãy ghi câu hỏi.");
     const id_new = this.db.tx(() => {

@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 const { AppError } = require("./errors");
 const { isUniqueError } = require("./db");
-const { ROLES, ROLES_TWO, DUTIES, DUTY_BASE, GRANTS, TWO_ONLY, ADMIN_ONLY, MARKETS, can, roleOf, ownGrants, permissionsOf, seesAll, inMarket, marketsOf } = require("./permissions");
+const { ROLES, ROLES_TWO, DUTIES, DUTY_BASE, GRANTS, TWO_ONLY, ADMIN_ONLY, MARKETS, can, roleOf, ownGrants, permissionsOf, seesAll, inMarket, marketsOf, serves, visitsOf } = require("./permissions");
 const { REGIONS } = require("./constants");
 const { hashPassword, verifyPassword, assertStrongPassword, newToken, hashToken, RateLimiter } = require("./security");
 
@@ -74,25 +74,26 @@ class UserService {
       avatar_color: COLORS[parseInt(crypto.createHash("md5").update(u.id).digest("hex").slice(0, 4), 16) % COLORS.length]
     };
   }
-  meView(u) { return { ...this.staffView(u), permissions: permissionsOf(u, !!this.two), markets: this.sidesOf(u) }; }
+  meView(u) { return { ...this.staffView(u), permissions: permissionsOf(u, !!this.two), markets: this.sidesOf(u), ...(this.two && visitsOf(u).length ? { visit: visitsOf(u), visit_permissions: permissionsOf({ ...u, visiting: true }, true) } : {}) }; }
   sidesOf(u) { return marketsOf(u).filter(m => this.markets.includes(m)); }
 
   byId(id) { return id && typeof id === "object" ? null : this.db.get("SELECT * FROM users WHERE id=?", id ?? null) || null; } // mã gửi lên sai kiểu thì coi như không có người đó
   list() { return this.db.all("SELECT * FROM users ORDER BY status, name").map(u => this.staffView(u)); }
   /** Tài khoản làm được việc của một trong các bên này. */
   listFor(markets) { return this.db.all("SELECT * FROM users ORDER BY status, name").filter(u => markets.some(m => inMarket(u, m))).map(u => this.staffView(u)); }
-  listPublic(market = "dai_loan") {
-    return this.db.all("SELECT * FROM users WHERE status='active' AND show_public=1 ORDER BY name").filter(u => inMarket(u, market)).map(u => this.publicView(u));
+  /** also: thêm những người này nếu họ phụ trách được đơn ở đó, dùng cho cán bộ bên kia đang có đơn đăng ở bên này. */
+  listPublic(market = "dai_loan", also = () => false) {
+    return this.db.all("SELECT * FROM users WHERE status='active' AND show_public=1 ORDER BY name").filter(u => inMarket(u, market) || (this.two && serves(u, market) && also(u.id))).map(u => this.publicView(u));
   }
   /** Người phụ trách đơn, kể cả khi không nằm trong danh sách cán bộ trên web. Không kèm số điện thoại: khách bấm Liên hệ mới lấy số qua /public/contact. */
   officersForOrders(market = "dai_loan") {
-    return new Map(this.db.all("SELECT * FROM users WHERE status='active'").filter(u => inMarket(u, market)).map(u => [u.id, this.publicView(u)]));
+    return new Map(this.db.all("SELECT * FROM users WHERE status='active'").filter(u => (this.two ? serves : inMarket)(u, market)).map(u => [u.id, this.publicView(u)]));
   }
-  /** Người được giao đơn, nhóm hay khách của bên nào thì phải làm ở bên đó. */
-  assertOfficer(id, market) {
+  /** Người được giao đơn, nhóm hay khách của bên nào thì phải làm ở bên đó. visit: mã những người bên kia vẫn nhận ở đây, tức chính người đang làm và người đang phụ trách sẵn; không ai giao việc mới cho người của bên kia. */
+  assertOfficer(id, market, { visit = [] } = {}) {
     const u = id ? this.byId(id) : null; if (!id) return null;
     if (!u || u.status !== "active") throw new AppError(400, "Cán bộ phụ trách không tồn tại hoặc đang bị khóa.");
-    if (!inMarket(u, market)) throw new AppError(400, `Cán bộ này không làm bên ${MARKETS[market]}.`);
+    if (!(this.two && visit.includes(u.id) ? serves : inMarket)(u, market)) throw new AppError(400, `Cán bộ này không làm bên ${MARKETS[market]}.`);
     return u;
   }
   hasAnyAdmin() { return !!this.db.get("SELECT 1 AS x FROM users WHERE role='super_admin' LIMIT 1"); }

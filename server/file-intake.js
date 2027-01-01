@@ -43,15 +43,15 @@ class FileIntake {
   /** Người nạp tự nhận đơn, trừ khi chọn người khác lúc nạp. */
   _officer(actor) { return actor && can(actor, "leads.own") && this.users.officersForOrders(this.side).has(actor.id) ? actor.id : null; }
   /** Nguồn và cán bộ chọn ngay lúc nạp, áp cho mọi đơn ra từ lần nạp đó. officer_id: "" là không giao cho ai. */
-  meta(m = {}) {
+  meta(m = {}, actor = null) {
     const out = { source_name: line(m.source_name, 160), source_officer: line(m.source_officer, 120) };
-    if (typeof m.officer_id === "string") { this.users.assertOfficer(m.officer_id, this.side); out.officer_id = m.officer_id; } return out;
+    if (typeof m.officer_id === "string") { this.users.assertOfficer(m.officer_id, this.side, { visit: [actor && actor.id] }); out.officer_id = m.officer_id; } return out;
   }
   _from(actor, m, extra) { return { ...extra, source_name: m.source_name || "", source_officer: m.source_officer || "", officer_id: m.officer_id === undefined ? this._officer(actor) : m.officer_id || null }; }
 
   paste(actor, text, meta) {
     if (typeof text !== "string" || text.trim().length < 20) throw new AppError(400, "Hãy dán nội dung tin tuyển dụng."); if (text.length > 100000) throw new AppError(400, "Nội dung quá dài. Hãy chia ra vài lần.");
-    const r = this.read(actor, text, this._from(actor, this.meta(meta), { source: "paste" })); if (r.status === "none") throw new AppError(422, r.note === PAPER ? "Đây là giấy tờ cá nhân, không phải thông báo tuyển dụng." : r.note, "NO_ORDER");
+    const r = this.read(actor, text, this._from(actor, this.meta(meta, actor), { source: "paste" })); if (r.status === "none") throw new AppError(422, r.note === PAPER ? "Đây là giấy tờ cá nhân, không phải thông báo tuyển dụng." : r.note, r.code || "NO_ORDER");
     return { note: r.note || "", items: r.items.map(i => ({ ...i, order: this._brief(i.order_id) })) };
   }
   _brief(id) { const o = this.orders.byId(id); return o ? this.orders.staffView(o) : null; }
@@ -117,7 +117,7 @@ class FileIntake {
   upload(actor, buf, name, { hold = false, ...meta } = {}) {
     if (!Buffer.isBuffer(buf) || !buf.length) throw new AppError(400, "Tệp trống."); if (buf.length > MAX_BYTES) throw new AppError(413, `Tệp quá lớn, tối đa ${MAX_BYTES / 1e6} MB.`);
     if (this.db.get(`SELECT COUNT(*) AS n FROM ${this.T.files} WHERE status='waiting' AND source='upload'`).n >= MAX_WAITING) throw new AppError(429, "Đang có nhiều tệp chờ đọc. Chờ đọc bớt rồi gửi tiếp.");
-    const clean = cleanName(name), sha = shaOf(buf), chosen = this.meta(meta);
+    const clean = cleanName(name), sha = shaOf(buf), chosen = this.meta(meta, actor);
     const old = this.db.get(`SELECT f.* FROM ${this.T.files} f WHERE sha=? AND made='' AND status IN ('waiting','reading','done') ORDER BY id DESC LIMIT 1`, sha);
     if (old && (old.status !== "done" || this.db.get(`SELECT 1 AS x FROM ${this.T.links} l JOIN ${this.T.orders} o ON o.id=l.order_id WHERE l.file_id=? AND o.status<>'archived'`, old.id))) return this.lock.seesFile(this.side, old) ? { file: this.fileView(old), again: true } : { file: null, again: true, message: "Có khả năng trùng: tệp này đã có trên web, thuộc cán bộ khác. Nhờ Super Admin xem giúp nếu cần." };
     const f = this._store(buf, { name: clean, source: "upload", user_id: actor.id, created_by: actor.name, meta_json: JSON.stringify(chosen) }); if (!hold) this.start([f.id]); return { file: this.fileView(this._file(f.id)), again: false };
@@ -134,7 +134,7 @@ class FileIntake {
   }
   async _readUpload(ids) {
     const files = ids.map(id => this._file(id)), first = files[0], who = this.users.byId(first.user_id), actor = who && { ...who, market: this.side };
-    let m = {}; try { m = this.meta(JSON.parse(first.meta_json || "{}")); } catch { /* cán bộ được chọn vừa bị khóa thì để người nạp nhận */ }
+    let m = {}; try { m = this.meta(JSON.parse(first.meta_json || "{}"), who); } catch { /* cán bộ được chọn vừa bị khóa thì để người nạp nhận */ }
     await this._files(actor, files, this._from(actor, m, { source: "file", by: first.created_by }), "");
   }
   /** Đọc một hay nhiều tệp là các trang của cùng một thông báo, rồi tạo đơn. caption: chữ đi kèm ảnh trong tin Zalo, dùng khi ảnh không có đơn. */

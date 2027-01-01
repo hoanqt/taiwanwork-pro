@@ -9,6 +9,8 @@ const { OrderService } = require("./orders");
 const { GroupService } = require("./groups");
 const { ZaloService } = require("./zalo/service");
 const { NickOwners } = require("./zalo/owners");
+const { BothSides } = require("./both-sides");
+const { SideMove } = require("./side-move");
 const { AutoPull } = require("./zalo/auto");
 const { ScanService } = require("./scanner");
 const { BackupService } = require("./backup");
@@ -115,6 +117,8 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const euIntake = new EuIntake({ db, audit, settings, users, orders: euOrders, groups: euGroups, zalo, reader, dir: path.join(config.dataDir, "tep-chau-au"), log });
   if (two) scanner.tell = euIntake.tell = (...a) => push.tell(...a); // có đơn giống đơn đang đăng: báo người phụ trách nhóm vào chọn
   const clashes = two ? new Clashes({ db, audit, lock, history, services: { dai_loan: orders, chau_au: euOrders } }) : null; if (clashes) { clashes.join("dai_loan", intake); clashes.join("chau_au", euIntake); } // căn cứ từng ô, chỗ lệch giữa chữ và ảnh
+  const bothSides = two ? new BothSides({ lock, orders: { dai_loan: orders, chau_au: euOrders }, files: { dai_loan: intake, chau_au: euIntake }, twinItems: { dai_loan: () => scanner.waitingTwins() } }) : null; // cán bộ bên này sang bên kia đăng đơn của mình
+  const sideMove = two ? new SideMove({ db, audit, users, lock, orders, euOrders, intake, euIntake, log }) : null; // chuyển đơn nước khác từ tab Đài Loan sang bên Châu Âu
   const posts = two ? new PostService({ audit, settings, lock, clashes, services: { dai_loan: orders, chau_au: euOrders } }) : null; // bài đăng, ảnh giới thiệu đơn, kho mẫu: chỉ có ở web hai tab
   const prints = two ? new PicPrints({ db, sides: { dai_loan: intake, chau_au: euIntake }, log }) : null; // nhận ra ảnh đơn đã có mà không cần đọc chữ, chỉ có ở web hai tab
   const finder = two ? new Finder({ prints, reader, lock, users, audit, sides: { dai_loan: { orders, files: intake }, chau_au: { orders: euOrders, files: euIntake } }, euOn: () => settings.get("eu_enabled") !== false, textOf: ids => textPics.textOf(ids), log }) : null; // tìm đơn bằng chữ, ảnh, tệp dán vào, chỉ có ở web hai tab
@@ -146,7 +150,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
     minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { if (orders.onNew) safe("chụp tin chữ", () => textPics.sweep()); if (prints.ready) safe("vân tay ảnh", () => prints.sweep()); safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); safe("nhắc việc", () => { leads.remind(); tickets.remind(); care.remind(); workers.remind(); }); } }
   };
   return {
-    config, db, audit, settings, users, signIn, passkeys, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, advise, prints, textPics, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, numbers, sourceAsks, searchAll, visits, posts, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
+    config, db, audit, settings, users, signIn, passkeys, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, advise, prints, textPics, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, numbers, sourceAsks, searchAll, visits, posts, bothSides, sideMove, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
     /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
     link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },

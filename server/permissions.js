@@ -40,6 +40,12 @@ const PERMISSIONS = {
   /** Đánh dấu "Đã tuyển xong" để gỡ đơn khỏi web khách, chỉ có ở bên Châu Âu. Nhân viên tuyển dụng chỉ làm được với đơn mình phụ trách, xem canFill ở server/europe/orders.js. */
   "orders.fill": ["super_admin", "manager", "recruiter", "editor"],
   "orders.archive": ["super_admin", "manager"],
+  /**
+   * Cán bộ bên nào cũng đăng nhập một lần là đăng được đơn ở cả hai bên (chủ dự án yêu cầu 19:36 và 19:57 ngày 01/01/2027, chỉ web hai tab). Sang bên kia thì chỉ với đơn mình phụ trách:
+   * không thấy đơn, nguồn đơn, khách, nhóm Zalo, quy trình phí của người khác ở bên đó; muốn xử lý đơn của người khác thì gửi yêu cầu phối hợp.
+   * Ai tự nối nick Zalo được thì thêm nhóm của mình ở cả hai bên (yêu cầu 19:58 cùng ngày). Xem visits và VISITING ở dưới, đường dẫn được vào ở both-sides.js.
+   */
+  "orders.both": ["super_admin", "manager", "recruiter", "editor"],
   /** Sửa đơn đang đăng mà mình phụ trách. Đổi người phụ trách, đăng, lưu trữ vẫn là việc của quản lý và biên tập. */
   "orders.edit_own": ["recruiter"],
   /** leads.own: thấy và chăm sóc khách của mình. leads.all: thấy mọi khách, chia khách, xóa theo yêu cầu. leads.export: tải danh sách khách ra Excel. */
@@ -58,7 +64,7 @@ const PERMISSIONS = {
 };
 
 /** Quyền mà các vai trò này chỉ có sẵn ở web hai tab. Ở web chính coi như không có, nên mọi chỗ hỏi quyền thay cho người dùng phải đi qua canIn. */
-const TWO_ONLY = { "zalo.own": ["recruiter"], "orders.publish_own": ["recruiter"] };
+const TWO_ONLY = { "zalo.own": ["recruiter"], "orders.publish_own": ["recruiter"], "orders.both": ["super_admin", "manager", "recruiter", "editor"] };
 
 /** Hai bên làm việc riêng: cán bộ bên nào chỉ thấy đơn, khách, nhật ký và tên cán bộ của bên đó. Vai trò nói được làm gì, bên (users.market) nói được thấy bên nào. */
 const MARKETS = { dai_loan: "Đài Loan", chau_au: "Châu Âu" };
@@ -66,6 +72,18 @@ const MARKETS = { dai_loan: "Đài Loan", chau_au: "Châu Âu" };
 const seesAll = u => !!u && (u.role === "super_admin" || u.market === "all");
 const inMarket = (u, market) => !!u && !!MARKETS[market] && (seesAll(u) || u.market === market);
 const marketsOf = u => Object.keys(MARKETS).filter(m => inMarket(u, m));
+/** Cán bộ bên này sang bên kia làm đơn của mình. Không phải người của bên đó, nên mọi chỗ hỏi inMarket vẫn trả lời không. */
+const visits = (u, market) => !!u && !!MARKETS[market] && !!MARKETS[u.market] && !inMarket(u, market) && can(u, "orders.both");
+/** Phụ trách được đơn, khách của bên này: người của bên đó, hoặc người sang đăng đơn của mình. */
+const serves = (u, market) => inMarket(u, market) || visits(u, market), visitsOf = u => Object.keys(MARKETS).filter(m => visits(u, m));
+/** Những bên có thể có khách, phiếu, việc của người này. Đang xem bên mình thì kèm cả bên kia, vì ở đó chỉ có việc của chính họ. Nơi gọi phải tự lọc phần bên kia theo người phụ trách. */
+const reachOf = (u, side = "") => [...marketsOf(u).filter(m => !side || m === side), ...visitsOf(u)];
+/** Khi đang làm ở tab bên kia (who.visiting, do route() ở app.js đặt) thì chỉ còn các việc này, và chỉ với đơn của mình. Quyền bên trái có khi người đó có một trong các quyền bên phải. */
+const VISITING = {
+  "orders.both": ["orders.both"], "orders.view": ["orders.view"], "orders.create": ["orders.create"], "orders.edit_unpublished": ["orders.edit_unpublished"], "orders.edit_own": ["orders.edit_own", "orders.edit_published"],
+  "orders.publish_own": ["orders.publish_own", "orders.publish"], "orders.fill": ["orders.fill"], "orders.archive": ["orders.archive"], "leads.own": ["leads.own"],
+  "scan.view": ["scan.view"], "scan.run": ["scan.run"], "zalo.own": ["zalo.own"]
+};
 
 /**
  * Quyền Super Admin bật tắt được cho từng người ở web hai tab. needs: phải có quyền đó trước. see: quyền xem, còn lại là việc làm được. only: chỉ có ở một bên.
@@ -79,6 +97,7 @@ const GRANTS = {
   "orders.edit_published": { group: "Đơn hàng", label: "Sửa đơn của mọi cán bộ", note: "kể cả đơn đang đăng", needs: "orders.edit_unpublished" },
   "orders.publish": { group: "Đơn hàng", label: "Duyệt và đăng đơn", note: "muốn đăng đơn của người khác thì bật thêm Sửa đơn của mọi cán bộ", needs: "orders.edit_unpublished" },
   "orders.publish_own": { group: "Đơn hàng", label: "Tự đăng đơn mình phụ trách", note: "không cần ai duyệt, khi đơn đủ các trường bắt buộc trong Cài đặt; đơn từ nhóm Zalo của người này cũng tự lên web", needs: "orders.edit_unpublished" },
+  "orders.both": { group: "Đơn hàng", label: "Đăng đơn ở cả hai bên Đài Loan, Châu Âu", note: "sang bên kia chỉ thấy và làm đơn, nhóm Zalo của chính mình; không thấy đơn, nguồn đơn, khách của bên đó", needs: "orders.create" },
   "orders.fill": { group: "Đơn hàng", label: "Đánh dấu Đã tuyển xong", note: "đơn mình phụ trách", needs: "orders.view", only: "chau_au" },
   "orders.archive": { group: "Đơn hàng", label: "Lưu trữ và khôi phục đơn", note: "đơn của người khác thì bật thêm Sửa đơn của mọi cán bộ", needs: "orders.view" },
   "scan.view": { group: "Nhóm Zalo", label: "Xem nhóm Zalo và kết quả lấy đơn", see: true },
@@ -110,6 +129,7 @@ function ownGrants(u) {
 function can(who, permission) {
   const allowed = PERMISSIONS[permission]; if (!who || !Array.isArray(allowed)) return false;
   if (typeof who === "string") return allowed.includes(who);
+  if (who.visiting) { const { visiting, ...home } = who; return (VISITING[permission] || []).some(p => can(home, p)); }
   const own = GRANTS[permission] ? ownGrants(who)[permission] : undefined; if (own !== undefined) return own;
   // Người đã bị tắt riêng quyền nền thì quyền mới thêm cho vai trò không tự bật lại cho họ.
   return allowed.includes(roleOf(who)) && (!TWO_ONLY[permission] || roleOf(who) === "super_admin" || can(who, GRANTS[permission].needs));
@@ -121,4 +141,4 @@ function permissionsOf(who, two = true) {
   return Object.keys(PERMISSIONS).filter(p => canIn(two, who, p));
 }
 
-module.exports = { ROLES, ROLES_TWO, DUTIES, DUTY_BASE, PERMISSIONS, GRANTS, TWO_ONLY, ADMIN_ONLY, MARKETS, can, canIn, roleOf, ownGrants, permissionsOf, seesAll, inMarket, marketsOf };
+module.exports = { ROLES, ROLES_TWO, DUTIES, DUTY_BASE, PERMISSIONS, GRANTS, TWO_ONLY, ADMIN_ONLY, MARKETS, can, canIn, roleOf, ownGrants, permissionsOf, seesAll, inMarket, marketsOf, visits, serves, visitsOf, reachOf };

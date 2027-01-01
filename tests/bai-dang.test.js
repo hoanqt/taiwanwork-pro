@@ -49,7 +49,7 @@ test("Bật khóa nguồn đơn: bài của đơn người khác không lộ ngu
       assert.equal(r.me.name, w.u[x.as("B")].name); if (k === "A") assert.ok(r.notes.some(n => n.includes("phụ trách")), "không nhắc đơn của người khác");
     }
   }
-  assert.equal((await w.call("GET", `/admin/eu/orders/${w.x.chau_au.hand.A}/posts`, { as: "dai_loan_A" })).status, 403);
+  assert.equal((await w.call("GET", `/admin/eu/orders/${w.x.chau_au.hand.A}/posts`, { as: "dai_loan_A" })).status, 404);
 });
 
 test("Kho mẫu: thêm, sửa, tắt; câu hứa chắc, hoa hồng, số viết sẵn và chữ thay lạ bị từ chối", async t => {

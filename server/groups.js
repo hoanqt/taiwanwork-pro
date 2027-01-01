@@ -2,7 +2,7 @@ const { AppError } = require("./errors");
 const { SUPPLIERS } = require("./constants");
 const { normalizeVi } = require("./parser");
 const { NO_LOCK } = require("./source-lock");
-const { can, inMarket } = require("./permissions");
+const { can, inMarket, serves } = require("./permissions");
 
 /** Mỗi bên giữ nhóm, tin và đơn ở bảng riêng. Tên bảng chỉ lấy từ đây, không bao giờ từ bên ngoài. */
 const TABLES = {
@@ -26,7 +26,7 @@ class GroupService {
    */
   autoPost(g) {
     if (!this.owners || !g || !g.officer_id || this.orders.settings.get("staff_auto_publish") !== true) return false;
-    const u = this.users.byId(g.officer_id); return !!u && u.status === "active" && inMarket(u, this.side) && can(u, "orders.publish_own");
+    const u = this.users.byId(g.officer_id); return !!u && u.status === "active" && serves(u, this.side) && can(u, "orders.publish_own");
   }
 
   isActive(id) { return !!this.db.get(`SELECT 1 AS x FROM ${this.T.groups} WHERE id=? AND status='active'`, String(id)); }
@@ -126,15 +126,16 @@ class GroupService {
 
   _log(actor, action, name, before = null, after = null) { this.audit.write(actor, action, name, before, after, this.side); }
 
-  _officer(id) {
+  /** Cán bộ bên kia đang phụ trách nhóm của mình ở bên này thì vẫn giữ được, xem both-sides.js. */
+  _officer(id, ...visit) {
     if (!id) return null;
-    this.users.assertOfficer(id, this.side);
+    this.users.assertOfficer(id, this.side, { visit });
     return id;
   }
 
   /** Nhóm mà các nick đang nối tham gia, kèm nick nào ở trong đó. Nhóm của bên kia không hiện ra, vì hai bên không xem việc của nhau. */
   async available({ refresh = false, user = null } = {}) {
-    if (this._selfOnly(user)) { const nicks = this._nicksOf(user), all = this._merge(await this.zalo.joinedGroups({ refresh, only: nicks })).filter(m => !m.taken); return all.map(m => { const why = this._claim(user, m); return { id: m.id, name: m.name, member_count: m.member_count, added: !!why, why, nicks: [] }; }).sort((a, b) => a.name.localeCompare(b.name, "vi")); }
+    if (this._selfOnly(user)) { const nicks = this._nicksOf(user), all = this._merge(await this.zalo.joinedGroups({ refresh, only: nicks })).filter(m => !m.taken || this._mineThere(user, m)); return all.map(m => { const why = m.taken ? "side" : this._claim(user, m); return { id: m.id, name: m.name, member_count: m.member_count, added: !!why, why, nicks: [] }; }).sort((a, b) => a.name.localeCompare(b.name, "vi")); }
     this.lock.needAll("Xem danh sách nhóm của các nick Zalo cần quyền Xem nguồn. Nhờ Super Admin.", this.side);
     return this._merge(await this.zalo.joinedGroups({ refresh })).filter(m => !m.taken).map(m => ({ id: m.id, name: m.name, member_count: m.member_count, added: !!m.own, nicks: [...new Set(m.via.map(v => v.name))] })).sort((a, b) => a.name.localeCompare(b.name, "vi"));
   }
@@ -144,7 +145,7 @@ class GroupService {
     if (this._selfOnly(actor)) return this._addOwn(actor, ids);
     this.lock.needAll("Thêm nhóm Zalo cần quyền Xem nguồn. Nhờ Super Admin.", this.side);
     if (!Array.isArray(ids) || !ids.length) throw new AppError(400, "Hãy chọn ít nhất một nhóm.");
-    const officer = this._officer(officerId), all = this._merge(await this.zalo.joinedGroups());
+    const officer = this._officer(officerId, actor.id), all = this._merge(await this.zalo.joinedGroups());
     const picked = [...new Set([...new Set(ids.map(String))].map(id => { const m = all.find(x => x.via.some(v => v.id === id)); if (!m) throw new AppError(400, "Có nhóm không nằm trong các nick Zalo đang nối. Hãy tải lại danh sách nhóm."); if (m.taken) throw new AppError(409, `Nhóm ${m.name} đang do bên khác dùng nên không thêm được. Nhờ Super Admin xem lại.`, "OTHER_SIDE"); return m; }))];
     const now = new Date().toISOString(), lost = this.zalo.lostGroups(this.side);
     return this.db.tx(() => {
@@ -166,14 +167,16 @@ class GroupService {
   _nicksOf(user) { const l = this.owners.of(user.id); if (!l.length) throw new AppError(409, "Anh/chị chưa nối nick Zalo nào. Nối nick ở khung Tài khoản Zalo rồi mới thêm nhóm.", "NO_OWN_NICK"); return l; }
   /**
    * Vì sao người này không thêm được nhóm: "mine" đã thêm rồi; "other" cán bộ khác thêm trước, người đó phụ trách; "ask" nhóm từng có trong web hay trùng tên
-   * một nhóm đang có, phải để Super Admin giao, nếu không thì thêm nhóm lại thành cách tự nhận đơn cũ của người khác. Chuỗi rỗng là thêm được.
+   * (side: chính mình đã thêm ở bên kia) một nhóm đang có, phải để Super Admin giao, nếu không thì thêm nhóm lại thành cách tự nhận đơn cũ của người khác. Chuỗi rỗng là thêm được.
    */
   _claim(user, m) {
     const g = m.own || this.byId(m.id) || this._byGlobal(m); if (g) return g.officer_id === user.id ? (g.status === "removed" ? "" : "mine") : g.officer_id && g.status !== "removed" ? "other" : "ask";
     const k = nameKey(m.name); return this.kept().some(x => nameKey(x.name) === k) ? "ask" : "";
   }
+  /** Nhóm này chính người đó đã thêm ở bên kia. Một nhóm chỉ thuộc một bên, nên nói rõ để họ khỏi tìm. Nhóm của người khác thì không nói gì. */
+  _mineThere(user, m) { const g = this.other && m.via.map(v => this.other._own({ id: v.id, global_id: m.global_id }, v.nick)).find(Boolean); return !!g && g.officer_id === user.id; }
   async _addOwn(actor, ids) {
-    if (!Array.isArray(ids) || !ids.length) throw new AppError(400, "Hãy chọn ít nhất một nhóm."); this._officer(actor.id);
+    if (!Array.isArray(ids) || !ids.length) throw new AppError(400, "Hãy chọn ít nhất một nhóm."); this._officer(actor.id, actor.id);
     const all = this._merge(await this.zalo.joinedGroups({ only: this._nicksOf(actor) })), picked = [...new Set([...new Set(ids.map(String))].map(id => { const m = all.find(x => x.via.some(v => v.id === id)); if (!m || m.taken) throw new AppError(400, "Có nhóm mà nick của anh/chị không ở trong, hoặc không thêm được. Hãy tải lại danh sách nhóm."); return m; }))];
     return this.db.tx(() => {
       let added = 0; const now = new Date().toISOString();
@@ -208,7 +211,7 @@ class GroupService {
       const g = this.byId(id);
       if (!g || g.status === "removed") throw new AppError(404, "Không tìm thấy nhóm."); this.lock.needGroup(this.side, g);
       const next = {};
-      if (officer_id !== undefined) next.officer_id = this._officer(officer_id);
+      if (officer_id !== undefined) next.officer_id = this._officer(officer_id, actor.id, g.officer_id);
       if (status !== undefined) { if (!["active", "paused"].includes(status)) throw new AppError(400, "Trạng thái nhóm không hợp lệ."); next.status = status; }
       if (supplier !== undefined) { if (supplier !== "" && !SUPPLIERS.includes(supplier)) throw new AppError(400, "Lựa chọn đơn vị tuyển không hợp lệ."); next.supplier = supplier; }
       this.db.update(this.T.groups, { ...next, updated_at: new Date().toISOString() }, "id=?", id);

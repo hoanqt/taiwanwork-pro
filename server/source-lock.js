@@ -8,7 +8,7 @@
  */
 const { AsyncLocalStorage } = require("async_hooks");
 const { AppError } = require("./errors");
-const { can } = require("./permissions");
+const { can, visits } = require("./permissions");
 const { dropTradeFee, isTradeFee } = require("./parser");
 
 /** Tên bảng chỉ lấy từ đây, không bao giờ từ bên ngoài. */
@@ -38,9 +38,11 @@ class SourceLock {
   get active() { return this.on && this.settings.get("source_lock") === true; }
 
   /** Người này có được xem nguồn của mọi đơn không, chưa tính tới công tắc. */
-  full(u) { return !!u && (u.role === "super_admin" || !!u.see_sources); }
+  full(u) { return !!u && !u.visiting && (u.role === "super_admin" || !!u.see_sources); }
   /** Người đang xem thấy hết: khóa đang tắt, việc chạy nền, hoặc được cấp quyền. Tính một lần cho mỗi yêu cầu, yêu cầu sau tính lại nên thu quyền là mất ngay. */
-  all() { const c = this._ctx; if (!c) return true; if (c.open === null) c.open = !this.active || this.full(c.user); return c.open; }
+  all() { const c = this._ctx; if (!c) return true; if (c.open === null) c.open = !this.visiting && (!this.active || this.full(c.user)); return c.open; }
+  /** Người đang xem là cán bộ bên kia sang đăng đơn của mình: dù khóa tắt hay bật cũng chỉ thấy đơn mình phụ trách. */
+  get visiting() { const c = this._ctx; return !!c && !!c.user && c.user.visiting === true; }
 
   /**
    * Đơn thuộc về ai, bằng mã tài khoản: người phụ trách đơn, rồi người phụ trách nhóm Zalo, rồi người nhập tay hay tải tệp.
@@ -59,6 +61,14 @@ class SourceLock {
   /** Người đang xem có phải tài khoản này không. */
   is(id) { const c = this._ctx; return !!c && !!c.user && !!id && c.user.id === id; }
   owns(user, side, o) { return !!user && this.owner(side, o) === user.id; }
+  /**
+   * Người này (mã tài khoản) là cán bộ bên kia sang đăng đơn, còn đơn o là của người khác. Khi đó tin trùng hẳn không được trả lời bằng chính đơn o, vì người này không mở được đơn đó:
+   * "twin" là đơn o đang đăng hay chờ duyệt, tin thành đơn mới để so và chọn liên hệ hay đăng; "apart" là đơn o đã nghỉ, tin thành đơn mới và không nói gì về đơn o. Chuỗi rỗng: như thường.
+   */
+  far(side, id, o) {
+    if (!this.on || !id || !o || this.owner(side, o) === id) return ""; const u = this.db.get("SELECT * FROM users WHERE id=?", id);
+    return !visits(u, side) ? "" : ["published", "pending"].includes(o.status) ? "twin" : "apart";
+  }
   sees(side, o) { return this.all() || this.owns(this._ctx.user, side, o); }
   seesGroup(g) { return this.all() || (!!g && !!g.officer_id && !!this._ctx.user && g.officer_id === this._ctx.user.id); }
   /** Tệp thuộc các đơn đọc ra từ nó. Chưa ra đơn nào thì thuộc người tải lên, hay người phụ trách nhóm. Dòng "duplicate" chỉ ghi tệp giống đơn nào, không tính. */
@@ -72,7 +82,7 @@ class SourceLock {
   seesFile(side, f) { return this.all() || this.ownsFile(this._ctx.user, side, f); }
 
   /** Đơn đã có người khác phụ trách mà người này không có quyền sửa đơn của người khác. */
-  foreign(user, side, o) { return this.on && !!user && !can(user, "orders.edit_published") && !!this.owner(side, o) && !this.owns(user, side, o); }
+  foreign(user, side, o) { return this.on && !!user && user.visiting ? !this.owns(user, side, o) : this.on && !!user && !can(user, "orders.edit_published") && !!this.owner(side, o) && !this.owns(user, side, o); }
 
   /**
    * Nhân viên tuyển dụng tự đăng đơn mình phụ trách, không cần ai duyệt (chủ dự án yêu cầu 16:36 ngày 01/01/2027). Chỉ web hai tab.

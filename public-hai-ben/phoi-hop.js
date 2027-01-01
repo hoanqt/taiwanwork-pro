@@ -4,7 +4,7 @@
  * Ai được hỏi, câu hỏi tới ai, có nói tên người phụ trách hay không đều do máy chủ quyết định; ở đây chỉ bày ra.
  */
 window.TWPhoiHop = T => {
-  const { esc, nf, when, api, toast, dialog, confirmBox, badge, act } = T, at = (side = T.side()) => (side === "chau_au" ? "/admin/eu" : "/admin"), NOBODY = "Chưa giao cho ai";
+  const { esc, nf, when, api, toast, dialog, confirmBox, badge, act } = T, at = (side = T.side()) => (side === "chau_au" ? "/admin/eu" : "/admin"), NOBODY = "Chưa giao cho ai", where = () => (T.visiting() ? "đầu trang Đơn hàng" : "trang Hôm nay");
   Object.assign(T.NAMES, { muc_do: "Mức độ" });
 
   // ---------- Một câu hỏi ----------
@@ -28,7 +28,7 @@ window.TWPhoiHop = T => {
     if (sent) { const d = dialog({ title: `Đã hỏi về đơn ${o.code}`, body: ul([sent]), foot: '<button type="button" class="btn btn-outline" data-close>Đóng</button>' }); act(d.querySelector(".dlg-b"), acts(() => cur, async () => { d.close(); done(await api("GET", url)); })); return; }
     if (!cur.can_ask) throw new Error("Anh/chị đang xem được nguồn của đơn này nên không cần gửi yêu cầu phối hợp.");
     dialog({ title: `Yêu cầu phối hợp về đơn ${o.code}`, body: `<p style="margin:0 0 12px;">${o.source_hidden === NOBODY ? "Đơn chưa có người phụ trách nên câu hỏi tới Super Admin." : "Web tự chuyển câu hỏi tới người phụ trách đơn."} Người nhận thấy tên anh/chị.</p>${area("Câu hỏi", "Ví dụ: Đơn này còn nhận người không? Tôi có 2 lao động phù hợp.", 1000, '<label class="check"><input type="checkbox" name="urgent"> <span>Cần trả lời gấp</span></label><p class="muted" style="margin:8px 0 0;">Không ghi tên, số điện thoại của khách.</p>')}`, foot: foot("Gửi câu hỏi"),
-      onSubmit: async f => { const r = await api("POST", url, { question: f.elements.text.value, urgent: f.elements.urgent.checked }); toast("Đã gửi. Câu trả lời hiện ở Tổng quan, mục Tôi đã hỏi."); look(); done(r); } }).querySelector("textarea").value = preset;
+      onSubmit: async f => { const r = await api("POST", url, { question: f.elements.text.value, urgent: f.elements.urgent.checked }); toast(`Đã gửi. Câu trả lời hiện ở ${where()}, mục Tôi đã hỏi.`); look(); done(r); } }).querySelector("textarea").value = preset;
   }
   /** Các nút trên từng câu hỏi. get(): dữ liệu đang hiện; after(): tải lại chỗ đang xem. */
   function acts(get, after) {
@@ -85,10 +85,10 @@ window.TWPhoiHop = T => {
   // ---------- Báo có câu hỏi mới khi đang mở trang quản trị ----------
   let timer = null, seen = null, look = async () => {};
   function watch() {
-    clearInterval(timer); seen = null; const side = T.side(), id = side === "chau_au" ? "euoverview" : "overview"; look = async () => {}; if (!T.may("orders.view")) return;
+    clearInterval(timer); seen = null; const side = T.side(), id = side === "chau_au" ? "euoverview" : "overview", at0 = where(); look = async () => {}; if (!T.may("orders.view")) return;
     look = async () => {
       if (!T.me() || document.hidden) return; const c = await api("GET", `${at(side)}/asks/count`).catch(() => null); if (!c || !T.me() || T.side() !== side) return; badge(id, c.waiting + c.answered);
-      if (seen && c.waiting > seen.waiting) toast("Có câu hỏi mới chờ anh/chị trả lời. Mở Tổng quan."); else if (seen && c.answered > seen.answered) toast("Câu hỏi của anh/chị đã có trả lời. Mở Tổng quan."); seen = c;
+      if (seen && c.waiting > seen.waiting) toast(`Có câu hỏi mới chờ anh/chị trả lời. Xem ở ${at0}.`); else if (seen && c.answered > seen.answered) toast(`Câu hỏi của anh/chị đã có trả lời. Xem ở ${at0}.`); seen = c;
     };
     look(); timer = setInterval(() => look(), 60e3);
   }

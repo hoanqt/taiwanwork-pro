@@ -90,6 +90,8 @@
           <input id="f-q" type="search" enterkeyhint="search" autocomplete="off" aria-label="Tìm việc hoặc nơi làm" placeholder="Ví dụ: nam 28 tuổi, điện tử" />
           <button type="button" id="q-xoa" class="hidden" onclick="clearSearch()" aria-label="Xóa chữ đang tìm"><svg class="ic" width="18" height="18" aria-hidden="true"><use href="#i-x"/></svg></button>
           <button type="button" id="q-anh" onclick="openPaste()" aria-label="Dán tin hoặc ảnh đơn để tìm" title="Dán tin hoặc ảnh đơn để tìm"><svg class="ic" width="23" height="23" aria-hidden="true"><use href="#i-anh"/></svg></button>
+          <!-- Đang tìm bằng ảnh, tin: vẽ ở drawBar() trong dan-don.js -->
+          <button type="button" id="q-tien" onclick="openPaste()"></button><button type="button" id="q-thoi" onclick="stopPaste()" aria-label="Dừng tìm bằng ảnh, tin"><svg class="ic" width="20" height="20" aria-hidden="true"><use href="#i-x"/></svg></button>
         </form>
         <button type="button" class="nut-loc" onclick="openFilters()" aria-label="Lọc thêm" aria-haspopup="dialog"><svg class="ic" width="22" height="22" aria-hidden="true"><use href="#i-loc"/></svg><span id="loc-dem" class="dem hidden"></span></button>
       </div>

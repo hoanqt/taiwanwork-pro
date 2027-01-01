@@ -60,7 +60,7 @@ window.TWQuanLyAu = T => {
     /** Cùng loại việc, khác chủ: giữ ô chung, bỏ những ô riêng của từng chủ. */
     keep: ["title", "country", "city", "industry", "total_slots", "salary_min", "salary_max", "currency", "salary_note", "hours_text", "overtime_text", "gender", "age_min", "age_max", "height_male", "height_female", "weight_male", "weight_female", "experience_required", "couple_friendly", "language_text", "requirements", "health_text", "housing_text", "meal_text", "flight_text", "contract_text", "summary", "docs_text", "interview_type", "depart_text", "jobs_text", "welfare_text", "fee_text", "fee_internal", "fee_plan_id", "ctv_note", "internal_note", "officer_id", "supplier", "source_name", "source_officer"],
     required: () => ({ "Nước làm việc": "country", "Ngành nghề": "industry", "Số lượng": "total_slots", "Lương": "salary_min" }),
-    advised: o => [["ctv_note", "Ghi chú gửi cộng tác viên"], ["contract_text", "Hợp đồng"], ["housing_text", "Chỗ ở"], ["docs_text", "Giấy tờ hồ sơ"], ["approval_no", "Số phiếu của Cục"], ["fee_plan_id", "Quy trình đóng phí"]].filter(([k]) => !o[k]),
+    advised: o => [["ctv_note", "Ghi chú gửi cộng tác viên"], ["contract_text", "Hợp đồng"], ["housing_text", "Chỗ ở"], ["docs_text", "Giấy tờ hồ sơ"], ["approval_no", "Số phiếu của Cục"], ...(T.visiting() ? [] : [["fee_plan_id", "Quy trình đóng phí"]])].filter(([k]) => !o[k]),
     guest: o => `./chau-au/don/${o.id}`, preview: "./chau-au/xem-thu",
     facts: o => [[o.city, o.country].filter(Boolean).join(", ") || "Chưa rõ nơi làm", o.employer, o.total_slots ? `${nf(o.total_slots)} người` : "Chưa ghi số lượng", o.pay || "Chưa có lương", o.ctv_note ? "" : "Chưa có ghi chú CTV"],
     filters: r => [["country", "Mọi nước", r.countries.map(c => [c.name, `${c.name} (${nf(c.n)})`])]],
@@ -69,7 +69,7 @@ window.TWQuanLyAu = T => {
     load: async id => { const [r, list] = await Promise.all([api("GET", `/admin/eu/orders/${id}`), allPlans()]); plans = list; return { order: r.order }; },
     blank: async () => { plans = await allPlans(); return { order: { currency: "EUR", officer_id: T.mine() } }; },
     read: o => { if ("docs_text" in o) o.docs_text = docLines(o.docs_text).join("; "); if ("fee_plan_id" in o) o.fee_plan_id = Number(o.fee_plan_id) || null; return o; }, wire,
-    manage: (o, K) => `${K.sel("fee_plan_id", "Quy trình đóng phí (nội bộ)", plans.map(p => [p.id, p.name]), "Chưa chọn", { wide: true })}<div class="wide" id="e-plan"></div>${K.area("internal_note", "Ghi chú nội bộ (khách, cộng tác viên và trợ lý không thấy)", 2)}`,
+    manage: (o, K) => `${T.visiting() ? "" : `${K.sel("fee_plan_id", "Quy trình đóng phí (nội bộ)", plans.map(p => [p.id, p.name]), "Chưa chọn", { wide: true })}<div class="wide" id="e-plan"></div>`}${K.area("internal_note", "Ghi chú nội bộ (khách, cộng tác viên và trợ lý không thấy)", 2)}`,
     /** Xếp theo thứ tự của thông báo tuyển dụng, từ trên xuống: nghề, số lượng, lương; yêu cầu; hợp đồng, giờ làm; quyền lợi; cách tuyển; giấy tờ. Trang khách cũng theo thứ tự này. */
     parts: (o, K) => { const E = T.meta().eu; return [
       { id: "don", name: "Đơn hàng", html: `${K.t("title", "Tên đơn khách thấy", { wide: true, ph: "Ví dụ: Trồng, thu hoạch nông sản" })}${K.sel("country", "Nước làm việc", [], "Chưa rõ", { html: countryOpts(o.country, true) })}${K.t("city", "Thành phố, vùng", { ph: "Ví dụ: Ierapetra, đảo Crete" })}${K.sel("industry", "Ngành nghề", E.INDUSTRIES, "Chưa rõ")}${K.t("employer", "Chủ sử dụng")}

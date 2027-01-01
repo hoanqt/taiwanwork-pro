@@ -12,7 +12,7 @@ const { splitEu, parseEu, isTaiwan, personalPaper } = require("./parser");
 
 const WINDOWS = { new: "Từ lần quét trước", "24h": "24 giờ qua", "7d": "7 ngày qua", "30d": "30 ngày qua" }, DAYS = { "24h": 1, "7d": 7, "30d": 30 };
 const MAX_ORDERS = 40, AUTO_NAME = "Tự động", NO_HISTORY = "Zalo không trả tin cũ của nhóm này. Chỉ đọc được tin nhận trực tiếp từ lúc kết nối.";
-const NOT_EU = "Đây là đơn Đài Loan nên không nạp vào bên Châu Âu.";
+const NOT_EU = "Đây là đơn Đài Loan nên không lấy vào bên Châu Âu, nước khác. Hãy lấy ở bên Đài Loan.";
 const empty = () => ({ messages: 0, texts: 0, files: 0, orders: 0, duplicate: 0, ignored: 0, error: 0 });
 
 class EuIntake extends FileIntake {
@@ -27,7 +27,7 @@ class EuIntake extends FileIntake {
   /** from: xem EuOrderService.createRead. */
   read(actor, text, from, { ocr = false } = {}) {
     const stop = note => ({ ...nothing(note), final: true }), raw = String(text || "").slice(0, 200000); if (personalPaper(raw)) return stop(PAPER);
-    const { orders, common } = splitEu(raw); if (!orders.length) return nothing(NOT_JOB); if (isTaiwan(raw)) return stop(NOT_EU);
+    const { orders, common } = splitEu(raw); if (!orders.length) return nothing(NOT_JOB); if (isTaiwan(raw)) return { ...stop(NOT_EU), code: "HOME" };
     const items = [], together = [], refTs = from.posted_at ? Date.parse(from.posted_at) : this.now();
     for (const part of orders.slice(0, MAX_ORDERS)) {
       const parsed = parseEu(part, { refTs, common, ocr });

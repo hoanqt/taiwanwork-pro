@@ -18,7 +18,7 @@ test("Như khách xem: đúng hệt đơn khách sẽ thấy sau khi đăng, kh�
     const seen = await w.call("POST", `${base}/orders/preview`, { as, body }); assert.equal(seen.status, 200, JSON.stringify(seen.data)); const g = seen.data.order; assert.deepEqual([g.title, g.status], [change.title, "open"]);
     assert.doesNotMatch(JSON.stringify(g), /fee_internal|internal_note|ghi chú kín|49 \+ pp|20 \+ 3|Đối tác Thử|raw_text|0900000/); assert.ok(!g.code, "khách không thấy mã đơn");
     assert.equal(JSON.stringify((await w.call("GET", `${base}/orders/${o.id}`, { as })).data), kept, "xem thử không được lưu gì"); assert.deepEqual((await w.call("GET", pub)).data.orders, []);
-    assert.equal((await w.call("POST", `${base}/orders/preview`, { as: other, body })).status, 403); assert.equal((await w.call("POST", `${base}/orders/preview`, { body })).status, 401);
+    assert.equal((await w.call("POST", `${base}/orders/preview`, { as: other, body })).status, 404); assert.equal((await w.call("POST", `${base}/orders/preview`, { body })).status, 401);
     // Lưu đúng những ô đó rồi đăng: khách thấy đúng như khung xem thử.
     assert.equal((await w.call("PATCH", `${base}/orders/${o.id}`, { as, body: change })).status, 200); const up = await w.call("POST", `${base}/orders/${o.id}/publish`, { as }); assert.equal(up.status, 200, JSON.stringify(up.data));
     const [real] = (await w.call("GET", pub)).data.orders, clean = x => Object.fromEntries(Object.entries(x).filter(([k]) => !/_at$/.test(k))); assert.deepEqual(clean(real), clean(g));
@@ -41,10 +41,10 @@ test("Xem tệp gốc ngay trong trang quản trị: Word thành chữ và bản
   const ke = await nap(w, "au", at, "bang.pdf", PDF()), p = (await w.call("GET", `${at}/files/${ke.id}/view`, { as: "au" })).data; assert.deepEqual([p.kind, p.pages], ["pdf", 1]);
   const page = await w.call("GET", `${at}/files/${ke.id}/page/1`, { as: "au" }); assert.equal(page.headers.get("content-type"), "image/png"); assert.ok(page.data.subarray(0, 8).equals(PNG.subarray(0, 8)) && page.data.length > 2000); assert.equal((await w.call("GET", `${at}/files/${ke.id}/page/2`, { as: "au" })).status, 404); assert.equal((await w.call("GET", `${at}/files/${word.id}/page/1`, { as: "au" })).status >= 400, true);
   const pic = await nap(w, "au", at, "anh.png", anh(AU.replace("Papadopoulos Nikos", "Georgiou Maria").replace("4 người (2 nam, 2 nữ)", "7 người"))); assert.equal((await w.call("GET", `${at}/files/${pic.id}/view`, { as: "au" })).data.kind, "png");
-  for (const u of [`${at}/files/${word.id}/view`, `${at}/files/${ke.id}/page/1`]) { assert.equal((await w.call("GET", u, { as: "ql" })).status, 403); assert.equal((await w.call("GET", u)).status, 401); }
+  for (const u of [`${at}/files/${word.id}/view`, `${at}/files/${ke.id}/page/1`]) { assert.equal((await w.call("GET", u, { as: "ql" })).status, 404); assert.equal((await w.call("GET", u)).status, 401); }
   // Bảng trong PDF: mỗi hàng vào đúng ô, chữ xuống dòng trong cùng một ô không bị cắt.
   const o = (await w.call("GET", `${at}/orders/${ke.items[0].order_id}`, { as: "au" })).data.order; assert.deepEqual([o.country, o.total_slots, o.age_min, o.age_max, o.salary_min, o.summary], ["Hy Lạp", 4, 20, 50, 920, "Trong, cham soc, thu hoach, dong goi nong san trong nha kinh va ngoai dong"]);
-  const dl = await nap(w, "cb", "/admin", "dl.txt", Buffer.from(DL)); assert.ok((await w.call("GET", `/admin/files/${dl.id}/view`, { as: "xem" })).data.blocks.some(b => /Xưởng Thử Nghiệm/.test(b.text || ""))); assert.equal((await w.call("GET", `/admin/files/${dl.id}/view`, { as: "au" })).status, 403);
+  const dl = await nap(w, "cb", "/admin", "dl.txt", Buffer.from(DL)); assert.ok((await w.call("GET", `/admin/files/${dl.id}/view`, { as: "xem" })).data.blocks.some(b => /Xưởng Thử Nghiệm/.test(b.text || ""))); assert.equal((await w.call("GET", `/admin/files/${dl.id}/view`, { as: "au" })).status, 404);
 });
 
 test("Đọc lại đơn từ tệp hoặc tin gốc: trả về các ô để người duyệt xem, không tự lưu", async t => {
@@ -56,7 +56,7 @@ test("Đọc lại đơn từ tệp hoặc tin gốc: trả về các ô để n
   // Tin dán thì đọc lại từ tin gốc; đơn nhập tay thì không có gì để đọc lại.
   const p = (await w.call("POST", "/admin/intake/paste", { as: "ql", body: { text: DL } })).data.items[0].order; await w.call("PATCH", `/admin/orders/${p.id}`, { as: "ql", body: { company_name: "Sai Tên", total_slots: 8 } }); const q = await doc(w, "ql", "/admin", p.id); assert.deepEqual([q.from, q.values.company_name, q.values.total_slots], ["text", "Xưởng Thử Nghiệm", 3]);
   const made = await w.call("POST", "/admin/orders", { as: "ql", body: { title: "Đơn nhập tay", total_slots: 2 } }), tay = made.data.order; assert.equal(made.status, 201, JSON.stringify(made.data)); assert.equal((await w.call("POST", `/admin/orders/${tay.id}/reread`, { as: "ql" })).status, 409);
-  for (const as of ["xem", "au"]) assert.equal((await w.call("POST", `/admin/orders/${p.id}/reread`, { as })).status, 403, as); assert.equal((await w.call("GET", `${at}/orders/${o.id}/reread`, { as: "ql" })).status, 403); assert.equal((await w.call("GET", `/admin/orders/${tay.id}/reread`, { as: "ql" })).status, 404);
+  for (const [as, no] of [["xem", 403], ["au", 404]]) assert.equal((await w.call("POST", `/admin/orders/${p.id}/reread`, { as })).status, no, as); assert.equal((await w.call("GET", `${at}/orders/${o.id}/reread`, { as: "ql" })).status, 404); assert.equal((await w.call("GET", `/admin/orders/${tay.id}/reread`, { as: "ql" })).status, 404);
 });
 
 test("Khung xem thử nối với màn hình sửa đơn: dòng khách thấy nào bấm vào cũng tới một ô có thật", () => {

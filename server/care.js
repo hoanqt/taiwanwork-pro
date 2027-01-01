@@ -4,7 +4,7 @@
  * Việc quá hạn giữ (cùng số tháng với thông tin khách) tính từ lúc xong, hoặc từ hạn nếu bỏ quên, thì xóa hẳn, cả trong bản sao lưu (wipeTask ở backup.js).
  */
 const { AppError } = require("./errors");
-const { MARKETS, can, inMarket, marketsOf } = require("./permissions");
+const { MARKETS, can, inMarket, marketsOf, serves, reachOf } = require("./permissions");
 const { encrypt, decrypt } = require("./security");
 const { wipeTask } = require("./backup");
 const { addMonths } = require("./leads");
@@ -25,7 +25,7 @@ class CareService {
   _open(t) { if (!t) return ""; try { return decrypt(this.key, t); } catch { return "(không mở được, sai khóa)"; } }
 
   // ---------- Việc nhắc, việc giao ----------
-  _fits(u, side) { return !!u && u.status === "active" && inMarket(u, side) && can(u, "leads.own"); }
+  _fits(u, side) { return !!u && u.status === "active" && serves(u, side) && can(u, "leads.own"); }
   _due(v) { const at = Date.parse(v || ""), t = this.now(); if (!Number.isFinite(at) || at < t - 60e3 || at > t + 365 * DAY) throw new AppError(400, "Hãy chọn ngày giờ, từ bây giờ tới 1 năm.", "NEED_TIME"); return this._iso(at); }
   _text(v) { const s = String(typeof v === "string" ? v : "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f]/g, " ").trim(); if (s.length < 2) throw new AppError(400, "Hãy ghi việc cần làm.", "NEED_TEXT"); if (s.length > MAX_TEXT) throw new AppError(400, `Việc dài quá ${MAX_TEXT} chữ. Hãy viết ngắn lại.`); return s; }
   _task(actor, id) { const t = this.db.get("SELECT * FROM staff_tasks WHERE id=? AND erased_at IS NULL", Number(id) || 0); if (!t || (t.user_id !== actor.id && t.by_id !== actor.id)) throw new AppError(404, "Không tìm thấy việc này trong danh sách của bạn."); return t; }
@@ -38,7 +38,7 @@ class CareService {
     if (data.lead_id && !this.leads.sees(actor, lead)) throw new AppError(404, "Không tìm thấy khách này trong danh sách của bạn."); if (data.ticket_id && (!ticket || !this.tickets._may(actor, ticket))) throw new AppError(404, "Không tìm thấy phiếu này trong danh sách của bạn.");
     const side = lead ? lead.market : ticket ? ticket.side : MARKETS[data.side] && inMarket(actor, data.side) ? data.side : marketsOf(actor)[0], to = data.user_id && data.user_id !== actor.id ? this.users.byId(data.user_id) : actor;
     if (to.id !== actor.id) {
-      if (!can(actor, "leads.all")) throw new AppError(403, "Chỉ quản lý được giao việc cho người khác.", "FORBIDDEN"); if (!this._fits(to, side)) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách.");
+      if (!can(actor, "leads.all") || !inMarket(actor, side)) throw new AppError(403, "Chỉ quản lý được giao việc cho người khác.", "FORBIDDEN"); if (!this._fits(to, side) || !inMarket(to, side)) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách.");
       if (lead && !this.leads.sees(to, lead)) throw new AppError(409, "Người nhận việc chưa phụ trách khách này nên không mở được. Hãy giao khách cho họ trước.");
     }
     if (this.db.get("SELECT COUNT(*) AS n FROM staff_tasks WHERE user_id=? AND done_at IS NULL AND erased_at IS NULL", to.id).n >= MAX_OPEN) throw new AppError(409, `Đang có ${MAX_OPEN} việc chưa xong. Hãy làm xong hoặc bỏ bớt rồi thêm tiếp.`);
@@ -56,7 +56,7 @@ class CareService {
   // ---------- Việc hôm nay ----------
   /** Mọi việc của người này tới hết hôm nay, và lịch 7 ngày tới. Quản lý mọi khách thì có thêm bảng của từng người. */
   today(actor, side = "") {
-    const t = this.now(), now = this._iso(t), tonight = this._iso(endOfDay(t)), week = this._iso(endOfDay(t) + 7 * DAY), sides = marketsOf(actor).filter(m => !side || m === side), names = this.leads._names();
+    const t = this.now(), now = this._iso(t), tonight = this._iso(endOfDay(t)), week = this._iso(endOfDay(t) + 7 * DAY), sides = reachOf(actor, side), home = marketsOf(actor).filter(m => sides.includes(m)), names = this.leads._names();
     const leads = this.db.all("SELECT * FROM leads WHERE officer_id=? AND erased_at IS NULL AND status IN ('new','appointment') AND due_at IS NOT NULL AND market IN (SELECT value FROM json_each(?)) ORDER BY due_at", actor.id, JSON.stringify(sides)), show = l => this.leads._view(l, actor, names);
     const tasks = this.db.all("SELECT * FROM staff_tasks WHERE user_id=? AND done_at IS NULL AND erased_at IS NULL ORDER BY due_at", actor.id).filter(x => sides.includes(x.side)).map(x => this._view(x, actor)), tickets = this.tickets.list(actor, { status: "mine", side, size: 50 }).tickets, cut = (list, a) => list.slice(0, a);
     const calls = leads.filter(l => l.due_at <= tonight), ahead = [...leads.filter(l => l.due_at > tonight && l.due_at <= week).map(l => ({ at: l.due_at, lead: show(l) })), ...tasks.filter(x => x.due_at > tonight && x.due_at <= week).map(x => ({ at: x.due_at, task: x }))].sort((a, b) => a.at.localeCompare(b.at));
@@ -65,12 +65,12 @@ class CareService {
       now, calls: cut(calls.map(show), 50), calls_total: calls.length, tickets, tasks: cut(tasks.filter(x => x.due_at <= tonight), 50), ahead: cut(ahead, 50), later: tasks.filter(x => x.due_at > week).length, expiring: cut(expiring.map(show), 20),
       done: this.db.all("SELECT * FROM staff_tasks WHERE user_id=? AND done_at>=? AND erased_at IS NULL ORDER BY done_at DESC LIMIT 20", actor.id, this._iso(endOfDay(t) - DAY)).map(x => this._view(x, actor)),
       given: this.db.all("SELECT * FROM staff_tasks WHERE by_id=? AND user_id<>? AND erased_at IS NULL AND done_at IS NULL ORDER BY due_at LIMIT 50", actor.id, actor.id).filter(x => sides.includes(x.side)).map(x => this._view(x, actor)),
-      ...(this.workers ? { files: this.workers.today(actor, sides) } : {}), asks: can(actor, "orders.view") ? sides.reduce((n, m) => n + this.asks.count(actor, m).waiting, 0) : 0, phrases: this.phrases(), ...(can(actor, "leads.all") ? { team: this.team(sides), waiting: this._waiting(sides) } : {})
+      ...(this.workers ? { files: this.workers.today(actor, sides) } : {}), asks: can(actor, "orders.view") ? sides.reduce((n, m) => n + this.asks.count(actor, m).waiting, 0) : 0, phrases: this.phrases(), ...(can(actor, "leads.all") ? { team: this.team(home), waiting: this._waiting(home) } : {})
     };
   }
   /** Con số cạnh mục Việc hôm nay: việc đã tới giờ. */
   count(actor, side = "") {
-    const now = this._iso(), sides = marketsOf(actor).filter(m => !side || m === side), list = JSON.stringify(sides), n = (sql, ...a) => this.db.get(sql, ...a).n;
+    const now = this._iso(), sides = reachOf(actor, side), list = JSON.stringify(sides), n = (sql, ...a) => this.db.get(sql, ...a).n;
     return { due: n("SELECT COUNT(*) AS n FROM leads WHERE officer_id=? AND erased_at IS NULL AND status IN ('new','appointment') AND due_at<=? AND market IN (SELECT value FROM json_each(?))", actor.id, now, list) + n("SELECT COUNT(*) AS n FROM staff_tasks WHERE user_id=? AND done_at IS NULL AND erased_at IS NULL AND due_at<=? AND side IN (SELECT value FROM json_each(?))", actor.id, now, list) + n("SELECT COUNT(*) AS n FROM tickets WHERE officer_id=? AND erased_at IS NULL AND status<>'done' AND due_at<=? AND side IN (SELECT value FROM json_each(?))", actor.id, now, list), tickets: this.tickets.summary(actor, side) };
   }
   /** Khách và phiếu chưa có ai lo, để quản lý chia. */

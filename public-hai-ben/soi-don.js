@@ -40,7 +40,7 @@ window.TWSoiDon = T => {
   const card = x => `<li class="sd-r"><div class="sd-r1">${LIVE(x)}${score(x)}</div><strong>${esc(x.code)} – ${esc(x.title)}</strong><span class="muted">${esc([x.place, x.pay, x.people].filter(Boolean).join(" • "))}</span>${x.kind && x.kind.changed && x.kind.changed.length ? `<span class="muted">Khác nhau: ${esc(x.kind.changed.join(", "))}</span>` : ""}<b class="sd-w${x.mine || x.owner_name ? "" : " khong"}">${esc(whose(x))}</b>
     <div class="row"><button type="button" class="btn btn-outline btn-sm" data-act="sdmo" data-m="${x.market}" data-id="${x.id}">Mở đơn</button>${x.source_hidden && T.PH ? `<button type="button" class="btn btn-brand btn-sm" data-act="sdhoi2" data-m="${x.market}" data-id="${x.id}">Yêu cầu phối hợp</button>` : ""}</div></li>`;
   /** Ảnh sắp nạp có phải đúng ảnh của một đơn đang có không, để báo trùng ngay, khỏi chờ đọc chữ. */
-  async function known(file) { const r = await same(file), x = r && r.groups[0].found[0]; return x ? { id: x.id, market: x.market, code: x.code, title: x.title, say: `${x.is_filled ? "Đã tuyển xong" : x.expired ? "Hết hạn" : STATUS[x.status]}. ${whose(x)}.` } : null; }
+  async function known(file) { if (T.visiting()) return null; const r = await same(file), x = r && r.groups[0].found[0]; return x ? { id: x.id, market: x.market, code: x.code, title: x.title, say: `${x.is_filled ? "Đã tuyển xong" : x.expired ? "Hết hạn" : STATUS[x.status]}. ${whose(x)}.` } : null; }
   const list = items => `<ul class="sd-l">${items.map(card).join("")}</ul>`;
   /** Đơn ở bên kia thì sang bên đó trước, vì màn hình đơn luôn theo bên đang chọn. */
   const across = async (market, then) => { if (market && market !== T.side()) await T.setSide(market); return then(); };

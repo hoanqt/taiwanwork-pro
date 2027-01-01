@@ -6,7 +6,7 @@
  */
 const crypto = require("crypto");
 const { AppError } = require("./errors");
-const { MARKETS, can, inMarket, marketsOf } = require("./permissions");
+const { MARKETS, can, inMarket, marketsOf, serves, visitsOf } = require("./permissions");
 const { encrypt, decrypt } = require("./security");
 const { companyInfo, hotlines } = require("./settings");
 const { wipeLead } = require("./backup");
@@ -102,11 +102,15 @@ class LeadService {
     return { enabled: true, slots: Object.entries(SLOTS).map(([id, [name]]) => ({ id, name })), consent: consentTexts(c), policy: privacyPolicy(c), ...(this.two && c.lead_v2 === true ? { short: true, by: Object.entries(CONTACT_BY).map(([id, name]) => ({ id, name })) } : {}) };
   }
 
+  /** Người này chăm sóc được khách của một bên. Web hai tab: cán bộ sang đăng đơn ở bên kia vẫn nhận khách của đơn mình, nhưng không được chia khách khác của bên đó. */
+  _serves(u, side) { return (this.two ? serves : inMarket)(u, side); }
+  /** Quản lý mọi khách thì chỉ trong bên của mình. */
+  _boss(actor, side) { return can(actor, "leads.all") && inMarket(actor, side); }
   /** Cán bộ phụ trách đơn nhận trước. Không có thì chia lần lượt cho người đang bật "Nhận khách". Không có ai thì để quản lý chia. */
   _choose(order, market) {
     const fit = u => u && u.status === "active" && can(u, "leads.own") && inMarket(u, market);
     const own = order && order.officer_id ? this.users.byId(order.officer_id) : null;
-    const u = fit(own) ? own : this.db.all("SELECT * FROM users WHERE status='active' AND takes_leads=1 ORDER BY last_lead_at IS NOT NULL, last_lead_at, created_at, id").find(fit);
+    const u = own && own.status === "active" && can(own, "leads.own") && this._serves(own, market) ? own : this.db.all("SELECT * FROM users WHERE status='active' AND takes_leads=1 ORDER BY last_lead_at IS NOT NULL, last_lead_at, created_at, id").find(fit);
     if (!u) return null;
     this.db.run("UPDATE users SET last_lead_at=? WHERE id=?", this._iso(), u.id); return u.id;
   }
@@ -170,7 +174,7 @@ class LeadService {
     this.db.tx(() => { this.db.update("leads", { ...next, updated_at: this._iso(), version: l.version + 1 }, "id=?", l.id); this._event(l.id, null, "more", `${say.join(". ")}.`); }); return { ok: true };
   }
   /** Người này có được thấy khách đó không, không ghi nhật ký. */
-  sees(actor, l) { return !!l && inMarket(actor, l.market) && (can(actor, "leads.all") || (can(actor, "leads.own") && l.officer_id === actor.id)) && (l.officer_id === actor.id || !this._private(l, actor, this._names())); }
+  sees(actor, l) { return !!l && (this._boss(actor, l.market) || (this._serves(actor, l.market) && can(actor, "leads.own") && l.officer_id === actor.id)) && (l.officer_id === actor.id || !this._private(l, actor, this._names())); }
   /** Tên khách để ghi cạnh phiếu hỗ trợ, việc nhắc. Người xem không được thấy khách đó thì chỉ có số thứ tự. */
   brief(actor, id) { const l = id ? this.db.get("SELECT * FROM leads WHERE id=?", id) : null; if (!l) return null; const open = !l.erased_at && this.sees(actor, l); return { id: l.id, name: open ? this._open(l.name_enc) : `Khách #${l.id}`, open }; }
   /** Khách tới giờ gọi mà chưa ai gọi: báo người phụ trách một lần cho mỗi lần hẹn, trước 15 phút. Trễ quá 1 giờ thì thôi, trang quản trị đã ghi trễ hẹn. */
@@ -181,15 +185,15 @@ class LeadService {
   /** Cán bộ nhập khách thay: phải xác nhận khách đã đồng ý, bằng cách nào, lúc nào. Nhật ký ghi ai nhập, không ghi tên hay số khách. */
   enter(actor, data) {
     const c = this.settings.all(); if (c.lead_v2 !== true) throw new AppError(503, "Phần nhập khách thay chưa bật, đang chờ chủ web duyệt câu xin khách đồng ý.", "LEADS_OFF"); if (!companyInfo(c).name) throw new AppError(503, "Hãy điền Tên công ty ở Cài đặt trước.", "LEADS_OFF");
-    const market = MARKETS[data.market] ? data.market : "dai_loan"; if (!inMarket(actor, market)) throw new AppError(403, "Tài khoản của bạn không làm ở bên này.", "OTHER_SIDE");
+    const market = MARKETS[data.market] ? data.market : "dai_loan"; if (!this._serves(actor, market)) throw new AppError(403, "Tài khoản của bạn không làm ở bên này.", "OTHER_SIDE"); const boss = this._boss(actor, market);
     const name = requireLeadName(data.name), phone = requireLeadPhone(data.phone), t = this.now(), at = Date.parse(data.consent_at || "");
     if (data.consent !== true || !Object.hasOwn(CONSENT_HOW, data.consent_how)) throw new AppError(400, "Hãy xác nhận khách đã đồng ý và chọn khách đồng ý bằng cách nào. Khách chưa đồng ý thì không được lưu.", "NO_CONSENT");
     if (!Number.isFinite(at) || at > t + 5 * 60e3 || at < t - 30 * DAY) throw new AppError(400, "Hãy chọn lúc khách đồng ý, trong 30 ngày qua.", "NEED_TIME");
-    let officer_id = can(actor, "leads.all") ? null : actor.id; if (data.officer_id && can(actor, "leads.all")) { const u = this.users.byId(data.officer_id); if (!this._works(u, { market }) || !can(u, "leads.own")) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách."); officer_id = u.id; }
+    let officer_id = boss ? null : actor.id; if (data.officer_id && boss) { const u = this.users.byId(data.officer_id); if (!this._works(u, { market }) || !inMarket(u, market) || !can(u, "leads.own")) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách."); officer_id = u.id; }
     const text = consentTexts(c), when = new Date(at + VN).toISOString(), consent = { want_news: 0, consent_version: text.version, consent_text: `Khách ${CONSENT_HOW[data.consent_how]} với ${actor.name} lúc ${when.slice(11, 16)} ngày ${when.slice(8, 10)}/${when.slice(5, 7)}/${when.slice(0, 4)}, đồng ý với nội dung: ${text.main} ${text.note}`, consent_at: this._iso(at), keep_months: c.lead_keep_months };
     const done = this._save(actor, { c, name, phone, slot: SLOTS[data.call_slot] ? data.call_slot : "asap", source: "staff", consent, has_zalo: data.has_zalo === true ? 1 : 0, contact_by: CONTACT_BY[data.contact_by] ? data.contact_by : "", officer_id, note: String(data.note || "").trim().slice(0, 1000) }, { ...data, market });
     this.audit.write(actor, "Nhập khách thay", `Khách #${done.id}`, null, { dong_y: CONSENT_HOW[data.consent_how] }, market);
-    const l = this.db.get("SELECT * FROM leads WHERE id=?", done.id), mine = can(actor, "leads.all") || l.officer_id === actor.id; return { id: mine ? l.id : 0, again: done.again, message: done.again ? (mine ? "Số này đã có trong danh sách, web ghi thêm vào khách cũ." : "Số này đang có cán bộ khác chăm sóc. Web đã ghi thêm và báo cho cán bộ đó.") : "Đã lưu khách." };
+    const l = this.db.get("SELECT * FROM leads WHERE id=?", done.id), mine = boss || l.officer_id === actor.id; return { id: mine ? l.id : 0, again: done.again, message: done.again ? (mine ? "Số này đã có trong danh sách, web ghi thêm vào khách cũ." : "Số này đang có cán bộ khác chăm sóc. Web đã ghi thêm và báo cho cán bộ đó.") : "Đã lưu khách." };
   }
   /** Bình luận nội bộ: quản lý và người phụ trách trao đổi với nhau, không tính là một lần liên hệ khách nên không kéo dài hạn giữ. */
   comment(actor, id, text) {
@@ -211,10 +215,11 @@ class LeadService {
   }
 
   // ---------- Trang quản trị ----------
-  /** Chỉ khách của bên mình. Người thấy cả hai bên thì xem từng bên một (only). */
+  /** Chỉ khách của bên mình. Người thấy cả hai bên thì xem từng bên một (only). Khách của đơn mình đăng ở bên kia thì luôn nằm chung danh sách. */
   _scope(actor, only = "") {
-    const sides = marketsOf(actor).filter(m => !only || m === only), where = ["l.market IN (SELECT value FROM json_each(?))", [JSON.stringify(sides)]];
-    return can(actor, "leads.all") ? where : [`${where[0]} AND l.officer_id=?`, [...where[1], actor.id]];
+    const sides = marketsOf(actor).filter(m => !only || m === only), away = this.two ? visitsOf(actor) : [], boss = can(actor, "leads.all"), where = ["l.market IN (SELECT value FROM json_each(?))", [JSON.stringify(boss ? sides : [...sides, ...away])]];
+    if (boss && away.length) return [`(${where[0]} OR (l.market IN (SELECT value FROM json_each(?)) AND l.officer_id=?))`, [...where[1], JSON.stringify(away), actor.id]];
+    return boss ? where : [`${where[0]} AND l.officer_id=?`, [...where[1], actor.id]];
   }
   /** Khách của cán bộ khác: khóa nguồn đơn đang bật thì quản lý phải được cấp quyền Xem dữ liệu cá nhân mới thấy tên, số. Khách chưa có người chăm sóc thì vẫn thấy để chia. */
   _private(l, actor, names) { return !this.lock.seesPeople(actor) && !!l.officer_id && l.officer_id !== actor.id && this._works(names.get(l.officer_id), l); }
@@ -232,9 +237,9 @@ class LeadService {
   /** Lúc thông tin bị xóa: hết hạn giữ kể từ lần liên hệ cuối, hoặc từ ngày đã hẹn gọi nếu hẹn muộn hơn. Cài đặt tăng số tháng thì khách cũ vẫn theo số tháng họ đã đồng ý. */
   _deleteAt(l) { const from = [l.last_contact_at || l.created_at, l.status === "appointment" ? l.due_at || "" : ""].sort().pop(); return addMonths(Date.parse(from), Math.min(l.keep_months, this.settings.get("lead_keep_months"))); }
   _expiring(l) { return !l.erased_at && l.status !== "stopped" && this._deleteAt(l) - this.now() < WARN_DAYS * DAY; }
-  _names() { return new Map(this.db.all("SELECT id, name, status, role, market FROM users").map(u => [u.id, u])); }
-  /** Cán bộ còn chăm sóc được khách này: đang hoạt động và vẫn làm ở bên của khách. */
-  _works(u, l) { return !!u && u.status === "active" && inMarket(u, l.market); }
+  _names() { return new Map(this.db.all("SELECT id, name, status, role, market, duty, perms_json FROM users").map(u => [u.id, u])); }
+  /** Cán bộ còn chăm sóc được khách này: đang hoạt động và vẫn làm được ở bên của khách. */
+  _works(u, l) { return !!u && u.status === "active" && this._serves(u, l.market); }
   _get(actor, id) {
     const [w, a] = this._scope(actor), l = this.db.get(`SELECT l.* FROM leads l WHERE l.id=? AND ${w}`, Number(id) || 0, ...a);
     if (!l) throw new AppError(404, "Không tìm thấy khách này trong danh sách của bạn.");
@@ -279,9 +284,9 @@ class LeadService {
       }
       if (!l.first_call_at && (patch.no_answer === true || (next.status && !["new", "stopped"].includes(next.status)))) next.first_call_at = now;
       if (patch.officer_id !== undefined && (patch.officer_id || null) !== l.officer_id) {
-        if (!can(actor, "leads.all")) throw new AppError(403, "Chỉ quản lý được chuyển khách cho người khác.", "FORBIDDEN");
+        if (!this._boss(actor, l.market)) throw new AppError(403, "Chỉ quản lý được chuyển khách cho người khác.", "FORBIDDEN");
         const u = patch.officer_id ? this.users.byId(patch.officer_id) : null;
-        if (patch.officer_id && (!this._works(u, l) || !can(u, "leads.own"))) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách.");
+        if (patch.officer_id && (!this._works(u, l) || !inMarket(u, l.market) || !can(u, "leads.own"))) throw new AppError(400, "Người này đang bị khóa, làm ở bên khác hoặc không có quyền chăm sóc khách.");
         next.officer_id = u ? u.id : null; if (u && u.id !== actor.id) moved = { id: u.id, market: l.market }; log.push(u ? `Chuyển cho ${u.name}` : "Bỏ người phụ trách");
       }
       if (patch.want_news !== undefined && !!patch.want_news !== !!l.want_news) { if (patch.want_news) throw new AppError(400, "Chỉ khách mới tự đăng ký nhận đơn mới được."); next.want_news = 0; log.push("Khách không nhận tin đơn mới nữa"); }

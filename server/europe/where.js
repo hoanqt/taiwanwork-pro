@@ -87,4 +87,4 @@ function isTaiwan(text) {
   if (/dai te|\bntd?\b|nt\$|\btwd\b/.test(n)) return true; if (at < 0) return false; return !farIn(clean.slice(0, at)).length;
 }
 
-module.exports = { flat, countryIn, europeIn, farIn, whereOf, citiesIn, dropPlace, isTaiwan };
+module.exports = { flat, countryIn, europeIn, farIn, whereOf, citiesIn, dropPlace, isTaiwan, notPast, ACCENTED, FAR, OWNER };
