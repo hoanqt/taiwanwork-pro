@@ -7,7 +7,7 @@
 const { stripStickers, normalizeVi, splitOrders, hasWord, COUNTY_KEYS } = require("./parser");
 
 /** Đổi cách dọn hay cách vẽ thì tăng số này, web tự chụp lại mọi đơn. */
-const CLEAN_VERSION = 2;
+const CLEAN_VERSION = 3;
 const B = "(?<![\\p{L}\\p{N}])", E = "(?![\\p{L}\\p{N}])", MONEY = "(?:\\$|usd|đô(?:\\s*la)?(?!\\s*thị)|k|tr|triệu|củ)", re = (s, f = "giu") => new RegExp(s, f);
 const LABELS = "lương|lcb|thu nhập|công ty|cty|nhà máy|công việc|nội dung|địa điểm|địa chỉ|khu vực|nơi làm việc|số lượng|sl|độ tuổi|tuổi|giới tính|yêu cầu|ăn ở|ktx|ký túc xá|tăng ca|làm thêm|giờ làm|thời gian|hợp đồng|phỏng vấn|hình thức|hạn|lịch thi|sơ tuyển|ghi chú|phúc lợi|quyền lợi|bảo hiểm|ngành nghề|sản phẩm|chiều cao|cân nặng|tuyển";
 const LABEL = re(`^\\W*(?:\\d{1,2}[.)]\\s*)?(?:${LABELS})${E}`, "iu"), BEFORE_LABEL = re(`(?<!${B}(?:chi|phí|tiền|tổng|miễn|phụ|học|trọn gói))\\s+(?=(?:${LABELS}|(?:tổng\\s+)?(?:chi\\s+)?phí|mã\\s*(?:số|đơn)?|lh|liên hệ|sđt|hotline)\\s*[:：])`);
@@ -27,8 +27,10 @@ const USD = re(`(?:${B}(?:tổng|thu|giá|chỉ|còn|khoảng|tầm)\\s+)*(?:\\$
 const MILLION = re(`${B}(?:(?:tổng|thu|giá|chỉ|còn|khoảng|tầm|đóng|nộp)\\s+)+\\d[\\d.,]*\\s*(?:tr|triệu|củ)${E}`);
 /** Con số trơ ở cuối dòng: "Tuyển form + pv line 5.0", "...nhà máy 5.8" là phí tính bằng nghìn đô. Sau chữ ngày, thi, hạn, cao, nặng... thì là ngày hoặc số đo nên giữ. */
 const TAIL = re(`(?<=(${B}\\p{L}+)[\\s:,–-]+)[3-9][.,]\\d[^\\p{L}\\p{N}]*$`, "iu"), NOT_FEE = /^(?:ngày|thi|tuyển|hạn|trước|sau|đến|tới|từ|hôm|tháng|pv|vấn|bay|cảnh|cao|nặng|lực|mắt|dài|rộng|dày|số|size|cỡ|khoảng|và|là|vạn|triệu|tr|k|thứ|t|nhật|cn)$/iu, DATED = /hạn|ngày|lịch|trước|sau|hôm/iu;
-/** Cả dòng chỉ có một con số nhỏ ("1,5", "5.8", "1tr"). */
-const LONE = /^[^\p{L}\p{N}]*\d{1,2}(?:[.,]\d{1,2})?\s*(?:tr|k|triệu|củ)?[^\p{L}\p{N}]*$/iu;
+/** Cả dòng chỉ có một con số nhỏ ("1,5", "5.8", "1tr5"). */
+const LONE = /^[^\p{L}\p{N}]*\d{1,2}(?:[.,]\d{1,2})?\s*(?:(?:tr|k|triệu|củ)\s*\d{0,3})?[^\p{L}\p{N}]*$/iu;
+/** "NAM: 53", "NỮ: 55" trong tin đã ghi tuyển 2 nam, 2 nữ: đó là phí riêng cho nam, nữ (53 là 5.300 đô). */
+const BY_SEX = /^[^\p{L}\p{N}]*(?:nam|nữ)\s*[:=-]\s*[3-9]\d[^\p{L}\p{N}]*$/iu, HEADS = /(?<!\d)0?\d\s*(?:bạn\s+|lđ\s+|lao động\s+)?(?:nam|nữ)(?!\p{L})/iu;
 /** Hình tờ tiền, túi tiền rồi tới con số cỡ phí: "💰5.2", "💵 5200". Lương thì từ 20.000 trở lên hoặc có chữ tệ, vạn đi kèm. */
 const MONEY_PIC = /[\u{1F4B0}\u{1F4B2}-\u{1F4B8}\u{1F911}\u{1FA99}]\ufe0f?\s*(\d[\d.,]*)(?![\d.,]*\s*(?:đài|tệ|ntd|twd|vạn|\/|h(?!\p{L})|[-–~]))/gu;
 const moneyPic = (m, n) => { const v = Number(n.replace(/[.,](?=\d{3}(?!\d))/g, "").replace(",", ".").replace(/[.,]+$/, "")); return v < 20000 ? `\nPhí: ${n}` : m; };
@@ -129,7 +131,8 @@ function cleanTin(raw, { code = "" } = {}) {
   rows.forEach((r, k) => { const h = NUMBERED.exec(r); if (!h || (!h[3] && Number(h[2]) < 20)) return; const near = new RegExp(`^\\W*(?:${Number(h[2]) - 1}|${Number(h[2]) + 1})\\s*[.,)/:–-]`); if (!rows.some((x, j) => j !== k && near.test(x))) rows[k] = h[1] + r.slice(h[0].length); });
   // Dòng chỉ còn tên mục ("Mã đơn:", "Liên hệ") vì nội dung đã bỏ.
   const lone = (r, k) => LONE.test(r) && !/[:：]\W*$/.test(rows.slice(0, k).reverse().find(x => x.trim()) || ":");
-  return rows.filter((r, k) => (r ? !lone(r, k) : k && rows[k - 1])).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const few = rows.some(r => HEADS.test(r));
+  return rows.filter((r, k) => (r ? !lone(r, k) && !(few && BY_SEX.test(r)) : k && rows[k - 1])).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /** Còn sót mã hay mã phí sau khi dọn. Dùng để giữ ảnh lại chứ không để dọn. */
