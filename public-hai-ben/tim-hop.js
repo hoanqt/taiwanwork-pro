@@ -145,6 +145,7 @@ function hieuXong() { const m = /^#tim=(.+)$/.exec(location.hash); if (m) { try 
 /** Phần hiểu câu, dán tin và ảnh, phản ánh không cần cho lần hiện đầu nên tải sau khi trang đã hiện đơn. Khách bấm sớm hơn thì tải xong là chạy luôn. */
 let SAU = null;
 function taiSau() {
-  return SAU || (SAU = Promise.all([...document.querySelectorAll('script[type="text/x-sau"]')].map(s => new Promise(ok => { const n = document.createElement("script"); n.onload = n.onerror = ok; n.src = s.src; s.replaceWith(n); }))).then(() => { if (typeof setupPaste === "function") setupPaste(); if (window.HIEU) hieuXong(); }));
+  // Gọi lúc trang chưa đọc xong (mở từ bài đăng, có #dang-ky) thì chờ đủ thẻ rồi mới tải, nếu không sẽ tưởng là không có gì để tải.
+  return SAU || (SAU = (document.readyState === "loading" ? new Promise(ok => addEventListener("DOMContentLoaded", ok, { once: true })) : Promise.resolve()).then(() => Promise.all([...document.querySelectorAll('script[type="text/x-sau"]')].map(s => new Promise(ok => { const n = document.createElement("script"); n.onload = n.onerror = ok; n.src = s.src; s.replaceWith(n); })))).then(() => { if (typeof setupPaste === "function") setupPaste(); if (window.HIEU) hieuXong(); }));
 }
 for (const f of ["openPaste", "pickPic", "openComplaint", "openLead"]) { const cho = window[f] = (...a) => taiSau().then(() => { if (window[f] !== cho) window[f](...a); }); }

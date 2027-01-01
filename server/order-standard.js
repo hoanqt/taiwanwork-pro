@@ -19,7 +19,7 @@ function standardOf(side, o) {
     luong: eu ? { tu: num(o.salary_min), den: num(o.salary_max), tien: o.currency || "EUR", tam_ghi: false, ghi_chu: text(o.salary_note) } : { tu: num(o.base_salary_ntd), den: null, tien: "NTD", tam_ghi: !!o.salary_assumed, ghi_chu: "" },
     phi: isTradeFee(fee) ? "" : fee, tuoi: { tu: num(o.age_min), den: num(o.age_max) }, suc_khoe: dropTradeFee(text(o.health_text)),
     the_trang: { cao_nam: num(o.height_male), cao_nu: num(o.height_female), nang_nam: num(o.weight_male), nang_nu: num(o.weight_female) }, han: { nop: o.deadline || null, thi: o.interview_date || null },
-    hop_dong: text(o.contract_text), an_o: [o.housing_text, eu && o.meal_text].map(text).filter(Boolean).join(". "), tang_ca: text(o.overtime_text), yeu_cau: text(o.requirements), so_phieu: text(o.approval_no)
+    hop_dong: text(o.contract_text), an_o: [o.housing_text, eu ? o.meal_text : ""].map(text).filter(Boolean).join(". "), tang_ca: text(o.overtime_text), yeu_cau: text(o.requirements), so_phieu: text(o.approval_no)
   };
 }
 /** Ô phí chỉ ghi tiền ăn, tiền ở bên nước ngoài thì chưa phải là phí đi. */

@@ -1,5 +1,5 @@
 /**
- * Vẽ mã QR ngay trên máy, không gửi nội dung ra dịch vụ nào và không thêm thư viện. Chỉ dùng cho khóa của mã 6 số (totp.js).
+ * Vẽ mã QR ngay trên máy, không gửi nội dung ra dịch vụ nào và không thêm thư viện. Dùng cho khóa của mã 6 số (totp.js) và đường dẫn đơn trong ảnh giới thiệu (posts.js).
  * Kiểu byte, mức sửa lỗi M, phiên bản 1 đến 10 (tối đa 213 ký tự). Theo ISO/IEC 18004.
  */
 const EC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26]; // số byte sửa lỗi mỗi khối

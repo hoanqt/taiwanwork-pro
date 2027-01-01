@@ -14,6 +14,7 @@ const { eachOrder, bulkEdit } = require("./order-list");
 const { DuplicateService, duplicateRoutes } = require("./duplicates");
 const { requestRoutes } = require("./requests");
 const { careRoutes } = require("./care-routes");
+const { postRoutes } = require("./posts");
 const { feeRateRoutes } = require("./fee-rates");
 const { proofRoutes } = require("./clashes");
 const { finderRoutes } = require("./finder");
@@ -45,7 +46,7 @@ const str = v => (typeof v === "string" ? v : "");
  * other: web hai tab đang chạy riêng ({ handle, running }), web chính chỉ chuyển yêu cầu /hai-ben sang đó. wire: đường nối nội bộ với web kia, xem wire.js.
  */
 function createApp(s, { other = null, wire = null } = {}) {
-  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, push, visits, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
+  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, push, visits, posts, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
   const web = config.web, two = web.markets.length > 1, sidesOf = u => users.sidesOf(u);
   const newApp = () => { const a = express(); a.disable("x-powered-by"); a.set("trust proxy", "loopback, linklocal, uniquelocal"); return a; }, app = newApp();
   const routes = [];
@@ -191,6 +192,7 @@ function createApp(s, { other = null, wire = null } = {}) {
       tickets.check(b); limit("complaint", req.ip); limit("complaintAll", "all"); return tickets.fromGuest(sideOf(b.market), b);
     });
     careRoutes(route, { leads, tickets, care, push, settings, audit, limit, sideOf });
+    postRoutes(route, posts, req => siteOf(req).origin);
     route("GET", "/admin/visits", "insight.view", req => visits.report(sidesOf(req.user), Number(req.query.days) || 7), { side: "both" });
   }
   if (finder) finderRoutes(route, finder, { limit, hit, raw: size => express.raw({ type: "application/octet-stream", limit: size }), sideOf, users });

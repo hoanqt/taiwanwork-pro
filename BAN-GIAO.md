@@ -289,6 +289,15 @@ Lần 8 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả 
 - Đã thử: `tests/cham-soc.test.js`, trọn luồng trên trình duyệt ở cả hai bên từ lúc khách gửi số tới lúc cán bộ ghi đã gọi, khổ 320, 390, 1366; câu báo đúng mẫu mã hóa RFC 8291 và hiện được trên Chromium. **Chưa thử:** báo tới điện thoại Android thật, iPhone; tài khoản và khách thật.
 - Sau hai tuần xem lại bảng khách dừng ở bước nào, để có số mốc so sánh.
 
+## Bài đăng, ảnh giới thiệu đơn, kho mẫu, web hai tab (01/01/2027)
+Lần 10 trong loạt nâng cấp web hai tab. Chủ dự án chọn **"Cho cán bộ trước"** lúc 07:33 ngày 01/01/2027. Phần cộng tác viên (link giới thiệu, cổng riêng, hoa hồng) chờ luật sư, chưa làm. Lần 9 chủ dự án chọn "Để sau". Web chính không đổi.
+- **Bài đăng:** mở một đơn đang đăng, bấm **Bài đăng, ảnh** (hoặc nút ba chấm ở dòng đơn). Có sẵn 4 bản Facebook, 3 bản Zalo, 3 kịch bản TikTok, điền số liệu của đơn, kèm tên và Zalo của người đang đăng nhập. Sửa được rồi chép hoặc chia sẻ. Gõ thêm số lạ, câu hứa chắc hay hoa hồng thì web cảnh báo.
+- **Ảnh:** 4 kiểu, mỗi kiểu có cỡ vuông, dọc, ngang; có bản đồ nơi làm, mã QR mở đúng đơn. Tải về hoặc chia sẻ thẳng.
+- **Kho mẫu:** Quản trị → Mẫu bài đăng, ảnh (người giữ Cài đặt): logo, hai màu công ty, thêm, sửa, tắt mẫu, xem thử. Đang dùng màu của web, chưa có logo; chờ chủ dự án đưa.
+- **Khách** bấm đường dẫn trong bài thì mở đúng đơn và form Tư Vấn Miễn Phí.
+- Đơn chưa ghi gì thì bài viết "liên hệ để biết". Web không tự đăng bài.
+- Đã thử: `tests/bai-dang.test.js` (so mọi con số trong bài, ảnh với đơn, hai bên), đơn thật đang đăng, tên đơn 140 chữ, đọc lại mã QR từ ảnh, trình duyệt khổ 320, 390, 1366. **Chưa thử:** điện thoại thật, chia sẻ thẳng sang Zalo, Facebook, quét QR bằng camera thật.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.

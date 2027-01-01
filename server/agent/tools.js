@@ -230,4 +230,4 @@ function buildTools({ orders, db, settings, users, now }) {
   };
 }
 
-module.exports = { buildTools, composePost, askSender, describe };
+module.exports = { supplierText, buildTools, composePost, askSender, describe };

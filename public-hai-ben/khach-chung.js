@@ -599,7 +599,8 @@ async function boot() {
   if (S.lens === "all" && hasMe() && has("fit")) S.lens = "fit"; // khách quen: mở ra là thấy đơn hợp với mình
   draw(); if (VIEW === "toi") drawMine();
   const link = (location.pathname.startsWith(BEN.don) && /\/(\d+)$/.exec(location.pathname)) || /^#don-(\d+)$/.exec(location.hash);
-  if (link && !DETAIL.length) (findOrder(link[1]) ? openDetail(Number(link[1])) : showToast("Đơn này không còn trên web. Mời anh/chị xem các đơn đang tuyển."));
+  const reg = location.hash === "#dang-ky" && LEAD_FORM.enabled; // đường dẫn trong bài đăng: mở đơn rồi mở luôn form
+  if (link && !DETAIL.length) (findOrder(link[1]) ? (openDetail(Number(link[1])), reg && openLead(Number(link[1]), "order")) : showToast("Đơn này không còn trên web. Mời anh/chị xem các đơn đang tuyển."));
   $("chat-note").hidden = !m.save_questions; $("dock").classList.toggle("hidden", !AGENT_ON);
   if (AGENT_ON) drawDock();
   // Cán bộ cần thêm mã đơn. Trang mở lại từ bộ nhớ máy (bấm Quay lại, mở lại thẻ cũ) thì danh sách kèm theo có thể đã cũ. Hai trường hợp này lấy lại ngay.
