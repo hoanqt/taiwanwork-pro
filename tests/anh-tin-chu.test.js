@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs"), path = require("path");
 const { PNG } = require("pngjs");
-const { cleanTin, leftCode, leftFee } = require("../server/tin-clean");
+const { cleanTin, leftCode, leftFee, manyOrders } = require("../server/tin-clean");
 const { draw } = require("../server/text-draw");
 const { parseOrder } = require("../server/parser");
 const { flagsOf } = require("../server/europe/guest-files");
@@ -26,15 +26,26 @@ test("Dọn tin: bỏ mã, số thứ tự, phí, số điện thoại; không �
     ["Lương: 30.900. Phí: 5.200 USD, đã gồm vé máy bay\nTăng ca: 2h", "Lương: 30.900.\nTăng ca: 2h"], ["Lương 31.500, tăng ca nhiều, phí 5200$, cọc 500, bay nhanh", "Lương 31.500, tăng ca nhiều, bay nhanh"],
     ["Phí\n- cọc: 1000$\n- sau thi: 2000$\nLương: 31.000", "Lương: 31.000"], ["Chi phí: trọn gói 130 triệu, đóng trước 30 triệu, sau khi có visa đóng nốt\nHợp đồng 3 năm", "Hợp đồng 3 năm"], ["Tuyển 5 nam Đài Nam 5200 usd", "Tuyển 5 nam Đài Nam"],
     ["CTV gửi form sớm, hoa hồng 200$\nLương: 31.000", "Lương: 31.000"], ["luong 30900, phi 5200 usd\ntuyen 5 nam", "luong 30900\ntuyen 5 nam"], ["Nguồn: cô Mẫu\nLương: 31.000", "Lương: 31.000"],
-    ["LH: Ms Mẫu 0900000123\nLương: 31.000", "Lương: 31.000"], [`Cần 5 bạn nam, cao 1m65, gọi em Mẫu ${SO[2]}`, "Cần 5 bạn nam, cao 1m65"], [`SĐT: ${SO[3]} / +886 900 000 123\nLương: 31.000`, "Lương: 31.000"], ["Hồ sơ: zalo.me/0900000123\nLương: 31.000", "Hồ sơ\nLương: 31.000"],
+    ["LH: Ms Mẫu 0900000123\nLương: 31.000", "Lương: 31.000"], [`Cần 5 bạn nam, cao 1m65, gọi em Mẫu ${SO[2]}`, "Cần 5 bạn nam, cao 1m65"], [`SĐT: ${SO[3]} / +886 900 000 123\nLương: 31.000`, "Lương: 31.000"], ["Hồ sơ: zalo.me/0900000123\nLương: 31.000", "Lương: 31.000"],
     ["[ĐƠN 15] Giặt là\nTuyển 2 nữ", "Giặt là\nTuyển 2 nữ"], ["Mã số đơn: GD 2026-118\nTuyển 2 nữ", "Tuyển 2 nữ"], ["MSĐ: 4471\nTuyển 2 nữ", "Tuyển 2 nữ"], ["p2 300\nTuyển 2 nữ", "Tuyển 2 nữ"], ["Tuyển 2 nữ\nP5300 bao form", "Tuyển 2 nữ"], ["Tuyển 2 nữ\nphí như cũ\n+500 form đầu", "Tuyển 2 nữ"],
-    ["*CÔNG TY*: Xưởng bánh\n*Phí dịch vụ*: 5.600$ (cọc 1000$ + 4.600$ sau visa)\nAi có lao động ib em nhé, hh cao", "CÔNG TY: Xưởng bánh"], ["Tuyển 2 nữ\ntiền phí visa: 2tr4", "Tuyển 2 nữ"], ["Tuyển 2 nữ\nChi phí: nộp 2 đợt\n- Đợt 1: 1.500$\n- Đợt 2: 3.800$\nHạn form: 8/1", "Tuyển 2 nữ\nHạn form: 8/1"], ["Hỗ trợ phí 500$\nTuyển 2 nữ", "Tuyển 2 nữ"]
+    ["*CÔNG TY*: Xưởng bánh\n*Phí dịch vụ*: 5.600$ (cọc 1000$ + 4.600$ sau visa)\nAi có lao động ib em nhé, hh cao", "CÔNG TY: Xưởng bánh"], ["Tuyển 2 nữ\ntiền phí visa: 2tr4", "Tuyển 2 nữ"], ["Tuyển 2 nữ\nChi phí: nộp 2 đợt\n- Đợt 1: 1.500$\n- Đợt 2: 3.800$\nHạn form: 8/1", "Tuyển 2 nữ\nHạn form: 8/1"], ["Hỗ trợ phí 500$\nTuyển 2 nữ", "Tuyển 2 nữ"],
+    // Các kiểu viết gặp trong tin thật.
+    ["ko thu quá 55\nNông trại Mẫu", "Nông trại Mẫu"], ["Ghi chú: Tuyển form + pv line 5.0", "Ghi chú: Tuyển form + pv line"], ["Phỏng vấn trực tiếp với nhà máy 5.8", "Phỏng vấn trực tiếp với nhà máy"], ["Tuyển 2 nam\n1,5", "Tuyển 2 nam"], ["Tuyển 2 nam\n1tr", "Tuyển 2 nam"], ["Đại Liêu - Cao Hùng: 5 cọc", "Đại Liêu - Cao Hùng"], ["💰5.2\nTuyển 2 nam", "Tuyển 2 nam"], ["💵 5200$ trọn gói\nTuyển 2 nam", "Tuyển 2 nam"],
+    ["Mã mới 0056\nXưởng Mẫu", "Xưởng Mẫu"], ["Mã nữ 0055\nXưởng Mẫu", "Xưởng Mẫu"], ["M0055\nXưởng Mẫu", "Xưởng Mẫu"], ["Tuyển hộ lý (6t - 0036)", "Tuyển hộ lý (6t)"], ["Tuyển 2 nam ps.47", "Tuyển 2 nam"], ["4. - TRANG TRẠI NUÔI GÀ MẪU B374\nTuyển 2 nam", "TRANG TRẠI NUÔI GÀ MẪU\nTuyển 2 nam"],
+    ["Lương 4-5 vạn\n53) Công ty Mẫu", "Lương 4-5 vạn\nCông ty Mẫu"], ["52 Nhà máy Mẫu\nTuyển 2 nam", "Nhà máy Mẫu\nTuyển 2 nam"], ["Website: https://a.vn/b\nTuyển 2 nam", "Tuyển 2 nam"], ["Trang web cty\n---Mọi người xem bảng việc ở link dưới đây\nTuyển 2 nam", "Tuyển 2 nam"], ["Xưởng Mẫu @All   tuyển gấp", "Xưởng Mẫu tuyển gấp"]
   ];
   for (const [from, want] of rows) { const got = clean(from, "TW-00123"); assert.equal(got, want, from); assert.ok(!leftCode(got) && !leftFee(got), from); }
   // Những câu này phải còn nguyên từng chữ.
-  for (const t of ["Công việc: đóng gói, lắp ráp, ép nhựa PP", "Chi phí ăn ở: 3000 đài tệ, ăn 3 bữa", "Hỗ trợ 100% phí đào tạo tiếng", "phí ktx 1500/th", "Cách ga 30p đi xe, nghỉ trưa 60p", "Đơn 10 nam, 5 nữ", "Lương cơ bản: 30.900 TWD + phụ cấp 2000 + chuyên cần 1000", "Thu nhập 40-45 triệu, thưởng 500$", "Ăn ở: 2.500 đài tệ, chi phí ăn ở trừ vào lương", "Miễn phí chỗ ở, phụ phí điện nước chia đều", "Giờ làm: 8h-17h, tăng ca 46-80h/tháng", "Độ tuổi: 20-35, cao 1m60, nặng 50kg", "Phỏng vấn qua Zalo ngày 18/01/2027", "Thị lực 10/10, không mù màu", "公司名稱 Công ty: 曉星, 台中市大雅區", "Hợp đồng: 3 năm", "Ống phi 60, cá phi lê"]) assert.equal(clean(t), t);
+  for (const t of ["Công việc: đóng gói, lắp ráp, ép nhựa PP", "Chi phí ăn ở: 3000 đài tệ, ăn 3 bữa", "Hỗ trợ 100% phí đào tạo tiếng", "phí ktx 1500/th", "Cách ga 30p đi xe, nghỉ trưa 60p", "Đơn 10 nam, 5 nữ", "Lương cơ bản: 30.900 TWD + phụ cấp 2000 + chuyên cần 1000", "Thu nhập 40-45 triệu, thưởng 500$", "Ăn ở: 2.500 đài tệ, chi phí ăn ở trừ vào lương", "Miễn phí chỗ ở, phụ phí điện nước chia đều", "Giờ làm: 8h-17h, tăng ca 46-80h/tháng", "Độ tuổi: 20-35, cao 1m60, nặng 50kg", "Phỏng vấn qua Zalo ngày 18/01/2027", "Thị lực 10/10, không mù màu", "公司名稱 Công ty: 曉星, 台中市大雅區", "Hợp đồng: 3 năm", "Ống phi 60, cá phi lê", "Thi ngày 5.1", "Hạn form 5.2", "pv 5.1", "Nhà máy MẪU dùng thép Q235, máy B374", "CAO M165 trở lên", "ko thu ký túc xá", "khoan 5 cọc nhồi", "Nhiệt độ trung bình\n35 độ.", "Lương:\n30.900", "Số lượng:\n5", "3 xưởng sản xuất", "Giờ làm 00:30-08:00", "1. Nhà máy MẪU MỘT\n2. Nhà máy MẪU HAI"]) assert.equal(clean(t), t);
   // Tin một dòng nhiều mục thì mỗi mục một dòng.
   assert.equal(clean(`✅ Công ty: 曉星 • Phí: 4800 USD • Số lượng: 7 nam • SĐT ${SO[1]} Mẫu`), "• Công ty: 曉星\n• Số lượng: 7 nam");
+});
+
+test("Tin dán hai lần thì chụp một lần; tin rao nhiều đơn thì nhận ra", () => {
+  const A = "Nhà máy MẪU\nĐịa chỉ: Đài Nam\nCông việc: tiện CNC\nTuyển 2 nam\nTuổi: 20-35\nLương cơ bản: 30.900", B = A.replace("MẪU", "KHÁC").replace("Đài Nam", "Đài Trung").replace("2 nam", "3 nữ").replace("20-35", "25-40");
+  assert.equal(clean(`${A}\n\n${A}\nGửi form + pv line`), `${A}\n\nGửi form + pv line`); assert.equal(clean(`${A}\n\n${B}`), `${A}\n\n${B}`);
+  for (const t of [`${A}\n\n${B}`, "2, MẪU HAI (khu AN ĐỊNH - ĐÀI NAM)- 2 NAM ĐI MỚI\n3, (51) MẪU BA (KHU AN NAM, ĐÀI NAM)- cần 1 NAM", "1... TRANG TRẠI MẪU MỘT\nnuôi gà\n2. TRANG TRẠI MẪU HAI\nnuôi vịt"]) assert.ok(manyOrders(clean(t)), t);
+  for (const t of [A, "1. Nhà máy MẪU\n2. Địa chỉ An Định Đài Nam\n3. Công việc: tiện\n4. Chỗ ở: KTX khu Vĩnh Khang Đài Nam", "Tuyển:\n1. Hàn: 5 nam\n2. Tiện: 3 nam", ...TIN.map(x => x.text)]) assert.ok(!manyOrders(clean(t)), t);
 });
 
 test("Dọn xong vẫn đọc ra đúng đơn: bộ mẫu thêm mã, phí, số điện thoại vào mọi chỗ", () => {
@@ -81,6 +92,7 @@ test("Tin còn điều không nên cho khách thấy, hoặc dọn xong đọc r
   const w = await moWeb(t), S = { as: "ql" }, make = async text => { const id = ok(await w.call("POST", "/admin/intake/paste", { ...S, body: { text } })).items[0].order_id; await w.sys.textPics.sweep(); return ok(await w.call("GET", `/admin/orders/${id}`, S)).order.files[0].guest; };
   const firm = await make(DON({ boss: "Xưởng Sắt Mẫu", job: "hàn CO2, mài sắt", more: "\nĐơn do công ty cổ phần nhân lực Mẫu Khác tuyển" })); assert.equal(firm.state, "giu"); assert.match(firm.why.join(), /tên một công ty khác/);
   const coc = await make(DON({ boss: "Xưởng Móng Mẫu", job: "khoan cọc nhồi, xây trát", at: "Tân Bắc", more: "" })); assert.equal(coc.state, "giu");
+  const many = await make(`${DON({ boss: "Xưởng Mẫu Một", job: "tiện ren ốc vít", at: "Gia Nghĩa", more: "" })}\n\nNơi khác nữa\n${DON({ boss: "Xưởng Mẫu Hai", job: "sơn khung cửa", at: "Hoa Liên", more: "" }).split("\n").slice(2).join("\n")}`); assert.equal(many.state, "giu"); assert.match(many.why.join(), /nhiều đơn/);
   const fine = await make(DON({ boss: "Xưởng Nấm Mẫu", job: "trồng và hái nấm", at: "Đài Nam" })); assert.equal(fine.state, "hien");
 });
 

@@ -2,13 +2,13 @@
  * Đơn Đài Loan lấy từ tin chữ (nhóm Zalo, dán tay, chia sẻ từ Zalo) thì web tự chụp tin đó thành ảnh, đính vào đơn cho cán bộ và người lao động xem. Chỉ có ở web hai tab.
  * Chủ dự án yêu cầu 11:55 ngày 01/01/2027. Chữ được dọn ở tin-clean.js, vẽ ở text-draw.js.
  * Ảnh nằm chung kho với tệp của đơn nhưng đánh dấu made='tin': web tự làm lại được, nên không đọc chữ, không so với đơn, không chép về máy Windows.
- * Ảnh bị giữ, chờ cán bộ xem, khi: còn dấu vết phí, mã, số điện thoại, tên công ty khác; dọn xong mà đọc ra khác tin gốc; hoặc đơn đã được sửa nên ảnh ghi khác với đơn (GuestFiles.view so lại mỗi lần đọc).
+ * Ảnh bị giữ, chờ cán bộ xem, khi: còn dấu vết phí, mã, số điện thoại, tên công ty khác; tin rao nhiều đơn; dọn xong mà đọc ra khác tin gốc; hoặc đơn đã được sửa nên ảnh ghi khác với đơn (GuestFiles.view so lại mỗi lần đọc).
  */
 const fs = require("fs");
 const crypto = require("crypto");
 const { parseOrder } = require("./parser");
 const { cleanInput } = require("./orders");
-const { cleanTin, leftCode, leftFee, CLEAN_VERSION } = require("./tin-clean");
+const { cleanTin, once, manyOrders, leftCode, leftFee, CLEAN_VERSION } = require("./tin-clean");
 const { Drawer } = require("./text-draw");
 const { SAYS } = require("./europe/guest-files");
 
@@ -35,8 +35,8 @@ class TextPics {
   /** Dọn một tin rồi soi lại. Trả về { text, flags, says }; text trống là tin quá ngắn hoặc quá dài, không chụp. */
   prepare(o) {
     const text = cleanTin(o.raw_text, { code: o.code }); if ((text.match(/[\p{L}\p{N}]/gu) || []).length < SHORT || text.length > LONG) return { text: "", flags: [], says: {} };
-    const look = this.files.guest._look(text), flags = new Set(look.flags.filter(k => k !== "faint")); if (leftCode(text)) flags.add("code"); if (leftFee(text)) flags.add("fee");
-    let was = {}, now = {}; try { was = this._read(o.raw_text, o); now = this._read(text, o); } catch { flags.add("cut"); } // số đọc ra ngoài khoảng hợp lý: để người xem
+    const look = this.files.guest._look(text), flags = new Set(look.flags.filter(k => k !== "faint")); if (leftCode(text)) flags.add("code"); if (leftFee(text)) flags.add("fee"); if (manyOrders(text)) flags.add("many");
+    let was = {}, now = {}; try { was = this._read(once(o.raw_text), o); now = this._read(text, o); } catch { flags.add("cut"); } // số đọc ra ngoài khoảng hợp lý: để người xem
     if (SAME.some(k => (was[k] ?? null) !== (now[k] ?? null)) || THERE.some(k => !!was[k] && !now[k])) flags.add("cut");
     return { text, flags: [...flags], firms: look.firms, says: Object.fromEntries(SAYS.filter(k => now[k] !== null && now[k] !== undefined && now[k] !== "").map(k => [k, now[k]])) };
   }
