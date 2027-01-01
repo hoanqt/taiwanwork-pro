@@ -17,6 +17,7 @@ const SAY = {
   lead_comment: ["Có bình luận mới về khách anh/chị chăm sóc", "Mở app để xem.", "viec"],
   ask_new: ["Có cán bộ hỏi về đơn của anh/chị", "Mở Tổng quan để trả lời.", "overview"],
   ask_done: ["Câu hỏi của anh/chị đã có trả lời", "Mở Tổng quan để xem.", "overview"],
+  twin_new: ["Có đơn mới giống đơn đang đăng", "Mở Tổng quan để chọn liên hệ người phụ trách hay đăng đơn của anh/chị.", "overview"],
   ticket_guest: ["Khách vừa gửi phản ánh", "Mở Phiếu hỗ trợ để giao người xử lý.", "phieu"],
   ticket_back: ["Một phiếu hỗ trợ cần quản lý giao người", "Mở Phiếu hỗ trợ để xem.", "phieu"],
   ticket_new: ["Anh/chị được giao một phiếu hỗ trợ", "Mở app để xử lý.", "phieu"],

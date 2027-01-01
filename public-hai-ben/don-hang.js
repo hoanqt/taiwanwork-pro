@@ -21,6 +21,8 @@ window.TWDonHang = T => {
   const canGive = o => !lock() || mineId(o) || may("orders.edit_published"), givable = o => officers().filter(u => !lock() || u.id !== T.me().id || mineId(o) || (may("groups.manage") && lock().open));
   const own = o => !may(o.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published") && may("orders.edit_own") && o.officer_id === T.me().id;
   const canEdit = o => o.status !== "archived" && !o.not_mine && (may(o.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published") || own(o));
+  /** Đăng được đơn này không. can_post: đơn do chính người này phụ trách, máy chủ cho tự đăng (chỉ web hai tab). selfPost: người chỉ tự đăng đơn của mình, không duyệt đơn của ai khác. */
+  const posts = o => may("orders.publish") || !!o.can_post, selfPost = () => !may("orders.publish") && may("orders.publish_own");
   const label = o => (o.status === "closed" && !o.closed_reason ? "Đã tuyển xong" : "");
   /** Bên có mục Đã tuyển xong riêng (cfg.filled): quản lý, biên tập gỡ mọi đơn; nhân viên tuyển dụng gỡ đơn mình phụ trách. Máy chủ kiểm tra lại. */
   const isFilled = o => !!here().filled && o.status === "closed" && !o.closed_reason, canFill = o => !!here().filled && (o.status === "published" || (o.status === "closed" && !!o.closed_reason)) && (may("orders.publish") || (may("orders.fill") && o.officer_id === T.me().id));
@@ -32,8 +34,8 @@ window.TWDonHang = T => {
   // ---------- Việc làm với một đơn ----------
   const DONE = { publish: "Đã đăng đơn lên web.", close: "Đã đánh dấu tuyển xong.", restore: "Đã khôi phục vào Chờ duyệt.", archive: "Đã lưu trữ." };
   /** Những việc ít dùng, gom vào một nút để danh sách và màn hình đơn khỏi rối. */
-  const items = o => { const c = here(), pub = may("orders.publish"), arch = may("orders.archive"); return [
-    (c.filled ? canFill(o) : o.status === "published" && pub) && ["close", c.filled ? "Đã tuyển xong, gỡ khỏi web" : "Đã tuyển xong, ngừng nhận"], o.status === "closed" && pub && ["publish", "Đăng lại lên web"], ...(c.more ? c.more(o) : []),
+  const items = o => { const c = here(), pub = may("orders.publish"), again = o.status === "closed" && posts(o), arch = may("orders.archive"); return [
+    (c.filled ? canFill(o) : o.status === "published" && pub) && ["close", c.filled ? "Đã tuyển xong, gỡ khỏi web" : "Đã tuyển xong, ngừng nhận"], again && ["publish", "Đăng lại lên web"], ...(c.more ? c.more(o) : []),
     o.status === "published" && ["view", "Xem như khách"], T.BD && o.status === "published" && ["posts", "Bài đăng, ảnh giới thiệu"], may("orders.create") && ["clone", "Chép thành đơn mới"], o.status === "archived" && arch && ["restore", "Khôi phục vào Chờ duyệt"], o.status !== "archived" && arch && ["archive", "Lưu trữ đơn này"]
   ].filter(Boolean); };
   function menu(o, after) {
@@ -41,12 +43,14 @@ window.TWDonHang = T => {
     $("form", d).onclick = e => { const b = e.target.closest("[data-k]"); if (!b) return; d.close(); Promise.resolve(run(o, b.dataset.k, after)).catch(err => toast(err.message)); };
   }
   const closing = () => `Khách không còn thấy đơn trên web, thông tin vẫn giữ nguyên trong mục Đã tuyển xong. ${may("orders.publish") ? "Cần tuyển thêm thì đăng lại từ mục đó." : "Cần tuyển thêm thì nhờ quản lý hoặc biên tập đăng lại."}`;
+  /** Đăng lại đơn hết hạn mà trên web đang có đơn giống: đặt hai đơn cạnh nhau, xem rồi mới đăng. */
+  const lai = async (c, o, err, done) => T.SO.draft((await api("GET", `${c.api}/orders/${o.id}`)).order, err.data.order_id, err.data.score, "Vẫn đăng đơn này", async () => { await api("POST", `${c.api}/orders/${o.id}/publish`, { compared: true }); toast(DONE.publish); await done(); }, "Đơn đăng lại");
   /** after(việc vừa làm) được gọi khi trạng thái đơn đã đổi. */
   async function run(o, k, after = () => {}) {
     const c = here();
     if (k === "view") return void window.open(c.guest(o), "_blank", "noopener"); if (k === "posts") return T.BD.open(o); if (k === "clone") return clone(o.id); if (c.runs && c.runs[k]) return c.runs[k](o);
     const send = async () => {
-      try { await api("POST", `${c.api}/orders/${o.id}/${k}`); } catch (err) { if (!T.SO.near(err)) throw err; return T.SO.open(`o${o.id}`, (how, x) => (how === "edit" ? open(x.id, { done: after }) : after(how === "keep" ? "archive" : "publish"))); }
+      try { await api("POST", `${c.api}/orders/${o.id}/${k}`); } catch (err) { if (!T.SO.near(err)) throw err; if (o.status === "closed") return lai(c, o, err, () => after("publish")); return T.SO.open(`o${o.id}`, (how, x) => (how === "edit" ? open(x.id, { done: after }) : after(how === "keep" ? "archive" : "publish"))); }
       toast(k === "close" && c.filled ? "Đã gỡ khỏi web. Đơn nằm ở mục Đã tuyển xong." : DONE[k]); await after(k);
     };
     if (k === "close" && c.filled) return void confirmBox("Đơn này đã tuyển xong?", `${o.title}. ${closing()}`, "Đã tuyển xong", send);
@@ -75,7 +79,7 @@ window.TWDonHang = T => {
   const feeCell = o => (o.source_hidden && !o.fee_text ? "<em>Không xem được</em>" : o.fee_internal || o.fee_text ? `${o.fee_internal ? `<b>${esc(o.fee_internal)}</b>` : ""}${o.fee_text ? `<span>${o.fee_hidden ? "Mã phí, khách không thấy: " : "Khách: "}${esc(o.fee_text)}</span>` : ""}` : o.fee_plan_id ? "<b>Theo quy trình phí</b>" : '<em>Chưa ghi phí</em>');
   /** pick: có ô chọn nhiều đơn. mixed: danh sách lẫn nhiều trạng thái nên phải ghi rõ từng đơn. */
   function row(o, { pick = false, picked = false, mixed = false } = {}) {
-    const s = o.origin, edit = canEdit(o), swap = edit && !own(o) && canGive(o), pub = may("orders.publish"), c = here(), lack = o.missing.length ? `<span class="dr-m">Thiếu: ${esc(o.missing.join(", ").toLowerCase())}</span>` : o.similar && o.status === "pending" ? `<span class="dr-m">Giống ${o.similar.score ? `${o.similar.score}% ` : ""}đơn ${esc(o.similar.code)}</span>` : "";
+    const s = o.origin, edit = canEdit(o), swap = edit && !own(o) && canGive(o), pub = posts(o), c = here(), lack = o.missing.length ? `<span class="dr-m">Thiếu: ${esc(o.missing.join(", ").toLowerCase())}</span>` : o.similar && o.status === "pending" ? `<span class="dr-m">Giống ${o.similar.score ? `${o.similar.score}% ` : ""}đơn ${esc(o.similar.code)}</span>` : "";
     const why = o.status === "closed" && o.closed_reason ? (o.closed_reason === "old" ? "Tự hết hạn vì đăng đã lâu" : "Quá hạn nộp hồ sơ") : isFilled(o) ? doneBy(o) : o.status === "archived" ? o.archived_reason : "";
     const pics = o.n_files ? `<span class="dr-p">${I.pic}${nf(o.n_files)} ảnh, tệp${o.n_held ? `<em>${nf(o.n_held)} chờ cho khách xem</em>` : ""}</span>` : o.n_held ? `<span class="dr-p">${I.pic}<em>Ảnh chụp tin chờ cho khách xem</em></span>` : "";
     const cell = (k, cls, html, on, name) => (on ? `<button class="dr-e ${cls}" data-act="quick" data-k="${k}" data-id="${o.id}" title="Bấm để sửa ${name}">${html}</button>` : `<div class="dr-e ${cls} khoa">${html}</div>`);
@@ -101,7 +105,7 @@ window.TWDonHang = T => {
   let reload = null;
   async function list(m, arg, ok) {
     const c = here(); if (arg) state[c.side] = { ...state[c.side], ...arg }; const q = () => state[c.side], set = v => { state[c.side] = { ...state[c.side], ...v }; };
-    const chosen = new Set(), pick = may("orders.edit_unpublished"), pub = may("orders.publish"), fill = !!c.filled && may("orders.fill"), arch = may("orders.archive"); let r = null, src = null, seq = 0;
+    const chosen = new Set(), pick = may("orders.edit_unpublished"), pub = () => may("orders.publish") || (selfPost() && q().status !== "filled"), fill = !!c.filled && may("orders.fill"), arch = may("orders.archive"); let r = null, src = null, seq = 0;
     const load = async (facets = false) => {
       const my = ++seq, [a, b] = await Promise.all([api("GET", `${c.api}/orders?${new URLSearchParams(q())}`), facets || !src ? api("GET", `${c.api}/sources`) : src]); if (!ok() || my !== seq) return;
       if (!a.orders.length && a.total && q().page > 1) { set({ page: 1 }); return load(); } r = a; src = b; draw();
@@ -109,7 +113,7 @@ window.TWDonHang = T => {
     m.innerHTML = `<div class="head"><h1>${c.title}</h1>${may("orders.create") ? `<div class="row"><button class="btn btn-outline" data-act="new">Nhập tay</button><button class="btn btn-brand" data-act="nap">Lấy đơn mới</button></div>` : ""}</div>
       <div class="tabs" id="dl-tab" role="tablist"></div><div class="dl-find"><input class="input" id="q" type="search" placeholder="${T.SD ? "Tìm mã đơn, tên việc... hoặc dán cả tin, dán ảnh" : "Tìm mã đơn, tên việc, nhà máy, người đăng, nhóm Zalo..."}" value="${esc(q().q)}" aria-label="Tìm đơn">${T.SD ? '<button class="btn btn-outline" data-act="timanh">Tìm bằng ảnh</button>' : ""}<button class="btn btn-outline" data-act="filters" aria-expanded="false">Lọc<span id="dl-n"></span></button></div>${T.SD ? '<section class="panel" id="dl-tim" aria-live="polite" hidden></section>' : ""}
       <div class="dl-fil" id="dl-fil"></div><div class="dl-gap" id="dl-gap"></div>${T.DD ? '<div class="dl-gap" id="dl-du"></div>' : ""}${T.SL ? '<div id="dl-luu"></div>' : ""}<div class="panel dl" id="dl"><p class="muted">Đang tải...</p></div><div id="dl-pg"></div><div class="dl-bulk hidden" id="dl-bulk" role="region" aria-label="Việc với các đơn đã chọn"></div>`;
-    const FIL = () => [["source", "Mọi nguồn đơn", src.facets.group.map(x => [x.key, `${x.name || "Chưa rõ"} (${nf(x.n)})`])], ["poster", "Mọi người đăng", src.facets.poster.map(x => [x.key, `${x.name || "Chưa rõ"} (${nf(x.n)})`])], ["officer", "Mọi người phụ trách", [["none", "Chưa giao ai"], ...officers().map(u => [u.id, u.name])]], ["importer", "Mọi người lấy về", src.facets.importer.map(x => [x.key, `${x.name || "Chưa rõ"} (${nf(x.n)})`])], ...(c.filters ? c.filters(r) : [])];
+    const FIL = () => [["source", "Mọi nguồn đơn", src.facets.group.map(x => [x.key, `${x.name || "Chưa rõ"} (${nf(x.n)})`])], ["poster", "Mọi người đăng", src.facets.poster.map(x => [x.key, `${x.name || "Chưa rõ"} (${nf(x.n)})`])], ["officer", "Mọi người phụ trách", [...(T.PH ? [["mine", "Đơn của tôi"]] : []), ["none", "Chưa giao ai"], ...officers().map(u => [u.id, u.name])]], ["importer", "Mọi người lấy về", src.facets.importer.map(x => [x.key, `${x.name || "Chưa rõ"} (${nf(x.n)})`])], ...(c.filters ? c.filters(r) : [])];
     const draw = () => {
       const f = q(), F = FIL(), on = F.filter(([k]) => f[k]).length, sure = r.found; badge(c.page, r.counts.pending); for (const id of [...chosen]) if (!r.ids.includes(id)) chosen.delete(id);
       $("#dl-tab").innerHTML = [["pending", "Chờ duyệt"], ["published", "Đang đăng"], c.filled && ["filled", "Đã tuyển xong"], ["closed", "Hết hạn"], ["archived", "Lưu trữ"], ["all", "Tất cả"]].filter(Boolean).map(([k, l]) => `<button role="tab" aria-selected="${k === f.status}" data-act="tab" data-s="${k}">${l} <b>${nf(k === "all" ? Object.values(sure).reduce((t, x) => t + x, 0) : sure[k])}</b></button>`).join("");
@@ -120,7 +124,7 @@ window.TWDonHang = T => {
     };
     const bar = () => {
       const b = $("#dl-bulk"), n = chosen.size, all = $("#ca"); b.classList.toggle("hidden", !n); m.classList.toggle("has-bulk", !!n); if (all && r) { all.checked = r.orders.length > 0 && r.orders.every(o => chosen.has(o.id)); all.indeterminate = n > 0 && !all.checked; }
-      if (n) b.innerHTML = `<strong>${nf(n)} đơn đã chọn</strong><div>${[pub && ["publish", q().status === "filled" ? "Đăng lại" : "Đăng"], fill && ["published", "closed", "all"].includes(q().status) && ["close", "Đã tuyển xong"], ["officer", "Giao cán bộ"], ["fee", "Ghi phí"], T.DD && ["rates", "Điền theo bảng phí"], ["source", "Nguồn đơn"], ["supplier", "Đơn vị tuyển"], arch && ["archive", "Lưu trữ"]].filter(Boolean).map(([k, l]) => `<button class="btn ${k === "publish" ? "btn-brand" : "btn-outline"} btn-sm" data-act="many" data-k="${k}">${l}</button>`).join("")}<button class="link" data-act="none">Bỏ chọn</button></div>`;
+      if (n) b.innerHTML = `<strong>${nf(n)} đơn đã chọn</strong><div>${[pub() && ["publish", q().status === "filled" ? "Đăng lại" : "Đăng"], fill && ["published", "closed", "all"].includes(q().status) && ["close", "Đã tuyển xong"], ["officer", "Giao cán bộ"], ["fee", "Ghi phí"], T.DD && ["rates", "Điền theo bảng phí"], ["source", "Nguồn đơn"], ["supplier", "Đơn vị tuyển"], arch && ["archive", "Lưu trữ"]].filter(Boolean).map(([k, l]) => `<button class="btn ${k === "publish" ? "btn-brand" : "btn-outline"} btn-sm" data-act="many" data-k="${k}">${l}</button>`).join("")}<button class="link" data-act="none">Bỏ chọn</button></div>`;
     };
     const again = async () => { await load(true); }, move = v => { set({ page: 1, ...v }); chosen.clear(); return load(); }; reload = again;
     const many = k => {
@@ -138,9 +142,9 @@ window.TWDonHang = T => {
   // ---------- Đầu trang Tổng quan: việc cần làm, bấm là làm luôn ----------
   function board(counts, leads) {
     const card = (n, l, how, a, extra = "", cls = "") => `<button class="viec ${cls}" data-act="${a}" ${extra}><b>${nf(n)}</b><span>${l}</span><em>${how}</em></button>`;
-    return `<div class="viecs">${card(counts.pending, "đơn chờ duyệt", counts.pending ? "Duyệt lần lượt" : "Đã duyệt hết", counts.pending ? "queue" : "list", 'data-s="pending"', counts.pending ? "can" : "")}${leads ? card(leads.todo, "khách cần gọi", leads.late ? `${nf(leads.late)} khách quá giờ` : "Mở danh sách khách", "lead", `data-s="${leads.late ? "late" : "todo"}"`, leads.late ? "gap" : "") : ""}${card(counts.published, "đơn đang đăng", "Xem danh sách", "list", 'data-s="published"')}${counts.filled === undefined ? "" : card(counts.filled, "đơn đã tuyển xong", "Xem, đăng lại", "list", 'data-s="filled"')}${card(counts.closed, "đơn hết hạn", "Xem, đăng lại", "list", 'data-s="closed"')}</div><div class="dl-gap" id="thieu"></div>`;
+    return `<div class="viecs">${card(counts.pending, "đơn chờ duyệt", counts.pending ? (selfPost() ? "Mở đơn của tôi" : "Duyệt lần lượt") : "Đã duyệt hết", counts.pending ? "queue" : "list", 'data-s="pending"', counts.pending ? "can" : "")}${leads ? card(leads.todo, "khách cần gọi", leads.late ? `${nf(leads.late)} khách quá giờ` : "Mở danh sách khách", "lead", `data-s="${leads.late ? "late" : "todo"}"`, leads.late ? "gap" : "") : ""}${card(counts.published, "đơn đang đăng", "Xem danh sách", "list", 'data-s="published"')}${counts.filled === undefined ? "" : card(counts.filled, "đơn đã tuyển xong", "Xem, đăng lại", "list", 'data-s="filled"')}${card(counts.closed, "đơn hết hạn", "Xem, đăng lại", "list", 'data-s="closed"')}</div><div class="dl-gap" id="thieu"></div>`;
   }
-  const boardActs = again => { const c = () => here(), to = f => go(c().page, { ...NO_FILTER, ...f }); return { nap: () => go(c().intake), list: d => to({ status: d.s }), gap: d => to({ status: "published", gap: d.k }), lead: d => go("leads", { status: d.s, officer: "", q: "", page: 1 }), queue: async () => { const r = await api("GET", `${c().api}/orders?status=pending&size=1`); if (!r.ids.length) return toast("Không còn đơn nào chờ duyệt."); await open(r.ids[0], { ids: r.ids, queue: true, done: again }); } }; };
+  const boardActs = again => { const c = () => here(), to = f => go(c().page, { ...NO_FILTER, ...f }); return { nap: () => go(c().intake), list: d => to({ status: d.s }), gap: d => to({ status: "published", gap: d.k }), lead: d => go("leads", { status: d.s, officer: "", q: "", page: 1 }), queue: async () => { const r = await api("GET", `${c().api}/orders?status=pending&size=1${selfPost() ? "&officer=mine" : ""}`); if (!r.ids.length) return toast(selfPost() ? "Anh/chị không còn đơn nào chờ đăng." : "Không còn đơn nào chờ duyệt."); await open(r.ids[0], { ids: r.ids, queue: true, done: again }); } }; };
   /** Đơn đang đăng còn thiếu gì, đếm sau khi trang đã hiện để mở trang cho nhanh. */
   async function boardGaps(ok) {
     const [r, d] = await Promise.all([api("GET", `${here().api}/orders?status=published&size=1`).catch(() => null), api("GET", `${here().api}/duplicates`).catch(() => null)]), e = $("#thieu"); if (!r || !ok() || !e) return;
@@ -233,7 +237,7 @@ window.TWDonHang = T => {
   const lack = o => { const c = cur.cfg, must = o.missing || [], names = c.required(); return { must: must.map(l => [names[l] || "title", l]), should: [!o.officer_id && ["officer_id", "Cán bộ phụ trách"], !(T.DD && o.info) && !o.source_hidden && !o.fee_internal && !o.fee_text && !o.fee_plan_id && ["fee_internal", "Phí"], !o.source_hidden && !o.supplier && !o.supplier_group && ["supplier", "Đơn vị tuyển"], ...(c.advised ? c.advised(o) : [])].filter(Boolean) }; };
 
   function draw() {
-    const { cfg: c, order: o, isNew, x } = cur, editable = isNew || canEdit(o), L = lack(o), K = kit(o, new Set(L.must.map(y => y[0]))), parts = c.parts(o, K, x), src = isNew ? "" : sourcePane(o), saw = o.status !== "archived", pub = may("orders.publish") && editable && ["pending", "closed"].includes(isNew ? "pending" : o.status), at = cur.ids ? cur.ids.indexOf(o.id) : -1;
+    const { cfg: c, order: o, isNew, x } = cur, editable = isNew || canEdit(o), L = lack(o), K = kit(o, new Set(L.must.map(y => y[0]))), parts = c.parts(o, K, x), src = isNew ? "" : sourcePane(o), saw = o.status !== "archived", pub = (isNew ? may("orders.publish") || selfPost() : posts(o)) && editable && ["pending", "closed"].includes(isNew ? "pending" : o.status), at = cur.ids ? cur.ids.indexOf(o.id) : -1;
     const why = [...(o.pending_reasons || []), ...(o.warnings || [])].filter(t => !/^(Thiếu:|Giống \d|Đủ thông tin)/.test(t)); cur.locked = !editable; if (cur.view === "src" && !src) cur.view = ""; if (!cur.side) cur.side = cur.view || pane || (o.raw_text || (o.files || []).length || o.similar ? "src" : "guest"); const goc = c.pics ? "Tin gốc, ảnh" : "Tin gốc"; if (cur.side === "src" && !src) cur.side = "guest"; if (cur.side === "guest" && !saw) cur.side = "src"; const two = src || saw;
     const btns = `${editable ? `<button class="btn btn-outline" value="save">${isNew ? "Lưu, chờ duyệt" : "Lưu"}</button>` : ""}${pub ? `<button class="btn btn-brand" value="publish" data-say="${o.status === "closed" ? "Đăng lại lên web" : "Đăng lên web"}">Xem trước và đăng</button>` : ""}${!isNew && o.status === "published" && canFill(o) ? '<button type="button" class="btn btn-outline" data-od="fill">Đã tuyển xong</button>' : ""}${T.BD && !isNew && o.status === "published" ? '<button type="button" class="btn btn-outline" data-od="posts">Bài đăng, ảnh</button>' : ""}`, chip = ([f, l], k) => `<button type="button" class="chip ${k}" data-od="goto" data-f="${f}">${esc(l)}</button>`;
     box.innerHTML = `<form class="od${two ? "" : " mot"}${src && saw ? " ba" : ""}${pub ? " duoc-dang" : ""}" novalidate aria-label="${isNew ? "Tạo đơn" : `Đơn ${esc(o.code)}`}"><header class="od-h"><button type="button" class="od-i" data-od="close" aria-label="Quay lại danh sách">${I.back}</button>
@@ -384,7 +388,7 @@ window.TWDonHang = T => {
     if (cur !== my) return;
     if (wasNew) { hide(); return toast(`Đã ${how === "publish" ? "đăng" : "lưu"} đơn ${o.code}${o.sent ? ` kèm ${o.sent} ảnh, tệp` : ""}.${o.bad && o.bad.length ? ` Chưa gửi được: ${o.bad.join(" ")}` : ""}`); }
     cur.lai = null; if (how !== "publish") { redraw(); return toast("Đã lưu."); } try { await api("POST", `${cur.cfg.api}/orders/${o.id}/publish`); }
-    catch (err) { if (!T.SO.near(err)) throw err; redraw(); return T.SO.open(`o${o.id}`, how2 => (cur !== my || how2 === "edit" ? null : moved(how2 === "keep" ? "Đã bỏ đơn trùng." : "Đã đăng thành đơn riêng."))); }
+    catch (err) { if (!T.SO.near(err)) throw err; redraw(); if (o.status === "closed") return lai(cur.cfg, o, err, () => (cur === my ? moved("Đã đăng đơn lên web.") : null)); return T.SO.open(`o${o.id}`, how2 => (cur !== my || how2 === "edit" ? null : moved(how2 === "keep" ? "Đã bỏ đơn trùng." : "Đã đăng thành đơn riêng."))); }
     await moved("Đã đăng đơn lên web.");
   }
   /** Đơn vừa rời khỏi hàng chờ duyệt: mở đơn kế tiếp, hết thì về danh sách. Không phải đang duyệt lần lượt thì ở lại đơn. */
@@ -426,5 +430,5 @@ window.TWDonHang = T => {
     if (!cur || $("#dlg").open) return; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); const b = $('.od-h [value="save"]', box); if (b && form()) form().requestSubmit(b); } else if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); leave(); }
   });
 
-  return { add, SIDES, list, board, boardActs, boardGaps, rows, rowActs, open, create, leave, hide, busy: () => !!cur, state, NO_FILTER, icon, failed };
+  return { add, SIDES, list, board, boardActs, boardGaps, rows, rowActs, open, create, leave, hide, busy: () => !!cur, state, NO_FILTER, selfPost, icon, failed };
 };

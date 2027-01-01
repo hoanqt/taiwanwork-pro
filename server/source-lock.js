@@ -74,9 +74,16 @@ class SourceLock {
   /** Đơn đã có người khác phụ trách mà người này không có quyền sửa đơn của người khác. */
   foreign(user, side, o) { return this.on && !!user && !can(user, "orders.edit_published") && !!this.owner(side, o) && !this.owns(user, side, o); }
 
+  /**
+   * Nhân viên tuyển dụng tự đăng đơn mình phụ trách, không cần ai duyệt (chủ dự án yêu cầu 16:36 ngày 01/01/2027). Chỉ web hai tab.
+   * Đơn đã tuyển xong do người đánh dấu thì đăng lại là việc của quản lý; đơn tự hết hạn thì tự đăng lại được.
+   */
+  postsOwn(user, side, o) { return this.on && !!user && can(user, "orders.publish_own") && this.owns(user, side, o) && !(o.status === "closed" && !o.closed_reason); }
+
   /** Bản của một đơn dành cho người đang xem. Đơn của người khác chỉ còn thông tin tuyển dụng như khách thấy, kèm mã đơn. not_mine: chỉ xem, không sửa được. */
   view(side, o, v) {
     const c = this._ctx; if (c && this.foreign(c.user, side, o)) v = { ...v, not_mine: true };
+    if (c && !can(c.user, "orders.publish") && this.postsOwn(c.user, side, o)) v = { ...v, can_post: true };
     if (this.sees(side, o)) return v; const said = this.owner(side, o) ? OTHERS : NOBODY, out = strip(v);
     if (v.origin) out.origin = { source_key: "", source_name: said, poster_key: "", poster: "", importer_key: "", importer: "", how: "", posted_at: null, imported_at: null, group_added_by: "", group_added_at: null, again: [] };
     if (isTradeFee(v.fee_text)) out.fee_text = ""; if ("fee_hidden" in v) out.fee_hidden = false;
@@ -116,8 +123,8 @@ class SourceLock {
     if (!this.on || this.owns(actor, side, o) || (f.user_id && f.user_id === actor.id && this.sees(side, o)) || (can(actor, "groups.manage") && this.sees(side, o))) return;
     throw this._no("Chỉ người phụ trách đơn, người đã tải tệp lên hoặc quản lý mới gỡ được tệp gốc.", side, this._ref(side, o), "OTHER_OWNER");
   }
-  /** Quyết định về hai đơn trùng: phải thấy nguồn của cả hai. */
-  needBoth(side, a, b) { if (!this.sees(side, a) || !this.sees(side, b)) throw this._no("Có khả năng trùng với một đơn của cán bộ khác. Nhờ Super Admin hoặc quản lý được xem nguồn so hai đơn rồi quyết định.", side, this._ref(side, this.sees(side, a) ? b : a)); }
+  /** Quyết định về hai đơn trùng: phải thấy nguồn của cả hai, hoặc chính là người phụ trách đơn mới (a). Đơn cũ không bị đụng tới nên không cần thấy nguồn của nó. */
+  needBoth(side, a, b, user = this._ctx && this._ctx.user) { if (this.on && this.owns(user, side, a)) return; if (!this.sees(side, a) || !this.sees(side, b)) throw this._no("Có khả năng trùng với một đơn của cán bộ khác. Nhờ Super Admin hoặc quản lý được xem nguồn so hai đơn rồi quyết định.", side, this._ref(side, this.sees(side, a) ? b : a)); }
 
   /** Tên, số điện thoại khách của cán bộ khác: chỉ người có quyền Xem dữ liệu cá nhân. Theo cùng một công tắc với nguồn đơn. */
   seesPeople(u) { return !this.active || (!!u && (u.role === "super_admin" || !!u.see_personal)); }

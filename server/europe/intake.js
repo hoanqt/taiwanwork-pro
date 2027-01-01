@@ -90,6 +90,16 @@ class EuIntake extends FileIntake {
     for (const m of nearMessages(this.db, "eu_messages", unit)) { const hit = this.db.all("SELECT id FROM eu_orders WHERE group_id=? AND source='zalo' AND sender_name=? AND posted_at=? AND status<>'archived'", m.group_id, m.sender_name, this._iso(m.ts)); if (hit.length) return hit.length === 1 ? hit[0].id : null; } return null;
   }
 
+  /** Nhóm của cán bộ tự đăng được đơn: đơn chữ đủ thông tin thì lên web luôn, đơn giống đơn đang có thì chờ người đó chọn và báo về điện thoại. Xem autoPost ở groups.js. */
+  _post(g, r) {
+    if (!this.groups.autoPost(g)) return;
+    const told = this.live ? this.live.told || (this.live.told = new Set()) : new Set(); // mỗi lần lấy đơn báo một lần cho mỗi người
+    for (const i of r.items) if (i.result === "pending") {
+      if (this.orders.autoPost(i.order_id)) i.result = "published";
+      else if (this.tell && !told.has(g.officer_id) && this.orders.twinOf(this.orders.byId(i.order_id))) { told.add(g.officer_id); this.tell([g.officer_id], "twin_new", SIDE); }
+    }
+  }
+
   /** Một tin, hoặc mấy ảnh cùng người gửi liền nhau (các trang của một thông báo). */
   async _unit(actor, L, g, c, unit) {
     const m = unit[0], text = unit.map(x => x.text).filter(Boolean).join("\n"), done = () => { for (const x of unit) this.db.run("UPDATE eu_messages SET processed_at=? WHERE group_id=? AND msg_id=?", this._iso(), x.group_id, x.msg_id); };
@@ -103,8 +113,8 @@ class EuIntake extends FileIntake {
       if (!r) return; // web đang tắt, lần sau đọc lại
       // Mạng chập chờn thì để lần sau thử lại, quá số lần thì thôi.
       if (r.status === "error" && got.lost.length) { const tries = m.tries + 1; for (const x of unit) this.db.run("UPDATE eu_messages SET tries=? WHERE group_id=? AND msg_id=?", tries, x.group_id, x.msg_id); if (tries < MAX_TRIES) { c.error++; item({ result: "error", title: name, reason: `${r.note} Lần sau web thử lại.` }, { kind }); return; } }
-    } else { c.messages++; c.texts++; try { r = this.read(actor, text, from); } catch (err) { this.log("Đọc tin nhóm châu Âu lỗi:", err.message); r = { status: "error", note: "Không đọc được tin này.", items: [] }; } }
-    done(); if (r.joined) return; for (const i of r.items) { if (i.result === "pending") c.orders++; else c.duplicate++; item({ result: i.result, title: i.title, code: i.code, order_id: i.order_id, reason: i.reason }, { kind }); }
+    } else { c.messages++; c.texts++; try { r = this.read(actor, text, from); this._post(g, r); } catch (err) { this.log("Đọc tin nhóm châu Âu lỗi:", err.message); r = { status: "error", note: "Không đọc được tin này.", items: [] }; } }
+    done(); if (r.joined) return; for (const i of r.items) { if (["pending", "published"].includes(i.result)) c.orders++; else c.duplicate++; item({ result: i.result, title: i.title, code: i.code, order_id: i.order_id, reason: i.reason }, { kind }); }
     if (r.status === "error") { c.error++; item({ result: "error", title: name, reason: r.note }, { kind }); } else if (r.status === "none") { c.ignored++; if (kind === "file") item({ result: "none", title: name, reason: r.note }, { kind }); }
   }
 
@@ -113,7 +123,7 @@ class EuIntake extends FileIntake {
   _scanView(id) {
     const s = this.db.get("SELECT * FROM eu_scans WHERE id=?", Number(id) || 0); if (!s) throw new AppError(404, "Không tìm thấy lần quét."); const L = this.live && this.live.id === s.id ? this.live : null;
     let { groups = [], items = [] } = L || JSON.parse(s.report_json || "{}"); const total = empty(), k = this.lock, all = k.all(), me = !all && !!k._ctx.user && k._ctx.user.name === s.user_name;
-    if (!all) { const shut = groups.filter(g => !k.seesGroup(this.groups.byId(g.id))); groups = groups.filter(g => !shut.includes(g)); const open = new Set(groups.map(g => g.name).filter(n => !shut.some(x => x.name === n))); items = items.filter(i => open.has(i.group) || (i.order_id && i.result === "pending" && k.sees(SIDE, this.orders.byId(i.order_id)))); }
+    if (!all) { const shut = groups.filter(g => !k.seesGroup(this.groups.byId(g.id))); groups = groups.filter(g => !shut.includes(g)); const open = new Set(groups.map(g => g.name).filter(n => !shut.some(x => x.name === n))); items = items.filter(i => open.has(i.group) || (i.order_id && ["pending", "published"].includes(i.result) && k.sees(SIDE, this.orders.byId(i.order_id)))); }
     for (const g of groups) for (const k of Object.keys(total)) total[k] += g[k];
     return { id: s.id, status: s.status, auto: s.user_name === AUTO_NAME, window_name: WINDOWS[s.window] || "", user_name: all || me || s.user_name === AUTO_NAME ? s.user_name : "Cán bộ khác", open: all || groups.length > 0 || items.length > 0, message: s.message, started_at: s.started_at, finished_at: s.finished_at, total, groups, items,
       progress: L ? { phase: L.phase, group: all || groups.some(g => g.name === L.group) ? L.group : "", done: L.done, todo: L.todo, percent: L.phase === "fetch" ? Math.round(30 * L.index / L.total) : 30 + Math.round(70 * L.done / Math.max(1, L.todo)) } : null };

@@ -12,7 +12,7 @@ const { QrScreen } = require("./screen");
 const { readPasted } = require("./pasted");
 
 /** OLD, OLD_PAST là chỗ lưu của bản chỉ có một nick. OLD vẫn được ghi (nick đang chạy đầu tiên) để quay về bản đó thì khỏi quét lại mã. */
-const KEY = "zalo_nicks", OLD = "zalo_session", OLD_PAST = "zalo_past", OLD_AT = "zalo_login_at", MAX_NICKS = 10;
+const KEY = "zalo_nicks", OLD = "zalo_session", OLD_PAST = "zalo_past", OLD_AT = "zalo_login_at", MAX_NICKS = 10, TURN_MS = 3 * 60e3;
 const RETRY_MS = [10e3, 30e3, 60e3, 300e3], GAP_MS = 3000, SHOW_DONE = 5 * 60e3;
 const BUSY = ["connecting", "waiting_qr", "scanned"], NO_NAME = "Tài khoản Zalo";
 /** Chỉ những lệnh đọc này được gọi từ ngoài, kể cả từ web kia. */
@@ -127,11 +127,13 @@ class NickHub {
   _starter(by) { const b = this.adding && this.adding.by; return !!b && !!by && b.id === by.id && b.web === by.web; }
   /** Đang có lượt thêm nick dở của người khác, mà một trong hai bên là cán bộ tự nối nick của mình: không ai được thấy hay dùng nhờ mã QR của ai. */
   _clash(by) { const b = this.adding && this.adding.by; return !!this.adding && BUSY.includes(this.adding.state) && !this._starter(by) && !!((by && by.only) || (b && b.only)); }
-  _alone(by) { if (this._clash(by)) throw new AppError(409, "Đang có người khác nối nick Zalo. Chờ vài phút rồi thử lại.", "NICK_BUSY"); }
+  _alone(by) { if (this._clash(by)) throw new AppError(409, "Đang có người khác nối nick Zalo. Chờ tối đa 3 phút rồi bấm lại.", "NICK_BUSY"); }
+  /** Người khác lấy mã QR rồi bỏ đó quá 3 phút không quét: nhường lượt cho người đang cần, vì mỗi lúc chỉ một người nối được và ai cũng có thể tự nối nick. Mã của người trước bị hủy, không ai xem được. */
+  _yield(by) { const a = this.adding; if (a && a.state === "waiting_qr" && Date.now() - a.since > TURN_MS && this._clash(by)) this._cancel(); }
 
   /** Mã QR để thêm một nick, hoặc quét lại cho nick đã có. Các nick đang chạy không bị đụng tới. */
   _qr(by) {
-    this._alone(by); if (this.adding && BUSY.includes(this.adding.state)) return; this.screen.start();
+    this._yield(by); this._alone(by); if (this.adding && BUSY.includes(this.adding.state)) return; this.screen.start();
     this._add(by, "Đang lấy mã QR từ Zalo...", set => this.adapter.loginQr({
       onQr: image => set("waiting_qr", "Mở Zalo có nick cần thêm, quét mã QR bằng camera.", image),
       onScanned: name => set("scanned", `${name || "Bạn"} đã quét mã. Hãy bấm Đăng nhập trên điện thoại.`),
@@ -147,7 +149,7 @@ class NickHub {
   }
   _cancel() { this.adding = null; this.adapter.cancelQr(); this.screen.end(); }
   _add(by, start, begin, failed) {
-    const job = this.adding = { state: "connecting", message: start, qr: null, by }, mine = () => this.adding === job && !this.closed, set = (state, message, qr = null) => { if (mine()) Object.assign(job, { state, message, qr }); };
+    const job = this.adding = { state: "connecting", message: start, qr: null, by, since: Date.now() }, mine = () => this.adding === job && !this.closed, set = (state, message, qr = null) => { if (mine()) Object.assign(job, { state, message, qr }); };
     Promise.resolve().then(() => begin(set)).then(async session => {
       const a = mine() ? await session.account() : null; if (!mine()) return session.stop();
       const uid = String(a.uid); let n = this.list.find(x => x.uid === uid); const again = !!n, now = new Date().toISOString();

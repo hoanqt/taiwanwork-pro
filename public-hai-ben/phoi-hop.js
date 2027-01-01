@@ -62,6 +62,14 @@ window.TWPhoiHop = T => {
   const twinBtn = (p, attr) => (hidden(p) ? `<button type="button" class="btn btn-brand" ${attr}>Yêu cầu phối hợp</button>` : "");
   const twin = p => { const o = hidden(p), me = o === p.old ? p.mine : p.old; return ask(o, `${me && me.code ? `Đơn ${me.code} của tôi` : "Tôi có một đơn"} có khả năng trùng với đơn này. Anh/chị xem giúp có phải cùng một đơn không?`); };
 
+  /** Liên hệ người phụ trách đơn đang có: gọi, mở Zalo, hoặc hỏi ngay trong web. Số chỉ tải về khi bấm. back(): quay lại hộp so hai đơn. */
+  async function contact(p, back = null) {
+    const r = await api("GET", `${at()}/orders/${p.old.id}/contact`), text = `Chào ${r.name}, tôi là ${T.me().name}. Tôi có đơn "${p.mine.title}", web báo giống ${p.score}% đơn ${r.code} do anh/chị phụ trách. Hai đơn này có phải là một không?`;
+    const d = dialog({ title: `Liên hệ ${r.name}`, body: `<p style="margin:0 0 12px;">Phụ trách đơn <strong>${esc(r.code)}</strong> – ${esc(p.old.title)}.</p>${r.phone ? `<div class="lead-call"><div class="grow"><b>${esc(r.phone)}</b></div><a class="btn btn-call btn-sm" href="tel:${esc(r.phone)}">Gọi</a><button type="button" class="btn btn-zalo btn-sm" id="lh-z">Chép câu và mở Zalo</button></div>` : '<p class="muted">Người này chưa có số điện thoại trong web.</p>'}<div class="f" style="margin-top:14px;"><label for="lh-x">Câu nhắn soạn sẵn, sửa được</label><textarea class="textarea" id="lh-x" rows="7">${esc(text)}</textarea></div><p class="muted" style="margin:8px 0 0;">Mở Zalo rồi dán vào khung chat và bấm gửi. Web không tự gửi.</p>`, foot: `${back ? '<button type="button" class="btn btn-outline" id="lh-v">Quay lại so hai đơn</button>' : '<button type="button" class="btn btn-outline" data-close>Đóng</button>'}${twinBtn(p, 'id="lh-h"').replace("btn-brand", "btn-outline").replace("Yêu cầu phối hợp", "Hỏi trong web")}` });
+    const on = (id, f) => { const b = d.querySelector(id); if (b) b.onclick = f; }, x = d.querySelector("#lh-x"); on("#lh-v", back); on("#lh-h", () => twin(p).catch(err => toast(err.message)));
+    on("#lh-z", async () => { try { await navigator.clipboard.writeText(x.value); } catch { x.select(); document.execCommand("copy"); } toast("Đã chép câu nhắn."); const t = open(`https://zalo.me/${r.phone.replace("+", "")}`, "_blank"); if (t) t.opener = null; else toast("Đã chép. Máy chặn mở trang mới, anh/chị mở Zalo rồi dán."); });
+  }
+
   // ---------- Hai danh sách ở Tổng quan ----------
   const load = () => (T.may("orders.view") ? api("GET", `${at()}/asks`).catch(() => null) : null);
   const hot = r => !!r && (r.waiting.length > 0 || r.mine.some(x => x.unseen) || !!r.other);
@@ -84,5 +92,5 @@ window.TWPhoiHop = T => {
     };
     look(); timer = setInterval(() => look(), 60e3);
   }
-  return { sheet, ask, twin, twinBtn, load, panel, acts: panelActs, watch };
+  return { sheet, ask, twin, twinBtn, contact, load, panel, acts: panelActs, watch };
 };

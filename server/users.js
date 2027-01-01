@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 const { AppError } = require("./errors");
 const { isUniqueError } = require("./db");
-const { ROLES, ROLES_TWO, DUTIES, DUTY_BASE, GRANTS, ADMIN_ONLY, MARKETS, can, roleOf, ownGrants, permissionsOf, seesAll, inMarket, marketsOf } = require("./permissions");
+const { ROLES, ROLES_TWO, DUTIES, DUTY_BASE, GRANTS, TWO_ONLY, ADMIN_ONLY, MARKETS, can, roleOf, ownGrants, permissionsOf, seesAll, inMarket, marketsOf } = require("./permissions");
 const { REGIONS } = require("./constants");
 const { hashPassword, verifyPassword, assertStrongPassword, newToken, hashToken, RateLimiter } = require("./security");
 
@@ -74,7 +74,7 @@ class UserService {
       avatar_color: COLORS[parseInt(crypto.createHash("md5").update(u.id).digest("hex").slice(0, 4), 16) % COLORS.length]
     };
   }
-  meView(u) { return { ...this.staffView(u), permissions: permissionsOf(u), markets: this.sidesOf(u) }; }
+  meView(u) { return { ...this.staffView(u), permissions: permissionsOf(u, !!this.two), markets: this.sidesOf(u) }; }
   sidesOf(u) { return marketsOf(u).filter(m => this.markets.includes(m)); }
 
   byId(id) { return id && typeof id === "object" ? null : this.db.get("SELECT * FROM users WHERE id=?", id ?? null) || null; } // mã gửi lên sai kiểu thì coi như không có người đó
@@ -218,8 +218,9 @@ class UserService {
     for (const [k, v] of Object.entries(wanted)) if (!Object.hasOwn(GRANTS, k) || typeof v !== "boolean") throw new AppError(400, "Có quyền không cấp riêng được. Các việc này chỉ Super Admin làm.", "NOT_GRANTABLE");
     if (role === "super_admin") return "";
     const full = Object.fromEntries(Object.keys(GRANTS).map(k => [k, wanted[k] ?? base[k] ?? can(role, k)]));
+    const idle = Object.keys(TWO_ONLY).filter(k => full[k] && wanted[k] === undefined && base[k] === undefined && !full[GRANTS[k].needs]); for (const k of idle) full[k] = false; // quyền nền đã tắt thì quyền có sẵn theo vai trò tự nghỉ, không báo lỗi
     for (const [k, on] of Object.entries(full)) if (on && GRANTS[k].needs && !full[GRANTS[k].needs]) throw new AppError(400, `Muốn bật "${GRANTS[k].label}" thì phải bật cả "${GRANTS[GRANTS[k].needs].label}".`, "NEEDS_OTHER");
-    const own = Object.fromEntries(Object.entries(full).filter(([k, on]) => on !== can(role, k)));
+    const own = Object.fromEntries(Object.entries(full).filter(([k, on]) => on !== can(role, k) && !idle.includes(k)));
     return Object.keys(own).length ? JSON.stringify(own) : "";
   }
   /** Quyền riêng viết thành chữ, để ghi nhật ký. */
@@ -324,7 +325,7 @@ class UserService {
     const admin = u.role === "super_admin", sides = this.sidesOf(u), sees = [], does = [], none = [];
     if (admin) return { role_name: roleName(u), sides: sides.map(m => MARKETS[m]), sees: ["Mọi thứ ở cả hai bên, kể cả nguồn đơn và thông tin khách của mọi cán bộ"], does: ["Mọi việc trong trang quản trị", ADMIN_ONLY], none: [] };
     const full = Object.fromEntries(Object.keys(GRANTS).map(k => [k, can(u, k)]));
-    for (const [k, g] of Object.entries(GRANTS)) { if (g.only && !sides.includes(g.only)) continue; (full[k] ? (g.see ? sees : does) : none).push(g.label); }
+    for (const [k, g] of Object.entries(GRANTS)) { if (g.only && !sides.includes(g.only)) continue; if (k === "orders.publish_own" && !full[k] && full["orders.publish"]) continue; (full[k] ? (g.see ? sees : does) : none).push(g.label); }
     const open = !locked || !!u.see_sources, wide = !locked || !!u.see_personal;
     if (full["orders.view"] || full["scan.view"]) (open ? sees : none).push(open ? `Nguồn đơn của mọi cán bộ: nhóm Zalo, người gửi, tin gốc, tệp gốc, phí nội bộ${u.see_sources ? "" : " (vì khóa nguồn đơn đang tắt)"}` : "Nguồn đơn của cán bộ khác");
     if (full["leads.all"]) (wide ? sees : none).push(wide ? `Tên, số điện thoại khách của mọi cán bộ${u.see_personal ? "" : " (vì khóa nguồn đơn đang tắt)"}` : "Tên, số điện thoại khách của cán bộ khác");

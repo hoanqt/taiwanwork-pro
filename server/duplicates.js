@@ -32,11 +32,17 @@ class DuplicateService {
 
   /**
    * Nguồn đơn đang khóa thì mỗi người chỉ thấy cặp có đơn của mình. Đơn kia của người khác: chỉ báo có khả năng trùng (chủ dự án chọn ngày 31/12/2026),
-   * không nói nguồn, và để người thấy được cả hai quyết định. Việc so trùng thì máy vẫn so trên mọi đơn.
-   * own: dưới 95% thì có thể là hai đơn khác nhau, nên người phụ trách đơn mới tự quyết được đơn của mình, dù không thấy nguồn đơn kia.
+   * không nói nguồn. Việc so trùng thì máy vẫn so trên mọi đơn.
+   * own: người phụ trách đơn mới tự chọn liên hệ người phụ trách đơn cũ hay vẫn đăng đơn của mình, giống bao nhiêu phần trăm cũng vậy (chủ dự án yêu cầu 16:40 ngày 01/01/2027,
+   * chỉ web hai tab). Đơn cũ không bị đụng tới nên không cần thấy nguồn của nó. Web không bao giờ tự đăng đơn trùng.
    */
-  _open(p) { const L = this.lock; if (L.all()) return { any: true, both: true, own: false }; const a = L.sees(this.side, p.raw), b = L.sees(this.side, p.old); return { any: a || b, both: a && b, own: a && !b && p.score < SAME }; }
-  _shut(open) { return open.both ? {} : { locked: true, ...(open.own ? { own: true } : {}) }; }
+  _open(p, user = this.lock._ctx && this.lock._ctx.user) {
+    const L = this.lock, own = L.on && L.owns(user, this.side, p.raw), all = L.all(), a = all || L.sees(this.side, p.raw), b = all || L.sees(this.side, p.old), both = a && b;
+    return { any: a || b, both, own, can: can(user, "orders.publish") ? both || own : own && can(user, "orders.publish_own") };
+  }
+  _shut(open) { return { ...(open.both ? {} : { locked: true, ...(open.own ? { own: true } : {}) }), can: open.can }; }
+  /** Ai phụ trách đơn đang có, để cán bộ liên hệ. mine: chính là người đang xem. */
+  _old(v, raw) { const s = this._side(v); return this.lock.on ? { ...s, officer_name: s.officer_name || this.lock.ownerName(this.side, raw), mine: this.lock.is(this.lock.owner(this.side, raw)) } : s; }
   /** Đơn đang có, nói rõ ở nguồn nào, ai đăng, ngày nào, ai phụ trách. */
   _side(v) {
     const s = v.origin || {};
@@ -53,8 +59,8 @@ class DuplicateService {
   count() { return this._pairs().length; }
   /** all: kèm các đơn gần giống, đứng sau. must: tới mức phải so, total chỉ đếm các đơn này. same: từ 95%, chắc tới mức được bỏ cả loạt. */
   list({ all = false } = {}) {
-    const rows = this._pairs(all ? 0 : this.level).map(p => ({ key: p.key, score: p.score, ...this._shut(p.open), must: p.score >= this.level, same: p.score >= SAME, ...(p.kind ? { kind: p.kind } : {}), mine: this._side(p.mine), old: this._side(this.orders.staffView(p.old)) })), total = rows.filter(r => r.must).length;
-    return { total, near: rows.length - total, same: SAME, level: this.level, items: rows.sort((a, b) => b.must - a.must || b.same - a.same || String(b.mine.posted_at).localeCompare(String(a.mine.posted_at))).slice(0, 100) };
+    const rows = this._pairs(all ? 0 : this.level).map(p => ({ key: p.key, score: p.score, ...this._shut(p.open), must: p.score >= this.level, same: p.score >= SAME, ...(p.kind ? { kind: p.kind } : {}), mine: this._side(p.mine), old: this._old(this.orders.staffView(p.old), p.old) })), total = rows.filter(r => r.must).length;
+    return { total, near: rows.length - total, same: SAME, level: this.level, items: rows.sort((a, b) => b.can - a.can || b.must - a.must || b.same - a.same || String(b.mine.posted_at).localeCompare(String(a.mine.posted_at))).slice(0, 100) };
   }
 
   _find(key) {
@@ -64,7 +70,7 @@ class DuplicateService {
     return { kind: "i", item: i, raw: { group_id: i.group_id, source: "zalo", code: old.code, id: old.id }, old, score: 100, mine: this.scanner.twinView(i) };
   }
   /** Hai đơn đặt cạnh nhau, đủ mọi ô, để cán bộ so. */
-  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old), open = this._open(p); if (!open.any) this.lock.need(this.side, p.old); return { key, score: p.score, ...this._kind(p.kind === "o" ? p.o : {}, p.old, p.score, p.kind === "i"), ...this._shut(open), must: p.score >= this.level, waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine, files: this._files(p.kind === "o" ? p.o.id : 0) }, old: { ...this._side(old), order: old, files: this._files(old.id) } }; }
+  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old), open = this._open(p); if (!open.any) this.lock.need(this.side, p.old); return { key, score: p.score, ...this._kind(p.kind === "o" ? p.o : {}, p.old, p.score, p.kind === "i"), ...this._shut(open), must: p.score >= this.level, waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine, files: this._files(p.kind === "o" ? p.o.id : 0) }, old: { ...this._old(old, p.old), order: old, files: this._files(old.id) } }; }
   _files(id) { return this.files && id ? this.files.filesOf(id).filter(f => f.on_disk && !f.made).map(({ id: file, name, kind }) => ({ id: file, name, kind })) : []; }
 
   /**
@@ -78,7 +84,8 @@ class DuplicateService {
   }
   _decide(actor, key, action) {
     if (!["keep", "publish", "edit"].includes(action)) throw new AppError(400, "Thao tác không hợp lệ.");
-    const p = this._find(key), ref = `${p.old.code} (#${p.old.id})`; if (!this._open(p).own) this.lock.needBoth(this.side, p.raw, p.old);
+    const p = this._find(key), ref = `${p.old.code} (#${p.old.id})`, open = this._open(p, actor);
+    if (!open.can) { if (can(actor, "orders.publish")) this.lock.needBoth(this.side, p.raw, p.old, actor); throw new AppError(403, "Anh/chị chỉ quyết định được đơn trùng do mình phụ trách.", "FORBIDDEN"); }
     if (p.kind === "o") {
       if (p.o.status !== "pending") throw new AppError(409, "Đơn này không còn ở Chờ duyệt. Hãy tải lại trang.");
       if (action === "keep") return { action, order: this.orders.dropTwin(actor, p.o, `Trùng ${p.score}% đơn ${ref}, giữ đơn đang có`) };
@@ -90,6 +97,12 @@ class DuplicateService {
     // Đơn thiếu thông tin thì chưa đăng được, vẫn nằm ở Chờ duyệt để bổ sung.
     try { return { action, order: this.orders.setStatus(actor, made.id, "publish", { compared: true }) }; }
     catch (err) { if (!err.status) throw err; return { action: "edit", order: made, note: err.message }; }
+  }
+  /** Tên, số điện thoại người phụ trách một đơn đang có, để cán bộ đang giữ đơn giống nó gọi hay nhắn hỏi. Chỉ đưa ra khi bấm Liên hệ, mỗi lần xem có ghi nhật ký. */
+  contact(user, id) {
+    const o = this.orders.byId(id); if (!this.six || !o) throw new AppError(404, "Không tìm thấy đơn hàng."); const who = this.lock.owner(this.side, o), u = who ? this.orders.users.byId(who) : null;
+    if (!u || u.status !== "active") throw new AppError(409, `Đơn ${o.code} chưa có ai phụ trách. Anh/chị hỏi Super Admin hoặc quản lý.`, "NO_OFFICER");
+    if (u.id !== user.id) this.lock.tell(user, "Xem số liên hệ người phụ trách đơn", this.lock._ref(this.side, o), this.side); return { name: u.name, phone: u.phone, me: u.id === user.id, code: o.code };
   }
   /** Giữ hết các đơn đang có, bỏ mọi đơn trùng trong danh sách. Chỉ làm với các mục người bấm đang nhìn thấy. */
   keepAll(actor, keys, reason = "") {
@@ -108,8 +121,10 @@ const duplicateRoutes = (route, base, dup) => {
   if (dup.six) route("GET", `${base}/duplicates/done`, "orders.view", () => dup.orders.twinLog.list(dup.side)); // đứng trước /:key
   route("GET", `${base}/duplicates`, "orders.view", req => dup.list({ all: req.query.all === "1" }));
   route("GET", `${base}/duplicates/:key`, "orders.view", req => dup.compare(req.params.key));
-  route("POST", `${base}/duplicates/keep-all`, "orders.publish", req => dup.keepAll(req.user, req.body?.keys, req.body?.reason));
-  route("POST", `${base}/duplicates/:key`, "orders.publish", req => dup.decide(req.user, req.params.key, req.body?.action, req.body?.reason));
+  const DECIDES = ["orders.publish", "orders.publish_own"]; // người chỉ tự đăng đơn của mình thì _open kiểm từng cặp
+  if (dup.six) route("GET", `${base}/orders/:id/contact`, DECIDES, req => dup.contact(req.user, req.params.id));
+  route("POST", `${base}/duplicates/keep-all`, DECIDES, req => dup.keepAll(req.user, req.body?.keys, req.body?.reason));
+  route("POST", `${base}/duplicates/:key`, DECIDES, req => dup.decide(req.user, req.params.key, req.body?.action, req.body?.reason));
 };
 
 module.exports = { SAME, levelOf, isApart, apartKey, keepApart, DuplicateService, assertCompared, duplicateRoutes };

@@ -35,6 +35,7 @@ const DEFAULTS = {
   ntd_to_vnd: 800,
   /** Bản web hai tab Đài Loan, Châu Âu ở link riêng /hai-ben. Tắt thì khách mở link đó sẽ về trang chính, cán bộ vẫn nhập đơn được. */
   eu_enabled: true,
+  staff_auto_publish: true, // chỉ web hai tab: nhóm Zalo của nhân viên tuyển dụng có đơn chữ đủ thông tin, không trùng thì tự lên web, xem autoPost ở groups.js
   source_lock: false, // chỉ web hai tab: mỗi cán bộ chỉ xem nguồn đơn của mình, xem source-lock.js
   /** Tỷ giá để ghi thêm tiền Việt cạnh lương euro. 0 là chưa nhập, web chỉ ghi euro. */
   eur_to_vnd: 0,
@@ -81,6 +82,7 @@ const VALIDATORS = {
   expire_days: v => int(v, 0, 90, "Số ngày đơn hết hạn"),
   ntd_to_vnd: v => int(v, 500, 1500, "Tỷ giá Đài tệ"),
   eu_enabled: v => v === true,
+  staff_auto_publish: v => v === true,
   source_lock: v => v === true,
   eur_to_vnd: v => (Number(v) === 0 ? 0 : int(v, 15000, 60000, "Tỷ giá euro")),
   lead_form_enabled: v => v === true,

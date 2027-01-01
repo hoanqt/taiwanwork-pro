@@ -2,7 +2,7 @@ const { AppError } = require("./errors");
 const { SUPPLIERS } = require("./constants");
 const { normalizeVi } = require("./parser");
 const { NO_LOCK } = require("./source-lock");
-const { can } = require("./permissions");
+const { can, inMarket } = require("./permissions");
 
 /** Mỗi bên giữ nhóm, tin và đơn ở bảng riêng. Tên bảng chỉ lấy từ đây, không bao giờ từ bên ngoài. */
 const TABLES = {
@@ -19,6 +19,15 @@ const bare = id => String(id || "").replace(/^g/, ""), nameKey = s => normalizeV
 class GroupService {
   /** other: nhóm của bên kia. Một nhóm Zalo chỉ thuộc một bên, để đơn không vào cả hai nơi. */
   constructor({ db, audit, orders, users, side = "dai_loan" }) { Object.assign(this, { db, audit, orders, users, side, T: TABLES[side], lock: orders.lock || NO_LOCK }); this.zalo = null; this.other = null; /** Nick của cán bộ nào (zalo/owners.js), chỉ có ở web hai tab. */ this.owners = null; }
+
+  /**
+   * Nhóm của cán bộ tự đăng được đơn (quyền orders.publish_own): đơn chữ đủ thông tin thì tự lên web, không cần ai duyệt (chủ dự án yêu cầu 16:36 ngày 01/01/2027, chỉ web hai tab).
+   * Đơn giống đơn đang có thì không bao giờ tự đăng, người phụ trách nhóm tự chọn. Tắt chung ở Cài đặt (staff_auto_publish), tắt riêng ở Quyền của từng người.
+   */
+  autoPost(g) {
+    if (!this.owners || !g || !g.officer_id || this.orders.settings.get("staff_auto_publish") !== true) return false;
+    const u = this.users.byId(g.officer_id); return !!u && u.status === "active" && inMarket(u, this.side) && can(u, "orders.publish_own");
+  }
 
   isActive(id) { return !!this.db.get(`SELECT 1 AS x FROM ${this.T.groups} WHERE id=? AND status='active'`, String(id)); }
   byId(id) { return this.db.get(`SELECT * FROM ${this.T.groups} WHERE id=?`, String(id)); }
@@ -83,7 +92,7 @@ class GroupService {
   list() {
     const z = this.zalo ? this.zalo.reach(this.side) : { connected: false, many: false, auto: false, of: new Map() }, twins = new Map(); for (const id of this.twins()) twins.set(id, (twins.get(id) || 0) + 1);
     const O = this.owners, me = O && this.lock._ctx ? this.lock._ctx.user : null, all = me && can(me, "zalo.connect"), links = me ? this.links() : null, nicks = me && O.self(me) ? O.of(me.id) : [];
-    return this._rows().filter(g => this.lock.seesGroup(g)).map(g => ({ ...g, twin_count: twins.get(g.id) || 0, ...(all ? { also: O.also(g, links) } : {}), ...(nicks.length ? { own: this._ownGroup(me, g, nicks, links) } : {}), ...this._state(g, z) }));
+    return this._rows().filter(g => this.lock.seesGroup(g)).map(g => ({ ...g, twin_count: twins.get(g.id) || 0, ...(this.owners ? { auto_post: this.autoPost(g) } : {}), ...(all ? { also: O.also(g, links) } : {}), ...(nicks.length ? { own: this._ownGroup(me, g, nicks, links) } : {}), ...this._state(g, z) }));
   }
   /** Lỗi ở lần lấy tin gần nhất của một nhóm; chuỗi rỗng là lấy được. */
   setError(id, text = "") { this.db.run(`UPDATE ${this.T.groups} SET last_error=? WHERE id=? AND last_error<>?`, text, id, text); }

@@ -99,7 +99,7 @@ class ZaloService {
   /** Lượt thêm nick của ai thì người đó thấy mã. Super Admin ở hai web làm chung một lượt được; cán bộ tự nối nick thì không ai khác thấy mã của họ, vì người quét sẽ thành nick của họ. */
   _turn({ adding, screen }, me, full) {
     if (!adding) return { adding, screen }; const { by, ...a } = adding, starter = !!by && !!me && by.web === this.webName && by.id === me.id; if (starter || (full && !(by && by.only))) return { adding: a, screen };
-    return { adding: ["connecting", "waiting_qr", "scanned"].includes(a.state) ? { state: "other", message: "Đang có người khác nối nick Zalo. Chờ vài phút rồi làm tiếp.", qr: null, nick: null } : null, screen: null };
+    return { adding: ["connecting", "waiting_qr", "scanned"].includes(a.state) ? { state: "other", message: "Đang có người khác nối nick Zalo. Chờ tối đa 3 phút rồi bấm lại.", qr: null, nick: null } : null, screen: null };
   }
 
   /** Từng nhóm đang được đọc qua nick nào, hay vướng gì. out: không nick nào của web có trong nhóm; unknown: chưa hỏi xong Zalo. */

@@ -87,18 +87,18 @@ for (const side of Object.keys(SIDES)) {
     assert.ok(log.filter(r => r.user_name === nameA && r.action === "Bị từ chối xem nguồn đơn").length < 6, "bấm lại nhiều lần không làm đầy nhật ký");
   });
 
-  test(`${NAME}: đơn trùng với người khác vẫn bị phát hiện, chỉ báo có khả năng trùng; cấp quyền thì xem được, thu quyền thì mất ngay`, async t => {
+  test(`${NAME}: đơn trùng với người khác vẫn bị phát hiện, không nói nguồn; người phụ trách đơn mới tự quyết đơn của mình; cấp quyền thì xem được, thu quyền thì mất ngay`, async t => {
     const w = await boot(t, [side]), x = w.x[side], A = x.as("A"); await lock(w, true);
     // 9: C đăng lại đúng nội dung đơn của A, đổi vài chữ. Máy vẫn so với mọi đơn.
     x.say("C", SIDES[side].text("A", 0).replace("TINGOC_A", "TINGOC_C").replace("20-40", "20-45").replace("900 EUR", "905 EUR"), 0.1); x.scans.push(await x.scan("sa"));
-    // Đăng lại y nguyên thì không ra đơn mới; lịch sử quét của C không nói đơn cũ ở nhóm nào.
+    // Đăng lại y nguyên đơn của A: C được hỏi muốn liên hệ A hay đăng đơn của mình; lịch sử quét của C không nói đơn cũ ở nhóm nào.
     x.say("C", SIDES[side].text("A", 0).replace("TINGOC_A", "TINGOC_C hai"), 0.05); x.scans.push(await x.scan("sa")); const at = `/admin/${side === "chau_au" ? "eu/" : ""}scans`;
     for (const id of x.scans.slice(-2)) for (const url of [`${at}/${id}`, ...(side === "chau_au" ? [] : [`${at}/${id}/items`])]) { const r = JSON.stringify(ok(await w.call("GET", url, { as: x.as("C") }))); assert.doesNotMatch(r, mark("A"), url); assert.match(r, mark("C"), url); }
-    const all = ok(await w.call("GET", `${x.at}/duplicates?all=1`, { as: "sa" })).items; assert.equal(all.length, 1, "máy vẫn thấy cặp trùng A và C"); assert.ok(!all[0].locked); const key = all[0].key;
-    // 10: C, A chỉ được báo có khả năng trùng, không có nguồn của nhau, không quyết định được.
-    for (const [me, other] of [["C", "A"], ["A", "C"]]) { const mine = ok(await w.call("GET", `${x.at}/duplicates?all=1`, { as: x.as(me) })).items; assert.equal(mine.length, 1); assert.equal(mine[0].locked, true); const one = ok(await w.call("GET", `${x.at}/duplicates/${key}`, { as: x.as(me) })); assert.equal(one.locked, true); assert.doesNotMatch(JSON.stringify([mine, one]), mark(other)); assert.match(JSON.stringify(one), mark(me)); }
+    const all = ok(await w.call("GET", `${x.at}/duplicates?all=1`, { as: "sa" })).items; assert.equal(all.length, 2, "máy vẫn thấy cặp trùng A và C"); assert.ok(all.every(p => !p.locked && p.can)); const key = all[0].key;
+    // 10: C, A chỉ được báo có khả năng trùng, không có nguồn của nhau. Chỉ C, người phụ trách đơn mới, quyết định được; A thì không.
+    for (const [me, other] of [["C", "A"], ["A", "C"]]) { const mine = ok(await w.call("GET", `${x.at}/duplicates?all=1`, { as: x.as(me) })).items; assert.equal(mine.length, 2); assert.ok(mine.every(p => p.locked && p.can === (me === "C"))); const one = ok(await w.call("GET", `${x.at}/duplicates/${key}`, { as: x.as(me) })); assert.equal(one.locked, true); assert.doesNotMatch(JSON.stringify([mine, one]), mark(other)); assert.match(JSON.stringify(one), mark(me)); }
     assert.equal(ok(await w.call("GET", `${x.at}/duplicates?all=1`, { as: x.as("B") })).items.length, 0, "B không liên quan thì không thấy cặp này");
-    assert.equal((await w.call("POST", `${x.at}/duplicates/${key}`, { as: x.boss, body: { action: "keep" } })).status, 403, "quản lý chưa được cấp quyền thì không quyết định");
+    for (const as of [x.boss, x.as("A"), x.as("B")]) assert.ok([403, 404].includes((await w.call("POST", `${x.at}/duplicates/${key}`, { as, body: { action: "keep" } })).status), "chưa được cấp quyền và không phụ trách đơn mới thì không quyết định");
     // 11: cấp quyền Xem nguồn cho quản lý thì thấy và quyết định được, phiên đang mở có hiệu lực ngay.
     const boss = w.u[x.boss].id, read = async () => JSON.stringify([(await w.call("GET", `${x.at}/orders/${x.zalo.A}`, { as: x.boss })).data, (await w.call("GET", `${x.at}/groups`, { as: x.boss })).data]), file = () => w.call("GET", `${x.at}/files/${x.file.A}/content`, { as: x.boss });
     assert.doesNotMatch(await read(), mark("A")); assert.equal((await file()).status, 403); assert.equal(ok(await w.call("PATCH", `/admin/users/${boss}`, { as: "sa", body: { see_sources: true } })).user.see_sources, true); assert.match(await read(), mark("A")); assert.equal((await file()).status, 200);

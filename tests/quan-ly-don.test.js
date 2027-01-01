@@ -84,7 +84,8 @@ test("Lọc đơn còn thiếu gì, theo người phụ trách; sửa nhiều đ
   await w.call("POST", `/admin/orders/${b}/publish`, { as: "ql" }); await w.call("PATCH", `/admin/orders/${b}`, { as: "ql", body: { officer_id: w.u.ql.id } }); const some = (await edit("cb", [a, b], { fee_internal: "46 triệu" })).data; assert.equal(some.ok, 1); assert.match(some.failed[0].reason, /không được sửa đơn đã đăng/);
   // Bên Châu Âu làm được đúng như vậy.
   const e = []; for (const employer of ["Papadopoulos Nikos", "Georgiou Maria"]) e.push((await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...AU, employer } })).data.order.id); assert.deepEqual((await edit("auQL", e, { officer_id: w.u.au.id, fee_internal: "2.000 EUR", supplier: "other" }, "/admin/eu")).data, { ok: 2, failed: [] });
-  const list = await w.orders("&status=pending", "/admin/eu"); assert.deepEqual([list.gaps.officer, list.gaps.fee, list.gaps.supplier], [0, 0, 0]); assert.equal((await w.call("POST", "/admin/eu/orders/bulk", { as: "au", body: { ids: e, action: "publish" } })).status, 403); assert.equal((await w.call("POST", "/admin/eu/orders/bulk", { as: "auQL", body: { ids: e, action: "publish" } })).data.ok, 2);
+  const list = await w.orders("&status=pending", "/admin/eu"); assert.deepEqual([list.gaps.officer, list.gaps.fee, list.gaps.supplier], [0, 0, 0]); const bulk = (as, ids) => w.call("POST", "/admin/eu/orders/bulk", { as, body: { ids, action: "publish" } }), la = (await w.call("POST", "/admin/eu/orders", { as: "auQL", body: { ...AU, employer: "Nikolaou Petros", country: "Síp" } })).data.order.id;
+  assert.equal((await bulk("xem", e)).status, 403); assert.deepEqual((await bulk("au", [e[0], la])).data.ok, 1, "nhân viên tự đăng được đơn mình phụ trách, không đăng được đơn chưa giao cho mình"); assert.equal((await bulk("auQL", [e[1]])).data.ok, 1);
   assert.equal((await edit("ql", e, { fee_internal: "x" }, "/admin/eu")).status, 403);
 });
 

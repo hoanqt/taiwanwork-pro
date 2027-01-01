@@ -3,7 +3,7 @@ const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
 const { AppError } = require("./errors");
-const { PERMISSIONS, MARKETS, can, seesAll, inMarket } = require("./permissions");
+const { PERMISSIONS, MARKETS, can, canIn, seesAll, inMarket } = require("./permissions");
 const { WEBS } = require("./config");
 const { resting } = require("./webs");
 const { REGIONS, INDUSTRIES, GENDERS } = require("./constants");
@@ -111,7 +111,7 @@ function createApp(s, { other = null, wire = null } = {}) {
       if (access === "public") return next();
       if (!req.user) return next(new AppError(401, "Bạn chưa đăng nhập hoặc phiên đã hết hạn.", "UNAUTHENTICATED"));
       if (req.user.must_change_password && !beforePasswordChange) return next(new AppError(403, "Bạn cần đổi mật khẩu trước khi tiếp tục.", "MUST_CHANGE_PASSWORD"));
-      if (access !== "auth" && ![access, ...also].some(p => can(req.user, p))) return next(new AppError(403, two ? "Tài khoản của bạn không có quyền này." : "Vai trò của bạn không có quyền này.", "FORBIDDEN"));
+      if (access !== "auth" && ![access, ...also].some(p => canIn(two, req.user, p))) return next(new AppError(403, two ? "Tài khoản của bạn không có quyền này." : "Vai trò của bạn không có quyền này.", "FORBIDDEN"));
       if (side !== "both" && !inMarket(req.user, side)) return next(new AppError(403, `Phần này của bên ${MARKETS[side]}, tài khoản của bạn không xem được.`, "OTHER_SIDE"));
       next();
     };
@@ -274,11 +274,13 @@ function createApp(s, { other = null, wire = null } = {}) {
    * Hai bên cùng một cách làm việc, mỗi bên một kho đơn và một kho tệp: sửa nhiều đơn một lúc, nạp đơn từ tệp và tin dán.
    * Bên nào là do địa chỉ (base) quyết định, xem route(). Đọc tệp chạy nền, trình duyệt hỏi lại kết quả qua ids.
    */
+  const POSTS = ["orders.publish", "orders.publish_own"]; // orders.publish_own: chỉ đơn mình phụ trách, assertMayPost ở từng kho đơn kiểm
   const workRoutes = (base, service, files, { fill = false } = {}) => {
     // fill: có thao tác "Đã tuyển xong" (close). Từng đơn còn kiểm lại quyền theo người phụ trách trong setStatus.
-    route("POST", `${base}/orders/bulk`, fill ? "orders.fill" : "orders.publish", req => {
+    route("POST", `${base}/orders/bulk`, [fill ? "orders.fill" : "orders.publish", ...POSTS], req => {
       const { ids, action } = req.body || {}; if (!["publish", "archive", ...(fill ? ["close"] : [])].includes(action)) throw new AppError(400, "Thao tác không hợp lệ.");
-      if (action === "publish" && !can(req.user, "orders.publish")) throw new AppError(403, "Vai trò của bạn không được đăng đơn.", "FORBIDDEN");
+      if (action === "publish" && !POSTS.some(p => canIn(two, req.user, p))) throw new AppError(403, "Vai trò của bạn không được đăng đơn.", "FORBIDDEN");
+      if (action === "close" && !can(req.user, "orders.fill")) throw new AppError(403, "Tài khoản của bạn không có quyền này.", "FORBIDDEN");
       if (action === "archive" && !can(req.user, "orders.archive")) throw new AppError(403, "Vai trò của bạn không được lưu trữ đơn.", "FORBIDDEN");
       return eachOrder(service, ids, id => service.setStatus(req.user, id, action));
     });
@@ -320,7 +322,7 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("POST", "/admin/orders/preview", "orders.view", req => ({ order: orders.asGuest(req.body || {}) }));
   route("POST", "/admin/orders", "orders.create", (req, res) => { res.status(201); return { order: orders.createManual(req.user, req.body || {}) }; });
   route("PATCH", "/admin/orders/:id", "orders.edit_unpublished", req => ({ order: orders.update(req.user, req.params.id, req.body || {}) }));
-  route("POST", "/admin/orders/:id/publish", "orders.publish", req => ({ order: orders.setStatus(req.user, req.params.id, "publish", { compared: req.body?.compared === true }) }));
+  route("POST", "/admin/orders/:id/publish", POSTS, req => ({ order: orders.setStatus(req.user, req.params.id, "publish", { compared: req.body?.compared === true }) }));
   route("POST", "/admin/orders/:id/close", "orders.publish", req => ({ order: orders.setStatus(req.user, req.params.id, "close") }));
   route("POST", "/admin/orders/:id/archive", "orders.archive", req => ({ order: orders.setStatus(req.user, req.params.id, "archive") }));
   route("POST", "/admin/orders/:id/restore", "orders.archive", req => ({ order: orders.setStatus(req.user, req.params.id, "restore") }));
@@ -347,7 +349,7 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("POST", "/admin/eu/orders/preview", "orders.view", req => ({ order: euOrders.asGuest(req.body || {}) }));
   route("POST", "/admin/eu/orders", "orders.create", (req, res) => { res.status(201); return { order: euOrders.create(req.user, req.body || {}) }; });
   route("PATCH", "/admin/eu/orders/:id", "orders.edit_unpublished", req => ({ order: euOrders.update(req.user, req.params.id, req.body || {}) }));
-  route("POST", "/admin/eu/orders/:id/publish", "orders.publish", req => ({ order: euOrders.setStatus(req.user, req.params.id, "publish", { compared: req.body?.compared === true }) }));
+  route("POST", "/admin/eu/orders/:id/publish", POSTS, req => ({ order: euOrders.setStatus(req.user, req.params.id, "publish", { compared: req.body?.compared === true }) }));
   route("POST", "/admin/eu/orders/:id/close", "orders.fill", req => ({ order: euOrders.setStatus(req.user, req.params.id, "close") }));
   route("POST", "/admin/eu/orders/:id/archive", "orders.archive", req => ({ order: euOrders.setStatus(req.user, req.params.id, "archive") }));
   route("POST", "/admin/eu/orders/:id/restore", "orders.archive", req => ({ order: euOrders.setStatus(req.user, req.params.id, "restore") }));
@@ -447,9 +449,9 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("POST", "/admin/applications/:id/reject", "users.manage", req => { users.rejectApplication(req.user, req.params.id, str(req.body?.reason)); return { ok: true }; });
 
   // ===== Cài đặt, nhật ký, sao lưu =====
-  route("GET", "/admin/settings", "settings.manage", () => { const { complaint_form, flyer_camera, lead_v2, worker_files, worker_refer, ...all } = settings.all(), { eu_enabled, eur_to_vnd, source_lock, ...own } = all; if (two) all.near_duplicate_percent = Math.min(all.near_duplicate_percent, SAME); return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; }, { side: "both" });
+  route("GET", "/admin/settings", "settings.manage", () => { const { complaint_form, flyer_camera, lead_v2, worker_files, worker_refer, ...all } = settings.all(), { eu_enabled, eur_to_vnd, source_lock, staff_auto_publish, ...own } = all; if (two) all.near_duplicate_percent = Math.min(all.near_duplicate_percent, SAME); return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; }, { side: "both" });
   route("PATCH", "/admin/settings", "settings.manage", req => {
-    if (!two && req.body) delete req.body.source_lock; // khóa nguồn đơn chỉ có ở web hai tab
+    if (!two && req.body) { delete req.body.source_lock; delete req.body.staff_auto_publish; } // khóa nguồn đơn, cán bộ tự đăng đơn chỉ có ở web hai tab
     if (req.body) for (const k of ["complaint_form", "flyer_camera", "lead_v2", "worker_files", "worker_refer"]) delete req.body[k]; // phải đọc câu chữ rồi mới bật, xem GUEST_PARTS ở care-routes.js
     if (req.body && "source_lock" in req.body && !can(req.user, "lock.manage")) { if (req.body.source_lock !== settings.get("source_lock")) throw new AppError(403, "Chỉ Super Admin bật, tắt được khóa nguồn đơn.", "FORBIDDEN"); delete req.body.source_lock; }
     if (two && Number(req.body?.near_duplicate_percent) > SAME) throw new AppError(400, `Tỷ lệ giống nhau chỉ đặt được từ 60 đến ${SAME}. Giống từ ${SAME}% trở lên thì web luôn bắt so hai đơn trước khi đăng.`);
@@ -461,7 +463,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     const twins = two && changed.includes("near_duplicate_percent") ? orders.retwin() + euOrders.retwin() : null; // mức mới áp dụng luôn cho các đơn đang chờ duyệt
     agent.enabled = euAgent.enabled = after.agent_enabled;
     if (changed.includes("save_questions")) insight.purge();
-    if (!two) delete after.source_lock; return { settings: after, ...(twins === null ? {} : { twins }) };
+    if (!two) { delete after.source_lock; delete after.staff_auto_publish; } return { settings: after, ...(twins === null ? {} : { twins }) };
   }, { side: "both" });
   route("GET", "/admin/audit", "audit.view", req => { const r = audit.list({ q: str(req.query.q), page: page(req.query.page), size: 50, markets: sidesOf(req.user).filter(m => !MARKETS[req.query.market] || m === req.query.market), open: lock.all() }); return { ...r, rows: lock.logRows(r.rows) }; }, { side: "both" });
   // Đơn, nhóm chưa có chủ, cho Super Admin giao một lượt trước khi bật khóa nguồn đơn. Chỉ có ở web hai tab.

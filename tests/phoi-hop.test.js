@@ -77,11 +77,12 @@ test("Đơn chưa có người phụ trách thì Super Admin nhận; đổi ngư
   const add = w.sys.db.raw.prepare("INSERT INTO order_asks (side, order_id, from_id, question_enc, created_at) VALUES ('dai_loan', ?, ?, '', 'x')"); for (let i = 0; i < MAX_OPEN; i++) add.run(90000 + i, w.u[A].id); assert.match(JSON.stringify((await ask(A, x.hand.B)).data), new RegExp(`${MAX_OPEN} câu hỏi`)); assert.deepEqual(await count(A), { waiting: 0, answered: 1 });
 });
 
-test("Cảnh báo đơn trùng với đơn của người khác: hỏi được, không quyết định thay, không thấy nguồn", async t => {
+test("Cảnh báo đơn trùng với đơn của người khác: hỏi được, chỉ quyết được đơn của mình, không thấy nguồn", async t => {
   const w = await boot(t, ["dai_loan"]), x = w.x.dai_loan, [A, B] = ["A", "B"].map(x.as), { list } = kit(w, x); await lock(w, true);
   x.say("A", SIDES.dai_loan.text("B", 1).replace("TINGOC_B", "TINGOC_A").replace("20-40", "20-45"), 0.1); await x.scan("sa");
   const pair = ok(await w.call("GET", "/admin/duplicates?all=1", { as: A })).items.find(p => p.locked); assert.ok(pair, "A thấy cảnh báo có khả năng trùng"); const other = [pair.old, pair.mine].find(v => v.id && v.source_hidden); assert.ok(other, "có đơn để hỏi"); assert.equal(other.id, x.zalo.B); assert.doesNotMatch(JSON.stringify(pair), mark("B"));
-  ok(await w.call("POST", `/admin/orders/${other.id}/asks`, { as: A, body: { question: "Có phải cùng một đơn không?" } })); assert.equal((await list(B)).waiting[0].order.id, x.zalo.B); assert.equal((await w.call("POST", `/admin/duplicates/${pair.key}`, { as: A, body: { action: "keep" } })).status, 403);
+  ok(await w.call("POST", `/admin/orders/${other.id}/asks`, { as: A, body: { question: "Có phải cùng một đơn không?" } })); assert.equal((await list(B)).waiting[0].order.id, x.zalo.B); const old = JSON.stringify(w.sys.orders.byId(x.zalo.B));
+  assert.equal((await w.call("POST", `/admin/duplicates/${pair.key}`, { as: B, body: { action: "publish" } })).status, 403, "B không quyết thay A"); ok(await w.call("POST", `/admin/duplicates/${pair.key}`, { as: A, body: { action: "keep" } })); assert.equal(JSON.stringify(w.sys.orders.byId(x.zalo.B)), old, "đơn của B giữ nguyên");
 });
 
 test("Web chính không có phần yêu cầu phối hợp", () => {

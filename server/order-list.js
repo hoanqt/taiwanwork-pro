@@ -14,11 +14,12 @@ const isFilled = o => o.status === "closed" && !o.closed_reason;
  * rows: [[đơn, nguồn], ...] đã sắp thứ tự. lacks(đơn): các khóa GAPS của đơn đó.
  * names: các khóa lọc được; web hai tab thêm các mục ở INFO_GAPS (server/order-standard.js).
  * split: tách đơn đã tuyển xong ("filled") khỏi đơn hết hạn ("closed"), hiện chỉ bên Châu Âu dùng.
+ * mine(đơn): đơn do chính người đang xem phụ trách, kể cả qua nhóm Zalo, dùng khi officer là "mine" (chỉ web hai tab có lối lọc này).
  * found: số đơn theo trạng thái; gaps: số đơn cần bổ sung trong trạng thái đang xem; ids: mọi đơn đang lọc, để màn hình sửa đơn chuyển trước, sau.
  */
-function listPage(rows, { status = "all", officer = "", gap = "", page = 1, size = 20 }, lacks, { split = false, names = GAPS } = {}) {
+function listPage(rows, { status = "all", officer = "", gap = "", page = 1, size = 20 }, lacks, { split = false, names = GAPS, mine = () => false } = {}) {
   const found = { published: 0, pending: 0, ...(split ? { filled: 0 } : {}), closed: 0, archived: 0 }, at = o => (split && isFilled(o) ? "filled" : o.status), gaps = Object.fromEntries(Object.keys(names).map(k => [k, 0]));
-  if (officer) rows = rows.filter(([o]) => (officer === "none" ? !o.officer_id : o.officer_id === officer));
+  if (officer) rows = rows.filter(([o]) => (officer === "none" ? !o.officer_id : officer === "mine" ? mine(o) : o.officer_id === officer));
   for (const [o] of rows) found[at(o)]++;
   if (status !== "all") rows = rows.filter(([o]) => at(o) === status);
   const need = new Map(rows.map(([o]) => [o.id, o.status === "archived" || at(o) === "filled" ? [] : lacks(o)])); for (const list of need.values()) for (const k of list) gaps[k]++;

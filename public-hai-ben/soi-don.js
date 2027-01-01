@@ -132,7 +132,7 @@ window.TWSoiDon = T => {
   /** Cùng một đơn vừa đổi số liệu: đưa số mới vào đơn cũ để người dùng xem rồi lưu, thay vì có hai đơn. Chỉ khi thấy đủ cả hai đơn. */
   const KEY = { dai_loan: ["total_slots", "gender", "age_min", "age_max", "base_salary_ntd", "deadline", "interview_date"], chau_au: ["total_slots", "gender", "age_min", "age_max", "salary_min", "salary_max", "deadline", "interview_date"] };
   const newer = p => { const a = p.mine.order, b = p.old.order; return a && b ? Object.fromEntries(KEY[T.side()].filter(k => a[k] !== null && a[k] !== undefined && a[k] !== "" && !(k === "base_salary_ntd" && a.salary_assumed) && String(a[k]) !== String(b[k] ?? "")).map(k => [k, a[k]])) : {}; };
-  const canUpdate = p => !!p && !p.locked && !!p.kind && p.kind.kind === "phien_ban" && p.old.status !== "archived" && Object.keys(newer(p)).length > 0 && may("orders.edit_unpublished");
+  const canUpdate = p => !!p && !p.locked && !!p.kind && p.kind.kind === "phien_ban" && p.old.status !== "archived" && Object.keys(newer(p)).length > 0 && (may(p.old.status === "pending" ? "orders.edit_unpublished" : "orders.edit_published") || p.old.order.officer_id === T.me().id);
   const update = (p, done) => T.DON.open(p.old.id, { fill: newer(p), done });
   async function doneBox(el, ok) {
     const r = await api("GET", `${cfg().api}/duplicates/done`).catch(() => null); if (!r || !ok() || !el.isConnected) return; el.classList.toggle("hidden", !r.items.length);

@@ -17,8 +17,11 @@ const ROLES_TWO = { super_admin: ROLES.super_admin, manager: ROLES.manager, web_
 const PERMISSIONS = {
   "users.manage": ["super_admin"],
   "zalo.connect": ["super_admin"],
-  /** Tự nối một nick Zalo của mình và tự thêm nhóm mà nick đó đang ở trong, xem zalo/owners.js. Super Admin đã có zalo.connect; người khác thì phải được cấp riêng. */
-  "zalo.own": ["super_admin"],
+  /**
+   * Tự nối một nick Zalo của mình và tự thêm nhóm mà nick đó đang ở trong, xem zalo/owners.js. Super Admin đã có zalo.connect.
+   * Nhân viên tuyển dụng có sẵn quyền này từ 01/01/2027 (chủ dự án yêu cầu lúc 16:36), chỉ ở web hai tab, xem TWO_ONLY. Người khác thì cấp riêng.
+   */
+  "zalo.own": ["super_admin", "recruiter"],
   "settings.manage": ["super_admin", "web_admin"],
   /** Bật tắt khóa nguồn đơn, giao người cho đơn chưa có chủ. */
   "lock.manage": ["super_admin"],
@@ -32,6 +35,8 @@ const PERMISSIONS = {
   "orders.edit_unpublished": ["super_admin", "manager", "recruiter", "editor"],
   "orders.edit_published": ["super_admin", "manager", "editor"],
   "orders.publish": ["super_admin", "manager", "editor"],
+  /** Đăng đơn mình phụ trách, không cần ai duyệt (chủ dự án yêu cầu 16:36 ngày 01/01/2027, chỉ web hai tab). Từng đơn do mayPost ở hai kho đơn kiểm. */
+  "orders.publish_own": ["recruiter"],
   /** Đánh dấu "Đã tuyển xong" để gỡ đơn khỏi web khách, chỉ có ở bên Châu Âu. Nhân viên tuyển dụng chỉ làm được với đơn mình phụ trách, xem canFill ở server/europe/orders.js. */
   "orders.fill": ["super_admin", "manager", "recruiter", "editor"],
   "orders.archive": ["super_admin", "manager"],
@@ -52,6 +57,9 @@ const PERMISSIONS = {
   "audit.view": ["super_admin", "manager"]
 };
 
+/** Quyền mà các vai trò này chỉ có sẵn ở web hai tab. Ở web chính coi như không có, nên mọi chỗ hỏi quyền thay cho người dùng phải đi qua canIn. */
+const TWO_ONLY = { "zalo.own": ["recruiter"], "orders.publish_own": ["recruiter"] };
+
 /** Hai bên làm việc riêng: cán bộ bên nào chỉ thấy đơn, khách, nhật ký và tên cán bộ của bên đó. Vai trò nói được làm gì, bên (users.market) nói được thấy bên nào. */
 const MARKETS = { dai_loan: "Đài Loan", chau_au: "Châu Âu" };
 /** Super Admin và Quản lý web (một quản lý có market = "all") thấy cả hai bên. */
@@ -70,12 +78,13 @@ const GRANTS = {
   "orders.edit_own": { group: "Đơn hàng", label: "Sửa đơn đang đăng do mình phụ trách", needs: "orders.edit_unpublished" },
   "orders.edit_published": { group: "Đơn hàng", label: "Sửa đơn của mọi cán bộ", note: "kể cả đơn đang đăng", needs: "orders.edit_unpublished" },
   "orders.publish": { group: "Đơn hàng", label: "Duyệt và đăng đơn", note: "muốn đăng đơn của người khác thì bật thêm Sửa đơn của mọi cán bộ", needs: "orders.edit_unpublished" },
+  "orders.publish_own": { group: "Đơn hàng", label: "Tự đăng đơn mình phụ trách", note: "không cần ai duyệt, khi đơn đủ các trường bắt buộc trong Cài đặt; đơn từ nhóm Zalo của người này cũng tự lên web", needs: "orders.edit_unpublished" },
   "orders.fill": { group: "Đơn hàng", label: "Đánh dấu Đã tuyển xong", note: "đơn mình phụ trách", needs: "orders.view", only: "chau_au" },
   "orders.archive": { group: "Đơn hàng", label: "Lưu trữ và khôi phục đơn", note: "đơn của người khác thì bật thêm Sửa đơn của mọi cán bộ", needs: "orders.view" },
   "scan.view": { group: "Nhóm Zalo", label: "Xem nhóm Zalo và kết quả lấy đơn", see: true },
   "scan.run": { group: "Nhóm Zalo", label: "Bấm lấy đơn từ nhóm Zalo", needs: "scan.view" },
   "groups.manage": { group: "Nhóm Zalo", label: "Thêm, gỡ nhóm Zalo và giao người phụ trách", needs: "scan.view" },
-  "zalo.own": { group: "Nhóm Zalo", label: "Tự nối nick Zalo", note: "một nick của mình, tự thêm nhóm mà nick đó đang ở trong; đơn của nhóm theo công tắc Tự động đăng như mọi nhóm khác", needs: "scan.view" },
+  "zalo.own": { group: "Nhóm Zalo", label: "Tự nối nick Zalo", note: "một nick của mình, tự thêm nhóm mà nick đó đang ở trong", needs: "scan.view" },
   "leads.own": { group: "Khách hàng", label: "Chăm sóc khách được giao" },
   "leads.all": { group: "Khách hàng", label: "Quản lý mọi khách", note: "xem danh sách, chia khách, xóa theo yêu cầu của khách", needs: "leads.own" },
   "leads.export": { group: "Khách hàng", label: "Tải danh sách khách ra Excel", needs: "leads.all" },
@@ -101,12 +110,15 @@ function ownGrants(u) {
 function can(who, permission) {
   const allowed = PERMISSIONS[permission]; if (!who || !Array.isArray(allowed)) return false;
   if (typeof who === "string") return allowed.includes(who);
-  const own = GRANTS[permission] ? ownGrants(who)[permission] : undefined;
-  return own === undefined ? allowed.includes(roleOf(who)) : own;
+  const own = GRANTS[permission] ? ownGrants(who)[permission] : undefined; if (own !== undefined) return own;
+  // Người đã bị tắt riêng quyền nền thì quyền mới thêm cho vai trò không tự bật lại cho họ.
+  return allowed.includes(roleOf(who)) && (!TWO_ONLY[permission] || roleOf(who) === "super_admin" || can(who, GRANTS[permission].needs));
+}
+/** Như can, nhưng biết đang hỏi ở web nào. two: web hai tab. */
+const canIn = (two, who, permission) => can(who, permission) && (two || !(TWO_ONLY[permission] || []).includes(typeof who === "string" ? who : roleOf(who)));
+
+function permissionsOf(who, two = true) {
+  return Object.keys(PERMISSIONS).filter(p => canIn(two, who, p));
 }
 
-function permissionsOf(who) {
-  return Object.keys(PERMISSIONS).filter(p => can(who, p));
-}
-
-module.exports = { ROLES, ROLES_TWO, DUTIES, DUTY_BASE, PERMISSIONS, GRANTS, ADMIN_ONLY, MARKETS, can, roleOf, ownGrants, permissionsOf, seesAll, inMarket, marketsOf };
+module.exports = { ROLES, ROLES_TWO, DUTIES, DUTY_BASE, PERMISSIONS, GRANTS, TWO_ONLY, ADMIN_ONLY, MARKETS, can, canIn, roleOf, ownGrants, permissionsOf, seesAll, inMarket, marketsOf };

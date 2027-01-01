@@ -110,6 +110,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, intake, onLog: log, onInfo: info });
   scanner.rereadOrders(); groups.twins = () => [...orders.waitingTwins(), ...scanner.waitingTwins()].map(x => x.group_id);
   const euIntake = new EuIntake({ db, audit, settings, users, orders: euOrders, groups: euGroups, zalo, reader, dir: path.join(config.dataDir, "tep-chau-au"), log });
+  if (two) scanner.tell = euIntake.tell = (...a) => push.tell(...a); // có đơn giống đơn đang đăng: báo người phụ trách nhóm vào chọn
   const clashes = two ? new Clashes({ db, audit, lock, history, services: { dai_loan: orders, chau_au: euOrders } }) : null; if (clashes) { clashes.join("dai_loan", intake); clashes.join("chau_au", euIntake); } // căn cứ từng ô, chỗ lệch giữa chữ và ảnh
   const posts = two ? new PostService({ audit, settings, lock, clashes, services: { dai_loan: orders, chau_au: euOrders } }) : null; // bài đăng, ảnh giới thiệu đơn, kho mẫu: chỉ có ở web hai tab
   const finder = two ? new Finder({ reader, lock, users, audit, sides: { dai_loan: { orders, files: intake }, chau_au: { orders: euOrders, files: euIntake } }, euOn: () => settings.get("eu_enabled") !== false, textOf: ids => textPics.textOf(ids), log }) : null; // tìm đơn bằng chữ, ảnh, tệp dán vào, chỉ có ở web hai tab

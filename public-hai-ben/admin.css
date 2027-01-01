@@ -538,6 +538,8 @@ table.cmp.khac td:not(:first-child) { background: #fef3c7; font-weight: 600; } .
 .ma-so { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; padding: 12px 14px; border-radius: 10px; background: var(--surface-subtle); } .ma-so .so { display: block; font-size: 32px; line-height: 1.2; letter-spacing: .06em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ma-on { margin: 8px 0; padding: 10px 14px; border-radius: 10px; background: var(--surface-subtle); font-weight: 600; } .zk-m .ma-so, .zk-m .ma-on { max-width: 420px; }
 .zk-qr { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; } .zk-qr .qr { margin: 0; } .zk-qr > div { flex: 1 1 240px; }
+.zk-o { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; } .zk-o h4 { margin: 0 0 4px; font-size: 15px; } #zl .zk-o p { margin: 0 0 8px; line-height: 1.45; } #zl .zk-o > :last-child { margin-bottom: 0; } .zk-o .btn + p { margin-top: 8px !important; }
+.sd-t { margin: 0 0 12px; } .sd-t span { line-height: 1.5; }
 .mot { margin: 10px 0 14px; gap: 16px; } .mot .row { margin-top: 8px; } .mot .btn { text-decoration: none; } .mot .warn { margin: 8px 0 0; } .mot label { display: block; margin: 8px 0 4px; } .mot .textarea { width: 100%; font-size: 15px; }
 .zk-k { font-size: 15px; } .zk-m.zk-k summary { padding: 10px 0; color: var(--brand); font-weight: 700; } .zk-k .ins-steps { max-width: 640px; }
 /* Tin, ảnh vừa chia sẻ từ Zalo (nap-don.js) */

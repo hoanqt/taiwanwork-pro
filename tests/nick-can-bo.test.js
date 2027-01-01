@@ -16,7 +16,7 @@ const SIDES = {
   chau_au: { at: "/admin/eu", boss: "auQL", other: "/admin", n: 2, orders: "eu_orders", scan: async w => { w.sys.euIntake.scan(null); await w.sys.euIntake.promise; }, tin: k => `ĐƠN HÀNG HY LẠP\nChủ sử dụng: Trại ${k}\nCông việc: hái cà chua trong nhà kính\nSố lượng: 04 người\nĐộ tuổi: 20 - 50 tuổi\nLương cơ bản: 950 EUR/tháng` }
 };
 
-/** Super Admin nối sẵn nick chung z0. A, B được cấp quyền Tự nối nick Zalo; C là cán bộ thường, chưa được cấp. */
+/** Super Admin nối sẵn nick chung z0. A, B là nhân viên tuyển dụng nên có sẵn quyền Tự nối nick Zalo; C bị Super Admin tắt quyền này. */
 async function boot(t, side) {
   const w = await moWeb(t), S = SIDES[side]; Object.assign(w, S, { side }); ok(await w.call("PATCH", "/admin/settings", { as: "sa", body: { zalo_auto: false, eu_enabled: true } }));
   const nhom = (id, name, global_id) => ({ id, name, member_count: 9, global_id }), nick = (uid, name, tail, joined) => ({ account: { uid, name, phone_tail: tail }, joined });
@@ -24,7 +24,7 @@ async function boot(t, side) {
   for (const [i, k] of ["A", "B", "C"].entries()) {
     const phone = `09000007${S.n}${i}`; w.u[k] = ok(await w.call("POST", "/admin/users", { as: "sa", body: { name: `Người Thử ${k}`, phone, role: "recruiter", market: side, password: PASS } })).user; w.tk[k] = ok(await w.call("POST", "/auth/login", { body: { phone, password: PASS } })).token; ok(await w.call("POST", "/auth/password", { as: k, body: { current: PASS, next: `${PASS}x` } }));
   }
-  w.grant = (k, on = true) => w.call("PATCH", `/admin/users/${w.u[k].id}`, { as: "sa", body: { grants: { "zalo.own": on } } }).then(ok); for (const k of ["A", "B"]) await w.grant(k);
+  w.grant = (k, on = true) => w.call("PATCH", `/admin/users/${w.u[k].id}`, { as: "sa", body: { grants: { "zalo.own": on } } }).then(ok); await w.grant("C", false);
   w.st = async as => ok(await w.call("GET", `${S.at}/zalo`, { as })); w.settle = async () => { await w.sys.zalo.checking; await ngu(5); await w.sys.zalo.checking; };
   w.qr = (as, uid) => { w.zalo.next = uid; return w.call("POST", "/admin/zalo/qr", { as }); };
   w.them = async (as, uid) => { ok(await w.qr(as, uid)); await doi(`nối ${uid}`, () => w.sys.zalo.hub.nicks().some(n => n.id === idOf(uid) && n.state === "connected")); await w.settle(); };
@@ -36,7 +36,7 @@ async function boot(t, side) {
 }
 
 for (const side of Object.keys(SIDES)) {
-  test(`${side === "dai_loan" ? "Đài Loan" : "Châu Âu"}: cán bộ được cấp quyền tự nối một nick của mình, không thấy và không đụng được nick của ai khác`, async t => {
+  test(`${side === "dai_loan" ? "Đài Loan" : "Châu Âu"}: nhân viên tuyển dụng tự nối một nick của mình, không thấy và không đụng được nick của ai khác`, async t => {
     const w = await boot(t, side);
     for (const as of ["C", "xem", w.boss]) for (const r of [await w.qr(as, "zx"), await w.nick("z0", "lock", as), await w.nick("z0", "remove", as), await w.call("POST", "/admin/zalo/screen", { as }), await w.call("POST", "/admin/zalo/qr/cancel", { as })]) assert.equal(r.status, 403, `${as} chưa được cấp quyền`);
     assert.ok(!w.sys.zalo.hub.nicks().some(n => n.id === idOf("zx")));
@@ -121,8 +121,8 @@ for (const side of Object.keys(SIDES)) {
   });
 }
 
-test("Quyền Tự nối nick Zalo tắt sẵn với mọi vai trò; người vừa có quyền này vừa là quản lý thì thêm nhóm qua mọi nick như cũ", async t => {
-  const w = await boot(t, "dai_loan"); const me = ok(await w.call("GET", "/auth/me", { as: "C" })).user; assert.ok(!me.permissions.includes("zalo.own")); assert.ok(!ok(await w.call("GET", "/auth/me", { as: "ql" })).user.permissions.includes("zalo.own"));
+test("Quyền Tự nối nick Zalo bật sẵn với nhân viên tuyển dụng, tắt được từng người, tắt sẵn với vai trò khác; người vừa có quyền này vừa là quản lý thì thêm nhóm qua mọi nick như cũ", async t => {
+  const w = await boot(t, "dai_loan"); const me = ok(await w.call("GET", "/auth/me", { as: "C" })).user; assert.ok(!me.permissions.includes("zalo.own")); for (const k of ["A", "cb"]) assert.ok(ok(await w.call("GET", "/auth/me", { as: k })).user.permissions.includes("zalo.own"), k); assert.ok(!ok(await w.call("GET", "/auth/me", { as: "ql" })).user.permissions.includes("zalo.own"));
   ok(await w.call("PATCH", `/admin/users/${w.u.ql.id}`, { as: "sa", body: { grants: { "zalo.own": true } } })); const l = await w.free("ql"); assert.deepEqual(l.map(g => [g.name, g.added, g.nicks]), [["Nhóm Cũ", true, ["NICKKIN_0"]]]); assert.deepEqual((await w.st("ql")).nicks.map(n => [n.name, !!n.mine]), [["NICKKIN_0", false]]); assert.equal((await w.nick("z0", "lock", "ql")).status, 404, "quản lý vẫn không đụng được nick của người khác");
   await w.them("ql", "zx"); assert.deepEqual((await w.free("ql")).map(g => g.name), ["Nhóm Cũ", "NHOMKIN_X"]); ok(await w.add("ql", ["x1"], w.u.C.id)); assert.equal((await w.group("NHOMKIN_X")).officer_id, w.u.C.id);
   // Đổi vai trò thì quyền riêng về mặc định, như mọi quyền riêng khác.

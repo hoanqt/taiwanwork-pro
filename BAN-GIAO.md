@@ -231,7 +231,7 @@ Lần 3 trong loạt nâng cấp web hai tab. Chủ dự án chọn trên thẻ 
 ## Zalo theo từng cán bộ, web hai tab (31/12/2026)
 Lần 4 trong loạt nâng cấp web hai tab. Chủ dự án chọn trên thẻ lúc 22:53 ngày 31/12/2026 bản **"Làm đủ"**. Màn hình web chính, đơn, khách, nick đang nối không đổi, không phải quét lại mã nào.
 - **Ai giữ nick nào:** Lấy đơn → Tài khoản Zalo, dưới mỗi nick có Chọn cán bộ (chỉ Super Admin). Nick đó đang đọc nhóm chưa ai phụ trách thì web hỏi có giao luôn các nhóm đó cho người này không; không bấm thì không giao.
-- **Cán bộ tự nối nick:** Tài khoản → Quyền → bật Tự nối nick Zalo cho từng người, mặc định tắt với mọi người. Người đó vào Lấy đơn, bấm Nối nick của tôi, làm như cũ: 6 số, trang `/hai-ben/ma` ở màn hình khác, quét bằng camera. Mỗi người một nick, chỉ thấy và quản lý nick của mình.
+- **Cán bộ tự nối nick:** Tài khoản → Quyền → Tự nối nick Zalo. Lúc đầu tắt với mọi người; từ chiều 01/01/2027 bật sẵn cho Nhân viên tuyển dụng, xem mục Nhân viên tuyển dụng tự nối Zalo. Người đó vào Lấy đơn, bấm Nối nick của tôi, làm như cũ: 6 số, trang `/hai-ben/ma` ở màn hình khác, quét bằng camera. Mỗi người một nick, chỉ thấy và quản lý nick của mình.
 - **Tự thêm nhóm:** chỉ các nhóm nick của mình đang ở trong, và đơn của nhóm thuộc về mình. Tạm dừng, lấy trở lại được; gỡ nhóm, đổi người phụ trách là việc của quản lý. Nhóm đã có trong web thì phải nhờ Super Admin giao, để không ai tự nhận đơn cũ của nhóm.
 - **Hai người cùng một nhóm:** một nick đọc, ra một đơn, người thêm trước phụ trách. Người sau được báo đã có cán bộ khác, không nói ai. Super Admin thấy cả hai.
 - **Cán bộ nghỉ việc:** bấm Khóa ở Tài khoản thì web cho xem người đó đang giữ mấy nick, nhóm, đơn. Khóa xong, nick khóa theo (cả hai web ngừng đọc qua nick đó), nhóm và đơn vào mục Giao người phụ trách, kèm tên người trước. Không xóa gì. Mở lại tài khoản không tự mở nick.
@@ -337,6 +337,15 @@ Chủ dự án yêu cầu lúc 11:55 và 12:02 ngày 01/01/2027. Web chính, bê
 - **Mức báo trùng:** Cài đặt → Lấy và đăng đơn → Giống đơn đang có từ bao nhiêu %. Lưu là dùng ngay cho cán bộ bấm Đăng, web tự đăng, đơn đang chờ. Đặt được từ 60 đến 95; từ 95% luôn phải so. Càng thấp càng nhiều đơn phải so: trên 200 đơn Đài Loan đang đăng, mức 95 có 8 đơn giống đơn khác, 90 có 10, 85 có 12, 80 có 22, 75 có 68, 70 có 118.
 - Phí báo cho khách ở phần chữ của trang đơn vẫn hiện như cũ; chỉ ảnh là không có phí.
 - Đã thử: `tests/anh-tin-chu.test.js`, `tests/don-trung.test.js`, trình duyệt khổ 320, 390, 1366. **Chưa thử:** điện thoại thật, iPhone, tài khoản và nhóm Zalo thật.
+
+## Nhân viên tuyển dụng tự nối Zalo, tự đăng đơn, web hai tab (01/01/2027)
+Chủ dự án yêu cầu lúc 16:36 và 16:40 ngày 01/01/2027. Web chính, khách, nick đang nối không đổi.
+- **Tự nối Zalo:** mọi Nhân viên tuyển dụng vào Lấy đơn, bấm **Nối nick của tôi**, mã QR hiện ngay trong khung đó; lấy điện thoại có nick, mở Zalo, quét bằng camera. Nick nằm ngay trên máy đang cầm thì mở mã ở máy khác bằng địa chỉ `/hai-ben/ma` và 6 số ghi dưới mã, vì Zalo không nhận ảnh chụp mã. Mỗi người một nick, mỗi lúc một người nối; ai lấy mã rồi bỏ đó quá 3 phút thì người khác được vào.
+- **Tự thêm nhóm:** bấm **Thêm nhóm của tôi**. Đơn chữ trong nhóm đủ các trường bắt buộc ở Cài đặt và không giống đơn nào thì tự lên web, đứng tên người đó, không chờ ai duyệt. Áp dụng cho cả nhóm Super Admin đã giao người đó phụ trách, cả bên Châu Âu. Đơn thiếu thông tin, đơn đọc từ ảnh, tệp, tin dán, nhập tay thì chờ chính người đó xem rồi bấm Đăng.
+- **Đơn giống đơn đang đăng:** web không bao giờ tự đăng. Người có đơn mới thấy giống bao nhiêu phần trăm, ai phụ trách, và chọn **Liên hệ** (gọi, Zalo kèm câu soạn sẵn, hỏi trong web), **Đăng đơn của tôi**, Sửa rồi đăng, hoặc Bỏ đơn của tôi. Đơn cũ luôn giữ nguyên. Ai đã bật báo về điện thoại thì được báo.
+- **Super Admin tắt được:** từng người ở Tài khoản → Quyền (Tự nối nick Zalo; Tự đăng đơn mình phụ trách), hoặc cả phần tự lên web ở Cài đặt → Lấy và đăng đơn → Đơn từ nhóm Zalo của nhân viên tuyển dụng thì tự lên web.
+- Không đổi: lưu trữ đơn, đăng lại đơn đã đánh dấu tuyển xong vẫn là việc của quản lý, biên tập. Tối đa 10 nick cho cả hai web.
+- Đã thử: `tests/tu-dang-don.test.js` đủ hai bên với Zalo giả, trình duyệt khổ 320, 390, 1366. **Chưa thử:** nick Zalo thật của nhân viên, tài khoản thật, điện thoại thật; Mi 9T Pro giữ được bao nhiêu nick; Zalo có để ý nhiều nick chung một mạng không. Nên cho một người nối nick phụ trước, theo dõi vài ngày.
 
 ### Còn lại, chưa xong
 1. Chưa ai thử trên điện thoại Android thật, iPhone, tài khoản cán bộ thật, nhóm Zalo thật: báo về điện thoại, quét mã QR, chia sẻ từ Zalo, camera, micro.
