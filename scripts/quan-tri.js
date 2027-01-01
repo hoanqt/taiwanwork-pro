@@ -38,13 +38,18 @@ async function restore(config, name) {
   if (await running(config.port)) throw new Error("Web đang chạy. Hãy tắt web trước rồi khôi phục, nếu không dữ liệu sẽ hỏng.");
   const src = new BackupService({ db: null, dir: path.join(config.dataDir, "sao-luu") }).path(name);
   BackupService.verify(src);
-  const { file, db } = open(config), old = path.join(config.dataDir, `truoc-khi-khoi-phuc-${Date.now()}.sqlite`);
-  try { db.raw.exec(`VACUUM INTO '${old.replace(/'/g, "''")}'`); } finally { db.close(); }
-  for (const f of [file + "-wal", file + "-shm"]) fs.rmSync(f, { force: true });
+  const file = path.join(config.dataDir, "taiwanwork.sqlite"); let old = `truoc-khi-khoi-phuc-${Date.now()}.sqlite`;
+  // Dữ liệu đang có bị hỏng hay mất thì chính là lúc cần khôi phục: cất tệp hỏng sang bên rồi làm tiếp, không dừng lại.
+  if (!fs.existsSync(file)) old = "";
+  else if (BackupService.broken(file)) old = BackupService.setAside(file);
+  else {
+    const { db } = open(config); try { db.raw.exec(`VACUUM INTO '${path.join(config.dataDir, old).replace(/'/g, "''")}'`); } finally { db.close(); }
+    for (const f of [file + "-wal", file + "-shm"]) fs.rmSync(f, { force: true });
+  }
   fs.copyFileSync(src, file);
   const now = open(config);
   try { now.db.run("DELETE FROM sessions"); new AuditLog(now.db).write(ACTOR, "Khôi phục bản sao lưu", name); } finally { now.db.close(); }
-  return `Đã khôi phục ${name}. Dữ liệu trước khi khôi phục được giữ tại ${path.basename(old)}. Mọi người cần đăng nhập lại.`;
+  return `Đã khôi phục ${name}. ${old ? `Dữ liệu trước khi khôi phục được giữ tại ${old}. ` : ""}Mọi người cần đăng nhập lại.`;
 }
 
 async function menu(config) {

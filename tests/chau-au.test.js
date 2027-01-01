@@ -189,5 +189,5 @@ test("Trang quản trị: các tệp nạp đúng thứ tự, mục nào cũng g
   const order = ["so-don.js", "xem-tep.js", "don-hang.js", "don-dai-loan.js", "nhom-zalo.js", "nap-don.js", "nguon-don.js", "quan-ly-au.js", "admin.js"].map(f => html.indexOf(`src="./${f}"`)); assert.ok(order[0] > 0); assert.deepEqual(order, [...order].sort((a, b) => a - b));
   const box = { window: {} }; require("vm").runInNewContext(read("quan-ly-au.js"), box); const au = box.window.TWQuanLyAu({ DON: { add: c => assert.equal(c.side, "chau_au") } }); assert.deepEqual(Object.keys(au.VIEW), ["euoverview", "euorders", "eufees"]);
   const pages = [...js.slice(js.indexOf("const PAGES = ["), js.indexOf("const SIDE_KEY")).matchAll(/\["(\w+)", "[^"]+", "([\w.]+)", "(dai_loan|chau_au|hai_ben)", "(?:don|khach|so|quantri|)"\]/g)], { PERMISSIONS } = require("../server/permissions");
-  assert.equal(pages.length, 27); for (const [, id, perm, side] of pages) { assert.ok(perm === "auth" || PERMISSIONS[perm], perm); assert.equal(side === "chau_au", id.startsWith("eu"), id); }
+  assert.equal(pages.length, 28); for (const [, id, perm, side] of pages) { assert.ok(perm === "auth" || PERMISSIONS[perm], perm); assert.equal(side === "chau_au", id.startsWith("eu"), id); }
 });

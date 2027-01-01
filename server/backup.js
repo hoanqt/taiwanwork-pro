@@ -3,6 +3,7 @@ const path = require("path");
 const { DatabaseSync } = require("node:sqlite");
 const { AppError } = require("./errors");
 
+const BROKEN = /^hong-(\d+)\.sqlite(-wal|-shm)?$/, KEEP_BROKEN = 7;
 const NAME = /^taiwanwork-\d{8}-\d{6}\.sqlite$/;
 
 /** Xóa hẳn tên, số, ghi chú của một khách. Chỉ giữ dòng trống để đếm. Dùng chung cho dữ liệu đang chạy và các bản sao lưu. */
@@ -81,6 +82,21 @@ class BackupService {
   static gone(file) {
     const d = new DatabaseSync(file, { readOnly: true });
     try { return Object.entries(PEOPLE).flatMap(([kind, [table]]) => (d.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(table) ? d.prepare(`SELECT id, created_at FROM ${table} WHERE erased_at IS NOT NULL`).all().map(l => ({ ...l, kind })) : [])); } finally { d.close(); }
+  }
+
+  /** Tệp dữ liệu có thật sự hỏng không. Lỗi khác (tệp đang bận, hết chỗ, bản mã cũ hơn dữ liệu...) không tính là hỏng, để không ai thay nhầm dữ liệu còn tốt. */
+  static broken(file) {
+    let d; try { d = new DatabaseSync(file, { readOnly: true }); const r = d.prepare("PRAGMA quick_check(1)").get(); return Object.values(r)[0] !== "ok"; }
+    catch (err) { return [11, 26].includes(err.errcode & 255); } finally { if (d) d.close(); } // 11: dữ liệu hỏng, 26: không phải tệp dữ liệu
+  }
+  /** Cất tệp hỏng sang bên, không xóa, để còn cứu được phần chưa kịp sao lưu. dropBroken dọn sau KEEP_BROKEN ngày vì trong đó có thông tin khách. */
+  static setAside(file) {
+    const to = path.join(path.dirname(file), `hong-${Date.now()}.sqlite`); for (const x of ["", "-wal", "-shm"]) if (fs.existsSync(file + x)) fs.renameSync(file + x, to + x);
+    return path.basename(to);
+  }
+  dropBroken(now = Date.now()) {
+    const root = path.dirname(this.dir); if (!fs.existsSync(root)) return 0;
+    const old = fs.readdirSync(root).filter(f => { const m = BROKEN.exec(f); return m && now - Number(m[1]) > KEEP_BROKEN * 86400e3; }); for (const f of old) fs.rmSync(path.join(root, f), { force: true }); return old.length;
   }
 
   static verify(file) {

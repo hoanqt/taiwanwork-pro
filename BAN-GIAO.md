@@ -319,6 +319,26 @@ Lần 11 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả
 - Chưa có: báo cáo cộng tác viên (chờ luật sư). Chưa đặt chỉ tiêu vì chưa có số nền; xem lại sau hai tuần.
 - Đã thử: `tests/so-lieu.test.js`, `tests/cai-tien.test.js`, bộ đề 40 câu trên đơn thật đang đăng, trình duyệt khổ 320, 390, 1366. **Chưa thử:** điện thoại thật, tài khoản và khách thật, Excel mở trên máy tính công ty.
 
+## Kiểm thử tổng, diễn tập khôi phục, hướng dẫn có ảnh, web hai tab (01/01/2027)
+Lần 12 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả hai phần" lúc 08:59 ngày 01/01/2027. Màn hình cũ, đơn, khách, tài khoản, nick Zalo không đổi.
+- **Hướng dẫn dùng web:** quản trị → Thêm → Hướng dẫn dùng web (ngay dưới Tài khoản của tôi). Mỗi người thấy bộ việc của mình, có ảnh; Super Admin và Quản lý xem được cả bốn bộ để chỉ cho người khác. Hướng dẫn cộng tác viên chưa có, chờ luật sư.
+- **Soát quyền:** 297 đường dẫn nhân với 10 loại người, khớp bảng phân quyền đã duyệt. 13 tình huống khóa nguồn đơn đạt ở cả hai bên. Mở 251 lượt trang quản trị ở khổ 320, 390, 1366: không lỗi.
+- **Diễn tập trên dữ liệu thử** (298 đơn, 9 khách, 5 hồ sơ, 4 phiếu, 6 tệp): làm hỏng tệp dữ liệu, xóa hẳn tệp, khôi phục bằng lệnh, quay về ba bản cũ rồi tiến lại. Sau mỗi bước so từng bảng, từng tệp: khớp hết.
+- **Lỗi tìm ra, đã sửa:** dữ liệu web hai tab hỏng thì trước đây web chết đi sống lại mãi, nay tự lấy bản sao lưu mới nhất sau vài giây; lệnh khôi phục không chạy được đúng lúc tệp đang có đã hỏng; gửi mã cán bộ sai kiểu khi tạo đơn làm máy chủ báo lỗi chung.
+- Mất tối đa phần nhập từ lần sao lưu gần nhất, tức chưa tới một ngày. Tệp hỏng được cất 7 ngày để cứu thêm.
+- **Đo lúc 09:07 ngày 01/01/2027, trên web thật, từ máy chủ ở nước ngoài:** mở trang khách chừng 1 giây kể cả đường truyền, 20 người mở cùng lúc chậm nhất 2,3 giây. Máy giả lập điện thoại yếu, mạng 4G: mở 0,39 giây, mở lại 0,19, tìm 0,15. Hai web cùng dùng chừng 220 MB bộ nhớ, lúc đọc ảnh chừng 430 MB (đo trên máy thử).
+- **Khi nào nên đổi máy giữ web** (Claude đề xuất): web tắt quá 2 lần một tuần; mở trang quá 3 giây vào giờ đông; bộ nhớ trống dưới 1.000 MB hay ổ đĩa dưới 5.000 MB (xem trong nhật ký máy); pin nóng trên 45 độ hoặc phồng. Pin thì web không tự đo được.
+- **Đủ 7 thông tin:** 0 trên 225 đơn đang tuyển (đếm theo phần khách thấy). Thiếu nhiều nhất là phí (0 đơn có) và hạn nộp hoặc lịch thi (13 đơn có).
+
+### Còn lại, chưa xong
+1. Chưa ai thử trên điện thoại Android thật, iPhone, tài khoản cán bộ thật, nhóm Zalo thật: báo về điện thoại, quét mã QR, chia sẻ từ Zalo, camera, micro.
+2. Chờ chủ dự án: duyệt câu xin đồng ý giữ hồ sơ 5 năm; duyệt trang hướng dẫn chuẩn bị đi; số cho bảng phí; logo và hai màu; bật khóa nguồn đơn khi đã giao hết người phụ trách.
+3. Chờ luật sư: cộng tác viên, hoa hồng, người giới thiệu xem tiến độ.
+4. Chưa duyệt nên chưa làm: phần gốc lần 5 (12 trạng thái đơn, ai xác minh, danh sách công ty).
+5. Cả hai web nằm trên một điện thoại: điện thoại tắt là cả hai cùng tắt. Chưa có máy dự phòng.
+6. Tìm đơn bằng ảnh mất chừng 12 giây trên điện thoại giữ web, chưa đạt mục tiêu 5 giây của Master Form. Đọc ảnh chạy trên máy nên phụ thuộc sức máy.
+7. `server/role-request.js` chỉ dùng một lần; chủ dự án xác nhận hai tài khoản đã hạ thì xóa.
+
 ## App cài trên điện thoại
 "App" là web gắn lên màn hình chính, không có bản trên App Store hay CH Play: **Đơn Hàng XKLĐ** (khách, cài từ trang chủ; tên do chủ dự án đặt 15:12 ngày 27/12/2026, dùng cho cả hai web) và **TW Quản lý** (cán bộ, cài từ `/admin.html`; ở web hai tab là QL Đài Âu).
 Lời mời cài app của khách, theo yêu cầu cùng lúc đó ("tránh hiện như quảng cáo mà fix cứng"): một ô **Cài app** trên thanh dưới của trang khách, và một dòng cuối trang Của tôi. Không tự bật lên, không che đơn. Máy tính, app đã cài hoặc khách bấm "Đã cài rồi, ẩn mục Cài app" thì không hiện. Mọi thay đổi trên web là có trong app, không phải làm bản riêng.

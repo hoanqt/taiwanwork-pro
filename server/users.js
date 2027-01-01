@@ -77,7 +77,7 @@ class UserService {
   meView(u) { return { ...this.staffView(u), permissions: permissionsOf(u), markets: this.sidesOf(u) }; }
   sidesOf(u) { return marketsOf(u).filter(m => this.markets.includes(m)); }
 
-  byId(id) { return this.db.get("SELECT * FROM users WHERE id=?", id); }
+  byId(id) { return id && typeof id === "object" ? null : this.db.get("SELECT * FROM users WHERE id=?", id ?? null) || null; } // mã gửi lên sai kiểu thì coi như không có người đó
   list() { return this.db.all("SELECT * FROM users ORDER BY status, name").map(u => this.staffView(u)); }
   /** Tài khoản làm được việc của một trong các bên này. */
   listFor(markets) { return this.db.all("SELECT * FROM users ORDER BY status, name").filter(u => markets.some(m => inMarket(u, m))).map(u => this.staffView(u)); }

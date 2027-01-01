@@ -1,0 +1,70 @@
+/**
+ * Trang Hướng dẫn dùng web cho cán bộ, chỉ có ở web hai tab (lần 12). Nạp trước admin.js.
+ * Mỗi vai trò một bộ việc ngắn, có ảnh chụp từ dữ liệu thử (thư mục hd/, tên và số trong ảnh đều tự đặt). Đổi tên nút hay cách làm ở màn hình nào thì sửa luôn chữ ở đây;
+ * ca thử tests/huong-dan.test.js kiểm tra chữ trong <b> có thật trong trang quản trị.
+ */
+window.TWHuongDan = T => {
+  const { esc, act, go, may } = T, SIZE = { khoa: 591, quyen: 1113, nick: 1017, "cho-duyet": 754, "so-lieu": 1017, "tong-quan": 1017, "dang-don": 1208, giao: 1272, "viec-can-bo": 1097, phieu: 1272, "dan-tin": 1017, "bo-sung": 1272, "tim-don": 1145, "bai-dang": 1431, viec: 1017, khach: 1590, "ho-so": 1145, bao: 385 };
+  /** Mỗi việc: [tên việc, các bước, ảnh, trang mở ra, quyền cần có nếu không phải ai trong vai trò gần đó cũng làm được]. Chữ trong <b> là tên nút, tên mục đúng như trên màn hình. */
+  const START = ["Bắt đầu trên điện thoại", [
+    "Mở link quản trị, đăng nhập bằng số điện thoại và mật khẩu được cấp. Lần đầu web bắt đặt mật khẩu mới.",
+    "Bấm <b>Thêm</b> ở góc dưới, vào <b>Tài khoản của tôi</b>. Thấy nút <b>Cài app</b> thì bấm để có biểu tượng ngoài màn hình.",
+    "Bấm <b>Bật trên máy này</b> rồi <b>Báo thử</b> để có khách mới là điện thoại báo. iPhone phải cài app trước.",
+    "Quên mật khẩu thì nhờ Super Admin gửi link đặt lại. Link dùng một lần, trong 72 giờ.",
+    "Cần tìm gì, bấm kính lúp trên cùng (<b>Tìm tất cả</b>)."
+  ], "bao", "me"];
+  const WORKER = ["Hồ sơ người lao động", [
+    "Mở khách ở mục <b>Khách hàng</b>, bấm <b>Lập hồ sơ đi làm</b>. Chép link, tự gửi cho đúng người đó; họ đọc và tự bấm đồng ý.",
+    "Xong một bước thì bấm <b>Xong, sang bước</b>. Có lịch phỏng vấn, xuất cảnh thì bấm <b>Thêm lịch</b>, web nhắc trước 1 ngày và 3 giờ.",
+    "Giấy tờ chỉ tích đã có và ghi hạn. Không ghi số hộ chiếu, căn cước, tên bệnh.",
+    "Chưa thấy nút lập hồ sơ là công ty chưa bật phần này."
+  ], "ho-so", "hoso"];
+  const GUIDES = {
+    super_admin: ["Super Admin", [
+      ["Mỗi sáng", ["Mở <b>Tổng quan</b>, làm từ trên xuống: máy lạ đăng nhập, đơn chờ duyệt, khách quá giờ, phiếu quá hạn.", "Máy lạ: đúng người nhà thì bấm <b>Đúng người</b>, không thì bấm <b>Không phải</b>, tài khoản đó bị khóa ngay.", "Đổi <b>Đài Loan</b>, <b>Châu Âu</b> ở thanh trên cùng để xem từng bên."], "tong-quan", "overview"],
+      ["Khóa nguồn đơn theo cán bộ", ["Vào <b>Giao người phụ trách</b> trước, giao hết đơn và nhóm Zalo chưa có chủ.", "Về <b>Tổng quan</b>, bấm <b>Bật khóa</b>. Từ đó mỗi người chỉ xem được nhóm, người gửi, tin gốc của đơn mình.", "Có vướng thì bấm <b>Tắt khóa</b>, mọi thứ như trước."], "khoa", "overview"],
+      ["Thêm cán bộ, cấp quyền, cho nghỉ", ["<b>Tài khoản</b>, bấm <b>Thêm tài khoản</b>, chọn vai trò và bên làm việc.", "<b>Đặt mật khẩu</b>, chọn Người đó tự đặt bằng link, chép lời nhắn rồi tự gửi.", "Thêm hay bớt một việc: bấm <b>Quyền</b>, gạt công tắc, bấm <b>Xem trước</b>, đọc rồi mới Lưu.", "Nghỉ việc: bấm <b>Khóa</b>. Nick Zalo của người đó khóa theo, đơn và nhóm chờ ở <b>Giao người phụ trách</b>."], "quyen", "users"],
+      ["Nick Zalo và nhóm", ["<b>Lấy đơn</b>, bấm <b>Thêm nick Zalo</b>, web hiện 6 số.", "Mở địa chỉ trên màn hình ở một máy khác, nhập 6 số, dùng Zalo trên điện thoại quét mã bằng camera.", "Chọn các nhóm có đơn. Dưới mỗi nick, bấm <b>Chọn cán bộ</b> để biết nick của ai.", "Nên dùng nick phụ, vì Zalo có thể khóa nick."], "nick", "scan"],
+      ["Duyệt câu chữ, bảng phí, đề xuất", ["<b>Cài đặt</b>, khung <b>Phần chờ duyệt câu chữ</b>: đọc đúng câu khách sẽ thấy rồi mới bấm bật.", "Khung <b>Bảng phí báo cho khách</b>: nhập số một lần, sau đó điền hàng loạt vào đơn còn trống.", "<b>Khách hỏi gì, cải tiến</b>: đề xuất nào bấm <b>Duyệt</b> thì mới có thay đổi."], "cho-duyet", "settings"],
+      ["Xem số liệu, tải báo cáo", ["<b>Số liệu, báo cáo</b>: chọn số ngày, bấm <b>Lọc</b> để xem theo cán bộ, nhóm, ngành.", "Mở Đơn hàng, Cán bộ hay Người lao động rồi bấm <b>Tải Excel</b>.", "Không hiểu một con số thì mở Cách tính."], "so-lieu", "solieu"],
+      ["Khi web tắt hay có lỗi", ["Cả hai link đều không mở được: mở ứng dụng Termux trên điện thoại giữ web, chờ một phút.", "<b>Cài đặt</b>, bấm <b>Sao lưu ngay</b> trước khi làm việc lớn.", "Web tự sao lưu mỗi ngày. Dữ liệu web hai tab hỏng thì web tự lấy bản gần nhất, và ghi một dòng trong <b>Nhật ký</b>.", "Cần Claude xem giúp: <b>Cài đặt</b>, bấm <b>Chép nhật ký gửi Claude</b>."], "", "settings"]
+    ]],
+    manager: ["Quản lý", [
+      ["Mỗi sáng", ["Mở <b>Tổng quan</b>: đơn chờ duyệt, khách quá giờ, phiếu quá hạn, câu hỏi phối hợp.", "Bấm <b>Xử lý</b> ở từng dòng vàng cho tới khi hết."], "tong-quan", "overview"],
+      ["Duyệt và đăng đơn", ["Bấm <b>Duyệt lần lượt</b>. Màn hình hiện đúng trang khách sẽ thấy.", "Thấy dòng nào sai thì bấm vào dòng đó để sửa. So với <b>Tin gốc, ảnh</b> nhất là lương, số lượng, tuổi.", "Đúng rồi thì bấm <b>Đăng lên web</b>, web tự sang đơn kế tiếp.", "Đơn báo trùng thì bấm <b>So hai đơn</b> rồi chọn giữ đơn nào."], "dang-don", "orders"],
+      ["Giao đơn, ghi phí nhiều đơn một lúc", ["<b>Đơn hàng</b>, tích các đơn.", "Bấm <b>Giao cán bộ</b> hoặc <b>Ghi phí</b> ở thanh dưới.", "Phí nội bộ và phí báo cho khách là hai ô riêng. Khách chỉ thấy ô thứ hai."], "giao", "orders"],
+      ["Chia khách, xem ai đang trễ việc", ["<b>Việc hôm nay</b>, bấm <b>Chia khách</b> cho khách chưa có người chăm sóc.", "Bảng <b>Từng cán bộ</b> ghi mỗi người giữ mấy khách, mấy phiếu, trễ mấy việc."], "viec-can-bo", "viec"],
+      ["Phiếu hỗ trợ, phản ánh của khách", ["<b>Phiếu hỗ trợ</b>: phiếu khách gửi chỉ quản lý thấy cho tới khi giao người.", "Mở phiếu, giao người và đặt hạn ở <b>Đổi người, mức độ, hạn</b>.", "Khẩn cấp xử lý trong 2 giờ, cần sớm 1 ngày, thường 2 ngày."], "phieu", "phieu"],
+      ["Báo cáo", ["<b>Số liệu, báo cáo</b>: chọn số ngày, mở từng báo cáo, bấm <b>Tải Excel</b>.", "Tệp không có tên, số điện thoại khách nên gửi đi họp được."], "so-lieu", "solieu"]
+    ]],
+    recruiter: ["Cán bộ tuyển dụng", [
+      ["Đưa đơn vào web", ["Trong Zalo, nhấn giữ tin, chọn Sao chép.", "<b>Lấy đơn</b>, tab <b>Dán tin</b>, bấm <b>Dán tin vừa sao chép từ Zalo</b> rồi <b>Đọc tin</b>.", "Ảnh, Word, PDF, Excel thì dùng tab <b>Ảnh, tệp</b>.", "Đơn nằm ở Chờ duyệt. Quản lý xem rồi mới lên web."], "dan-tin", "scan", "orders.create"],
+      ["Bổ sung đơn của mình", ["Mở đơn, xem dòng Đủ mấy trên 7 thông tin.", "Bấm vào mục còn thiếu là tới đúng ô cần điền, xong bấm <b>Lưu</b>.", "Không biết thì hỏi lại nơi gửi đơn, đừng đoán. Mục <b>Hỏi lại nơi gửi đơn</b> soạn sẵn tin hỏi."], "bo-sung", "orders", "orders.edit_unpublished"],
+      ["Khách gửi tin hay ảnh, hỏi còn đơn không", ["<b>Tìm đơn, khớp hồ sơ</b>: dán tin rồi bấm <b>Tìm đơn</b>, hoặc <b>Chọn ảnh, tệp</b>.", "Web cho biết đơn còn tuyển không, ai phụ trách.", "Có hồ sơ ứng viên thì mở tab <b>Khớp hồ sơ</b> để ra đơn hợp."], "tim-don", "tracuu"],
+      ["Đơn do người khác phụ trách", ["Mở đơn, bấm <b>Yêu cầu phối hợp</b>, viết câu hỏi. Nút này có khi công ty bật khóa nguồn đơn.", "Người phụ trách trả lời ở <b>Tổng quan</b>. Có ai hỏi mình thì cũng trả lời ở đó."], "", "overview"],
+      ["Bài đăng Facebook, Zalo, TikTok", ["Mở đơn đang đăng, bấm <b>Bài đăng, ảnh</b>.", "Chọn nơi đăng và kiểu bài, sửa nếu cần, bấm <b>Chép bài</b>. Mở <b>Ảnh</b> để tải ảnh có mã QR.", "Web không tự đăng. Đừng thêm câu hứa chắc đậu, chắc bay."], "bai-dang", "orders"],
+      ["Gọi khách đúng giờ", ["<b>Việc hôm nay</b>: khách xếp theo giờ phải gọi.", "Gọi xong bấm <b>Ghi kết quả</b>. Không nghe máy thì bấm <b>Gọi chưa được</b>.", "Khách 1 tháng không liên hệ thì web tự xóa."], "viec", "viec"],
+      WORKER
+    ]],
+    care: ["Cán bộ chăm sóc", [
+      ["Việc hôm nay", ["Mở web là thấy <b>Việc hôm nay</b>. Làm từ trên xuống, chữ đỏ Quá giờ làm trước.", "Bấm <b>Gọi</b> hoặc <b>Zalo</b>, xong bấm <b>Ghi kết quả</b>."], "viec", "viec"],
+      ["Mở một khách", ["Chưa biết nói gì thì mở <b>Mẫu câu nhắn khách</b>, chọn câu, chép sang Zalo.", "Chọn kết quả: <b>Đã gọi</b>, <b>Hẹn gọi lại</b>, <b>Nộp hồ sơ</b>, <b>Dừng</b>. Ghi chú ngắn rồi <b>Lưu</b>.", "Việc chưa xong thì bấm <b>Nhắc tôi việc này</b>."], "khach", "leads"],
+      ["Khách gọi tới hoặc gặp trực tiếp", ["Bấm <b>Nhập khách</b>, ghi tên và số điện thoại.", "Đọc cho khách nghe câu đồng ý trong khung vàng. Khách đồng ý thì mới tích và lưu. Khách không đồng ý thì không lưu."], "", "viec"],
+      ["Phiếu hỗ trợ", ["Khách cần giúp mà một cuộc gọi chưa xong: mở khách, bấm <b>Mở phiếu hỗ trợ</b>.", "Đang làm thì chọn <b>Đang xử lý</b>, xong thì chọn <b>Đã xong</b> và ghi kết quả.", "Khách nói tới nguy hiểm, kiện cáo, giữ giấy tờ: báo quản lý ngay."], "phieu", "phieu"],
+      WORKER
+    ]]
+  };
+  /** Vai trò khác đọc bộ gần việc của mình nhất. */
+  const NEAR = { editor: "manager", web_admin: "super_admin", viewer: "recruiter" }, EU = { overview: "euoverview", orders: "euorders", scan: "euintake" };
+  let tab = "";
+  function page(m) {
+    const role = T.me().role, own = GUIDES[role] ? role : NEAR[role] || "recruiter", all = ["super_admin", "manager"].includes(role) ? Object.keys(GUIDES) : [own]; if (!all.includes(tab)) tab = own;
+    const place = id => (T.side() === "chau_au" && EU[id]) || id, can = id => id === "me" || !!T.canOpen(place(id));
+    const list = [START, ...GUIDES[tab][1]].filter(x => tab !== own || GUIDES[role] || (can(x[3]) && (!x[4] || may(x[4]))));
+    const job = ([name, steps, pic, to], i) => `<details class="panel hdd" ${i === 1 ? "open" : ""}><summary><b>${esc(name)}</b></summary><div class="hdd-b"><div><ol>${steps.map(s => `<li>${s}</li>`).join("")}</ol>${can(to) ? `<button type="button" class="btn btn-outline btn-sm" data-act="mo" data-to="${place(to)}">Mở trang này</button>` : ""}</div>${pic ? `<img src="/hai-ben/hd/${pic}.png" width="620" height="${SIZE[pic]}" loading="lazy" alt="Ảnh màn hình: ${esc(name)}">` : ""}</div></details>`;
+    m.innerHTML = `<div class="hl"><div class="head"><h1>Hướng dẫn dùng web</h1></div>${all.length > 1 ? `<div class="chips" role="group" aria-label="Vai trò">${all.map(k => `<button type="button" class="chip" data-act="vai" data-k="${k}" aria-pressed="${k === tab}">${GUIDES[k][0]}</button>`).join("")}</div>` : ""}
+      <p class="muted">Bấm vào từng việc để xem các bước. Khung đỏ trong ảnh là chỗ cần bấm. Tên và số trong ảnh là dữ liệu thử.</p>${list.map(job).join("")}</div>`;
+    act(m, { vai: d => { tab = d.k; page(m); }, mo: d => go(d.to) });
+  }
+  return { page, GUIDES, START };
+};

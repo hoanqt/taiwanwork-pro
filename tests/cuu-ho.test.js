@@ -43,6 +43,12 @@ test("Khôi phục: trở về đúng dữ liệu lúc sao lưu, giữ lại b�
   await s.stop(); cleanup(w);
 });
 
+test("Khôi phục được cả khi dữ liệu đang có đã hỏng hay đã mất, tệp hỏng được cất lại", async () => {
+  const w = await world(), file = path.join(w.config.dataDir, "taiwanwork.sqlite"), junk = Buffer.alloc(20000, 9); await w.sys.stop(); backupNow(w.config); const name = listBackups(w.config)[0].name, orders = async () => { const s = w.start(); try { return s.db.get("SELECT COUNT(*) n FROM orders").n; } finally { await s.stop(); } };
+  fs.writeFileSync(file, junk); assert.match(await restore(w.config, name), /Đã khôi phục[\s\S]*hong-\d+\.sqlite/); assert.equal(await orders(), 1); const bad = fs.readdirSync(w.config.dataDir).find(f => /^hong-\d+\.sqlite$/.test(f)); assert.ok(fs.readFileSync(path.join(w.config.dataDir, bad)).equals(junk));
+  for (const x of ["", "-wal", "-shm"]) fs.rmSync(file + x, { force: true }); assert.match(await restore(w.config, name), /^Đã khôi phục \S+ Mọi người/); assert.equal(await orders(), 1); cleanup(w);
+});
+
 test("Không khôi phục khi web đang chạy, không nhận tên tệp lạ", async () => {
   const w = await world(); await w.sys.stop(); backupNow(w.config); const name = listBackups(w.config)[0].name;
   await assert.rejects(restore(w.config, "../taiwanwork.sqlite"));

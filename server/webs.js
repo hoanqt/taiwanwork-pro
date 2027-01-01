@@ -12,7 +12,9 @@ const { spawn } = require("child_process");
 const { Database } = require("./db");
 const { BackupService } = require("./backup");
 const { Wire } = require("./wire");
+const { AuditLog } = require("./audit");
 
+const ACTOR = { id: null, name: "Web tự làm" };
 const DB = "taiwanwork.sqlite", FILES = ["tep-dai-loan", "tep-chau-au"];
 const twoDir = dataDir => path.join(dataDir, "hai-ben");
 
@@ -39,6 +41,17 @@ function prepareTwo(dataDir) {
   } finally { clean(); }
   for (const f of FILES) if (fs.existsSync(path.join(dataDir, f))) fs.cpSync(path.join(dataDir, f), path.join(dir, f), { recursive: true });
   fs.renameSync(`${file}.moi`, file); return "tu-web-chinh";
+}
+
+/**
+ * Tệp dữ liệu của web hai tab bị hỏng thì cất sang bên rồi lấy bản sao lưu mới nhất còn đọc được. Chỉ gọi khi web hai tab đã mở mà chết liên tiếp, chỉ làm khi
+ * tệp hỏng thật và có bản sao lưu. Trả về tên bản đã lấy, không phải làm gì thì trả về "".
+ */
+function healTwo(dataDir) {
+  const dir = twoDir(dataDir), file = path.join(dir, DB); if (!fs.existsSync(file) || !BackupService.broken(file)) return "";
+  const kept = new BackupService({ db: null, dir: path.join(dir, "sao-luu") }), good = kept.list().find(b => { try { BackupService.verify(kept.path(b.name)); return true; } catch { return false; } }); if (!good) return "";
+  fs.copyFileSync(kept.path(good.name), `${file}.moi`); const aside = BackupService.setAside(file); fs.renameSync(`${file}.moi`, file);
+  const db = new Database(file); try { new AuditLog(db).write(ACTOR, "Dữ liệu bị hỏng, tự lấy lại từ bản sao lưu", `${good.name}, tệp hỏng cất ở ${aside}`); } finally { db.close(); } return good.name;
 }
 
 /** Trang báo khi web hai tab chưa trả lời. Tự thử lại nên khách không phải bấm gì. */
@@ -72,6 +85,7 @@ class OtherWeb {
     clearTimeout(this.timer); if (this.stopping || this.child) return;
     const later = ms => { this.timer = setTimeout(() => this.start(), ms); if (this.timer.unref) this.timer.unref(); };
     if (!this.ready()) return later(this.every);
+    if (this.fails > 1) { try { const from = healTwo(this.config.dataDir); if (from) this.log(`Dữ liệu web hai tab bị hỏng, đã tự lấy lại từ bản sao lưu ${from}.`); } catch (err) { this.log("Chưa tự khôi phục được dữ liệu web hai tab:", err.message); } }
     try { const how = prepareTwo(this.config.dataDir); if (how !== "co-san") this.info(`Đã tạo dữ liệu riêng cho web hai tab (${how}).`); }
     catch (err) { this.log("Chưa tạo được dữ liệu cho web hai tab, sẽ thử lại:", err.message); return later(60e3); }
     const began = Date.now(), env = { ...process.env, WEB: "hai-ben", PORT: "0", HOST: "127.0.0.1", DATA_DIR: twoDir(this.config.dataDir), HOST_DATA_DIR: this.config.dataDir };
@@ -92,4 +106,4 @@ class OtherWeb {
   }
 }
 
-module.exports = { OtherWeb, prepareTwo, twoDir, forward, resting };
+module.exports = { OtherWeb, prepareTwo, healTwo, twoDir, forward, resting };

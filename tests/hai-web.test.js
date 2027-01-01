@@ -5,13 +5,14 @@ const fs = require("fs"), os = require("os"), path = require("path");
 const { createSystem } = require("../server/system");
 const { createApp } = require("../server/app");
 const { loadConfig } = require("../server/config");
-const { OtherWeb, prepareTwo, twoDir } = require("../server/webs");
+const { OtherWeb, prepareTwo, healTwo, twoDir } = require("../server/webs");
 const { Wire, pair } = require("../server/wire");
 const { collect, MOVED, TWO_DB } = require("../server/move");
 const { CONSENT_VERSION } = require("../server/leads");
 const { writeData, rehearse } = require("../scripts/nhan-chuyen");
 const { copyData } = require("../scripts/tu-dong-bo");
 const { Database } = require("../server/db");
+const { BackupService } = require("../server/backup");
 const { FakeZalo, msg, order } = require("./zalo-gia");
 
 const PASS = "mat-ma-thu-8642", tmp = n => fs.mkdtempSync(path.join(os.tmpdir(), n)), rm = d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }), sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -42,6 +43,19 @@ test("Tách dữ liệu một lần: có đơn, tài khoản, cài đặt; khôn
   let s = system("hai-ben", two, { host: dir }); const A = boss(s); assert.equal(s.settings.get("hotline_phone"), "0900000009"); s.orders.createManual(A, { title: "Đơn chỉ ở web hai tab", region: "Đài Nam", industry: "CNC", total_slots: 1, base_salary_ntd: 31000 }); s.backup.create(); await s.stop();
   assert.equal(prepareTwo(dir), "co-san"); assert.equal(count(two, "orders"), 2, "đã có dữ liệu thì không chép đè"); assert.equal(count(dir, "orders"), 1);
   fs.rmSync(path.join(two, "taiwanwork.sqlite")); assert.equal(prepareTwo(dir), "tu-ban-sao"); assert.equal(count(two, "orders"), 2);
+});
+
+test("Tệp dữ liệu web hai tab bị hỏng: tự lấy bản sao lưu mới nhất còn đọc được, giữ tệp hỏng; không hỏng hay không có bản sao thì không đụng vào", { timeout: 60000 }, async t => {
+  const dir = tmp("tw-hong-"), two = twoDir(dir), file = path.join(two, "taiwanwork.sqlite"), copies = path.join(two, "sao-luu"), aside = () => fs.readdirSync(two).filter(f => /^hong-\d+\.sqlite$/.test(f)); await before(dir); prepareTwo(dir);
+  const good = fs.readFileSync(file), junk = Buffer.alloc(30000, 7); fs.writeFileSync(file, junk); assert.equal(healTwo(dir), "", "chưa có bản sao lưu thì để nguyên, không dựng lại từ web chính"); assert.ok(fs.readFileSync(file).equals(junk)); fs.writeFileSync(file, good);
+  const s = system("hai-ben", two, { host: dir }); s.orders.createManual(boss(s), { title: "Đơn chỉ ở web hai tab", region: "Đài Nam", industry: "CNC", total_slots: 1, base_salary_ntd: 31000 }); const kept = s.backup.create().name; await s.stop();
+  assert.equal(healTwo(dir), "", "tệp còn tốt thì không thay"); assert.deepEqual(aside(), []); fs.writeFileSync(path.join(copies, "taiwanwork-20990101-000000.sqlite"), "bản sao cũng hỏng"); fs.writeFileSync(file, junk);
+  // Mở thật: web hai tab chết hai lần liền rồi tự lành, không ai phải bấm gì.
+  const said = [], other = new OtherWeb({ config: { ...loadConfig({}), dataDir: dir }, log: (...a) => said.push(a.join(" ")), info: () => {}, waits: [0.2] }); t.after(async () => { await other.stop(); rm(dir); });
+  other.start(); await until("tự khôi phục và mở lại", () => other.running); assert.ok(said.some(x => x.includes(`đã tự lấy lại từ bản sao lưu ${kept}`)), said.join("\n")); await other.stop();
+  assert.equal(count(two, "orders"), 2); assert.equal(aside().length, 1); assert.ok(fs.readFileSync(path.join(two, aside()[0])).equals(junk), "tệp hỏng còn nguyên để cứu tiếp");
+  const d = new Database(file); try { assert.equal(d.get("SELECT COUNT(*) n FROM audit_logs WHERE action LIKE 'Dữ liệu bị hỏng%'").n, 1, "Super Admin thấy trong nhật ký"); } finally { d.close(); }
+  const b = new BackupService({ db: null, dir: copies }); assert.equal(b.dropBroken(), 0); assert.ok(b.dropBroken(Date.now() + 8 * 86400e3) > 0, "trong tệp hỏng có thông tin khách nên không giữ lâu"); assert.ok(!fs.readdirSync(two).some(f => f.startsWith("hong-")));
 });
 
 test("Chạy thật hai chương trình: tài khoản và đơn độc lập, web hai tab bị tắt ngang thì web chính vẫn chạy và tự mở lại web kia", { timeout: 120000 }, async t => {
