@@ -30,7 +30,7 @@ window.TWSoiDon = T => {
   // ---------- Kết quả tìm ----------
   const LIVE = x => (x.is_filled ? st("closed", "Đã tuyển xong") : x.expired ? st("closed", "Hết hạn") : st(x.status, STATUS[x.status]));
   const whose = x => (x.mine ? "Anh/chị phụ trách" : x.owner_name ? `Phụ trách: ${x.owner_name}` : "Chưa giao cho ai");
-  const score = x => (x.score === undefined ? "" : `<span class="sg${x.by || x.same ? " dung" : ""}">${x.by ? esc(x.by) : `${x.kind ? `${esc(x.kind.name)}, ` : ""}giống ${nf(x.score)}%`}</span>`);
+  const score = x => (x.score === undefined ? "" : `<span class="sg${x.by || x.same ? " dung" : ""}">${x.by ? `${esc(x.by)}${x.percent ? `, giống ${nf(x.percent)}%` : ""}` : `${x.kind ? `${esc(x.kind.name)}, ` : ""}giống ${nf(x.score)}%`}</span>`);
   /** Một đơn tìm được: ở đâu, tình trạng gì, ai phụ trách, và nút hỏi người đó khi nguồn đơn đang khóa. */
   const card = x => `<li class="sd-r"><div class="sd-r1">${LIVE(x)}${score(x)}</div><strong>${esc(x.code)} – ${esc(x.title)}</strong><span class="muted">${esc([x.place, x.pay, x.people].filter(Boolean).join(" • "))}</span>${x.kind && x.kind.changed && x.kind.changed.length ? `<span class="muted">Khác nhau: ${esc(x.kind.changed.join(", "))}</span>` : ""}<b class="sd-w${x.mine || x.owner_name ? "" : " khong"}">${esc(whose(x))}</b>
     <div class="row"><button type="button" class="btn btn-outline btn-sm" data-act="sdmo" data-m="${x.market}" data-id="${x.id}">Mở đơn</button>${x.source_hidden && T.PH ? `<button type="button" class="btn btn-brand btn-sm" data-act="sdhoi2" data-m="${x.market}" data-id="${x.id}">Yêu cầu phối hợp</button>` : ""}</div></li>`;

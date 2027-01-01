@@ -67,11 +67,12 @@ class FileIntake {
   _erase(f) { fs.rmSync(this._path(f), { force: true }); this.guest.wipe(f.id); }
 
   // ---------- Tệp đính kèm của đơn: cán bộ thêm bao nhiêu ảnh cũng được, khách xem bản ảnh làm riêng ----------
-  _names(orderId) { return this.db.all(`SELECT f.*, l.result AS link FROM ${this.T.files} f JOIN ${this.T.links} l ON l.file_id=f.id WHERE l.order_id=? ORDER BY f.id`, orderId); }
+  /** made: lấy cả ảnh web tự chụp từ tin chữ (server/text-pic.js). Ảnh đó không phải tệp gốc nên không đọc lại, không so với đơn, không tính vào số tệp của đơn. */
+  _names(orderId, made = false) { return this.db.all(`SELECT f.*, l.result AS link FROM ${this.T.files} f JOIN ${this.T.links} l ON l.file_id=f.id WHERE l.order_id=? ${made ? "" : "AND f.made=''"} ORDER BY f.made<>'', f.id`, orderId); }
   /** Tệp của đơn, kèm tình trạng với khách. Chưa có bản cho khách thì bắt đầu làm. */
-  filesOf(orderId) { this.guest.ensure(orderId); const v = this.guest.views(orderId); return this._names(orderId).filter(f => this.lock.seesFile(this.side, f)).map(f => ({ id: f.id, name: f.name, kind: f.kind, size: f.size, on_disk: !!f.on_disk, source: f.source, guest: v.get(f.id) })); }
+  filesOf(orderId) { this.guest.ensure(orderId); const v = this.guest.views(orderId); return this._names(orderId, true).filter(f => this.lock.seesFile(this.side, f)).map(f => ({ id: f.id, name: f.name, kind: f.kind, size: f.size, on_disk: !!f.on_disk, source: f.source, ...(f.made ? { made: true } : {}), guest: v.get(f.id) })); }
   /** Số tệp của nhiều đơn: Map số đơn -> số tệp. */
-  countOf(ids) { return ids.length ? new Map(this.db.all(`SELECT order_id, COUNT(*) AS n FROM ${this.T.links} l JOIN ${this.T.files} f ON f.id=l.file_id WHERE f.on_disk=1 AND order_id IN (${ids.map(() => "?").join(",")}) GROUP BY order_id`, ...ids).map(r => [r.order_id, r.n])) : new Map(); }
+  countOf(ids) { return ids.length ? new Map(this.db.all(`SELECT order_id, COUNT(*) AS n FROM ${this.T.links} l JOIN ${this.T.files} f ON f.id=l.file_id WHERE f.on_disk=1 AND f.made='' AND order_id IN (${ids.map(() => "?").join(",")}) GROUP BY order_id`, ...ids).map(r => [r.order_id, r.n])) : new Map(); }
   _editable(actor, orderId) { const o = this.orders.byId(orderId); if (!o) throw new AppError(404, "Không tìm thấy đơn hàng."); this.orders.assertCanEdit(actor, o); this.lock.need(this.side, o); this.lock.guardEdit(actor, this.side, o); return o; }
   /** show: true cho khách xem, false không cho xem, null để web tự quyết. */
   showFile(actor, orderId, fileId, show) {
@@ -84,12 +85,12 @@ class FileIntake {
     const o = this._editable(actor, orderId); if (!Buffer.isBuffer(buf) || !buf.length) throw new AppError(400, "Tệp trống."); if (buf.length > MAX_BYTES) throw new AppError(413, `Tệp quá lớn, tối đa ${MAX_BYTES / 1e6} MB.`);
     const clean = cleanName(name), T = this.T; if (!SHOWS.includes(kindOf(buf, clean))) throw new AppError(400, "Chỉ đính kèm được ảnh hoặc PDF. Tệp Word, Excel thì lưu thành PDF rồi đính kèm."); if (this._names(o.id).length >= MAX_PER_ORDER) throw new AppError(409, `Đơn này đã có ${MAX_PER_ORDER} tệp. Hãy bỏ bớt tệp cũ.`);
     // Cùng một tệp mà bản đang có là của người khác thì lưu bản riêng, để hai người không thấy tên tệp, người gửi của nhau.
-    const old = this.db.all(`SELECT * FROM ${T.files} WHERE sha=? AND on_disk=1 AND status IN ('done','none') ORDER BY id DESC`, shaOf(buf)).find(x => this.lock.seesFile(this.side, x)), f = old || this._store(buf, { name: clean, source: "upload", status: "done", user_id: actor.id, created_by: actor.name });
+    const old = this.db.all(`SELECT * FROM ${T.files} WHERE sha=? AND on_disk=1 AND made='' AND status IN ('done','none') ORDER BY id DESC`, shaOf(buf)).find(x => this.lock.seesFile(this.side, x)), f = old || this._store(buf, { name: clean, source: "upload", status: "done", user_id: actor.id, created_by: actor.name });
     this.db.tx(() => { if (old && old.status === "none") this._set(old.id, { status: "done", note: "" }); this.db.run(`INSERT OR IGNORE INTO ${T.links} (file_id,order_id,result) VALUES (?,?,'pending')`, f.id, o.id); this.orders.note(actor, "Đính kèm tệp vào đơn", o, f.name); }); return { files: this.filesOf(o.id) };
   }
   /** Bỏ tệp khỏi đơn. Tệp không còn đơn nào dùng thì xóa hẳn. */
   detach(actor, orderId, fileId) {
-    const o = this._editable(actor, orderId), f = this._file(fileId), T = this.T; if (this._names(o.id).some(x => x.id === f.id)) this.lock.guardDetach(actor, this.side, o, f); if (!this.db.run(`DELETE FROM ${T.links} WHERE order_id=? AND file_id=?`, o.id, f.id).changes) throw new AppError(404, "Tệp này không thuộc đơn.");
+    const o = this._editable(actor, orderId), f = this._file(fileId), T = this.T; if (f.made) throw new AppError(409, "Ảnh này web tự chụp từ tin chữ. Không muốn khách thấy thì bấm Ẩn với khách."); if (this._names(o.id).some(x => x.id === f.id)) this.lock.guardDetach(actor, this.side, o, f); if (!this.db.run(`DELETE FROM ${T.links} WHERE order_id=? AND file_id=?`, o.id, f.id).changes) throw new AppError(404, "Tệp này không thuộc đơn.");
     // Web hai tab giữ tệp lại tới kỳ dọn (KEEP_DAYS), để gỡ nhầm thì đính lại được.
     if (!this.lock.on && !this.db.get(`SELECT 1 AS x FROM ${T.links} WHERE file_id=?`, f.id)) { this._erase(f); this.db.run(`DELETE FROM ${T.files} WHERE id=?`, f.id); } this.orders.note(actor, "Bỏ tệp khỏi đơn", o, f.name); return { files: this.filesOf(o.id) };
   }
@@ -117,7 +118,7 @@ class FileIntake {
     if (!Buffer.isBuffer(buf) || !buf.length) throw new AppError(400, "Tệp trống."); if (buf.length > MAX_BYTES) throw new AppError(413, `Tệp quá lớn, tối đa ${MAX_BYTES / 1e6} MB.`);
     if (this.db.get(`SELECT COUNT(*) AS n FROM ${this.T.files} WHERE status='waiting' AND source='upload'`).n >= MAX_WAITING) throw new AppError(429, "Đang có nhiều tệp chờ đọc. Chờ đọc bớt rồi gửi tiếp.");
     const clean = cleanName(name), sha = shaOf(buf), chosen = this.meta(meta);
-    const old = this.db.get(`SELECT f.* FROM ${this.T.files} f WHERE sha=? AND status IN ('waiting','reading','done') ORDER BY id DESC LIMIT 1`, sha);
+    const old = this.db.get(`SELECT f.* FROM ${this.T.files} f WHERE sha=? AND made='' AND status IN ('waiting','reading','done') ORDER BY id DESC LIMIT 1`, sha);
     if (old && (old.status !== "done" || this.db.get(`SELECT 1 AS x FROM ${this.T.links} l JOIN ${this.T.orders} o ON o.id=l.order_id WHERE l.file_id=? AND o.status<>'archived'`, old.id))) return this.lock.seesFile(this.side, old) ? { file: this.fileView(old), again: true } : { file: null, again: true, message: "Có khả năng trùng: tệp này đã có trên web, thuộc cán bộ khác. Nhờ Super Admin xem giúp nếu cần." };
     const f = this._store(buf, { name: clean, source: "upload", user_id: actor.id, created_by: actor.name, meta_json: JSON.stringify(chosen) }); if (!hold) this.start([f.id]); return { file: this.fileView(this._file(f.id)), again: false };
   }
@@ -195,7 +196,7 @@ class FileIntake {
   files({ page = 1, size = 20, ids = "" } = {}) {
     const pick = String(ids).split(",").map(Number).filter(Boolean).slice(0, 60), T = this.T.files;
     if (pick.length) return { files: pick.map(id => this.db.get(`SELECT * FROM ${T} WHERE id=?`, id)).filter(f => f && this.lock.seesFile(this.side, f)).map(f => this.fileView(f)), waiting: this._waiting(), pending: this.orders.counts().pending };
-    const where = "status<>'none' OR on_disk=1 OR source='upload'";
+    const where = "made='' AND (status<>'none' OR on_disk=1 OR source='upload')";
     if (!this.lock.all()) { const mine = this.db.all(`SELECT * FROM ${T} WHERE ${where} ORDER BY id DESC`).filter(f => this.lock.seesFile(this.side, f)); return { total: mine.length, page, size, waiting: mine.filter(f => ["waiting", "reading"].includes(f.status) && f.source === "upload").length, pending: this.orders.counts().pending, files: mine.slice((page - 1) * size, page * size).map(f => this.fileView(f)) }; }
     const total = this.db.get(`SELECT COUNT(*) AS n FROM ${T} WHERE ${where}`).n;
     return { total, page, size, waiting: this._waiting(), pending: this.orders.counts().pending, files: this.db.all(`SELECT * FROM ${T} WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`, size, (page - 1) * size).map(f => this.fileView(f)) };
@@ -206,7 +207,7 @@ class FileIntake {
   async view(id) { const { file: f, data } = this.content(id); return { file: { id: f.id, name: f.name, kind: f.kind, size: f.size }, ...await viewOf(this.reader, data, f.kind) }; }
   async page(id, n) { const { file: f, data } = this.content(id); if (f.kind !== "pdf") throw new AppError(404, "Tệp này không chia trang."); return pageOf(this.reader, data, Number(n)); }
   remove(actor, id) {
-    const f = this._file(id); if (["waiting", "reading"].includes(f.status) && this.queue.flat().concat(this.working ? [f.id] : []).includes(f.id)) throw new AppError(409, "Tệp đang được đọc. Chờ đọc xong rồi xóa.");
+    const f = this._file(id); if (f.made) throw new AppError(409, "Ảnh này web tự chụp từ tin chữ, không xóa riêng được."); if (["waiting", "reading"].includes(f.status) && this.queue.flat().concat(this.working ? [f.id] : []).includes(f.id)) throw new AppError(409, "Tệp đang được đọc. Chờ đọc xong rồi xóa.");
     this._erase(f); this.db.run(`DELETE FROM ${this.T.files} WHERE id=?`, f.id); this.audit.write(actor, "Xóa tệp đơn hàng", f.name, null, null, this.side); return { ok: true };
   }
   /** Tệp quá hạn giữ mà không còn đơn nào dùng, và tệp mồ côi trên đĩa. */

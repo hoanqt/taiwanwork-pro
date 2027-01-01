@@ -3,7 +3,8 @@
  * Chủ dự án duyệt lần 6 lúc 00:28 ngày 01/01/2027, và lúc 00:38 duyệt thêm phần khách, cộng tác viên cũng dán được chữ, ảnh vào ô tìm kiếm và trợ lý.
  *
  * Không tạo đơn, không lưu tệp: ảnh, tệp, hồ sơ chỉ nằm trong bộ nhớ lúc đọc, đọc xong là bỏ. Nhật ký không ghi tên tệp hay nội dung.
- * Khách chỉ được so với đúng phần khách đang thấy trên web, nên không dò ra được nguồn, phí nội bộ hay mã đơn. Khách cũng không nhận điểm giống nhau, chỉ có "đúng đơn này" hay "gần giống".
+ * Khách chỉ được so với đúng phần khách đang thấy trên web, nên không dò ra được nguồn, phí nội bộ hay mã đơn.
+ * Khách, cộng tác viên, cán bộ đều thấy đơn giống bao nhiêu phần trăm (chủ dự án yêu cầu 11:55 ngày 01/01/2027). Điểm của khách tính trên đúng phần khách đang thấy, từ SURE trở lên mới nói "đúng đơn này".
  * Đọc ảnh chạy lần lượt trên máy giữ web, việc của cán bộ đứng trước việc của khách.
  */
 const crypto = require("crypto");
@@ -74,7 +75,7 @@ class Finder {
   _brief(side, r, part, more = {}) {
     const s = this.sides[side].orders, v = s.staffView(r.o), score = more.exact ? 100 : r.like || r.total, kind = kindOf(side, { ...part.values, raw_text: part.raw }, r.o, r.like, { exact: !!more.exact });
     return { market: side, id: v.id, code: v.code, title: v.title, status: v.status, is_filled: isFilled(r.o), expired: r.o.status === "closed" && !!r.o.closed_reason, ...this._line(side, r.o),
-      score, same: score >= SAME, by: more.by || "", kind, owner_name: this.lock.ownerName(side, r.o), mine: this.lock.is(this.lock.owner(side, r.o)), source_hidden: v.source_hidden || "", not_mine: !!v.not_mine };
+      score, same: score >= SAME, by: more.by || "", percent: more.by && !more.exact ? r.like || null : score, kind, owner_name: this.lock.ownerName(side, r.o), mine: this.lock.is(this.lock.owner(side, r.o)), source_hidden: v.source_hidden || "", not_mine: !!v.not_mine };
   }
   /** Đơn mà chữ vừa dán chỉ thẳng ra: link đơn, mã đơn, hay đúng nguyên văn tin gốc. */
   _direct(side, text, rows, links) {
@@ -119,7 +120,7 @@ class Finder {
     const name = o => `"${String(o.title || "đơn này").trim()}"`, who = o => (o.officer ? `Cán bộ phụ trách: ${o.officer.name}.` : "Đơn này liên hệ qua hotline công ty."), other = side !== from && show.length ? ` Đơn này thuộc phần ${eu ? "Châu Âu" : "Đài Loan"}.` : "";
     const reply = note || (gone ? `Đơn ${name(gone.o)} ${gone.o.closed_as === "Đã tuyển xong" ? "đã tuyển đủ người" : "đã hết hạn"}, không nhận thêm hồ sơ.${show.length ? " Đơn đang tuyển gần giống:" : " Anh/chị bấm liên hệ để cán bộ tìm đơn tương tự."}`
       : it ? `Đúng đơn này: ${name(show[0].o)}. ${who(show[0].o)} Anh/chị bấm vào đơn để xem kỹ rồi bấm Liên hệ.${other}` : near ? `Nhiều khả năng là đơn ${name(show[0].o)}. ${who(show[0].o)} Anh/chị mở đơn xem lại số lượng, tuổi, lương cho chắc.${show.length > 1 ? " Kèm đơn gần giống:" : ""}${other}` : show.length ? `Chưa thấy đúng đơn này trên web. ${show.length > 1 ? `${show.length} đơn` : "Đơn"} đang tuyển gần giống nhất:${other}` : "Chưa thấy đơn nào đang tuyển giống nội dung này. Anh/chị bấm liên hệ để cán bộ kiểm tra giúp.");
-    return { market: side, reply, found: it ? "dung" : near ? "co_the" : show.length ? "gan" : "khong", note, from, items: show.map((r, i) => ({ sure: i === 0 && !!it, order: eu ? r.o : s.guestView(r.o), ...this._line(side, r.o) })), handoff: show.length ? null : { reason: "yeu_cau_gap_nguoi", order_id: null, officer: null }, face };
+    return { market: side, reply, found: it ? "dung" : near ? "co_the" : show.length ? "gan" : "khong", note, from, items: show.map((r, i) => ({ sure: i === 0 && !!it, percent: Math.min(100, r.total), order: eu ? r.o : s.guestView(r.o), ...this._line(side, r.o) })), handoff: show.length ? null : { reason: "yeu_cau_gap_nguoi", order_id: null, officer: null }, face };
   }
 
   // ---------- Trợ lý ----------

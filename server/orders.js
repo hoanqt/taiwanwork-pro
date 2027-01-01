@@ -7,7 +7,7 @@ const { contentKey, similarity, companyKey } = require("./dedup");
 const { REQUIRED_CHOICES } = require("./settings");
 const { SourceService, words, searchText } = require("./sources");
 const { listPage, GAPS } = require("./order-list");
-const { SAME, isApart, apartKey, keepApart, assertCompared } = require("./duplicates");
+const { SAME, levelOf, isApart, apartKey, keepApart, assertCompared } = require("./duplicates");
 const { wageNote, wageWarning } = require("./agent/knowledge");
 const { NO_LOCK } = require("./source-lock");
 const { healthOf } = require("./health");
@@ -127,18 +127,20 @@ class OrderService {
     return best;
   }
 
+  /** Giống đơn đang đăng từ mức này thì phải so hai đơn rồi mới đăng được. */
+  get level() { return levelOf(this.settings, this.more); }
   /** Đơn đang có mà đơn này giống, và giống bao nhiêu phần trăm. */
   twinOf(o) { return o.similar_order_id ? { id: o.similar_order_id, score: o.similar_score || 0 } : null; }
   /** least: 0 là kể cả đơn mới chỉ gần giống. */
-  waitingTwins(least = SAME) { return this.db.all("SELECT * FROM orders WHERE status='pending' AND similar_order_id IS NOT NULL AND COALESCE(similar_score,0)>=? ORDER BY id DESC", least); }
+  waitingTwins(least = this.level) { return this.db.all("SELECT * FROM orders WHERE status='pending' AND similar_order_id IS NOT NULL AND COALESCE(similar_score,0)>=? ORDER BY id DESC", least); }
   /** Người duyệt giữ đơn đang có: đơn trùng vào Lưu trữ, còn khôi phục được. */
   dropTwin(actor, o, reason) {
     return this.db.tx(() => { this.db.update("orders", { status: "archived", status_before_archive: o.status, archived_reason: reason, version: o.version + 1, updated_at: new Date(this.now()).toISOString() }, "id=?", o.id); this.audit.write(actor, "Bỏ đơn trùng", `${o.code} (#${o.id})`, { status: o.status }, { status: "archived", reason }); return this.staffView(this.byId(o.id)); });
   }
   /** Đăng một đơn giống đơn đang đăng: phải so hai đơn rồi, và người so phải thấy được nguồn của cả hai. */
-  _compared(o, compared) { const twin = this._liveTwin(o); assertCompared(twin, compared); if (twin && twin.score >= SAME) this.lock.needBoth("dai_loan", o, twin.order); }
-  /** Đơn sắp đăng có giống từ 95% một đơn đang đăng không. Đơn đã được duyệt giữ riêng thì thôi. */
-  _liveTwin(o) { return isApart(o) && !o.similar_order_id ? null : this.findSimilar(o, o.id || 0, { least: SAME, live: true }); }
+  _compared(o, compared) { const twin = this._liveTwin(o); assertCompared(twin, compared, this.level); if (twin && twin.score >= SAME) this.lock.needBoth("dai_loan", o, twin.order); }
+  /** Đơn sắp đăng có giống một đơn đang đăng tới mức phải so không. Đơn đã được duyệt giữ riêng thì thôi. */
+  _liveTwin(o) { return isApart(o) && !o.similar_order_id ? null : this.findSimilar(o, o.id || 0, { least: this.level, live: true }); }
 
   // ---------- Kiểm tra trùng khi sửa đơn, tạo tay (chỉ web hai tab, chủ dự án duyệt lần 6 ngày 01/01/2027) ----------
   /** Các đơn ra từ cùng một tệp hay cùng một tin: vốn là các đơn khác nhau nên không báo trùng lẫn nhau. */
@@ -149,9 +151,14 @@ class OrderService {
     if (sim) rest.push(sim.sameCode ? `Cùng mã với đơn ${sim.order.code} (#${sim.order.id}) nhưng nội dung khác` : `Giống ${sim.score}% đơn ${sim.order.code} (#${sim.order.id})`);
     return { similar_order_id: sim ? sim.order.id : null, similar_score: sim ? sim.score : null, pending_reasons_json: JSON.stringify(rest.length ? rest : ["Đủ thông tin, chờ người duyệt"]) };
   }
-  /** Đơn đang đăng vừa sửa thành giống từ 95% một đơn khác đang đăng: phải so rồi mới lưu. Vốn đã giống đơn đó từ trước thì không hỏi lại. */
+  /** Mức trong Cài đặt vừa đổi: so lại mọi đơn chờ duyệt theo mức mới. Trả về số đơn nay phải so trước khi đăng. */
+  retwin() {
+    for (const o of this.db.all("SELECT * FROM orders WHERE status='pending'")) { const p = this._twinPatch(o, o); if (Object.keys(p).some(k => p[k] !== o[k])) this.db.update("orders", p, "id=?", o.id); }
+    return this.waitingTwins().length;
+  }
+  /** Đơn đang đăng vừa sửa thành giống một đơn khác đang đăng tới mức phải so: phải so rồi mới lưu. Vốn đã giống đơn đó từ trước thì không hỏi lại. */
   _newTwin(actor, cur, now, compared) {
-    const t = this._liveTwin(now); if (!t || t.score < SAME) return; const was = this._liveTwin(cur); if (was && was.score >= SAME && was.order.id === t.order.id) return;
+    const t = this._liveTwin(now); if (!t || t.score < this.level) return; const was = this._liveTwin(cur); if (was && was.score >= this.level && was.order.id === t.order.id) return;
     this._compared(now, compared); if (this.twinLog) this.twinLog.note(actor, "dai_loan", cur, t.order, { score: t.score, kind: (kindOf("dai_loan", now, t.order, t.score, { exact: exactly({ content_key: contentKey(now) }, t.order) }) || {}).kind, action: "save" });
   }
 
@@ -168,7 +175,7 @@ class OrderService {
     o.content_key = o.content_key || contentKey(o);
     if (!o.posted_at) o.posted_at = o.source === "zalo" && o.msg_ts ? new Date(o.msg_ts).toISOString() : now;
     const id = this.db.insert("orders", { ...o, created_at: now, updated_at: now, published_at: o.status === "published" ? now : null }), made = this.byId(id);
-    if (this.history) this.history.first(made); return made;
+    if (this.history) this.history.first(made); if (this.onNew) this.onNew(made); return made;
   }
 
   // ---------- Đọc tin dán tay ----------
@@ -384,11 +391,11 @@ class OrderService {
   _suppliers() { return new Map(this.db.all("SELECT id, supplier FROM zalo_groups WHERE supplier<>''").map(g => [g.id, g.supplier])); }
 
   staffView(o, origin = this.sources.of(o, this.sources.index(o.id)), names = null, suppliers = this._suppliers()) {
-    const { content_key, pending_reasons_json, region, created_id, ...rest } = o;
+    const { content_key, pending_reasons_json, region, created_id, text_pic, ...rest } = o;
     const sim = o.similar_order_id ? this.byId(o.similar_order_id) : null;
     return this.lock.view("dai_loan", o, {
       ...rest, region, origin, officer_name: (o.officer_id && (names ? names.get(o.officer_id) : (this.users.byId(o.officer_id) || {}).name)) || "", supplier_group: suppliers.get(o.group_id) || "", fee_hidden: isTradeFee(o.fee_text), pending_reasons: JSON.parse(pending_reasons_json), missing: this.missingFields(o), ...(this.more ? { info: infoOf("dai_loan", o) } : {}),
-      similar: sim ? { id: sim.id, code: sim.code, title: sim.title, status: sim.status, score: o.similar_score, ...(this.more ? { kind: kindOf("dai_loan", o, sim, o.similar_score || 0, { exact: exactly(o, sim) }) } : {}), order: this.lock.fields("dai_loan", sim, comparable(sim)) } : null
+      similar: sim ? { id: sim.id, code: sim.code, title: sim.title, status: sim.status, score: o.similar_score, must: (o.similar_score || 0) >= this.level, ...(this.more ? { kind: kindOf("dai_loan", o, sim, o.similar_score || 0, { exact: exactly(o, sim) }) } : {}), order: this.lock.fields("dai_loan", sim, comparable(sim)) } : null
     });
   }
 

@@ -7,45 +7,54 @@ const { kindOf, exactly } = require("./twin-kinds");
 /** Từ mức này trở lên coi là cùng một đơn: không bao giờ tự đăng, phải có người so với đơn đang có rồi mới quyết định. */
 const SAME = 95;
 
+/**
+ * Mức phải so hai đơn trước khi đăng. Web hai tab theo ô "Giống từ bao nhiêu %" trong Cài đặt, có tác dụng ngay khi bấm Lưu, với cả cán bộ bấm Đăng và web tự đăng
+ * (chủ dự án yêu cầu 12:02 ngày 01/01/2027); đặt cao mấy thì từ SAME vẫn phải so. Web chính giữ cách cũ: cán bộ bấm Đăng chỉ bị hỏi từ SAME.
+ */
+const levelOf = (settings, two) => (two ? Math.min(settings.get("near_duplicate_percent"), SAME) : SAME);
+
 /** Khóa của đơn mà người duyệt đã chọn giữ riêng dù trùng nội dung: khóa thường, dấu § và một đuôi riêng. */
 const APART = /§[0-9a-f]{10}$/, apartKey = key => `${key}§${crypto.randomBytes(5).toString("hex")}`;
 /** Sửa đơn thì tính lại khóa nhưng giữ cái đuôi, để đơn đã được duyệt giữ riêng không bị báo trùng lại. */
 const keepApart = (old, key) => key + (String(old || "").match(APART) || [""])[0], isApart = o => APART.test(o.content_key);
 
 /**
- * Các đơn trùng từ 95% đang chờ người duyệt, dùng chung cho hai bên. Có hai loại:
+ * Các đơn giống đơn đang có tới mức phải so (level) đang chờ người duyệt, dùng chung cho hai bên. Có hai loại:
  * "o12": đơn số 12 đã nằm ở Chờ duyệt và giống một đơn khác; "i345": tin trong nhóm Zalo trùng hẳn một đơn đang có, chưa thành đơn (chỉ bên Đài Loan).
  * orders phải có: byId, staffView, twinOf(đơn) trả { id, score }, waitingTwins(), setStatus, dropTwin.
  */
 class DuplicateService {
   /** files: kho tệp của bên này, để đặt ảnh hai đơn cạnh nhau. */
   constructor({ orders, scanner = null, files = null, side = "dai_loan" }) { Object.assign(this, { orders, scanner, files, side, lock: orders.lock || NO_LOCK, six: !!orders.twinLog }); }
+  get level() { return this.orders.level; }
   /** Thuộc loại nào trong sáu loại, chỉ web hai tab. mine: nội dung đơn mới; tin trong nhóm trùng hẳn thì chắc chắn trùng. */
   _kind(mine, old, score, sure = false) { return this.six ? { kind: kindOf(this.side, mine, old, score, { exact: sure || exactly(mine, old) }) } : {}; }
 
   /**
    * Nguồn đơn đang khóa thì mỗi người chỉ thấy cặp có đơn của mình. Đơn kia của người khác: chỉ báo có khả năng trùng (chủ dự án chọn ngày 31/12/2026),
    * không nói nguồn, và để người thấy được cả hai quyết định. Việc so trùng thì máy vẫn so trên mọi đơn.
+   * own: dưới 95% thì có thể là hai đơn khác nhau, nên người phụ trách đơn mới tự quyết được đơn của mình, dù không thấy nguồn đơn kia.
    */
-  _open(p) { const L = this.lock; if (L.all()) return { any: true, both: true }; const a = L.sees(this.side, p.raw), b = L.sees(this.side, p.old); return { any: a || b, both: a && b }; }
+  _open(p) { const L = this.lock; if (L.all()) return { any: true, both: true, own: false }; const a = L.sees(this.side, p.raw), b = L.sees(this.side, p.old); return { any: a || b, both: a && b, own: a && !b && p.score < SAME }; }
+  _shut(open) { return open.both ? {} : { locked: true, ...(open.own ? { own: true } : {}) }; }
   /** Đơn đang có, nói rõ ở nguồn nào, ai đăng, ngày nào, ai phụ trách. */
   _side(v) {
     const s = v.origin || {};
     return { id: v.id || null, code: v.code || "", title: v.title, status: v.status, source_name: s.source_name || "", poster: s.poster || "", posted_at: s.posted_at || v.posted_at || v.created_at || null, published_at: v.published_at || null, officer_name: v.officer_name || "", how: s.how || "", again: (s.again || []).slice(0, 5), ...(v.source_hidden ? { source_hidden: v.source_hidden } : {}) };
   }
 
-  /** least: SAME là các đơn phải so trước khi đăng, 0 là thêm cả đơn gần giống. */
-  _pairs(least = SAME) {
+  /** least: level là các đơn phải so trước khi đăng, 0 là thêm cả đơn gần giống. */
+  _pairs(least = this.level) {
     const out = [];
     for (const o of this.orders.waitingTwins(least)) { const t = this.orders.twinOf(o), old = t && this.orders.byId(t.id); if (old && ["published", "pending"].includes(old.status)) out.push({ key: `o${o.id}`, score: t.score, raw: o, mine: this.orders.staffView(o), old, ...this._kind(o, old, t.score) }); }
     if (this.scanner) for (const i of this.scanner.waitingTwins()) { const old = this.orders.byId(i.duplicate_of); if (old) out.push({ key: `i${i.id}`, score: 100, raw: { group_id: i.group_id, source: "zalo" }, mine: this.scanner.twinView(i), old, ...this._kind({}, old, 100, true) }); }
     return out.map(p => ({ ...p, open: this._open(p) })).filter(p => p.open.any);
   }
   count() { return this._pairs().length; }
-  /** all: kèm các đơn gần giống, đứng sau các đơn trùng từ 95%. total chỉ đếm đơn trùng từ 95%. */
+  /** all: kèm các đơn gần giống, đứng sau. must: tới mức phải so, total chỉ đếm các đơn này. same: từ 95%, chắc tới mức được bỏ cả loạt. */
   list({ all = false } = {}) {
-    const rows = this._pairs(all ? 0 : SAME).map(p => ({ key: p.key, score: p.score, ...(p.open.both ? {} : { locked: true }), same: p.score >= SAME, ...(p.kind ? { kind: p.kind } : {}), mine: this._side(p.mine), old: this._side(this.orders.staffView(p.old)) })), total = rows.filter(r => r.same).length;
-    return { total, near: rows.length - total, same: SAME, items: rows.sort((a, b) => b.same - a.same || String(b.mine.posted_at).localeCompare(String(a.mine.posted_at))).slice(0, 100) };
+    const rows = this._pairs(all ? 0 : this.level).map(p => ({ key: p.key, score: p.score, ...this._shut(p.open), must: p.score >= this.level, same: p.score >= SAME, ...(p.kind ? { kind: p.kind } : {}), mine: this._side(p.mine), old: this._side(this.orders.staffView(p.old)) })), total = rows.filter(r => r.must).length;
+    return { total, near: rows.length - total, same: SAME, level: this.level, items: rows.sort((a, b) => b.must - a.must || b.same - a.same || String(b.mine.posted_at).localeCompare(String(a.mine.posted_at))).slice(0, 100) };
   }
 
   _find(key) {
@@ -55,8 +64,8 @@ class DuplicateService {
     return { kind: "i", item: i, raw: { group_id: i.group_id, source: "zalo", code: old.code, id: old.id }, old, score: 100, mine: this.scanner.twinView(i) };
   }
   /** Hai đơn đặt cạnh nhau, đủ mọi ô, để cán bộ so. */
-  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old), open = this._open(p); if (!open.any) this.lock.need(this.side, p.old); return { key, score: p.score, ...this._kind(p.kind === "o" ? p.o : {}, p.old, p.score, p.kind === "i"), ...(open.both ? {} : { locked: true }), waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine, files: this._files(p.kind === "o" ? p.o.id : 0) }, old: { ...this._side(old), order: old, files: this._files(old.id) } }; }
-  _files(id) { return this.files && id ? this.files.filesOf(id).filter(f => f.on_disk).map(({ id: file, name, kind }) => ({ id: file, name, kind })) : []; }
+  compare(key) { const p = this._find(key), old = this.orders.staffView(p.old), open = this._open(p); if (!open.any) this.lock.need(this.side, p.old); return { key, score: p.score, ...this._kind(p.kind === "o" ? p.o : {}, p.old, p.score, p.kind === "i"), ...this._shut(open), must: p.score >= this.level, waiting: p.kind === "o" ? p.o.status === "pending" : p.item.review === "wait", mine: { ...this._side(p.mine), order: p.mine, files: this._files(p.kind === "o" ? p.o.id : 0) }, old: { ...this._side(old), order: old, files: this._files(old.id) } }; }
+  _files(id) { return this.files && id ? this.files.filesOf(id).filter(f => f.on_disk && !f.made).map(({ id: file, name, kind }) => ({ id: file, name, kind })) : []; }
 
   /**
    * keep: giữ đơn đang có, bỏ đơn trùng (đơn thì vào Lưu trữ, tin thì thôi không hỏi lại).
@@ -69,7 +78,7 @@ class DuplicateService {
   }
   _decide(actor, key, action) {
     if (!["keep", "publish", "edit"].includes(action)) throw new AppError(400, "Thao tác không hợp lệ.");
-    const p = this._find(key), ref = `${p.old.code} (#${p.old.id})`; this.lock.needBoth(this.side, p.raw, p.old);
+    const p = this._find(key), ref = `${p.old.code} (#${p.old.id})`; if (!this._open(p).own) this.lock.needBoth(this.side, p.raw, p.old);
     if (p.kind === "o") {
       if (p.o.status !== "pending") throw new AppError(409, "Đơn này không còn ở Chờ duyệt. Hãy tải lại trang.");
       if (action === "keep") return { action, order: this.orders.dropTwin(actor, p.o, `Trùng ${p.score}% đơn ${ref}, giữ đơn đang có`) };
@@ -89,9 +98,9 @@ class DuplicateService {
   }
 }
 
-/** Trước khi đăng một đơn Chờ duyệt: đang có đơn khác trên web giống từ 95% mà chưa ai so thì dừng lại hỏi. */
-function assertCompared(twin, compared) {
-  if (!twin || compared || twin.score < SAME) return;
+/** Trước khi đăng một đơn Chờ duyệt: đang có đơn khác trên web giống tới mức phải so mà chưa ai so thì dừng lại hỏi. */
+function assertCompared(twin, compared, level = SAME) {
+  if (!twin || compared || twin.score < level) return;
   throw new AppError(409, `Đơn này giống ${twin.score}% đơn ${twin.order.code} đang đăng. Hãy mở ra so hai đơn rồi quyết định.`, "NEAR_DUPLICATE", { order_id: twin.order.id, score: twin.score });
 }
 
@@ -103,4 +112,4 @@ const duplicateRoutes = (route, base, dup) => {
   route("POST", `${base}/duplicates/:key`, "orders.publish", req => dup.decide(req.user, req.params.key, req.body?.action, req.body?.reason));
 };
 
-module.exports = { SAME, isApart, apartKey, keepApart, DuplicateService, assertCompared, duplicateRoutes };
+module.exports = { SAME, levelOf, isApart, apartKey, keepApart, DuplicateService, assertCompared, duplicateRoutes };

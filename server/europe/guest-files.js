@@ -15,6 +15,7 @@ const { makePics } = require("./guest-pic");
 const VERSION = 1, MAX_PAGES = 12, MAX_TRIES = 3, PDF_WIDE = 1500, PICS = ["jpg", "png", "webp"], SHOWS = [...PICS, "pdf"];
 const WHY = {
   fee: "có nói tới phí, tiền cọc hoặc hoa hồng", phone: "có số điện thoại hoặc link không phải của công ty", firm: "có tên một công ty khác", code: "có mã đơn, khách không được thấy mã", faint: "có ít chữ hoặc chữ mờ nên web không tự kiểm tra được",
+  cut: "đọc ra khác với tin gốc, có thể web đã bỏ nhầm một ý", differ: "ghi khác với đơn, vì đơn đã được sửa sau khi lấy tin",
   many: "có nhiều đơn khác nhau", again: "là bản trùng với đơn này, lấy từ nơi khác"
 };
 const digits = s => String(s || "").replace(/\D/g, "").replace(/^84(?=\d{9}$)/, "0");
@@ -39,6 +40,10 @@ function flagsOf(text, own) {
   return out;
 }
 
+/** Ảnh chụp tin chữ (server/text-pic.js): các ô đem so với đơn đang có. Đơn sửa rồi mà ảnh còn ghi số cũ thì giữ ảnh lại, khỏi để khách đọc hai con số. */
+const SAYS = ["base_salary_ntd", "total_slots", "gender", "age_min", "age_max", "county"];
+const differs = (row, says) => SAYS.some(k => says && says[k] !== undefined && row[`say_${k}`] !== null && row[`say_${k}`] !== "" && row[`say_${k}`] !== says[k]);
+
 class GuestFiles {
   /** files: kho tệp gốc của bên này (server/file-intake.js), biết cả tên bảng. pics: thay phần làm ảnh khi kiểm thử. */
   constructor({ db, files, reader, settings, log = () => {}, pics = makePics }) { Object.assign(this, { db, files, reader, settings, log, pics, T: files.T }); this.queue = []; this.working = null; this.current = null; this.closed = false; this.flags = new Map(); }
@@ -52,7 +57,7 @@ class GuestFiles {
   seen(f, text) { if (!SHOWS.includes(f.kind)) return; if (this.flags.size > 200) this.flags.clear(); this.flags.set(f.id, this._look(text)); }
   /** Làm bản cho khách của các tệp trong đơn, tệp nào có rồi thì thôi. Chạy nền, lần lượt từng tệp. */
   ensure(orderId) { for (const f of this._rows([orderId])) this.add(f); }
-  add(f) { const i = this._info(f); if (this.closed || !SHOWS.includes(f.kind) || !f.on_disk || ["waiting", "reading"].includes(f.status) || (i && !(i.fail < MAX_TRIES)) || this.queue.includes(f.id) || this.current === f.id) return; this.queue.push(f.id); this._work(); }
+  add(f) { const i = this._info(f); if (this.closed || f.made || !SHOWS.includes(f.kind) || !f.on_disk || ["waiting", "reading"].includes(f.status) || (i && !(i.fail < MAX_TRIES)) || this.queue.includes(f.id) || this.current === f.id) return; this.queue.push(f.id); this._work(); }
   /** Gọi khi web đã chạy: các đơn khách đang thấy mà tệp chưa có bản cho khách. */
   resume() { for (const o of this.db.all(`SELECT id FROM ${this.T.orders} WHERE status='published' ORDER BY published_at DESC`)) this.ensure(o.id); }
   _work() {
@@ -80,7 +85,7 @@ class GuestFiles {
   wipe(id) { if (fs.existsSync(this.files.dir)) for (const name of fs.readdirSync(this.files.dir)) if (name.startsWith(`${id}.khach-`)) fs.rmSync(path.join(this.files.dir, name), { force: true }); }
 
   // ---------- Tệp nào khách được xem ----------
-  _rows(ids) { return ids.length ? this.db.all(`SELECT f.*, l.order_id, l.result, l.guest, o.${this.files.side === "chau_au" ? "employer" : "company_name"} AS boss, (SELECT COUNT(*) FROM ${this.T.links} x WHERE x.file_id=f.id) AS orders_n FROM ${this.T.links} l JOIN ${this.T.files} f ON f.id=l.file_id JOIN ${this.T.orders} o ON o.id=l.order_id WHERE l.order_id IN (${ids.map(() => "?").join(",")}) ORDER BY f.id`, ...ids) : []; }
+  _rows(ids) { return ids.length ? this.db.all(`SELECT f.*, l.order_id, l.result, l.guest, o.${this.files.side === "chau_au" ? "employer" : "company_name"} AS boss, ${this.files.side === "chau_au" ? "" : `${SAYS.map(k => `o.${k} AS say_${k}`).join(", ")}, `}(SELECT COUNT(*) FROM ${this.T.links} x WHERE x.file_id=f.id) AS orders_n FROM ${this.T.links} l JOIN ${this.T.files} f ON f.id=l.file_id JOIN ${this.T.orders} o ON o.id=l.order_id WHERE l.order_id IN (${ids.map(() => "?").join(",")}) ORDER BY f.made<>'', f.id`, ...ids) : []; }
   /** state: "khong" không hiện được (Word, Excel, tệp hỏng), "cho" đang làm, "hien" khách đang xem được, "giu" chờ cán bộ xem, "an" cán bộ đã ẩn. */
   view(row) {
     if (!SHOWS.includes(row.kind)) return { state: "khong", why: [], pages: 0, note: "Khách chỉ xem được ảnh và PDF. Muốn khách xem tệp này thì lưu thành PDF hoặc chụp màn hình rồi đính kèm." };
@@ -90,10 +95,10 @@ class GuestFiles {
     const boss = normalizeVi(row.boss || "").replace(/^cong ty (?:co phan |cp |tnhh )?/, "").trim(), known = !!i.firms && boss.length > 3 && i.firms.every(x => x.includes(boss) || (x.length > 5 && boss.includes(x)));
     const flags = (i.flags || []).filter(k => !(k === "firm" && known));
     // Ảnh nhà xưởng, chỗ ở không có chữ dùng cho vài đơn của cùng nhà máy là chuyện thường, không phải một tờ ghi nhiều đơn.
-    const why = [...flags, ...(row.orders_n > 1 && !flags.includes("faint") ? ["many"] : []), ...(row.result === "duplicate" ? ["again"] : [])];
+    const why = [...flags, ...(row.orders_n > 1 && !flags.includes("faint") ? ["many"] : []), ...(row.result === "duplicate" ? ["again"] : []), ...(row.made && differs(row, i.says) ? ["differ"] : [])];
     return { state: row.guest === 0 ? "an" : row.guest === 1 || !why.length ? "hien" : "giu", why: why.map(k => WHY[k]).filter(Boolean), faint: why.length === 1 && why[0] === "faint", pages: i.pages.length, note: i.note || "" };
   }
-  _pic(row) { const i = this._info(row); return { id: row.id, kind: row.kind === "pdf" ? "pdf" : "anh", v: VERSION, small: !!i.small, pages: i.pages }; }
+  _pic(row) { const i = this._info(row); return { id: row.id, kind: row.made ? "tin" : row.kind === "pdf" ? "pdf" : "anh", v: VERSION, small: !!i.small, pages: i.pages }; }
   /** Tệp khách xem được của từng đơn: Map(số đơn, [{ id, kind, v, small, pages: [[rộng, cao]] }]). Không có tên tệp, người gửi, nhóm. */
   open(ids) { const out = new Map(); for (let k = 0; k < ids.length; k += 400) for (const r of this._rows(ids.slice(k, k + 400))) if (this.view(r).state === "hien") out.set(r.order_id, [...(out.get(r.order_id) || []), this._pic(r)]); return out; }
   /** Số tệp của từng đơn đang giữ lại, chờ cán bộ xem. */
@@ -104,11 +109,11 @@ class GuestFiles {
   image(fileId, n, order = null) {
     const id = Number(fileId) || 0, row = order === null ? this.db.get(`SELECT * FROM ${this.T.files} WHERE id=?`, id) : this._rows([Number(order) || 0]).find(r => r.id === id), gone = () => new AppError(404, "Không có ảnh này.", "NOT_FOUND");
     if (!row || !(order === null ? this._info(row) : this.view(row).state === "hien")) throw gone(); const info = this._info(row), page = n === "nho" ? (info.small ? "nho" : 1) : Number(n); if (page !== "nho" && !(Number.isInteger(page) && page >= 1 && page <= info.pages.length)) throw gone();
-    try { const data = fs.readFileSync(this._name(id, page)); return { data, mime: data[0] === 0xff ? "image/jpeg" : "image/webp" }; } catch { throw gone(); }
+    try { const data = fs.readFileSync(this._name(id, page)); return { data, mime: data[0] === 0xff ? "image/jpeg" : data[0] === 0x89 ? "image/png" : "image/webp" }; } catch { throw gone(); }
   }
   /** show: true cho khách xem, false ẩn, null để web tự quyết. */
   choose(orderId, fileId, show) { return this.db.run(`UPDATE ${this.T.links} SET guest=? WHERE order_id=? AND file_id=?`, show === null ? null : show ? 1 : 0, orderId, fileId).changes; }
   async stop() { this.closed = true; this.queue = []; await Promise.allSettled([this.working].filter(Boolean)); }
 }
 
-module.exports = { GuestFiles, flagsOf, SHOWS, WHY };
+module.exports = { GuestFiles, flagsOf, SHOWS, WHY, SAYS };

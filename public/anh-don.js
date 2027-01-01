@@ -3,23 +3,23 @@
  * Máy chủ chỉ đưa các tệp khách được xem, PDF đã thành ảnh từng trang. Tên tệp gốc không có trong dữ liệu. Nạp trước tệp trang khách, vì trang khách vẽ đơn ngay khi nạp.
  */
 const CALM = window.matchMedia("(prefers-reduced-motion: reduce)");
-/** Mọi trang ảnh của đơn, theo thứ tự: { f: số của tệp, n: trang thứ mấy, of: tệp có mấy trang, pdf, w, h }. */
-const picsOf = o => (o.pics || []).flatMap(f => f.pages.map(([w, h], i) => ({ f: f.id, v: f.v, n: i + 1, of: f.pages.length, pdf: f.kind === "pdf", w, h, small: !i && f.small })));
+/** Mọi trang ảnh của đơn, theo thứ tự: { f: số của tệp, n: trang thứ mấy, of: tệp có mấy trang, pdf, tin: ảnh web tự chụp từ tin chữ, w, h }. */
+const picsOf = o => (o.pics || []).flatMap(f => f.pages.map(([w, h], i) => ({ f: f.id, v: f.v, n: i + 1, of: f.pages.length, pdf: f.kind === "pdf", tin: f.kind === "tin", w, h, small: !i && f.small })));
 /** Trong khung xem như khách của trang quản trị, ảnh do trang quản trị đưa vào vì đơn có thể chưa đăng. */
 const picUrl = (o, p, small = false) => (window.xemThu ? (window.xemThu.pics || {})[`${p.f}/${p.n}`] || "data:," : `${API_BASE}${BEN.orders}/${o.id}/tep/${p.f}/${small && p.small ? "nho" : p.n}?v=${p.v}`);
-const picName = (p, i, all) => (all.length < 2 ? (p.pdf ? "Tệp PDF đơn hàng" : "Ảnh đơn hàng") : `${p.pdf ? "PDF" : "Ảnh"} ${i + 1}/${all.length}`);
+const picName = (p, i, all) => (p.tin ? "Ảnh chụp tin tuyển dụng" : all.length < 2 ? (p.pdf ? "Tệp PDF đơn hàng" : "Ảnh đơn hàng") : `${p.pdf ? "PDF" : "Ảnh"} ${i + 1}/${all.length}`);
 
-/** Ảnh nhỏ trên thẻ đơn trong danh sách. */
+/** Ảnh nhỏ trên thẻ đơn trong danh sách. Ảnh chụp tin chữ thì đơn nào cũng có và chỉ toàn chữ, nên không đưa ra thẻ cho danh sách nhẹ. */
 function cardPic(o) {
-  const all = picsOf(o); if (!all.length) return "";
+  const all = picsOf(o).filter(p => !p.tin); if (!all.length) return "";
   return `<button type="button" class="don-anh" onclick="event.stopPropagation();openDetail(${o.id});goPane(1, true)" aria-label="Xem ảnh đơn hàng${all.length > 1 ? `, ${all.length} ${all.some(p => p.pdf) ? "trang" : "ảnh"}` : ""}"><img src="${picUrl(o, all[0], true)}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.remove()"><span>${all.length > 1 ? `${all.length} ảnh` : "Xem ảnh"}</span></button>`;
 }
 /** Lối sang phần ảnh, nằm ngay dưới lương. Màn hình rộng đã có ảnh bên cạnh nên không hiện. */
 function picLink(o, all) {
-  return all.length ? `<button type="button" class="sang-anh" onclick="goPane(1)"><img src="${picUrl(o, all[0], true)}" alt="" decoding="async"><span><b>Xem ${all.every(p => p.pdf) ? "tệp PDF" : "ảnh"} đơn hàng</b><small>${all.length > 1 ? `${all.length} ${all.some(p => p.pdf) ? "trang" : "ảnh"}, bấm` : "Bấm"} hoặc vuốt sang trái</small></span>${icon("i-phai", 18)}</button>` : "";
+  return all.length ? `<button type="button" class="sang-anh" onclick="goPane(1)">${all[0].tin ? `<i>${icon("i-giay", 24)}</i>` : `<img src="${picUrl(o, all[0], true)}" alt="" decoding="async">`}<span><b>Xem ${all[0].tin ? "ảnh chụp đủ tin tuyển dụng" : `${all.every(p => p.pdf) ? "tệp PDF" : "ảnh"} đơn hàng`}</b><small>${all.length > 1 ? `${all.length} ${all.some(p => p.pdf) ? "trang" : "ảnh"}, bấm` : "Bấm"} hoặc vuốt sang trái</small></span>${icon("i-phai", 18)}</button>` : "";
 }
 function picPane(o, all) {
-  return `<div id="ct-anh" class="ct-anh" role="tabpanel" aria-label="Ảnh đơn hàng">${all.map((p, i) => `<figure><button type="button" class="to-anh" onclick="openPic(${o.id}, ${i})" aria-label="Phóng to ${picName(p, i, all).toLowerCase()}"><img src="${picUrl(o, p)}" width="${p.w}" height="${p.h}" alt="${picName(p, i, all)} của đơn ${esc(jobName(o))}" ${i ? 'loading="lazy"' : ""} decoding="async" onerror="picFailed(this)"><i>${icon("i-tim", 17)}Phóng to</i></button>${all.length > 1 ? `<figcaption>${picName(p, i, all)}</figcaption>` : ""}</figure>`).join("")}
+  return `<div id="ct-anh" class="ct-anh" role="tabpanel" aria-label="Ảnh đơn hàng">${all.map((p, i) => `<figure><button type="button" class="to-anh${p.tin ? " tin" : ""}" onclick="openPic(${o.id}, ${i})" aria-label="Phóng to ${picName(p, i, all).toLowerCase()}"><img src="${picUrl(o, p)}" width="${p.w}" height="${p.h}" alt="${picName(p, i, all)} của đơn ${esc(jobName(o))}" ${i || p.tin ? 'loading="lazy"' : ""} decoding="async" onerror="picFailed(this)"><i>${icon("i-tim", 17)}Phóng to</i></button>${all.length > 1 ? `<figcaption>${picName(p, i, all)}</figcaption>` : ""}</figure>`).join("")}
     <p class="nho-chu">Phần chữ có thể được cập nhật sau ảnh. Chỗ nào hai bên khác nhau, anh/chị hỏi cán bộ.</p></div>`;
 }
 /** Mạng chập chờn: cho bấm để tải lại, không để ô trống. */

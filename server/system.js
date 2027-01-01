@@ -25,6 +25,7 @@ const { EuFeeService } = require("./europe/fees");
 const { EuAgent } = require("./europe/agent");
 const { EuIntake } = require("./europe/intake");
 const { OrderIntake } = require("./order-intake");
+const { TextPics } = require("./text-pic");
 const { FileReader } = require("./europe/reader");
 const { Agent } = require("./agent");
 const { Explain } = require("./agent/giai-thich");
@@ -105,6 +106,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const nickOwners = two ? new NickOwners({ db, audit, users, lock, groups: { dai_loan: groups, chau_au: euGroups }, zalo, log }) : null; zalo.owners = groups.owners = euGroups.owners = nickOwners; // nick của cán bộ nào, chỉ có ở web hai tab
   // Hai bên dùng chung một bộ đọc tệp: máy giữ web là điện thoại, đọc hai ảnh cùng lúc thì hết bộ nhớ.
   const reader = new FileReader({ ocr, log, more: two }), intake = new OrderIntake({ db, audit, settings, users, orders, reader, dir: path.join(config.dataDir, "tep-dai-loan"), log });
+  const textPics = two ? new TextPics({ db, orders, files: intake, log }) : null; // ảnh chụp tin chữ của đơn Đài Loan, chỉ có ở web hai tab
   const scanner = new ScanService({ db, audit, settings, orders, groups, zalo, intake, onLog: log, onInfo: info });
   scanner.rereadOrders(); groups.twins = () => [...orders.waitingTwins(), ...scanner.waitingTwins()].map(x => x.group_id);
   const euIntake = new EuIntake({ db, audit, settings, users, orders: euOrders, groups: euGroups, zalo, reader, dir: path.join(config.dataDir, "tep-chau-au"), log });
@@ -134,16 +136,16 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const jobs = {
     hourly: () => { safe("đóng đơn hết hạn", () => { orders.closeExpired(); euOrders.closeExpired(); }); safe("xóa khách hết hạn giữ", () => { leads.purge(); if (two) { workers.purge(); tickets.purge(); care.purge(); } for (const x of [leads, workers, tickets, care]) if (x) x.forgetCopies(); if (two) push.sweep(); }); if (visits) safe("dọn số đếm cũ", () => visits.purge()); safe("câu hỏi và đề xuất", () => { insight.purge(); insight.suggest(); }); safe("dọn phiên", () => { users.purgeSessions(); if (signIn) signIn.purge(); }); safe("dọn tin cũ", () => scanner.purgeMessages()); safe("dọn tệp đơn hàng", () => { intake.purge(); euIntake.purge(); }); safe("sao lưu", () => { if (users.hasAnyAdmin()) backup.createIfDue(); }); safe("dọn tệp dữ liệu hỏng đã cất", () => backup.dropBroken()); },
     /** Bản ảnh đơn cho khách xem, cả hai bên. Chờ web chạy ổn rồi mới làm, vì tệp cũ phải đọc chữ lại để soi phí, số điện thoại. */
-    pictures: () => safe("làm ảnh đơn cho khách", () => { intake.guest.resume(); if (two) euIntake.guest.resume(); }),
-    minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); safe("nhắc việc", () => { leads.remind(); tickets.remind(); care.remind(); workers.remind(); }); } }
+    pictures: () => safe("làm ảnh đơn cho khách", () => { intake.guest.resume(); if (two) { euIntake.guest.resume(); orders.onNew = () => textPics.poke(); textPics.sweep(); } }),
+    minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { if (orders.onNew) safe("chụp tin chữ", () => textPics.sweep()); safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); safe("nhắc việc", () => { leads.remind(); tickets.remind(); care.remind(); workers.remind(); }); } }
   };
   return {
-    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, numbers, sourceAsks, searchAll, visits, posts, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
+    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, textPics, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, numbers, sourceAsks, searchAll, visits, posts, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
     /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
     link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },
     // Dừng bộ đọc ảnh trước, rồi mới chờ lần lấy đơn đang chạy: đọc một ảnh có khi mất nửa phút.
-    async stop() { timers.forEach(clearInterval); auto.stop(); intake.closed = euIntake.closed = true; const looking = finder && finder.stop(); if (scanner.live) scanner.live.cancel = true; await intake.stop(); await scanner.promise; await euIntake.stop(); await looking; zalo.shutdown(); db.close(); }
+    async stop() { timers.forEach(clearInterval); auto.stop(); intake.closed = euIntake.closed = true; const looking = finder && finder.stop(), drawing = textPics && textPics.stop(); if (scanner.live) scanner.live.cancel = true; await intake.stop(); await scanner.promise; await euIntake.stop(); await looking; await drawing; zalo.shutdown(); db.close(); }
   };
 }
 

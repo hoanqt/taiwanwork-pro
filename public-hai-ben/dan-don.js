@@ -13,7 +13,7 @@ const FOUND = {};
 /** Đơn tìm được có thể ở tab bên kia, nên chữ trên thẻ lấy từ máy chủ, không dùng cách viết riêng của từng tab. */
 function foundCard(x, market) {
   const o = x.order, here = market === BEN.market; FOUND[market + o.id] = o; if (here && !findOrder(o.id)) CHAT_ORDERS.push(o);
-  return `<div class="chat-order${x.sure ? " dung" : ""}"><div class="co-top">${x.sure ? "<em>Đúng đơn này</em>" : ""}${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(x.place || "Nơi làm: đang cập nhật")}</span></div><div class="co-title">${esc(tidy(o.title))}</div><div class="co-pay tabular">${esc(x.pay || "Lương: hỏi cán bộ")}${x.people ? ` <span>${esc(x.people)}</span>` : ""}</div>
+  return `<div class="chat-order${x.sure ? " dung" : ""}"><div class="co-top">${x.percent ? `<em class="${x.sure ? "" : x.percent >= 70 ? "gan" : "xa"}">${x.sure ? "Đúng đơn này, giống" : "Giống"} ${x.percent}%</em>` : ""}${o.code ? `<b>${esc(o.code)}</b>` : ""}<span>${esc(x.place || "Nơi làm: đang cập nhật")}</span></div><div class="co-title">${esc(tidy(o.title))}</div><div class="co-pay tabular">${esc(x.pay || "Lương: hỏi cán bộ")}${x.people ? ` <span>${esc(x.people)}</span>` : ""}</div>
     <p class="co-ai">Cán bộ phụ trách: <b>${esc(contactName(o))}</b></p>
     <div class="co-act">${here ? `<button type="button" class="btn btn-vien" onclick="openDetail(${o.id})">Chi tiết</button>` : `<a class="btn btn-vien" href="${DON[market]}${o.id}">Chi tiết</a>`}<button type="button" class="btn btn-call" onclick="openContact(${o.id},null,'${market}')">${ICON_CALL} Liên hệ</button></div></div>`;
 }

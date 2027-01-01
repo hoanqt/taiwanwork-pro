@@ -700,6 +700,12 @@ const MIGRATIONS = [
   CREATE INDEX idx_source_asks ON source_asks(side, order_id);
   CREATE TABLE saved_views (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, page TEXT NOT NULL, name TEXT NOT NULL, query_json TEXT NOT NULL, created_at TEXT NOT NULL);
   CREATE INDEX idx_saved_views ON saved_views(user_id);
+  `,
+  // Ảnh web tự chụp từ tin chữ (server/text-pic.js), chỉ web hai tab dùng. made: 'tin' là ảnh web tự làm, trống là tệp người ta gửi. text_pic: dấu của tin đã chụp, tin đổi thì chụp lại.
+  `
+  ALTER TABLE tw_files ADD COLUMN made TEXT NOT NULL DEFAULT '';
+  ALTER TABLE eu_files ADD COLUMN made TEXT NOT NULL DEFAULT '';
+  ALTER TABLE orders ADD COLUMN text_pic TEXT NOT NULL DEFAULT '';
   `
 ];
 

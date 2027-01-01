@@ -49,7 +49,7 @@ const unseal = (key, nonce, blob) => { const d = crypto.createDecipheriv("aes-25
  */
 class OffsiteFiles extends Gate {
   constructor({ config, db, secretKey, audit, now }) { super({ secretKey, now }); Object.assign(this, { config, db, audit }); }
-  _rows(side, more = "", ...args) { const T = STORES[side]; return this.db.all(`SELECT id, kind, size, sha FROM ${T.files} f WHERE on_disk=1 AND status='done' AND EXISTS (SELECT 1 FROM ${T.links} l WHERE l.file_id=f.id AND l.order_id IS NOT NULL) ${more}`, ...args); }
+  _rows(side, more = "", ...args) { const T = STORES[side]; return this.db.all(`SELECT id, kind, size, sha FROM ${T.files} f WHERE on_disk=1 AND status='done' AND made='' AND EXISTS (SELECT 1 FROM ${T.links} l WHERE l.file_id=f.id AND l.order_id IS NOT NULL) ${more}`, ...args); }
   give(body, ip) {
     const what = String((body && body.what) || "").slice(0, 60); if (!what) throw new AppError(400, "Lời xin chưa ghi cần gì."); const now = this.check(body, what), [verb, a, b] = what.split(":");
     if (verb === "ds") return seal(this.secretKey, body.nonce, Buffer.from(JSON.stringify({ files: Object.keys(STORES).flatMap(side => this._rows(side).map(f => [side, f.id, f.kind, f.size, f.sha])) })));

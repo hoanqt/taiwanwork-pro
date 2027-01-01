@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const { msg } = require("./zalo-gia");
 const { docx } = require("./tep-mau");
 const { moWeb } = require("./mo-web");
+const { levelOf } = require("../server/duplicates");
 
 const DON = (o = {}) => `Công ty: ${o.boss || "Xưởng Thử Nghiệm"}\nCông việc: ${o.job || "đứng máy ép nhựa, đóng gói, kiểm hàng"}\nĐịa điểm: ${o.at || "Đài Trung"}\nSố lượng: ${o.n || "3 nam"}\nĐộ tuổi: ${o.age || "20-40"}\nLương cơ bản: 30.900${o.more || ""}`;
 const quet = async w => { const r = await w.call("POST", "/admin/scans", { as: "ql", body: {} }); assert.equal(r.status, 202, JSON.stringify(r.data)); await w.sys.scanner.promise; return (await w.call("GET", `/admin/scans/${r.data.id}`, { as: "ql" })).data; };
@@ -15,9 +16,9 @@ const trung = async (w, as = "ql", base = "/admin") => (await w.call("GET", `${b
 const don = async (w, q = "", base = "/admin", as = "ql") => (await w.call("GET", `${base}/orders?size=100${q}`, { as })).data.orders;
 
 test("Đang bật tự động đăng: đơn giống từ 95% vẫn chờ duyệt, nằm trong mục đơn trùng kèm nguồn hai bên", async t => {
-  const w = await moWeb(t); await nhom(w); await w.call("PATCH", "/admin/settings", { as: "sa", body: { auto_publish: true, near_duplicate_percent: 99 } });
+  const w = await moWeb(t); await nhom(w); await w.call("PATCH", "/admin/settings", { as: "sa", body: { auto_publish: true, near_duplicate_percent: 95 } });
   w.zalo.messages.push(msg("A", DON(), 5)); assert.equal((await quet(w)).total.published, 1);
-  // Khác tuổi một chút nên không trùng hẳn, nhưng giống từ 95%. Ngưỡng trong Cài đặt đang để 99 vẫn không được tự đăng.
+  // Khác tuổi một chút nên không trùng hẳn, nhưng giống từ 95%. Cài đặt để mức cao nhất vẫn không được tự đăng.
   w.zalo.messages.push(msg("B", DON({ age: "20-38" }), 0.5, { sender_name: "Anh Hai Nhóm" })); const v = await quet(w); assert.deepEqual([v.total.published, v.total.pending], [0, 1]);
   const l = await trung(w); assert.equal(l.total, 1); const [d] = l.items; assert.ok(d.score >= 95 && d.key.startsWith("o"));
   assert.deepEqual([d.mine.source_name, d.mine.poster, d.old.source_name, d.old.poster, d.old.status], ["Nhóm Đài Hai", "Anh Hai Nhóm", "Nhóm Đài Một", "Chị Đầu Mối", "published"]); assert.ok(d.old.posted_at && d.mine.posted_at);
@@ -63,4 +64,22 @@ test("Bên Châu Âu: cùng thông báo chép lại lệch chữ vẫn nhận ra
   assert.equal((await w.call("POST", `${E}/duplicates/o${b.order_id}`, { as: "auQL", body: { action: "publish" } })).data.order.status, "published");
   // Cùng chủ nhưng việc khác hẳn: chỉ nhắc, không coi là trùng.
   const c = await dan(AU({ job: "lái xe tải giao hàng, bốc xếp kho lạnh" }).replace("trồng trọt", "").replace("Ngành nghề: Nông nghiệp", "Ngành nghề: Lái xe")); assert.equal(c.result, "pending"); assert.ok(!c.order.similar || (c.order.similar.score || 0) < 95); assert.equal((await w.call("POST", `${E}/orders/${c.order_id}/publish`, { as: "auQL" })).status, 200);
+});
+
+test("Đổi tỷ lệ trùng trong Cài đặt: có tác dụng ngay với cán bộ bấm Đăng, web tự đăng và đơn đang chờ; web chính giữ cách cũ", async t => {
+  const w = await moWeb(t); await nhom(w); const dat = (n, as = "sa") => w.call("PATCH", "/admin/settings", { as, body: { near_duplicate_percent: n } }), dan = async text => (await w.call("POST", "/admin/intake/paste", { as: "ql", body: { text } })).data.items[0];
+  assert.equal((await dat(95)).status, 200); const a = await dan(DON()); assert.equal((await w.call("POST", `/admin/orders/${a.order_id}/publish`, { as: "ql" })).status, 200);
+  // Khác tuổi, số người, thêm một việc: giống một phần. Con số lấy từ chính web để ca thử không phụ thuộc cách chấm điểm.
+  const LECH = DON({ age: "22-35", n: "9 nam", job: "đứng máy ép nhựa, đóng gói, xếp hàng lên kệ" }), b = await dan(LECH), x = w.sys.db.get("SELECT * FROM orders WHERE id=?", b.order_id), d = w.sys.orders.findSimilar(x, x.id, { least: 1, live: true }).score; assert.ok(d >= 62 && d < 95, `điểm ${d}`);
+  const xem = async () => (await w.call("GET", `/admin/orders/${b.order_id}`, { as: "ql" })).data.order.similar, tren = d + 1, duoi = d - 1;
+  // Đặt thấp hơn điểm giống: đơn đang chờ hiện ngay trong mục phải so, bấm Đăng thì bị hỏi.
+  const thap = await dat(duoi); assert.deepEqual([thap.status, thap.data.twins], [200, 1]); assert.deepEqual([(await xem()).must, (await xem()).score], [true, d]); assert.equal((await trung(w)).total, 1);
+  const no = await w.call("POST", `/admin/orders/${b.order_id}/publish`, { as: "ql" }); assert.deepEqual([no.status, no.data.code, no.data.order_id], [409, "NEAR_DUPLICATE", a.order_id]);
+  // Web tự đăng cũng theo mức đó: tin nhóm Zalo giống chừng ấy thì nằm chờ.
+  await w.call("PATCH", "/admin/settings", { as: "sa", body: { auto_publish: true } }); const TIN = DON({ age: "22-36", n: "9 nam", job: "đứng máy ép nhựa, đóng gói, xếp hàng lên kệ" }); w.zalo.messages.push(msg("A", TIN, 3)); const v = await quet(w); assert.deepEqual([v.total.published, v.total.pending], [0, 1]);
+  // Đặt cao hơn: thôi không bắt so nữa, đăng được luôn.
+  const cao = await dat(tren); assert.equal(cao.status, 200); const nay = await xem(); assert.ok(!nay || !nay.must || nay.id !== a.order_id, "không còn so với đơn đang đăng nữa"); assert.equal((await w.call("POST", `/admin/orders/${b.order_id}/publish`, { as: "ql" })).status, 200);
+  // Cao nhất là 95, và chỉ người giữ Cài đặt đổi được.
+  const qua = await dat(96); assert.equal(qua.status, 400); assert.match(qua.data.error, /60 đến 95/); assert.equal((await dat(80, "cb")).status, 403); assert.equal((await w.call("GET", "/admin/settings", { as: "sa" })).data.settings.near_duplicate_percent, tren);
+  assert.deepEqual([levelOf({ get: () => 70 }, true), levelOf({ get: () => 99 }, true), levelOf({ get: () => 70 }, false)], [70, 95, 95]);
 });

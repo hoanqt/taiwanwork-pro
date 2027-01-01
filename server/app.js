@@ -11,7 +11,7 @@ const { REQUIRED_CHOICES, hotlines, companyInfo } = require("./settings");
 const { approvedTopics } = require("./agent/knowledge");
 const { RateLimiter } = require("./security");
 const { eachOrder, bulkEdit } = require("./order-list");
-const { DuplicateService, duplicateRoutes } = require("./duplicates");
+const { SAME, DuplicateService, duplicateRoutes } = require("./duplicates");
 const { requestRoutes } = require("./requests");
 const { careRoutes } = require("./care-routes");
 const { workerRoutes } = require("./worker-routes");
@@ -447,19 +447,21 @@ function createApp(s, { other = null, wire = null } = {}) {
   route("POST", "/admin/applications/:id/reject", "users.manage", req => { users.rejectApplication(req.user, req.params.id, str(req.body?.reason)); return { ok: true }; });
 
   // ===== Cài đặt, nhật ký, sao lưu =====
-  route("GET", "/admin/settings", "settings.manage", () => { const { complaint_form, flyer_camera, lead_v2, worker_files, worker_refer, ...all } = settings.all(), { eu_enabled, eur_to_vnd, source_lock, ...own } = all; return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; }, { side: "both" });
+  route("GET", "/admin/settings", "settings.manage", () => { const { complaint_form, flyer_camera, lead_v2, worker_files, worker_refer, ...all } = settings.all(), { eu_enabled, eur_to_vnd, source_lock, ...own } = all; if (two) all.near_duplicate_percent = Math.min(all.near_duplicate_percent, SAME); return { settings: two ? all : own, agent: { ai: !!agent.model, enabled: agent.enabled, missing_topics: missingTopics(approvedTopics(all)), topics: companyTopics(all.agent_topics).map(t => ({ ...t, auto: approvedTopics({ ...all, agent_topics: {} })[t.id] || "" })) } }; }, { side: "both" });
   route("PATCH", "/admin/settings", "settings.manage", req => {
     if (!two && req.body) delete req.body.source_lock; // khóa nguồn đơn chỉ có ở web hai tab
     if (req.body) for (const k of ["complaint_form", "flyer_camera", "lead_v2", "worker_files", "worker_refer"]) delete req.body[k]; // phải đọc câu chữ rồi mới bật, xem GUEST_PARTS ở care-routes.js
     if (req.body && "source_lock" in req.body && !can(req.user, "lock.manage")) { if (req.body.source_lock !== settings.get("source_lock")) throw new AppError(403, "Chỉ Super Admin bật, tắt được khóa nguồn đơn.", "FORBIDDEN"); delete req.body.source_lock; }
+    if (two && Number(req.body?.near_duplicate_percent) > SAME) throw new AppError(400, `Tỷ lệ giống nhau chỉ đặt được từ 60 đến ${SAME}. Giống từ ${SAME}% trở lên thì web luôn bắt so hai đơn trước khi đăng.`);
     const before = settings.all(), after = settings.update(req.body || {}), changed = Object.keys(req.body || {}).filter(k => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
     if (changed.length) audit.write(req.user, "Đổi cài đặt", changed.join(", "), Object.fromEntries(changed.map(k => [k, before[k]])), Object.fromEntries(changed.map(k => [k, after[k]])));
     if (changed.includes("zalo_auto") && after.zalo_auto) auto.live(true); // vừa bật lại thì lấy luôn, không chờ tới giờ
     if (changed.includes("default_salary_ntd")) orders.refreshAssumed(after.default_salary_ntd);
     if (changed.includes("expire_days")) orders.closeExpired();
+    const twins = two && changed.includes("near_duplicate_percent") ? orders.retwin() + euOrders.retwin() : null; // mức mới áp dụng luôn cho các đơn đang chờ duyệt
     agent.enabled = euAgent.enabled = after.agent_enabled;
     if (changed.includes("save_questions")) insight.purge();
-    if (!two) delete after.source_lock; return { settings: after };
+    if (!two) delete after.source_lock; return { settings: after, ...(twins === null ? {} : { twins }) };
   }, { side: "both" });
   route("GET", "/admin/audit", "audit.view", req => { const r = audit.list({ q: str(req.query.q), page: page(req.query.page), size: 50, markets: sidesOf(req.user).filter(m => !MARKETS[req.query.market] || m === req.query.market), open: lock.all() }); return { ...r, rows: lock.logRows(r.rows) }; }, { side: "both" });
   // Đơn, nhóm chưa có chủ, cho Super Admin giao một lượt trước khi bật khóa nguồn đơn. Chỉ có ở web hai tab.
