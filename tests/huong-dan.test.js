@@ -8,10 +8,10 @@ const load = me => { const window = {}; new Function("window", read("huong-dan.j
 const shown = me => { const m = {}; load(me).page(m); return m.innerHTML; };
 
 test("Hướng dẫn: mọi tên nút, tên mục có thật trong trang quản trị, trang mở ra có thật", () => {
-  const html = read("admin.html"), files = [...html.matchAll(/src="\.\/([\w-]+\.js)"/g)].map(x => x[1]).filter(f => f !== "huong-dan.js"), code = files.map(read).join("\n"), { GUIDES, START } = load({ role: "super_admin" });
+  const html = read("admin.html"), files = [...html.matchAll(/src="\.\/([\w-]+\.js)"/g)].map(x => x[1]).filter(f => f !== "huong-dan.js"), code = files.map(read).join("\n"), { GUIDES, COMMON } = load({ role: "super_admin" });
   const pages = new Set([...read("admin.js").matchAll(/\["(\w+)", "[^"]+", "[\w.]+", "(?:dai_loan|chau_au|hai_ben)"/g)].map(x => x[1])); pages.add("me"); assert.ok(pages.size > 20);
   const roles = { super_admin: "super_admin", manager: "manager", recruiter: "recruiter", care: "care" }, seen = new Set(); assert.deepEqual(Object.keys(GUIDES), Object.keys(roles));
-  for (const [role, [name, jobs]] of Object.entries(GUIDES)) for (const [title, steps, pic, to] of [START, ...jobs]) {
+  for (const [role, [name, jobs]] of Object.entries(GUIDES)) for (const [title, steps, pic, to] of [...COMMON, ...jobs]) {
     const at = `${name}, ${title}`; assert.ok(steps.length >= 2 && steps.length <= 5, at); assert.ok(pages.has(to), `${at}: trang ${to}`);
     for (const b of steps.join(" ").matchAll(/<b>([^<]+)<\/b>/g)) assert.ok(code.includes(b[1]), `${at}: không có chữ "${b[1]}" trong trang quản trị`);
     assert.doesNotMatch(steps.join(" "), /\d{9,}/, at); if (pic) seen.add(pic);

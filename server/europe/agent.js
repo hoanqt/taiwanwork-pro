@@ -244,4 +244,4 @@ class EuAgent {
   }
 }
 const TOPIC_NAMES = Object.fromEntries(TOPICS.map(([id, name]) => [id, name]));
-module.exports = { EuAgent, fit, TOPIC_NAMES };
+module.exports = { EuAgent, fit, readProfile, describe, TOPIC_NAMES };

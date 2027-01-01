@@ -184,5 +184,7 @@ window.TWSoiDon = T => {
     act(m, { ...turn, ...acts(() => []), chon: () => pickFile(take) });
   }
 
-  return { place, sheet, known, open: x => across(x.market, () => T.DON.open(x.id)), search, chat, reply, list, kind, why, canUpdate, update, doneBox, page };
+  /** Cho ô tìm trên cùng (bo-cuc.js): chọn ảnh, tìm, và các nút của kết quả. */
+  const foundActs = (got, what) => ({ ...acts(() => (got() ? all(got()) : [])), sdtao: () => create(what()) });
+  return { pick: done => pickFile(done), find, foundActs, place, sheet, known, open: x => across(x.market, () => T.DON.open(x.id)), search, chat, reply, list, kind, why, canUpdate, update, doneBox, page };
 };

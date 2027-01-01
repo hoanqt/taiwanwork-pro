@@ -24,7 +24,9 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* máy chặn lưu thì vẫn dùng bình thường, chỉ không nhớ */ } }
 };
-let ME = store.get("hb_toi", {}), SAVED = store.get(BEN.luu, []), SEEN = store.get(BEN.xem, []);
+/** Người đang tìm: cho chính mình, hay cho người khác (cộng tác viên, người nhà). Mỗi vai nhớ riêng một bộ tuổi, chiều cao, đều chỉ nằm trên máy này. */
+let CTV = store.get("hb_vai", "") === "ctv"; const ME_KEY = () => (CTV ? "hb_ung_vien" : "hb_toi");
+let ME = store.get(ME_KEY(), {}), SAVED = store.get(BEN.luu, []), SEEN = store.get(BEN.xem, []);
 /** Mốc "lần trước": mở lại sau 30 phút mới tính là một lần mới, để đơn mới không mất dấu khi khách ra vào liên tục. */
 const visit = () => { const t = Date.now(), v = store.get(BEN.lan, null), base = v ? (t - v.last > 30 * 60e3 ? v.last : v.base) : 0; store.set(BEN.lan, { base, last: t }); return base; };
 let SINCE = visit();
@@ -138,12 +140,14 @@ function drawJobs() {
 }
 function drawMeLine() {
   const m = toi(), bits = [WHO[m.who], m.age && `${m.age} tuổi`, m.height && `cao ${m.height} cm`, m.weight && `${m.weight} kg`, ...ME_FLAGS.map(([k, t]) => m[k] && t.toLowerCase())].filter(Boolean);
-  $("toi-dong").innerHTML = hasMe() ? `<button type="button" class="toi-co" onclick="openMe()">${icon("f-nguoi", 22)}<span><small>Đang tìm cho</small><b>${esc(cap(bits.join(", ")))}</b></span><em>Sửa</em></button>`
-    : `<h2 class="nho">Anh/chị là</h2><div class="ai" role="group" aria-label="Anh/chị là">${Object.entries(WHO).map(([k, t]) => `<button type="button" onclick="openMe('${k}')">${t}</button>`).join("")}</div>`;
+  $("toi-dong").innerHTML = `<div class="vai" role="group" aria-label="Tìm việc cho ai">${[[false, "Tìm cho tôi"], [true, "Tìm cho người khác"]].map(([v, t]) => `<button type="button" class="${CTV === v ? "chon" : ""}" aria-pressed="${CTV === v}" onclick="setRole(${v})">${t}</button>`).join("")}</div>` + (hasMe() ? `<button type="button" class="toi-co" onclick="openMe()">${icon("f-nguoi", 22)}<span><small>Đang tìm cho</small><b>${esc(cap(bits.join(", ")))}</b></span><em>Sửa</em></button>`
+    : `<h2 class="nho">${CTV ? "Người đó là" : "Anh/chị là"}</h2><div class="ai" role="group" aria-label="${CTV ? "Người đó là" : "Anh/chị là"}">${Object.entries(WHO).map(([k, t]) => `<button type="button" onclick="openMe('${k}')">${t}</button>`).join("")}</div>`);
 }
+/** Đổi vai: điều kiện, câu chữ và trợ lý đổi theo. Không gửi gì lên máy chủ. */
+function setRole(ctv) { if (ctv === CTV) return; CTV = ctv; store.set("hb_vai", ctv ? "ctv" : ""); ME = store.get(ME_KEY(), {}); CHAT_PERSONA = ctv ? "ctv" : "lao_dong"; CHAT_READY = false; set({ lens: hasMe() ? "fit" : "all" }); if (VIEW === "toi") drawMine(); }
 function drawLens() {
   const base = pick("lens"), n = Object.fromEntries(Object.entries(LENS).map(([k, [, f]]) => [k, base.filter(f).length]));
-  $("lens").innerHTML = Object.entries(LENS).filter(([k]) => k === "all" || k === "fit" || k === S.lens || n[k]).map(([k, [t]]) => `<button type="button" class="${S.lens === k ? "chon" : ""}" aria-pressed="${S.lens === k}" onclick="setLens('${k}')">${t}${k === "fit" && !hasMe() ? "" : ` <i>${n[k]}</i>`}</button>`).join("");
+  $("lens").innerHTML = Object.entries(LENS).filter(([k]) => k === "all" || k === "fit" || k === S.lens || n[k]).map(([k, [t]]) => `<button type="button" class="${S.lens === k ? "chon" : ""}" aria-pressed="${S.lens === k}" onclick="setLens('${k}')">${CTV && k === "fit" ? "Hợp với người này" : t}${k === "fit" && !hasMe() ? "" : ` <i>${n[k]}</i>`}</button>`).join("");
 }
 /** Mỗi điều kiện đang bật: [tên, cách tắt, khóa để đếm nếu tắt]. */
 const filterCount = () => NEEDS.filter(([k]) => S.needs[k]).length + onExtra().length + (S.base ? 1 : 0) + (S.closed ? 1 : 0);
@@ -218,10 +222,10 @@ const VALID = { age: [16, 65], height: [130, 210], weight: [30, 150] };
 const cleanMe = () => { const d = { ...DRAFT }; for (const [k, [lo, hi]] of Object.entries(VALID)) { const n = Number(d[k]); if (!(n >= lo && n <= hi)) delete d[k]; else d[k] = n; } for (const k of Object.keys(d)) if (!d[k]) delete d[k]; return d; };
 function meCount() { const d = cleanMe(), n = Object.keys(d).length ? ORDERS.filter(o => o.status !== "closed" && fits(o, d)).length : 0; $("toi-xem").textContent = n ? `Xem ${n} đơn hợp` : Object.keys(d).length ? "Lưu thông tin" : "Xem đơn hợp"; }
 function saveMe(e) {
-  e.preventDefault(); ME = cleanMe(); store.set("hb_toi", ME); hide("toi-sheet"); if (!hasMe()) return set({ lens: "all" });
+  e.preventDefault(); ME = cleanMe(); store.set(ME_KEY(), ME); hide("toi-sheet"); if (!hasMe()) return set({ lens: "all" });
   if (VIEW !== "tim") switchView("tim"); if (DETAIL.length) drawDetail(); set({ lens: "fit" }); if (!DETAIL.length) toResults();
 }
-function clearMe() { ME = {}; store.set("hb_toi", ME); hide("toi-sheet"); set({ lens: "all" }); if (VIEW === "toi") drawMine(); }
+function clearMe() { ME = {}; store.set(ME_KEY(), ME); hide("toi-sheet"); set({ lens: "all" }); if (VIEW === "toi") drawMine(); }
 
 
 // ===== Các đơn đang mở =====
@@ -271,7 +275,7 @@ function drawMine() {
     <p class="nho-chu">Đơn đã lưu, đơn vừa xem và thông tin của anh/chị chỉ nằm trên máy này. ${SAVED.length || SEEN.length || hasMe() ? '<button type="button" class="link-btn" onclick="forget()">Xóa hết khỏi máy</button>' : ""}</p>`;
   drawMeLine(); $("toi-the-dong").innerHTML = $("toi-dong").innerHTML; showInstall();
 }
-function forget() { ME = {}; SAVED = []; SEEN = []; for (const k of ["hb_toi", BEN.luu, BEN.xem]) store.set(k, k === "hb_toi" ? {} : []); drawSavedCount(); set({ lens: "all" }); drawMine(); showToast("Đã xóa khỏi máy này"); }
+function forget() { ME = {}; SAVED = []; SEEN = []; for (const k of ["hb_toi", "hb_ung_vien", BEN.luu, BEN.xem]) store.set(k, /^hb_(?:toi|ung_vien)$/.test(k) ? {} : []); drawSavedCount(); set({ lens: "all" }); drawMine(); showToast("Đã xóa khỏi máy này"); }
 
 // ===== Các tấm mở chồng lên trang. Nút Quay lại của máy đóng tấm trên cùng, không thoát app. =====
 const OPEN = [];
@@ -345,7 +349,7 @@ function copyText(text, ok) {
 }
 
 // ===== Trợ lý =====
-let CHAT_ORDERS = [], CHAT_READY = false, CHAT_BUSY = false, CHAT_PERSONA = "lao_dong", CHAT_CONTEXT = {}, CHAT_HISTORY = [], CHAT_DRAFTS = [], CHAT_QUICK = [], CHAT_ROUND = 0, CHAT_ABOUT = null;
+let CHAT_ORDERS = [], CHAT_READY = false, CHAT_BUSY = false, CHAT_PERSONA = CTV ? "ctv" : "lao_dong", CHAT_CONTEXT = {}, CHAT_HISTORY = [], CHAT_DRAFTS = [], CHAT_QUICK = [], CHAT_ROUND = 0, CHAT_ABOUT = null;
 const CHAT_HELLO = {};
 
 /** Mở khung trò chuyện. about = đơn đang xem, để trợ lý hỏi đúng đơn đó mà không bắt khách nhớ mã. */

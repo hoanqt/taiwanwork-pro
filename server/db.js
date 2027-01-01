@@ -706,6 +706,11 @@ const MIGRATIONS = [
   ALTER TABLE tw_files ADD COLUMN made TEXT NOT NULL DEFAULT '';
   ALTER TABLE eu_files ADD COLUMN made TEXT NOT NULL DEFAULT '';
   ALTER TABLE orders ADD COLUMN text_pic TEXT NOT NULL DEFAULT '';
+  `,
+  // Đăng nhập bằng vân tay, khuôn mặt của máy (server/passkey.js), chỉ web hai tab dùng. key là khóa công khai, không có vân tay hay khuôn mặt. device: mã băm của máy lúc bật.
+  `
+  CREATE TABLE passkeys (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, key TEXT NOT NULL, alg INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 0, label TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, used_at TEXT);
+  CREATE INDEX idx_passkeys_user ON passkeys(user_id);
   `
 ];
 

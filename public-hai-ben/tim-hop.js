@@ -91,7 +91,7 @@ const hanLine = o => [o.interview_date && daysTo(o.interview_date) >= 0 && `Thi 
 
 // ===== Hai nút trên thẻ đơn =====
 const cardButtons = o => (o.status === "closed" ? "" : `<div class="don-hai" onclick="event.stopPropagation()">${leadBtn(o, "order", "btn btn-brand").replace("Tư Vấn Miễn Phí", "Đăng ký tư vấn") || `<button type="button" class="btn btn-brand" onclick="openContact(${o.id})">${ICON_CALL}Liên hệ</button>`}<button type="button" class="btn btn-zalo" onclick="openZalo(${o.id})">Nhắn Zalo</button></div>`);
-const cardTools = o => (o.status === "closed" ? "" : `<div class="don-phu" onclick="event.stopPropagation()"><button type="button" class="btn btn-nhe" data-so="${o.id}" aria-pressed="${SO.includes(o.id)}" onclick="toggleSo(${o.id})">${SO.includes(o.id) ? "Bỏ so sánh" : "So sánh"}</button>${staffToken() || !PHONE.matches ? `<button type="button" class="btn btn-nhe" onclick="copyCTV(${o.id})">Copy tin</button>` : ""}</div>`);
+const cardTools = o => (o.status === "closed" ? "" : `<div class="don-phu" onclick="event.stopPropagation()"><button type="button" class="btn btn-nhe" data-so="${o.id}" aria-pressed="${SO.includes(o.id)}" onclick="toggleSo(${o.id})">${SO.includes(o.id) ? "Bỏ so sánh" : "So sánh"}</button>${CTV || staffToken() || !PHONE.matches ? `<button type="button" class="btn btn-nhe" onclick="copyCTV(${o.id})">Copy tin</button>` : ""}</div>`);
 /** Số điện thoại chỉ lấy từ máy chủ sau khi khách bấm. Tin soạn sẵn có tên và link đơn, chép vào máy để khách dán, web không tự gửi gì. */
 async function openZalo(id) {
   const o = findOrder(id); if (!o) return; dem(`zalo:${o.id}`); const tin = `Chào ${o.officer ? o.officer.name : "công ty"}, tôi muốn hỏi đơn: ${shortName(o)}. ${orderUrl(o)}`; let chep = false;

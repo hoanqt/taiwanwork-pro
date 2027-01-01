@@ -353,7 +353,18 @@ Chủ dự án yêu cầu lúc 17:08 ngày 01/01/2027: tối ưu thời gian và
 - **Tìm bằng ảnh, khách và cán bộ:** ảnh đã có trên web thì ra đơn sau chưa tới nửa giây trên máy thử, không phải đọc chữ. Ảnh lạ vẫn phải đọc chữ, nhanh gấp 3 trước đây trên máy thử.
 - **Lấy đơn từ ảnh:** chọn ảnh đã có trên web thì báo ngay "Ảnh này đã có trên web", kèm đơn nào, ai phụ trách; cán bộ chọn Mở đơn đó, Vẫn lấy đơn, hoặc Bỏ ảnh.
 - Đơn đang có được lấy vân tay ảnh lần lượt ở nền sau khi lên bản mới, chừng vài phút.
+- Lên web thật 18:50 ngày 01/01/2027, bản 5bc1bcc. Đo trên web thật từ máy ở nước ngoài: ảnh đã có trên web ra đơn sau 1,1 giây; ảnh lạ 6,6 giây, trước đó chừng 12 giây.
+- Quay về trước phần này: `node scripts/dong-bo.js quay-ve ban-luu-2027-01-01-14`.
 - Đã thử: `tests/mo-nhanh.test.js`, `tests/van-anh.test.js`, trình duyệt khổ 390, 1366. **Chưa thử:** điện thoại thật, iPhone.
+
+## Sắp xếp lại web hai tab cho dễ dùng (tối 01/01/2027)
+Phần còn lại của yêu cầu 17:08. Chủ dự án xem ảnh ba phương án, chọn **"Làm đủ cho mọi người"** lúc 18:43. Web chính, đơn, khách, tài khoản, quyền, nick Zalo không đổi.
+- **Cán bộ, admin:** mở web là trang **Hôm nay**: nút làm nhanh, khung Cần làm ngay, khách phải gọi. Menu từ hơn 20 mục còn 8 nhóm. Một ô tìm luôn nằm trên cùng cho mọi thứ.
+- **Tư vấn khách:** gõ điều khách nói ("nữ 38 tuổi cao m52 muốn làm nông") là ra đơn hợp, ghi hợp điều gì, đơn chưa ghi điều gì; tích tối đa 5 đơn, web soạn sẵn tin kèm link để chép sang Zalo.
+- **Đăng nhập bằng vân tay, khuôn mặt:** mỗi người tự bật ở Tài khoản của tôi; trên điện thoại chưa bật thì trang Hôm nay có lời mời, bấm Để sau là thôi hiện. Máy Android dùng tài khoản Google thì khóa này có thể được Google đồng bộ sang máy khác của chính người đó.
+- **Lao động, cộng tác viên:** trên trang khách có nút Tìm cho tôi, Tìm cho người khác. Chọn Tìm cho người khác thì nhập tuổi, chiều cao của ứng viên, không lẫn với của mình; trên điện thoại có thêm nút Copy tin ở từng đơn.
+- **Hướng dẫn dùng web** sửa theo màn hình mới, thêm hai bài, chụp lại 13 ảnh.
+- Đã thử: `tests/sap-xep.test.js`; mở mọi trang với 8 vai trò ở khổ 390, với Super Admin và nhân viên tuyển dụng ở khổ 320, với Super Admin và Cán bộ chăm sóc ở khổ 1366: không lỗi; vân tay thử bằng máy giả lập của trình duyệt. **Chưa thử:** vân tay, khuôn mặt trên điện thoại thật, iPhone; cán bộ và cộng tác viên thật dùng.
 
 ### Còn lại, chưa xong
 1. Chưa ai thử trên điện thoại Android thật, iPhone, tài khoản cán bộ thật, nhóm Zalo thật: báo về điện thoại, quét mã QR, chia sẻ từ Zalo, camera, micro.
@@ -361,7 +372,7 @@ Chủ dự án yêu cầu lúc 17:08 ngày 01/01/2027: tối ưu thời gian và
 3. Chờ luật sư: cộng tác viên, hoa hồng, người giới thiệu xem tiến độ.
 4. Chưa duyệt nên chưa làm: phần gốc lần 5 (12 trạng thái đơn, ai xác minh, danh sách công ty).
 5. Cả hai web nằm trên một điện thoại: điện thoại tắt là cả hai cùng tắt. Chưa có máy dự phòng.
-6. Tìm đơn bằng ảnh lạ (chưa có trên web) trước đây mất chừng 12 giây trên điện thoại giữ web; từ tối 01/01/2027 đọc nhanh hơn, chờ đo lại trên web thật. Đọc ảnh chạy trên máy nên phụ thuộc sức máy.
+6. Tìm đơn bằng ảnh lạ (chưa có trên web) mất chừng 6 đến 7 giây trên điện thoại giữ web (trước tối 01/01/2027 là chừng 12 giây); ảnh đã có trên web thì chừng 1 giây. Đọc ảnh chạy trên máy nên phụ thuộc sức máy.
 7. `server/role-request.js` chỉ dùng một lần; chủ dự án xác nhận hai tài khoản đã hạ thì xóa.
 
 ## App cài trên điện thoại

@@ -22,6 +22,8 @@ const { postRoutes } = require("./posts");
 const { feeRateRoutes } = require("./fee-rates");
 const { proofRoutes } = require("./clashes");
 const { finderRoutes } = require("./finder");
+const { adviseRoutes } = require("./advise");
+const { machineName } = require("./sign-in");
 const { INFO_GAPS } = require("./order-standard");
 const { WINDOWS } = require("./scanner");
 const { scansToXlsx, leadsToXlsx } = require("./export");
@@ -50,7 +52,7 @@ const str = v => (typeof v === "string" ? v : "");
  * other: web hai tab đang chạy riêng ({ handle, running }), web chính chỉ chuyển yêu cầu /hai-ben sang đó. wire: đường nối nội bộ với web kia, xem wire.js.
  */
 function createApp(s, { other = null, wire = null } = {}) {
-  const { config, users, signIn, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, numbers, sourceAsks, searchAll, visits, posts, lock, asks, feeRates, history, clashes, finder, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
+  const { config, users, signIn, passkeys, staffImport, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, numbers, sourceAsks, searchAll, visits, posts, lock, asks, feeRates, history, clashes, finder, advise, groups, zalo, nickOwners, auto, scanner, settings, audit, backup, agent, insight, move, offsite, offsiteFiles, setup } = s;
   const web = config.web, two = web.markets.length > 1, sidesOf = u => users.sidesOf(u);
   const newApp = () => { const a = express(); a.disable("x-powered-by"); a.set("trust proxy", "loopback, linklocal, uniquelocal"); return a; }, app = newApp();
   const routes = [];
@@ -61,7 +63,7 @@ function createApp(s, { other = null, wire = null } = {}) {
   const limits = {
     chat: new RateLimiter({ max: 150, windowMs: 60e3 }), staffChat: new RateLimiter({ max: 60, windowMs: 60e3 }), files: new RateLimiter({ max: 120, windowMs: 10 * 60e3 }), contact: new RateLimiter({ max: 150, windowMs: 10 * 60e3 }),
     lead: new RateLimiter({ max: 40, windowMs: 60 * 60e3 }), leadPhone: new RateLimiter({ max: 6, windowMs: 24 * 60 * 60e3 }), leadAll: new RateLimiter({ max: 400, windowMs: 60 * 60e3 }),
-    apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), screen: new RateLimiter({ max: 12, windowMs: 15 * 60e3 }), pasted: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), claude: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), activate: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }), staffFile: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }),
+    apply: new RateLimiter({ max: 20, windowMs: 60 * 60e3 }), setup: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), move: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), screen: new RateLimiter({ max: 12, windowMs: 15 * 60e3 }), pasted: new RateLimiter({ max: 10, windowMs: 15 * 60e3 }), claude: new RateLimiter({ max: 20, windowMs: 15 * 60e3 }), activate: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }), passkey: new RateLimiter({ max: 60, windowMs: 15 * 60e3 }), staffFile: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }),
     // Khách dán chữ, dán ảnh để tìm đơn: đọc một ảnh tốn sức máy giữ web nên giới hạn theo người và theo cả web.
     find: new RateLimiter({ max: 60, windowMs: 10 * 60e3 }), offsiteFiles: new RateLimiter({ max: 900, windowMs: 15 * 60e3 }), fileOpen: new RateLimiter({ max: 30, windowMs: 15 * 60e3 }), exam: new RateLimiter({ max: 6, windowMs: 60 * 60e3 }), findAll: new RateLimiter({ max: 90, windowMs: 60e3 }), file: new RateLimiter({ max: 200, windowMs: 10 * 60e3 }), fileAsk: new RateLimiter({ max: 10, windowMs: 60 * 60e3 }), pushTest: new RateLimiter({ max: 10, windowMs: 10 * 60e3 }), counts: new RateLimiter({ max: 240, windowMs: 10 * 60e3 }), complaint: new RateLimiter({ max: 6, windowMs: 60 * 60e3 }), complaintAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), findPic: new RateLimiter({ max: 8, windowMs: 10 * 60e3 }), findPicAll: new RateLimiter({ max: 60, windowMs: 60 * 60e3 }), staffFind: new RateLimiter({ max: 200, windowMs: 10 * 60e3 })
   };
@@ -202,6 +204,7 @@ function createApp(s, { other = null, wire = null } = {}) {
     route("GET", "/admin/visits", "insight.view", req => visits.report(sidesOf(req.user), Number(req.query.days) || 7), { side: "both" });
   }
   if (finder) finderRoutes(route, finder, { limit, hit, raw: size => express.raw({ type: "application/octet-stream", limit: size }), sideOf, users });
+  if (advise) adviseRoutes(route, advise, { limit, originOf: req => siteOf(req).origin });
 
   // Máy tính chép ảnh, tệp gốc của đơn, từng tệp một. Chỉ web hai tab có đường này.
   if (offsiteFiles) route("POST", "/public/offsite/files", "public", (req, res) => { limit("offsiteFiles", req.ip); res.type("application/octet-stream").send(offsiteFiles.give(req.body, req.ip)); });
@@ -228,6 +231,14 @@ function createApp(s, { other = null, wire = null } = {}) {
     route("POST", "/auth/activate/check", "public", req => { limit("activate", req.ip); return signIn.checkLink(str(req.body?.token)); });
     route("POST", "/auth/activate", "public", req => { limit("activate", req.ip); return signIn.useLink(str(req.body?.token), str(req.body?.password), req.ip); });
     route("POST", "/auth/device", "auth", req => { signIn.meet(req.user, req.token, { may: str(req.body?.may), ip: req.ip, userAgent: req.headers["user-agent"] }); return { ok: true }; }, { beforePasswordChange: true });
+    // Đăng nhập bằng vân tay, khuôn mặt của máy: passkey.js. Địa chỉ web nằm trong câu trả lời đã ký nên trang giả mạo không dùng lại được.
+    const at = req => `${req.secure ? "https" : req.protocol}://${req.get("host")}`;
+    route("POST", "/auth/key/start", "public", req => { limit("passkey", req.ip); return passkeys.start(at(req)); });
+    route("POST", "/auth/key", "public", req => { limit("passkey", req.ip); return passkeys.login(req.body || {}, { origin: at(req), ip: req.ip, userAgent: req.headers["user-agent"] }); });
+    route("GET", "/auth/keys", "auth", req => ({ keys: passkeys.list(req.user) }));
+    route("POST", "/auth/keys/start", "auth", req => passkeys.addStart(req.user, str(req.body?.password), at(req)));
+    route("POST", "/auth/keys", "auth", req => passkeys.add(req.user, req.body || {}, { origin: at(req), label: machineName(req.headers["user-agent"]), token: req.token }));
+    route("DELETE", "/auth/keys/:key", "auth", req => passkeys.remove(req.user, req.params.key));
     route("GET", "/auth/code", "users.manage", req => signIn.codeView(req.user));
     route("POST", "/auth/code/start", "users.manage", req => signIn.codeStart(req.user, str(req.body?.password)));
     route("POST", "/auth/code/confirm", "users.manage", req => signIn.codeConfirm(req.user, str(req.body?.code), req.token));

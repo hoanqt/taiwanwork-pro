@@ -28,11 +28,16 @@ window.TWHoiLai = T => {
     const look = async () => {
       const q = $("#tt").value.trim(), my = ++seq; asked = q; const el = $("#tt-r"); if (q.length < 2) { el.innerHTML = '<p class="muted">Gõ từ 2 chữ. Chỉ ra những gì tài khoản này được xem. Tìm khách bằng số điện thoại thì gõ từ 3 số cuối.</p>'; return; }
       const r = await api("GET", `/admin/find-all?q=${encodeURIComponent(q)}`); if (my !== seq || !$("#tt-r")) return; found = r;
-      el.innerHTML = r.groups.map(g => `<section class="panel"><div class="hl-h"><h2>${esc(g.name)} (${nf(g.total)})</h2>${g.total > g.rows.length ? `<button class="link" data-act="het" data-g="${g.id}">Xem hết</button>` : ""}</div><ul class="tt-l">${g.rows.map((x, i) => `<li><button type="button" data-act="toi" data-g="${g.id}" data-i="${i}"><b>${esc(x.title)}</b><span>${esc(x.sub)}</span></button></li>`).join("")}</ul></section>`).join("") || '<p class="muted">Không thấy gì khớp. Thử gõ ít chữ hơn.</p>';
+      el.innerHTML = groups(r) || '<p class="muted">Không thấy gì khớp. Thử gõ ít chữ hơn.</p>';
     };
+    act(m, groupActs(() => found, () => asked)); $("#tt").oninput = () => { clearTimeout(t); t = setTimeout(() => look().catch(err => toast(err.message)), 300); }; if (!matchMedia("(pointer: coarse)").matches || !asked) $("#tt").focus(); await look();
+  }
+  /** Kết quả tìm theo từng nhóm, và việc bấm vào từng dòng. Trang Tìm của bo-cuc.js cũng dùng. */
+  const groups = r => r.groups.map(g => `<section class="panel"><div class="hl-h"><h2>${esc(g.name)} (${nf(g.total)})</h2>${g.total > g.rows.length ? `<button class="link" data-act="het" data-g="${g.id}">Xem hết</button>` : ""}</div><ul class="tt-l">${g.rows.map((x, i) => `<li><button type="button" data-act="toi" data-g="${g.id}" data-i="${i}"><b>${esc(x.title)}</b><span>${esc(x.sub)}</span></button></li>`).join("")}</ul></section>`).join("");
+  function groupActs(found, asked) {
     const ben = async (s, p) => { if (s && s !== T.side()) await T.setSide(s, () => p); }, GO = { orders: x => ben("dai_loan", "orders").then(() => T.DON.open(x.id)), euorders: x => ben("chau_au", "euorders").then(() => T.DON.open(x.id)), leads: x => T.CS.open(x.id), hoso: x => go("hoso", { tab: "ds", id: x.id }), phieu: x => T.CS.openTicket(x.id), nhom: x => ben(x.side, x.side === "chau_au" ? "euintake" : "scan").then(() => go(x.side === "chau_au" ? "euintake" : "scan", { tab: "zalo" })), users: () => go("users") };
     const ALL = { orders: q => ben("dai_loan", "orders").then(() => go("orders", { status: "all", gap: "", q, page: 1 })), euorders: q => ben("chau_au", "euorders").then(() => go("euorders", { status: "all", gap: "", q, page: 1 })), leads: q => go("leads", { status: "all", officer: "", q, page: 1 }), hoso: q => go("hoso", { tab: "ds", id: 0, status: "all", q, page: 1 }), phieu: q => go("phieu", { status: "all", q, page: 1 }) };
-    act(m, { toi: d => GO[d.g](found.groups.find(g => g.id === d.g).rows[Number(d.i)]), het: d => (ALL[d.g] || GO[d.g])(asked) }); $("#tt").oninput = () => { clearTimeout(t); t = setTimeout(() => look().catch(err => toast(err.message)), 300); }; if (!matchMedia("(pointer: coarse)").matches || !asked) $("#tt").focus(); await look();
+    return { toi: d => GO[d.g](found().groups.find(g => g.id === d.g).rows[Number(d.i)]), het: d => (ALL[d.g] || GO[d.g])(asked()) };
   }
-  return { VIEW: { hoilai: page, timhet: findPage } };
+  return { VIEW: { hoilai: page, timhet: findPage }, groups, groupActs };
 };

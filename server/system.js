@@ -35,6 +35,7 @@ const { lendHub } = require("./zalo/shared");
 const { SourceLock } = require("./source-lock");
 const { roleRequest } = require("./role-request");
 const { SignIn } = require("./sign-in");
+const { Passkeys } = require("./passkey");
 const { StaffImport } = require("./staff-import");
 const { RequestService } = require("./requests");
 const { FeeRates } = require("./fee-rates");
@@ -52,6 +53,7 @@ const { TwinLog } = require("./twin-kinds");
 const { Clashes } = require("./clashes");
 const { PostService } = require("./posts");
 const { Finder } = require("./finder");
+const { Advise } = require("./advise");
 const { PicPrints } = require("./pic-print");
 
 /** Mã thiết lập một lần, để người lạ không tạo được Super Admin đầu tiên. */
@@ -83,7 +85,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const audit = new AuditLog(db), settings = new Settings(db);
   applyPending(path.join(config.dataDir, "cai-dat-cho.json"), settings, audit, log);
   const web = config.web, two = web.markets.includes("chau_au"), users = new UserService({ db, audit, markets: web.markets });
-  const signIn = two ? new SignIn({ db, audit, users, secretKey }) : null, staffImport = two ? new StaffImport({ db, audit, users, signIn }) : null; // chỉ có ở web hai tab
+  const signIn = two ? new SignIn({ db, audit, users, secretKey }) : null, passkeys = two ? new Passkeys({ db, audit, users, signIn }) : null, staffImport = two ? new StaffImport({ db, audit, users, signIn }) : null; // chỉ có ở web hai tab
   const lock = new SourceLock({ db, settings, audit, on: two }), orders = new OrderService({ db, audit, settings, users, lock, more: two });
   const backup = new BackupService({ db, dir: path.join(config.dataDir, "sao-luu") });
   const euOrders = new EuOrderService({ db, audit, settings, users, lock }), euFees = new EuFeeService({ db, audit, users });
@@ -116,6 +118,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
   const posts = two ? new PostService({ audit, settings, lock, clashes, services: { dai_loan: orders, chau_au: euOrders } }) : null; // bài đăng, ảnh giới thiệu đơn, kho mẫu: chỉ có ở web hai tab
   const prints = two ? new PicPrints({ db, sides: { dai_loan: intake, chau_au: euIntake }, log }) : null; // nhận ra ảnh đơn đã có mà không cần đọc chữ, chỉ có ở web hai tab
   const finder = two ? new Finder({ prints, reader, lock, users, audit, sides: { dai_loan: { orders, files: intake }, chau_au: { orders: euOrders, files: euIntake } }, euOn: () => settings.get("eu_enabled") !== false, textOf: ids => textPics.textOf(ids), log }) : null; // tìm đơn bằng chữ, ảnh, tệp dán vào, chỉ có ở web hai tab
+  const advise = finder ? new Advise({ finder, settings, lock, sides: { dai_loan: { orders }, chau_au: { orders: euOrders } } }) : null; // gõ điều khách nói ra đơn hợp, soạn tin gửi khách
   zalo.onPhoneDone = (actor, job, side) => { try { if (side === "chau_au") euIntake.scan(actor); else scanner.start(actor, { window: "new", trigger: "manual" }); job.message += " Đang đọc các tin này để tìm đơn."; } catch (err) { job.message += ` ${err.message} Bấm Lấy đơn ngay để đọc các tin này.`; } };
   if (model === undefined) model = modelFromEnv(env);
   const Insight = two ? InsightTwo : InsightService, insight = new Insight({ db, audit, settings, dir: path.join(config.dataDir, "cau-hoi"), secretKey, ...(two ? { history, services: { dai_loan: orders, chau_au: euOrders } } : {}) }); // web hai tab thêm bên Châu Âu, điểm tuần, lộ trình tháng
@@ -143,7 +146,7 @@ function createSystem(config, { adapter, model, ocr = null, log = console.error,
     minute: () => { safe("tự lấy đơn", () => auto.tick()); if (two) { if (orders.onNew) safe("chụp tin chữ", () => textPics.sweep()); if (prints.ready) safe("vân tay ảnh", () => prints.sweep()); safe("hạ vai trò theo yêu cầu", askedRoles); nickOwners.follow(); safe("nhắc việc", () => { leads.remind(); tickets.remind(); care.remind(); workers.remind(); }); } }
   };
   return {
-    config, db, audit, settings, users, signIn, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, prints, textPics, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, numbers, sourceAsks, searchAll, visits, posts, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
+    config, db, audit, settings, users, signIn, passkeys, staffImport, lock, asks, feeRates, history, twinLog, clashes, finder, advise, prints, textPics, orders, euOrders, euFees, euAgent, euGroups, euIntake, intake, leads, tickets, care, workers, guide, push, numbers, sourceAsks, searchAll, visits, posts, groups, zalo, nickOwners, auto, scanner, backup, agent, insight, move, offsite, offsiteFiles, setup, log, jobs,
     /** Nối với web kia qua đường nội bộ. Web chính giữ mọi nick Zalo cho cả hai web dùng. */
     link(wire) { if (web.base) zalo.share(wire); else lendHub(zalo.hub, wire); users.serve(wire); },
     startJobs() { jobs.hourly(); timers = [setInterval(jobs.hourly, 3600e3), setInterval(jobs.minute, 60e3)]; auto.start(); zalo.start().catch(err => log("Nối Zalo lỗi:", err.message)); intake.resume(); euIntake.resume(); timers.push(setTimeout(jobs.pictures, 30e3), setInterval(jobs.pictures, 3600e3)); },

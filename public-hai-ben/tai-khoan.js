@@ -22,6 +22,56 @@ window.TWTaiKhoan = T => {
     f.elements.code.value = ""; f.elements.code.focus();
   }
 
+  // ---------- Hiện mật khẩu, đăng nhập bằng vân tay, khuôn mặt của máy ----------
+  const VT = `${LUU}van_tay`, NHAC = `${LUU}van_tay_nhac`, b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), raw = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  const nho = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ""; if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* máy chặn lưu */ } return ""; };
+  /** Máy này có vân tay, khuôn mặt hoặc mã khóa màn hình dùng được cho web hay không. */
+  const canKey = async () => { try { return !!(window.PublicKeyCredential && navigator.credentials && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch { return false; } };
+  const keyErr = err => (err && ["NotAllowedError", "AbortError"].includes(err.name) ? new Error("Chưa xác nhận xong trên máy. Bấm lại, hoặc dùng mật khẩu.") : err && err.name === "InvalidStateError" ? new Error("Máy này đã bật rồi.") : err);
+  /** Ô đăng nhập: nút hiện chữ trong ô mật khẩu; máy đã bật vân tay thì có nút đăng nhập không cần gõ gì. */
+  function form(f) {
+    const pw = f.elements.password, eye = document.createElement("button"); eye.type = "button"; eye.className = "link tk-mat"; eye.textContent = "Hiện mật khẩu";
+    eye.onclick = () => { const on = pw.type === "password"; pw.type = on ? "text" : "password"; eye.textContent = on ? "Ẩn mật khẩu" : "Hiện mật khẩu"; }; pw.after(eye);
+    f.addEventListener("submit", () => { pw.type = "password"; eye.textContent = "Hiện mật khẩu"; }, true);
+    if (!nho(VT)) return; if (document.activeElement) document.activeElement.blur();
+    const b = document.createElement("button"); b.type = "button"; b.className = "btn btn-brand tk-vt"; b.textContent = "Đăng nhập bằng vân tay, khuôn mặt"; f.prepend(b); b.insertAdjacentHTML("afterend", '<p class="tk-hoac">hoặc dùng mật khẩu</p>'); let giu = null;
+    b.onclick = async () => {
+      const box = $(".err", f); b.disabled = true; box.hidden = true;
+      try {
+        if (!giu || !f.elements.code) {
+          const s = await api("POST", "/auth/key/start"), c = await navigator.credentials.get({ publicKey: { challenge: raw(s.challenge), rpId: s.rp, userVerification: "required", timeout: 120000 } });
+          giu = { id: b64(c.rawId), client_data: b64(c.response.clientDataJSON), auth_data: b64(c.response.authenticatorData), signature: b64(c.response.signature) };
+        }
+        await T.enter(await api("POST", "/auth/key", { ...giu, ...login(f), remember: f.elements.remember ? f.elements.remember.checked : false }));
+      } catch (e) {
+        const err = keyErr(e), ma = ["NEED_CODE", "BAD_CODE"].includes(err.code); askCode(f, err); if (err.code === "BAD_KEY") nho(VT, ""); if (!ma) { giu = null; if (f.elements.code) f.elements.code.closest(".f").remove(); }
+        box.textContent = err.code === "NEED_CODE" ? "Nhập mã 6 số rồi bấm lại nút vân tay, khuôn mặt." : err.message; box.hidden = false;
+      } finally { b.disabled = false; }
+    };
+  }
+  function keyOn(after) {
+    dialog({ title: "Đăng nhập bằng vân tay, khuôn mặt", small: true, body: `<p style="margin:0;">Lần sau vào web chỉ cần chạm vân tay, nhìn vào máy, hoặc nhập mã khóa màn hình. Vân tay, khuôn mặt nằm trong máy của anh/chị, web không nhận được. Chỉ bật trên máy của riêng mình.</p>${field("password", "Nhập lại mật khẩu để bật", "password", 'autocomplete="current-password" required')}`, foot: '<button class="btn btn-brand">Bật trên máy này</button>', onSubmit: async f => {
+      try {
+        const s = await api("POST", "/auth/keys/start", { password: f.elements.password.value });
+        const c = await navigator.credentials.create({ publicKey: { challenge: raw(s.challenge), rp: { id: s.rp, name: "Quản trị web hai tab" }, user: { id: raw(s.user), name: s.name, displayName: s.name }, pubKeyCredParams: [-7, -257, -8].map(alg => ({ type: "public-key", alg })), excludeCredentials: s.have.map(id => ({ type: "public-key", id: raw(id) })), authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "required", requireResidentKey: true, userVerification: "required" }, attestation: "none", timeout: 120000 } });
+        await api("POST", "/auth/keys", { id: b64(c.rawId), client_data: b64(c.response.clientDataJSON), auth_data: b64(c.response.getAuthenticatorData()), public_key: b64(c.response.getPublicKey()), alg: c.response.getPublicKeyAlgorithm() });
+      } catch (e) { const err = keyErr(e); if (err.message === "Máy này đã bật rồi.") nho(VT, "1"); throw err; }
+      nho(VT, "1"); toast("Đã bật. Lần sau đăng nhập bấm nút vân tay, khuôn mặt."); after();
+    } });
+  }
+  /** Lời mời ở trang Hôm nay, chỉ trên điện thoại chưa bật, bấm Để sau là thôi. */
+  async function invite(box) {
+    if (!T.phone() || nho(VT) || nho(NHAC) || !(await canKey()) || !box.isConnected) return;
+    box.innerHTML = '<div class="tk-moi"><span>Lần sau vào web bằng vân tay hoặc khuôn mặt, khỏi gõ mật khẩu.</span><button class="btn btn-outline btn-sm" id="vt-b">Bật</button><button class="link" id="vt-s">Để sau</button></div>';
+    $("#vt-b", box).onclick = () => keyOn(() => { box.innerHTML = ""; }); $("#vt-s", box).onclick = () => { nho(NHAC, "1"); box.innerHTML = ""; };
+  }
+  async function keyPanel(m) {
+    const { keys } = await api("GET", "/auth/keys"), ok = await canKey(), at = $("#pw", m); if (!at) return; if (!keys.length) nho(VT, ""); const p = document.createElement("section"); p.className = "panel";
+    p.innerHTML = `<h2>Đăng nhập bằng vân tay, khuôn mặt</h2><p class="muted">Bật trên máy nào thì máy đó vào web không phải gõ mật khẩu. Mật khẩu vẫn dùng được. Mất máy thì bỏ máy đó ở đây.</p>${keys.length ? `<ul class="plain">${keys.map(k => `<li><span><b>${esc(k.label)}</b><br><span class="muted">Bật ${when(k.created_at)}${k.used_at ? `, dùng gần nhất ${when(k.used_at)}` : ""}</span></span><button class="link" data-k="${esc(k.key)}">Bỏ máy này</button></li>`).join("")}</ul>` : ""}${ok ? (nho(VT) ? "" : '<button class="btn btn-brand" id="vt-on">Bật trên máy này</button>') : '<p class="muted">Máy đang dùng không có vân tay, khuôn mặt hay mã khóa màn hình cho web, hoặc trình duyệt chưa cho dùng.</p>'}`;
+    at.after(p); if ($("#vt-on", p)) $("#vt-on", p).onclick = () => keyOn(() => go("me"));
+    for (const b of $$("[data-k]", p)) b.onclick = () => confirmBox("Bỏ máy này?", "Máy đó đăng nhập lại phải gõ mật khẩu.", "Bỏ máy", async () => { await api("DELETE", `/auth/keys/${b.dataset.k}`); go("me"); });
+  }
+
   // ---------- Mở bằng link đặt mật khẩu ----------
   /** Trả về true nếu địa chỉ là link đặt mật khẩu. Mã được xóa khỏi thanh địa chỉ ngay, để không nằm lại trong lịch sử. */
   function link() {
@@ -166,7 +216,7 @@ window.TWTaiKhoan = T => {
 
   // ---------- Mã 6 số, trong trang Tài khoản của tôi ----------
   async function mine(m) {
-    if (T.me().role !== "super_admin") return; const c = await api("GET", "/auth/code"), p = document.createElement("section"); p.className = "panel ma6"; if (!$("#pw", m)) return;
+    await keyPanel(m); if (T.me().role !== "super_admin") return; const c = await api("GET", "/auth/code"), p = document.createElement("section"); p.className = "panel ma6"; if (!$("#pw", m)) return;
     p.innerHTML = `<div class="grow"><h2>Mã 6 số khi đăng nhập ${c.on ? st("published", "Đang bật") : st("archived", "Đang tắt")}</h2><p class="muted">${c.on ? `Đăng nhập cần thêm mã trên điện thoại của anh/chị. Bật từ ${when(c.since)}, còn ${c.spare_left} mã dự phòng.` : "Bật thì đăng nhập cần thêm mã 6 số trên điện thoại của anh/chị, người biết mật khẩu cũng không vào được. Miễn phí, không bắt buộc."}</p></div><button class="btn ${c.on ? "btn-outline" : "btn-brand"}" id="ma6-b">${c.on ? "Tắt mã 6 số" : "Bật mã 6 số"}</button>`;
     $("#pw", m).after(p); $("#ma6-b", p).onclick = c.on ? stop : start;
   }
@@ -182,5 +232,5 @@ window.TWTaiKhoan = T => {
   }
   function stop() { dialog({ title: "Tắt mã 6 số", small: true, body: `${field("password", "Mật khẩu của anh/chị", "password", 'autocomplete="current-password" required')}${field("code", "Mã 6 số, hoặc một mã dự phòng", "text", 'autocomplete="one-time-code" maxlength="11" required')}`, foot: '<button class="btn btn-brand">Tắt mã 6 số</button>', onSubmit: async f => { await api("POST", "/auth/code/stop", { password: f.elements.password.value, code: val(f, "code") }); toast("Đã tắt mã 6 số."); go("me"); } }); }
 
-  return { users, mine, login, askCode, hello, link };
+  return { users, mine, login, askCode, hello, link, form, invite };
 };

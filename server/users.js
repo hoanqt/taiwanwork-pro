@@ -146,12 +146,16 @@ class UserService {
     const ok = await verifyPassword(password, user && user.password_hash !== UNSET ? user.password_hash : DUMMY_HASH);
     if ((!user || !ok) && this.signIn) this.signIn.failed(user, ip);
     if (!user || !ok) throw new AppError(401, "Số điện thoại hoặc mật khẩu không đúng.", "BAD_LOGIN");
+    return this.enter(user, { ip, userAgent, remember, may, code, done: () => { for (const [lim, key] of limits) lim.reset(key); } });
+  }
+  /** Đã chứng minh được là đúng người (mật khẩu, hoặc khóa vân tay của máy ở passkey.js): xét khóa tài khoản, mã 6 số, bên làm việc rồi mở phiên. */
+  enter(user, { ip = "", userAgent = "", remember = false, may = "", code = "", how = "", done = () => {} }) {
     if (user.status !== "active") throw new AppError(403, "Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.", "LOCKED");
     if (this.signIn) this.signIn.checkCode(user, code, ip); // bật mã 6 số thì mật khẩu đúng vẫn chưa đủ
-    for (const [lim, key] of limits) lim.reset(key);
+    done();
     if (!this.sidesOf(user).length) throw new AppError(403, "Tài khoản này làm bên Châu Âu. Hãy đăng nhập ở trang quản trị của web hai tab: /hai-ben/admin.html", "OTHER_WEB");
     this.db.run("UPDATE users SET last_login_at=? WHERE id=?", new Date(this.now()).toISOString(), user.id);
-    this.audit.write({ ...user, ip }, "Đăng nhập");
+    this.audit.write({ ...user, ip }, "Đăng nhập", how);
     const device = this.signIn ? this.signIn.arrive(user, { may, ip, userAgent }) : "";
     return { token: this.createSession(user, { ip, userAgent, remember, device }), user: this.meView(this.byId(user.id)) };
   }
@@ -193,6 +197,7 @@ class UserService {
     this.db.tx(() => {
       this.db.update("users", { password_hash: hash, must_change_password: 0, updated_at: new Date().toISOString() }, "id=?", user.id);
       this.db.run("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", user.id, hashToken(keepToken || ""));
+      if (this.passkeys) this.passkeys.dropOthers(user.id, this.signIn.deviceOf(keepToken)); // máy khác phải bật lại vân tay bằng mật khẩu mới
       this.audit.write(user, "Đổi mật khẩu của mình");
     });
   }
@@ -359,7 +364,7 @@ class UserService {
     const hash = await hashPassword(password);
     this.db.tx(() => {
       this.db.update("users", { password_hash: hash, must_change_password: 1, updated_at: new Date().toISOString() }, "id=?", id);
-      this.db.run("DELETE FROM sessions WHERE user_id=?", id); if (this.signIn) this.signIn.dropLinks(id);
+      this.db.run("DELETE FROM sessions WHERE user_id=?", id); if (this.signIn) this.signIn.dropLinks(id); if (this.passkeys) this.passkeys.drop(id);
       this.audit.write(actor, "Đặt lại mật khẩu", `${u.name} (${u.phone})`, null, null, sideOf(u.market));
     });
     this.loginAnywhere.reset(u.phone);

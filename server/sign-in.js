@@ -39,6 +39,7 @@ class SignIn {
 
   // ---------- Máy lạ ----------
   _device(may) { const s = String(may || ""); return /^[\w-]{20,64}$/.test(s) ? hashToken("may|" + s) : ""; }
+  deviceOf(token) { return (this.db.get("SELECT device FROM sessions WHERE token_hash=?", hashToken(token || "")) || {}).device || ""; }
   _known(userId, device) { return !!device && !!this.db.get("SELECT 1 AS x FROM user_devices WHERE user_id=? AND device=?", userId, device); }
   _remember(userId, device, label) {
     if (!device) return; const t = this._iso();
@@ -77,7 +78,7 @@ class SignIn {
       if (!good && mine && a.device && a.device === here) throw new AppError(400, "Đây chính là máy đang dùng. Không phải anh/chị đăng nhập thì mở trang này trên máy quen rồi bấm ở đó.", "SAME_DEVICE");
       this.db.update("login_alerts", { answer: good ? "ok" : "bad", done_by: actor.name, done_at: this._iso() }, "id=?", a.id);
       if (good) this._remember(a.user_id, a.device, a.label);
-      else if (mine) this.db.run("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", u.id, hashToken(token));
+      else if (mine) { this.db.run("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", u.id, hashToken(token)); this.users.passkeys.drop(u.id, a.device); }
       else { this.db.run("DELETE FROM sessions WHERE user_id=?", u.id); if (u.status === "active") this.users.update(actor, u.id, { status: "locked" }); }
       this.audit.write(actor, good ? "Xác nhận máy lạ là đúng người" : "Báo máy lạ không phải của người này", `${u.name}: ${a.label}`, null, null, sideOf(u.market));
       return { ok: true, locked: !good && !mine, signed_out: !good && mine };
@@ -102,7 +103,7 @@ class SignIn {
     const { l, u } = this._link(token); assertStrongPassword(password, u.phone); const hash = await hashPassword(password);
     this.db.tx(() => {
       if (!this.db.run("DELETE FROM user_links WHERE token_hash=?", l.token_hash).changes || this.users.byId(u.id).status !== "active") throw gone(); // hai người bấm cùng lúc thì chỉ người đầu được
-      this.db.update("users", { password_hash: hash, must_change_password: 0, updated_at: this._iso() }, "id=?", u.id); this.db.run("DELETE FROM sessions WHERE user_id=?", u.id);
+      this.db.update("users", { password_hash: hash, must_change_password: 0, updated_at: this._iso() }, "id=?", u.id); this.db.run("DELETE FROM sessions WHERE user_id=?", u.id); this.users.passkeys.drop(u.id);
       this.audit.write({ ...u, ip }, "Tự đặt mật khẩu bằng link", "", null, null, sideOf(u.market));
     });
     this.users.loginAnywhere.reset(u.phone); return { phone: u.phone, name: u.name };
@@ -157,7 +158,7 @@ class SignIn {
 
   // ---------- Khi tài khoản đổi ----------
   /** Khóa tài khoản thì link đang chờ hết tác dụng. Không còn là Super Admin thì bỏ mã 6 số, vì người đó không có chỗ để tự tắt. */
-  changed(before, after) { if (after.status === "locked") this.dropLinks(after.id); if (after.role !== "super_admin") this.db.run("DELETE FROM user_codes WHERE user_id=?", after.id); }
+  changed(before, after) { if (after.status === "locked") { this.dropLinks(after.id); this.users.passkeys.drop(after.id); } if (after.role !== "super_admin") this.db.run("DELETE FROM user_codes WHERE user_id=?", after.id); }
   /** Dọn link hết hạn, lời báo đã xem quá 180 ngày, máy không dùng quá một năm. */
   purge() {
     const ago = d => this._iso(this.now() - d * 24 * HOUR); this.db.run("DELETE FROM user_links WHERE expires_at<?", this._iso());
