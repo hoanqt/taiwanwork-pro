@@ -20,6 +20,15 @@ test("Chưa duyệt câu chữ thì không lập được hồ sơ, chính sách
   assert.equal(guestParts(w.sys.settings).find(x => x.id === "worker_refer").on, false); assert.equal((await make("cb")).status, 409, "một người một hồ sơ");
 });
 
+test("Chủ dự án duyệt câu xin đồng ý trên thẻ: Hồ sơ người lao động tự bật đúng một lần, người giới thiệu vẫn tắt; câu chữ khác đi thì để tắt", async t => {
+  const { applyOwnerOk, guestParts } = require("../server/care-routes"), { DEFAULTS } = require("../server/settings"), w = await mo(t), { settings, audit, db } = w.sys, run = () => { const said = []; applyOwnerOk({ db, settings, audit, log: x => said.push(x) }); return said.join(" "); }, again = () => settings.removeRaw("owner_ok_words_2");
+  again(); assert.match(run(), /Hồ sơ người lao động/); assert.equal(settings.get("worker_files"), false, "tên công ty khác bản đã duyệt");
+  again(); settings.update({ company_name: DEFAULTS.company_name }); assert.equal(run(), ""); assert.deepEqual([settings.get("worker_files"), settings.get("worker_refer")], [true, false]); const p = guestParts(settings).find(x => x.id === "worker_files");
+  const d = good(await w.gui({ phone: "0900000088", name: "Thử Duyệt" })) && good(await w.call("POST", "/admin/workers", { as: "sa", body: { lead_id: w.lead().id } })).worker; assert.equal(d.draft, true); assert.equal(d.consent.main, p.words[0].text); assert.match(d.consent.main, /^Tôi đồng ý để CÔNG TY CỔ PHẦN ĐÀO TẠO NHÂN LỰC QUỐC TẾ T&G lập hồ sơ .* rồi tự xóa\.$/);
+  const [log, ...more] = db.all("SELECT * FROM audit_logs WHERE action='Duyệt câu chữ và bật' AND target LIKE '%09:36 ngày 01/01/2027'"); assert.equal(more.length, 0); assert.deepEqual(JSON.parse(log.after_json).cau_chu, p.words.map(x => x.text));
+  good(await w.call("POST", "/admin/guest-parts", { as: "sa", body: { id: "worker_files", on: false } })); run(); assert.equal(settings.get("worker_files"), false, "đã tắt tay thì không tự bật lại");
+});
+
 test("Người lao động tự đồng ý trên trang riêng: gõ 4 số cuối, đọc câu đồng ý, bấm rồi hồ sơ mới được lập; link dùng một lần", async t => {
   const w = await moHS(t); good(await w.gui()); const lead = w.lead(); await w.rung(); const { id } = good(await w.call("POST", "/admin/workers", { as: "cb", body: { lead_id: lead.id } })).worker, row = () => w.sys.db.get("SELECT * FROM workers WHERE id=?", id);
   assert.equal(row().name_enc, ""); assert.equal(row().phone_enc, "", "chưa đồng ý thì chưa chép tên, số"); assert.equal((await put(w, "cb", id, { step: "ho_so" })).data.code, "NEED_CONSENT"); assert.equal((await w.call("POST", `/admin/workers/${id}/papers`, { as: "cb", body: { items: [{ kind: "ho_chieu", have: true }] } })).data.code, "NEED_CONSENT");

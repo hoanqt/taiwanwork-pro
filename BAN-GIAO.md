@@ -300,7 +300,7 @@ Lần 10 trong loạt nâng cấp web hai tab. Chủ dự án chọn **"Cho cán
 
 ## Hồ sơ người lao động, trang riêng, tỷ lệ chốt, web hai tab (01/01/2027)
 Lần 9 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả hai phần" lúc 07:59 ngày 01/01/2027. Web chính, đơn hàng, nick Zalo không đổi.
-- **Đang TẮT, chờ chủ dự án duyệt từng chữ:** câu xin đồng ý giữ hồ sơ 5 năm. Bật ở Cài đặt → Phần chờ duyệt câu chữ. Phần cho người giới thiệu xem tiến độ tắt tới khi luật sư trả lời. Trang hướng dẫn chuẩn bị đi chưa hiện mục nào cho khách: bản nháp 7 mục mỗi bên chờ Super Admin duyệt ở Hồ sơ người lao động → Trang hướng dẫn.
+- **Hồ sơ đang BẬT:** chủ dự án duyệt từng chữ câu xin đồng ý giữ hồ sơ 5 năm lúc 09:36 ngày 01/01/2027. Tắt lại ở Cài đặt → Phần chờ duyệt câu chữ. Phần cho người giới thiệu xem tiến độ tắt tới khi luật sư trả lời. Trang hướng dẫn chuẩn bị đi chưa hiện mục nào cho khách: bản nháp 7 mục mỗi bên chờ Super Admin duyệt ở Hồ sơ người lao động → Trang hướng dẫn.
 - **Cán bộ** (mục Khách hàng → Hồ sơ người lao động): mở một khách, bấm Lập hồ sơ đi làm, chép link gửi cho đúng người đó; hoặc ghi là đã ký giấy. Trong hồ sơ: 12 bước từ Tìm đơn tới Yêu cầu hỗ trợ, giấy tờ theo đơn, lịch phỏng vấn, xuất cảnh, ghi chú, lịch sử, phiếu. Việc hôm nay có thêm lịch, giấy sắp hết hạn, hồ sơ 14 ngày chưa cập nhật.
 - **Người lao động** mở link, nhập 4 số cuối điện thoại, đọc và tự tích đồng ý, rồi thấy hồ sơ của mình: đang ở bước nào, lịch, giấy còn thiếu, gọi cán bộ, xin sửa, xin xóa. Bật được nhắc lịch trên máy mình: trước 1 ngày, trước 3 giờ, khi đổi lịch. Tối đa 3 máy.
 - **Không lưu** ảnh, số giấy tờ, kết quả khám sức khỏe. Hết 5 năm kể từ lần cập nhật cuối thì tự xóa, cả trong bản sao lưu. Hộ chiếu nhắc trước 180 ngày, giấy khác 30 ngày (Claude chọn).
@@ -332,7 +332,7 @@ Lần 12 trong loạt nâng cấp web hai tab. Chủ dự án duyệt "Làm cả
 
 ### Còn lại, chưa xong
 1. Chưa ai thử trên điện thoại Android thật, iPhone, tài khoản cán bộ thật, nhóm Zalo thật: báo về điện thoại, quét mã QR, chia sẻ từ Zalo, camera, micro.
-2. Chờ chủ dự án: duyệt câu xin đồng ý giữ hồ sơ 5 năm; duyệt trang hướng dẫn chuẩn bị đi; số cho bảng phí; logo và hai màu; bật khóa nguồn đơn khi đã giao hết người phụ trách.
+2. Chờ chủ dự án: duyệt trang hướng dẫn chuẩn bị đi; số cho bảng phí; logo và hai màu; bật khóa nguồn đơn khi đã giao hết người phụ trách.
 3. Chờ luật sư: cộng tác viên, hoa hồng, người giới thiệu xem tiến độ.
 4. Chưa duyệt nên chưa làm: phần gốc lần 5 (12 trạng thái đơn, ai xác minh, danh sách công ty).
 5. Cả hai web nằm trên một điện thoại: điện thoại tắt là cả hai cùng tắt. Chưa có máy dự phòng.

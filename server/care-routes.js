@@ -22,17 +22,23 @@ function news(c, was) { const old = new Map(privacyPolicy(was).map(p => [p.title
 function guestParts(settings) {
   const was = settings.all(); return Object.entries(GUEST_PARTS).map(([id, p]) => { const words = p.words({ ...was, [id]: true }, { ...was, [id]: false }).map(([where, text]) => ({ where, text })); return { id, name: p.name, what: p.what, on: was[id] === true, words, stamp: crypto.createHash("sha256").update(JSON.stringify(words)).digest("hex").slice(0, 16) }; });
 }
-/** Chủ dự án đọc đúng từng chữ trên thẻ duyệt và bấm đồng ý lúc 07:26 ngày 01/01/2027, cả ba phần. Dấu dưới đây là của đúng câu chữ trên thẻ. */
-const OWNER_OK = { when: "07:26 ngày 01/01/2027", stamps: { lead_v2: "eafde9df3ab341c4", complaint_form: "586d5a8228112017", flyer_camera: "b80f6da0a77d47a1" } };
-/** Bật các phần đó một lần ở web hai tab. Câu chữ trên web khác câu đã duyệt (tên công ty, số tháng giữ vừa đổi) thì để tắt, chờ duyệt lại. Sau này Super Admin tắt tay thì không tự bật lại. */
+/** Những lần chủ dự án đọc đúng từng chữ trên thẻ duyệt rồi bấm đồng ý. Dấu là của đúng câu chữ trên thẻ. Duyệt thêm lần nào thì thêm một dòng ở cuối, với khóa `once` mới. */
+const OWNER_OK = [
+  { once: "owner_ok_words", when: "07:26 ngày 01/01/2027", stamps: { lead_v2: "eafde9df3ab341c4", complaint_form: "586d5a8228112017", flyer_camera: "b80f6da0a77d47a1" } },
+  { once: "owner_ok_words_2", when: "09:36 ngày 01/01/2027", stamps: { worker_files: "2631fc2c2b624103" } }
+];
+/** Mỗi lần duyệt chỉ bật đúng một lần ở web hai tab. Câu chữ trên web khác câu đã duyệt (tên công ty, số tháng giữ vừa đổi) thì để tắt, chờ duyệt lại. Sau này Super Admin tắt tay thì không tự bật lại. */
 function applyOwnerOk({ db, settings, audit, log = () => {} }) {
-  if (settings.getRaw("owner_ok_words") || !hotlines(settings.all()).length) return;
-  const off = guestParts(settings).filter(p => !p.on && OWNER_OK.stamps[p.id]), ready = off.filter(p => p.stamp === OWNER_OK.stamps[p.id]), late = off.filter(p => !ready.includes(p));
-  db.tx(() => {
-    for (const p of ready) { settings.update({ [p.id]: true }); audit.write(null, "Duyệt câu chữ và bật", `${p.name}, chủ dự án duyệt lúc ${OWNER_OK.when}`, null, { cau_chu: p.words.map(w => w.text) }); }
-    settings.setRaw("owner_ok_words", { on: ready.map(p => p.id), off: late.map(p => p.id) });
-  });
-  if (late.length) log(`Chưa bật ${late.length} phần vì câu chữ khác bản đã duyệt: ${late.map(p => p.name).join("; ")}`);
+  if (!hotlines(settings.all()).length) return;
+  for (const ok of OWNER_OK) {
+    if (settings.getRaw(ok.once)) continue;
+    const off = guestParts(settings).filter(p => !p.on && ok.stamps[p.id]), ready = off.filter(p => p.stamp === ok.stamps[p.id]), late = off.filter(p => !ready.includes(p));
+    db.tx(() => {
+      for (const p of ready) { settings.update({ [p.id]: true }); audit.write(null, "Duyệt câu chữ và bật", `${p.name}, chủ dự án duyệt lúc ${ok.when}`, null, { cau_chu: p.words.map(w => w.text) }); }
+      settings.setRaw(ok.once, { on: ready.map(p => p.id), off: late.map(p => p.id) });
+    });
+    if (late.length) log(`Chưa bật ${late.length} phần vì câu chữ khác bản đã duyệt: ${late.map(p => p.name).join("; ")}`);
+  }
 }
 
 function careRoutes(route, { leads, tickets, care, push, settings, audit, limit, sideOf }) {
